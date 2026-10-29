@@ -53,3 +53,7 @@ docs/
 4. 代码或契约变化需要同步受影响验收，历史“已演示”状态不能升级成生产通过。纯文档整理也不改变验收状态。
 5. 大章节可拆专题，但须有明确唯一职责及入链；保留旧根方案文件作为短入口。章节编号暂保留兼容旧引用，不把历史编号当开发顺序。
 6. 提交前运行 `python3 docs/scripts/render_acceptance.py --check` 并检查相对链接。项目于 2026-10-30 建立本地 Git 基线；后续全文差异由 Git 保存，CHANGELOG 记录语义变化。首次提交之前的历史只有修订摘要，不能据此恢复任意旧版全文。
+
+## 工程规则入口
+
+流程约束见[根 AGENTS](../AGENTS.md)、[文档专项规则](AGENTS.md)和[工程配置说明](../README.md)。根目录执行 `python3 docs/scripts/check_docs.py` 检查本地链接/围栏与验收生成一致性；检查工具的回归用例执行 `python3 -m unittest discover -s docs/scripts/tests -v`。不要在需求正文复制整套开发流程。
