@@ -237,3 +237,63 @@ it("undo restores template origin and treats lock edits as their own command", (
   expect(s.locks).not.toContain("P-0421");
   expect(s.assignments["P-0421"]).toBe("S201");
 });
+
+import { sceneEntities, transformScene } from '../src/scene';
+import { commitSceneCommand } from '../src/domain';
+describe('shared prototype scene commands', () => {
+  it('previews without writing, commits once and preserves occupied/locked identities', () => {
+    const s = createState(), before = snapshot(s), entity = sceneEntities(s.seats)[1];
+    s.locks.push(Object.keys(s.assignments)[0]);
+    const assignments = { ...s.assignments }, locks = [...s.locks];
+    const command = { entityId: entity.entityId, baseRevision: s.revision, x: entity.x + 40, z: entity.z + 20, rotation: 90 };
+    const preview = transformScene(s.seats, command);
+    expect(snapshot(s).seatCatalog).toEqual(before.seatCatalog);
+    expect(s.revision).toBe(before.revision);
+    commitSceneCommand(s, command);
+    expect(s.seats).toEqual(preview);
+    expect(s.revision).toBe(before.revision + 1); expect(s.layout).toBe(before.layout + 1);
+    expect(s.assignments).toEqual(assignments); expect(s.locks).toEqual(locks);
+    expect(s.seats.map(x => x.id)).toEqual(before.seatCatalog.map(x => x.id));
+    const committed = snapshot(s);
+    expect(() => commitSceneCommand(s, command)).toThrow('修订'); expect(snapshot(s)).toEqual(committed);
+    undo(s); expect(s.seats).toEqual(before.seatCatalog); expect(s.assignments).toEqual(assignments);
+  });
+  it.each([NaN, Infinity, -Infinity])('rejects non-finite geometry %s atomically', value => {
+    const s = createState(), before = snapshot(s), entity = sceneEntities(s.seats)[0];
+    expect(() => commitSceneCommand(s, { entityId: entity.entityId, baseRevision: s.revision, x: value, z: 200, rotation: 0 })).toThrow('有限');
+    expect(snapshot(s)).toEqual(before); expect(s.history).toHaveLength(0);
+  });
+  it('rejects deleted entities and bounds violations without writing', () => {
+    const s = createState(), before = snapshot(s), entity = sceneEntities(s.seats)[0];
+    const command = { entityId: 'deleted', baseRevision: s.revision, x: 10, z: 200, rotation: 0 };
+    expect(() => commitSceneCommand(s, command)).toThrow('不存在');
+    expect(() => commitSceneCommand(s, { ...command, entityId: entity.entityId, x: 1800 })).toThrow('范围');
+    expect(snapshot(s)).toEqual(before); expect(s.history).toHaveLength(0);
+  });
+  it('round trips rotation and translation without moving other groups', () => {
+    const s = createState(), before = snapshot(s), entity = sceneEntities(s.seats)[1];
+    commitSceneCommand(s, { entityId: entity.entityId, baseRevision: s.revision, x: 300, z: 350, rotation: 127 });
+    commitSceneCommand(s, { entityId: entity.entityId, baseRevision: s.revision, x: entity.x, z: entity.z, rotation: 0 });
+    s.seats.forEach((seat, i) => {
+      expect(seat.x).toBeCloseTo(before.seatCatalog[i].x, 9); expect(seat.y).toBeCloseTo(before.seatCatalog[i].y, 9);
+      if (!entity.seatIds.includes(seat.id)) expect(seat).toEqual(before.seatCatalog[i]);
+    });
+  });
+  it('keeps transformed template origin and rotation through upgrade', () => {
+    const s = createState(); s.template.checked = true; saveTemplate(s); instantiate(s, 1, s.revision);
+    const entity = sceneEntities(s.seats).at(-1)!;
+    commitSceneCommand(s, { entityId: entity.entityId, baseRevision: s.revision, x: 300, z: 400, rotation: 90 });
+    const old = s.seats.filter(x => entity.seatIds.includes(x.id));
+    s.template.checked = true; saveTemplate(s); upgradeInstances(s, s.revision);
+    s.seats.filter(x => entity.seatIds.includes(x.id)).forEach((seat, i) => {
+      expect(seat.id).toBe(old[i].id); expect(seat.entityId).toBe(old[i].entityId);
+      expect(seat.x).toBeCloseTo(old[i].x, 9); expect(seat.y).toBeCloseTo(old[i].y, 9);
+    });
+  });
+  it('freezes saved snapshots and invalidates candidates via layout revision', () => {
+    const s = createState(); createTask(s, '完整可行'); for (let i=0;i<3;i++) advanceTask(s);
+    const version = saveVersion(s, 'geometry before'), frozen = JSON.stringify(version), entity = sceneEntities(s.seats)[1];
+    commitSceneCommand(s, { entityId: entity.entityId, baseRevision: s.revision, x: 300, z: 400, rotation: 90 });
+    expect(JSON.stringify(version)).toBe(frozen); expect(() => adopt(s, s.candidate!)).toThrow();
+  });
+});

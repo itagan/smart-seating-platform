@@ -1,3 +1,4 @@
+import { transformScene, type SceneCommand } from "./scene";
 export type Kind = "圆桌" | "长桌" | "U 型" | "课桌式" | "剧院式";
 export type Person = {
   id: string;
@@ -11,6 +12,8 @@ export type Seat = {
   code: string;
   zone: string;
   table: string;
+  entityId?: string;
+  tableRotation?: number;
   x: number;
   y: number;
   kind: Kind;
@@ -158,6 +161,7 @@ export function makeSeats(count = 5500): Seat[] {
           code: `${zone}-${String(t + 1).padStart(3, "0")}-${String(j + 1).padStart(2, "0")}`,
           zone,
           table: `${zone}-${String(t + 1).padStart(3, "0")}`,
+          entityId: `group-${zone}-${t + 1}`,
           x: tx + dx,
           y: ty + dy,
           kind,
@@ -453,6 +457,7 @@ export function instantiate(
         code: `${table}-${a.code}`,
         zone: "A",
         table,
+        entityId: `group-${table}`,
         kind: s.template.kind,
         x: origin.x + a.x * 12,
         y: origin.y + a.y * 12,
@@ -504,8 +509,8 @@ export function upgradeInstances(s: State, base: number) {
         ...old,
         id: kept?.id || `I-${table}-${a.id}`,
         code: `${table}-${a.code}`,
-        x: old.origin!.x + a.x * 12,
-        y: old.origin!.y + a.y * 12,
+        x: old.origin!.x + (a.x * Math.cos((old.tableRotation || 0) * Math.PI / 180) - a.y * Math.sin((old.tableRotation || 0) * Math.PI / 180)) * 12,
+        y: old.origin!.y + (a.x * Math.sin((old.tableRotation || 0) * Math.PI / 180) + a.y * Math.cos((old.tableRotation || 0) * Math.PI / 180)) * 12,
         anchorId: a.id,
         templateVersion: m.target.version,
       });
@@ -770,5 +775,15 @@ export function toggleLock(s: State, id: string) {
   s.locks = s.locks.includes(id)
     ? s.locks.filter((x) => x !== id)
     : [...s.locks, id];
+  s.revision++;
+}
+
+/** Geometry-only local prototype command; assignments and releases are untouched. */
+export function commitSceneCommand(s: State, command: SceneCommand) {
+  if (command.baseRevision !== s.revision) throw Error("草稿修订已变化，请保留意图并重新预览");
+  const next = transformScene(s.seats, command);
+  checkpoint(s);
+  s.seats = next;
+  s.layout++;
   s.revision++;
 }

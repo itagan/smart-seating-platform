@@ -12,15 +12,17 @@
     "test:sites": "node --test tests/sites-worker.test.mjs"
   },
   "dependencies": {
-    "vite": "6.4.2",
-    "vue": "^3.5.22",
+    "@tabler/icons-vue": "^3.35.0",
     "pixi.js": "^8.14.0",
-    "@tabler/icons-vue": "^3.35.0"
+    "three": "^0.186.1",
+    "vite": "6.4.2",
+    "vue": "^3.5.22"
   },
   "devDependencies": {
+    "@types/three": "^0.186.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "typescript": "~5.9.3",
-    "vue-tsc": "^3.1.1",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.4",
+    "vue-tsc": "^3.1.1"
   }
 }

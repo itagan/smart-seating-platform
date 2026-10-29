@@ -1671,3 +1671,18 @@ tbody tr:hover {
 .print-sheet table {
   margin: 16px 0;
 }
+
+.scene-preview {
+  padding: 12px;
+  margin-top: 12px;
+  background: #eef5ff;
+  border: 1px solid #c6dcff;
+  border-radius: 8px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.scene-preview p { margin: 8px 0; }
+.scene-preview button { margin-right: 8px; margin-top: 4px; }
+.editor-main > .canvas-host { min-height: 280px; }
+.inspector details { margin: 12px 0; }
+.inspector details button { margin-top: 8px; }

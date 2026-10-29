@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Application, Container, Graphics, Text } from "pixi.js";
 import { ref, onMounted, onBeforeUnmount, watch } from "vue";
+import { sceneEntities } from "./scene";
 import { relations } from "./domain";
 import type { Seat, Anchor, Kind } from "./domain";
 const props = defineProps<{
@@ -148,15 +149,15 @@ function draw() {
     }
     g.roundRect(550, 10, 650, 50, 6).fill(0xdce4f0);
     label("舞台", 838, 24, 24);
-    const tables = new Map<string, Seat[]>();
-    for (const s of props.seats || []) {
-      const group = tables.get(s.table) || [];
-      group.push(s);
-      tables.set(s.table, group);
-    }
-    for (const arr of tables.values()) {
-      const x = arr.reduce((a, b) => a + b.x, 0) / arr.length,
-        y = arr.reduce((a, b) => a + b.y, 0) / arr.length;
+    for (const entity of sceneEntities(props.seats || [])) {
+      const x = 0, y = 0;
+      const arr = [{ kind: entity.kind }];
+      const g = new Graphics();
+      g.position.set(entity.x, entity.z);
+      g.rotation = entity.rotation * Math.PI / 180;
+      scene.addChild(g);
+      if (entity.seatIds.includes(props.selected || ''))
+        g.roundRect(-25, -25, 50, 50, 4).stroke({ width: 2, color: 0x1769ed });
       if (arr[0].kind === "圆桌")
         g.circle(x, y, 12).fill(0xffffff).stroke({ width: 1, color: 0xaabbd0 });
       else if (arr[0].kind === "U 型")
@@ -216,6 +217,10 @@ function click(e: PointerEvent) {
       }
     }
     if (best) emit("select", best.id);
+    else {
+      const entity = sceneEntities(props.seats || []).find(e => Math.hypot(e.x - x, e.z - y) < 25);
+      if (entity) emit("select", entity.seatIds[0]);
+    }
   }
 }
 function down(e: PointerEvent) {
@@ -288,6 +293,7 @@ watch(
   draw,
   { deep: true },
 );
+watch(() => props.seats, draw);
 onBeforeUnmount(() => {
   dead = true;
   ro?.disconnect();

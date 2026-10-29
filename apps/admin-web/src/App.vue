@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, computed, watch, onBeforeUnmount, nextTick } from "vue";
+import { reactive, ref, shallowRef, computed, watch, onBeforeUnmount, nextTick } from "vue";
 import {
   IconArmchair,
   IconUsers,
@@ -24,8 +24,11 @@ import {
 } from "@tabler/icons-vue";
 import { createCsv } from "./export";
 import VenueCanvas from "./VenueCanvas.vue";
+import { sceneEntities, transformScene, type SceneCommand } from "./scene";
+import type { Component } from "vue";
 import Modal from "./Modal.vue";
 import {
+  commitSceneCommand,
   createState,
   makeSeats,
   counts,
@@ -79,6 +82,46 @@ const page = ref("workbench"),
   seatId = ref("S201"),
   seatIds = ref<string[]>([]),
   zone = ref("A");
+const sceneMode = ref("2d");
+const sceneRenderer = shallowRef<Component | null>(null);
+async function enable3D() {
+  sceneFailure.value = "";
+  sceneMode.value = "3d";
+  try { sceneRenderer.value = (await import("./VenueScene3D.vue")).default; }
+  catch { failScene("3D 模块载入失败，请重试或继续使用 2D"); }
+}
+const sceneFailure = ref("");
+const scenePreview = shallowRef<{ command: SceneCommand; seats: Seat[] } | null>(null);
+const entities = computed(() => sceneEntities(s.seats));
+const currentEntity = computed(() => entities.value.find(e => e.seatIds.includes(seatId.value)));
+const sceneDraft = reactive({ x: 0, z: 0, rotation: 0 });
+watch(currentEntity, e => { if (e && !scenePreview.value) Object.assign(sceneDraft, { x: Number(e.x.toFixed(3)), z: Number(e.z.toFixed(3)), rotation: e.rotation }); }, { immediate: true });
+const affectedPeople = computed(() => Object.values(s.assignments).filter(id => currentEntity.value?.seatIds.includes(id)).length);
+function previewScene() {
+  act(() => {
+    if (preview.value) throw Error("请先处理新增阵列预览");
+    if (!currentEntity.value) throw Error("请选择桌组");
+    const command = { entityId: currentEntity.value.entityId, baseRevision: s.revision, ...sceneDraft };
+    scenePreview.value = { command, seats: transformScene(s.seats, command) };
+  });
+}
+function confirmScene() {
+  act(() => {
+    if (!scenePreview.value) return;
+    commitSceneCommand(s, scenePreview.value.command);
+    scenePreview.value = null;
+    toast("桌组几何已提交到本地草稿；人员分配、锁定和正式版保持不变");
+  });
+}
+function cancelScene() {
+  scenePreview.value = null;
+  if (currentEntity.value) Object.assign(sceneDraft, { x: Number(currentEntity.value.x.toFixed(3)), z: Number(currentEntity.value.z.toFixed(3)), rotation: currentEntity.value.rotation });
+}
+function selectSceneSeat(id: string) {
+  if (scenePreview.value) { failure.value = "请先确认或取消桌组预览"; return; }
+  seatId.value = id;
+}
+function failScene(message: string) { sceneFailure.value = message; sceneMode.value = "2d"; }
 const nav = [
   { id: "overview", label: "概览", icon: IconLayoutDashboard },
   { id: "venue", label: "会场", icon: IconArmchair },
@@ -272,7 +315,7 @@ function act(fn: () => void, editing = true) {
   }
 }
 function navigate(id: string) {
-  if (preview.value) {
+  if (preview.value || scenePreview.value) {
     failure.value = "请先应用或取消会场预览";
     return;
   }
@@ -393,6 +436,7 @@ function removeAnchor() {
 }
 function startPreview() {
   act(() => {
+    if (scenePreview.value) throw Error("请先处理桌组变换预览");
     if (!s.template.version || s.template.dirty)
       throw Error("先在设计器中检查并保存可用模板");
     preview.value = true;
@@ -564,6 +608,9 @@ function reset() {
   seatId.value = "S201";
   seatIds.value = [];
   preview.value = false;
+  scenePreview.value = null;
+  sceneMode.value = "2d";
+  sceneFailure.value = "";
   modal.value = "";
   importStep.value = 0;
   reviewed.value = "";
@@ -631,6 +678,7 @@ watch(releaseVersion, () => {
   readyVersion.value = "";
 });
 const layoutSeats = computed(() => {
+  if (scenePreview.value) return scenePreview.value.seats;
   if (!preview.value) return s.seats;
   const copy = {
     ...s,
@@ -1288,23 +1336,27 @@ const isMobile = computed(
                 检查模板
               </button>
             </div>
-            <VenueCanvas
-              v-if="venueMode === 'layout'"
-              :seats="layoutSeats"
-              :occupied="s.assignments"
-              :revision="s.revision + (preview ? 1000000 : 0)"
-              :selected="seatId"
-              @select="selectSeat"
-            /><VenueCanvas
-              v-else
-              :definition="s.template.anchors"
-              :kind="s.template.kind"
-              :selected="anchorId"
-              :relations="venueMode === 'relations'"
-              :extra-edge="s.template.extraEdge"
-              :revision="s.revision"
-              @select="anchorId = $event"
-            />
+            <template v-if="venueMode === 'layout'">
+              <div class="definition-toolbar" aria-label="布局视图">
+                <button :class="{ active: sceneMode === '2d' }" :aria-pressed="sceneMode === '2d'" @click="sceneMode = '2d'">2D 平面</button>
+                <button :class="{ active: sceneMode === '3d' }" :aria-pressed="sceneMode === '3d'" @click="enable3D">3D 示意</button>
+                <span>布局 {{ s.layout }} · 草稿修订 {{ s.revision }} · 未标定</span>
+              </div>
+              <div v-if="sceneFailure" class="alert warn" role="status">{{ sceneFailure }}。已返回 2D；可重试 3D。</div>
+              <component :is="sceneRenderer" v-if="sceneMode === '3d' && sceneRenderer" :seats="layoutSeats" :occupied="s.assignments" :revision="s.revision" :selected="seatId" @select="selectSceneSeat" @failed="failScene" />
+              <div v-else-if="sceneMode === '3d'" class="canvas-host" role="status">正在载入 3D 模块…</div>
+              <VenueCanvas v-else :seats="layoutSeats" :occupied="s.assignments" :revision="s.revision + (preview || scenePreview ? 1000000 : 0)" :selected="seatId" @select="selectSceneSeat" />
+            </template>
+            <VenueCanvas v-else :definition="s.template.anchors" :kind="s.template.kind" :selected="anchorId" :relations="venueMode === 'relations'" :extra-edge="s.template.extraEdge" :revision="s.revision" @select="anchorId = $event" />
+            <div v-if="scenePreview" class="scene-preview" role="status">
+              <strong>桌组变换预览 · 尚未提交</strong>
+              <p>{{ currentEntity?.table }}：X {{ currentEntity?.x }} → {{ scenePreview.command.x }}，Z {{ currentEntity?.z }} → {{ scenePreview.command.z }}，角度 {{ currentEntity?.rotation }}° → {{ scenePreview.command.rotation }}°。</p>
+              <p>修订 {{ scenePreview.command.baseRevision }} → 当前 {{ s.revision }}；{{ currentEntity?.seatIds.length }} 席 / {{ affectedPeople }} 人的几何位置变化，分配不变。</p>
+              <p v-if="scenePreview.command.baseRevision !== s.revision" class="alert danger">输入已过期，不能覆盖当前草稿。保留意图后重新预览。</p>
+              <button @click="cancelScene">取消预览</button>
+              <button v-if="scenePreview.command.baseRevision !== s.revision" :disabled="!canEdit" @click="previewScene">按当前修订重新预览</button>
+              <button class="primary" :disabled="!canEdit || scenePreview.command.baseRevision !== s.revision" @click="confirmScene">确认桌组变换</button>
+            </div>
             <div class="alert danger" v-if="templateProblems.length">
               {{ templateProblems.join("；") }}
             </div>
@@ -1344,8 +1396,24 @@ const isMobile = computed(
             </div>
           </main>
           <aside class="inspector">
-            <template v-if="venueMode === 'layout'"
-              ><h2>新增桌组参数</h2>
+            <template v-if="venueMode === 'layout'">
+              <h2>桌组几何编辑</h2>
+              <label>选择桌组<select aria-label="选择桌组" :value="currentEntity?.entityId" :disabled="!!scenePreview" @change="selectSceneSeat(entities.find(e => e.entityId === ($event.target as HTMLSelectElement).value)!.seatIds[0])"><option v-for="e in entities" :key="e.entityId" :value="e.entityId">{{ e.table }} · {{ e.kind }}</option></select></label>
+              <template v-if="currentEntity">
+                <small>{{ currentEntity.entityId }} · {{ currentEntity.seatIds.length }} 席</small>
+                <p class="footnote">旧像素示意单位，尚未标定；高度为低模示意，不做米制距离、通道或碰撞认证。</p>
+                <label>X（示意单位）<input aria-label="桌组 X" v-model.number="sceneDraft.x" type="number" :disabled="!!scenePreview || !canEdit" /></label>
+                <label>Z（示意单位）<input aria-label="桌组 Z" v-model.number="sceneDraft.z" type="number" :disabled="!!scenePreview || !canEdit" /></label>
+                <label>旋转角度（°）<input aria-label="桌组旋转角度" v-model.number="sceneDraft.rotation" type="number" :disabled="!!scenePreview || !canEdit" /></label>
+                <p v-if="!canEdit" class="footnote">当前角色只读，可切换视图与查看桌组。</p>
+                <button class="primary full" :disabled="!canEdit || preview || !!scenePreview" @click="previewScene">预览桌组变换</button>
+                <button :disabled="!canEdit || !s.history.length || !!scenePreview" @click="act(() => undo(s))">撤销上次草稿操作</button>
+                <details><summary>异常演示（本地）</summary>
+                  <button :disabled="!scenePreview" @click="act(() => { s.revision++; toast('演示：草稿修订已变化，几何未修改'); })">模拟旧修订冲突</button>
+                  <button :disabled="sceneMode !== '3d'" @click="failScene('演示 3D 失败，未提交预览已保留')">演示 3D 失败</button>
+                </details>
+              </template>
+              <h3>新增桌组参数</h3>
               <p>
                 来源：{{ s.template.name }} v{{
                   s.template.version || "未保存"
@@ -1368,7 +1436,7 @@ const isMobile = computed(
               <button class="primary full" @click="startPreview">
                 批量新增预览</button
               ><button @click="modal = 'restore'">恢复来源参数</button
-              ><button :disabled="preview" @click="modal = 'version'">
+              ><button :disabled="preview || !!scenePreview" @click="modal = 'version'">
                 保存布局快照
               </button>
               <h3>模板版本隔离</h3>
@@ -2895,14 +2963,14 @@ const isMobile = computed(
           将冻结当前草稿修订 {{ s.revision }}；已排 {{ c.assigned }}、未排
           {{ c.unassigned }}。保存版本不代表发布。
         </p>
-        <div v-if="preview" class="alert warn">
+        <div v-if="preview || scenePreview" class="alert warn">
           存在未处理布局预览，不能保存。
         </div>
         <div class="dialog-actions">
           <button @click="modal = ''">取消</button
           ><button
             class="primary"
-            :disabled="preview || !versionName.trim() || !canEdit"
+            :disabled="preview || !!scenePreview || !versionName.trim() || !canEdit"
             @click="saveNewVersion"
           >
             保存固定版本
