@@ -1,0 +1,7 @@
+Use case: ui-mockup
+Asset type: Chinese smart seating interaction screen, restore-source configuration confirmation.
+Image1 is STYLE REFERENCE ONLY. Create a new screenshot matching its white/pale gray professional UI, blue actions, Chinese typography, same horizontal app navigation, landscape16:9. Header "智能排座" "年度合作伙伴大会" badge "概念设计", active "会场". Background is venue editor with a PENDING uncommitted array12 tables x10 seats, saved capacity5500. Pending parameter diameter in background is2.0m (not1.8).
+Show a large white center modal, backdrop slightly dimmed and inaccessible, readable short text. Title "恢复来源参数", small badge "未提交". Context "来源：标准圆桌 v1" and "作用范围：未应用的新增阵列". Neutral note "仅恢复预览参数，不修改现有桌组".
+Main table exactly columns "参数" "来源 v1" "当前预览" "恢复后". Three rows: "直径" "1.8 m" "2.0 m" "1.8 m" (highlight changed row); "座位数" "10" "10" "10"; "席号方向" "顺时针" "顺时针" "顺时针". A summary "修改 1 项 · 其余参数保持不变".
+Below, amber info "已有新版 v2，本次仍恢复至 v1" and compact impact rows "新增阵列：12 桌 · 120 席" "现有可用席：5,500（不变）" "既有人员换座：0 人". Do NOT say applied total5620 here: restoring only changes pending parameters.
+Footer buttons "取消" and blue "确认恢复参数". Small footer note "确认后返回预览，仍需应用到草稿". No apply-and-publish button, no automatic template upgrade, no source-template write. All numbers exact and consistent. Main labels legible Simplified Chinese. No decorative charts, photorealism, 3D or performance claims.

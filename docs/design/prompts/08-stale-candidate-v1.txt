@@ -1,0 +1,11 @@
+Use case: ui-mockup
+Asset type: Chinese smart seating candidate adoption conflict state, source snapshot versus current draft.
+Image1 STYLE REFERENCE ONLY. Create a new light professional application screenshot with same white-gray surfaces, blue accents, crisp Chinese typography, thin borders, header "智能排座" "年度合作伙伴大会" badge "概念设计", active "排座工作台". Landscape16:9, no device frame.
+Toolbar "候选采纳" and red or amber badge "当前草稿已变化".
+Wide alert banner exact "候选基于旧输入，不能覆盖当前草稿". Smaller "旧候选保留可查看，当前草稿未被修改".
+Main content has two clearly labeled comparison panels and a slim actions area, no seating-picture clutter.
+Left panel title "候选 C-01 · 原输入". A scoped green badge "原输入校验通过". Key-value rows exactly "布局版本 8", "人员修订 6", "规则修订 6", "基础草稿修订 28". Compact source metrics "已排 5,000" "未排 0". Below note "仅对原输入有效". This is a fictional completed candidate, not current result.
+Right panel title "方案 A · 当前草稿". Rows "布局版本 8", "人员修订 6", "规则修订 7" highlighted changed, "草稿修订 31" highlighted changed. Compact current metrics "已排 4,982" "未排 18". Note "当前规则包含容量阻断". No claim hard-valid under current inputs.
+Below panels a clear difference summary "规则修订 6 → 7" and "草稿修订 28 → 31", smaller neutral "布局和人员修订未变". No claim5k candidate quality under current rule7. A compact neutral context note "规则修订 6 允许 A 区、B 区；修订 7 仅允许 A 区".
+Actions area: disabled gray button "采纳到当前草稿"; primary blue "按当前草稿重新配置任务"; secondary outlined "另存为独立方案"; text link "查看差异". Help text near secondary "另存保留旧输入，仍需复核发布条件". Blue action opens task configuration, does NOT bypass current precheck or auto-start.
+No force-overwrite action, automatic merge, publish, fabricated run times, success percentages, global-optimal claims. Old source6 is allowed A+B and can have valid candidate, current7 restricts toA and is blocked: keep these facts consistent. Current4982+18=5000, old5000+0=5000. All sample data fictional. Keep top counts within each panel, don't combine into one misleading aggregate.

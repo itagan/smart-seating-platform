@@ -1,0 +1,9 @@
+Use case: ui-mockup
+Asset type: Chinese smart seating interaction state, capacity precheck blocking.
+Image1 STYLE REFERENCE ONLY; create new coherent rule/problem workbench matching light professional app shell, Simplified Chinese typography, pale panels, blue actions, thin borders. Landscape16:9. Header "智能排座" "年度合作伙伴大会" "概念设计". Navigation "概览" "会场" "人员" "排座工作台" active "版本" "发布与现场".
+Toolbar "规则检查" red badge "预检阻断", metadata "规则修订 7 · 草稿修订 31". Main content three columns: compact left problem list, central evidence and venue highlight, right actions and new-task status.
+Left heading "问题中心", selected issue "VIP 区域容量不足" red badge "硬规则", small "1 项阻断"; secondary list item "18 人尚未安排" with separate "完整度". These are different categories; do not equate 15 deficit to18 unassigned.
+Center heading "VIP 指定区域", badge "硬规则". Evidence text verbatim "135 名 VIP 被限定在 A 区，合格席位仅 120 个，容量缺口 15 席". Three compact metrics "命中人员 135" "合格席位 120" "容量缺口 15" with deficit red. Show a simple flat mini-map with stage and zones A/B, A outlined red and labeled "A 区 · 合格 120 席", B pale neutral "B 区 · 可评估 30 席". This does NOT grant VIP permission to B. No people names required.
+Below evidence a compact rule table "人员条件 标签包含 VIP", "允许区域 A 区", "锁定安排 保持不变". Neutral note "有空席不代表符合当前规则". Small link "查看命中人员（135）".
+Right heading "修复入口". Primary button "调整允许区域", secondary "检查席位资格". Neutral explanation "仅修改草稿规则，不自动放宽约束". New-task card "新任务未创建"; disabled "开始排座", reason "请先处理阻断问题". Global compact context "应排 5,000" "可用席 5,500".
+Bottom strip "当前安排未改变", button "返回工作台". No button to ignore hard conflicts, no auto-unlock or automatic reassignment. This is a saved rule revision7, not an unsaved form. No current-model feasible result, global-optimal claims or solver performance numbers. Capacity135-120=15; A120+B30 are disjoint main-zone candidate capacities.

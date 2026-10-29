@@ -1,0 +1,12 @@
+Use case: ui-mockup
+Asset type: Chinese multi-rule orchestration workbench with hard constraint group and soft priority tiers, NOT a node workflow graph.
+Image1 STYLE REFERENCE ONLY. Clean light professional desktop app, Chinese legible, white/pale-gray surfaces, restrained blue controls, fine borders and compact high-information tool layout, landscape16:9. Header "智能排座" "年度合作伙伴大会" badge "概念设计", active "排座工作台".
+Toolbar "规则编排工作台", status "规则集草稿 · 未保存", source "大会标准规则 v1"; actions "校验规则集" blue and "保存规则集" visibly disabled gray.
+Three columns: left rule template library about230px; center majority-width grouped rules; right inspector about330px.
+Left title "规则模板", search "搜索规则模板". Compact entries "指定区域" "固定席位" "禁止同桌" "同部门聚集" "礼宾靠前" "最小换座"; bottom separate dashed "AI 草稿" with only "审阅草稿", no enable toggles.
+Center heading "已配置 6 条规则". Small fixed strip "系统不变量：人席唯一、禁用席、权限隔离" and note "系统不变量不可关闭，未计入 6 条".
+Hard group heading "硬约束 · 3 条 · 同时满足". Three compact rows "VIP 指定区域" "锁定安排" "禁止同桌", all badge "硬"; do NOT show ranking numbers or conflict override.
+Soft band1 heading "软目标 · 优先层 1". Two rows "礼宾靠前" "权重 100"; "最小换座" "权重 80". Band2 heading "软目标 · 优先层 2". Selected row "同部门尽量同区" "权重 50". Row action "调整层级" only for soft rules. Do not use a node graph or arrows suggesting procedural rule execution.
+Right heading "同部门尽量同区". A visible condition group labeled "全部满足 AND": two controls "参会状态 = 应排", "部门 不为空". Scope "全场"; groupBy "按部门分组"; strength "软规则"; fields "优先层 2" "层内权重 50". Preview badges "命中 4,920 人" "排除 80 人". Amber concise explanation "80 人部门为空，不参与本软规则；仍须安排座位". Source "大会标准规则 v1 · 已修改".
+Bottom central note "先满足全部硬规则，再按软目标层级优化" and small "同层权重仅作用于本层". Bottom status "全量校验待执行 · 不可开始排座". Do not fake a solver result or guaranteed lexicographic optimum.
+Constraints: exactly3hard+3soft=6,4920+80=5000; system invariants separate; no hard-rule priority override, no instant toggles, no auto-publish/auto-start, no speculative performance. The user composes supported templates/conditions and sets explicit optimization tiers, not arbitrary executable code. Clear layer hierarchy, no oversized dashboard cards.

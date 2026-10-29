@@ -1,0 +1,10 @@
+Use case: precise-object-edit
+Asset type: Chinese smart seating venue editor v2, clarify additive preview.
+Image 1 is edit target. Preserve the entire app shell, light styling, readable Chinese, round-table catalog selection, 3x4 ghost preview at right, right inspector values 10 seats, diameter1.8m, clockwise, A区, 4 rows and3 columns; global saved totals5000/4982/18/5500. Keep source "标准圆桌 v1" and "已修改 1 项". Same image proportions.
+Targeted corrections:
+1. Toolbar state "预览未应用" becomes "批量新增 · 未应用". Buttons "保存布局版本" and "另存模板" must be visibly disabled (pale gray background, gray text, no blue), with a short unobtrusive toolbar note "请先处理预览". "批量生成" remains a normal toolbar entry.
+2. Right panel heading becomes "圆桌 · 新增参数". Beneath source show short scope "仅用于新增桌组". Define added table numbering with a compact field "桌号起点 A-101"; retain the original "编号起点 01" but relabel it "席号起点" to distinguish table and seat codes.
+3. Central existing A-01 table must be neutral like existing neighboring tables, not selected or changed. Remove its blue transformation ring, rotation control and1.8m measurement. Keep table label "A-01" in neutral dark gray, plain ten empty anchor circles without tiny seat numbers. Remove "席号01–10" caption there. Emphasize ONLY the existing separate ghost array boundary with pale blue outline and title "新增阵列预览"; that array is 4 rows x3 columns. No overlap with current chairs. Do not move existing table groups.
+4. Bottom change strip becomes "新增预览" then "12 桌 · 120 席" and short text "仅新增，不修改现有桌组". Keep "取消预览" and primary "应用到草稿". Add small second line "应用后可用席 5,620". This is forecast, current top total remains5500.
+5. Keep restore-source button and preview-edit button; "恢复来源参数" stays a preview-only action pending a later confirmation.
+Constraints: no existing attendees moved, no locks unlocked, no publish, no ambiguity that existing A-01 is modified. Current capacity5500 plus120 =5620 only after applying. All other UI and colors unchanged, Chinese text accurate, no tiny filler.

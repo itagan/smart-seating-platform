@@ -1,0 +1,14 @@
+Use case: ui-mockup
+Asset type: Chinese seating interaction next step after blocked capacity check, unsaved repair preview.
+Image1 STYLE REFERENCE ONLY. Light professional desktop screenshot, same Chinese app header/navigation and modest blue controls, flat2D mini-map. Landscape16:9. Header "智能排座" "年度合作伙伴大会" badge "概念设计", active navigation "排座工作台".
+Toolbar "修复预览" amber badge "尚未保存"; metadata "基于规则修订 7 · 草稿修订 31".
+Main layout left rule/problem context, large center explicit before/after form, right impact summary.
+Left selected "VIP 指定区域" with "硬规则"; context "原问题：容量缺口 15 席". A short sequence "定位问题 → 修改范围 → 预览影响 → 保存并检查". No false completion tick for full flow.
+Center title "调整允许区域". "人员条件" field token "标签包含 VIP"; selected region chips "A 区" and "B 区". Rule strength static label "硬规则保持不变". Show clear difference table columns "检查项" "修改前" "预览后", rows:
+"允许区域" "A 区" "A 区、B 区"
+"命中人数" "135" "135"
+"合格席位" "120" "150"
+"容量缺口" "15" "0"
+Compact two-zone flat map: A区120合格席, B区30合格席, both outlined pale blue, no actual seat assignment. Caption "两个主区域席位不重叠".
+Right heading "本次影响". Lines "扩大允许范围" "人员条件不变" "锁定安排不变" "尚未重新分配座位". Pale green scoped status "本条容量冲突可消除", followed prominent neutral info "不代表全局可行，保存后需全量预检". No globally green run-check summary. New solve action remains disabled.
+Footer left note "当前规则与安排尚未改变"; secondary "返回调整" and blue primary "保存规则并重新预检". No immediate start-solver, no publish, no automatic adoption. Save creates a new rule revision only if version checks pass; do not print an assumed next version. Counts135<=150 and120+30=150, deficit15->0. No personnel additions or 15-person moves implied. Keep all quoted Simplified Chinese clear and short.

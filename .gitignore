@@ -1,0 +1,23 @@
+# Local dependencies and generated output
+node_modules/
+dist/
+coverage/
+.vite/
+__pycache__/
+*.py[cod]
+*.tsbuildinfo
+*.log
+
+# Local system/editor state
+.DS_Store
+.idea/
+.vscode/
+
+# Credentials and local overrides
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.local

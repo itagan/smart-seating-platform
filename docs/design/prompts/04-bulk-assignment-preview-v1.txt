@@ -1,0 +1,15 @@
+Use case: ui-mockup
+Asset type: fourth Chinese smart seating design review screen, bulk allocation confirmation state.
+Input images: Image1 is STYLE AND APP SHELL REFERENCE, not an edit target. Match exact light professional workbench header/navigation, restrained blue controls and fine borders. Same landscape16:9. Design a new UI state over that workbench.
+Scene: recognizable underlying workbench of "智能排座", "年度合作伙伴大会", "概念设计", active "排座工作台", "方案 A". Saved global totals in background remain "应排5,000" "已排4,982" "未排18" "可用席5,500". Lightly dim the backdrop about20%, enough to retain context. At center, a large clean white modal about1050px wide and680px tall, not clipping, clear readable Chinese typography. No 3D, no marketing effects.
+Modal top title "批量安排预览", amber outlined state "未提交", close X at upper right. Subtitle "名单顺序 → 桌号、席号升序". Small context line "方案 A · 基于草稿修订 28".
+Four compact impact chips in a row: "新增安排 4 人" "原有人员换座 0 人" "解除锁定 0 项" "确认后仍未排 14 人". These are proposed impacts, not yet applied.
+Core table with exact headers "编号" "姓名" "当前席位" "目标席位". Exactly four rows:
+"P-0421" "林悦" "未排" "A 区 · A-01 · 07 席"
+"P-1288" "许晴" "未排" "A 区 · A-01 · 08 席"
+"P-0216" "苏禾" "未排" "A 区 · A-01 · 09 席"
+"P-1680" "顾言" "未排" "A 区 · A-01 · 10 席"
+All names and IDs are fictional. Each target is unique and empty in this standalone scenario. No per-row edit/delete buttons that would silently change matching.
+Under table, a pale green check strip "本批次规则检查通过", subordinate explanatory text "仅验证本次安排，不代表全场已排完". A neutral information strip "提交时将再次检查草稿修订和席位占用".
+Forecast at bottom left "确认后：已排 4,986 · 未排 14" and below "仍不可发布，需完成剩余人员安排". Bottom-right footer buttons secondary "返回调整" and blue primary "确认安排 4 人". Close X and returning must not commit. No checkbox for ignoring errors, no auto-locking, no publish button.
+Constraints: 4982+4=4986 and18-4=14, totals5000. 5500 does not change because only assignments change. The4-person preview is an independent branch from the baseline; do not also include a committed single-person arrangement. Keep modal focused on correspondence, impact, verification and confirm/cancel. Make all key Chinese labels verbatim legible, no tiny filler, no solver times or quality claims.

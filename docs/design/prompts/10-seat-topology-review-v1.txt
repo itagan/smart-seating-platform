@@ -1,0 +1,9 @@
+Use case: ui-mockup
+Asset type: Chinese table seat-topology inspector, relation blocking state.
+Image1 STYLE REFERENCE ONLY; create professional flat light UI matching header and Chinese text style, landscape16:9. Header "智能排座" "年度合作伙伴大会" badge "概念设计", active "会场". Title "座位关系检查", object "双侧长桌 · 8 席", amber status "关系待修复".
+Progress tabs "1 外观" "2 座位" "3 关系" active "4 检查与保存".
+Main canvas left/center large dotted grid with one flat4.0m×1.2m rectangle and exactly8 round anchors. Four above labeled01 02 03 04 from left to right. Four below labeled08 07 06 05 from left to right. Large, legible, unique labels. Solid blue same-side adjacency lines:01–02,02–03,03–04 on top;08–07,07–06,06–05 on bottom =6 valid edges. Dashed gray opposing-pair lines across table:01–08,02–07,03–06,04–05 =4pairs. One EXTRA solid RED adjacency edge running outside right end between04 and05, distinct from dashed opposite line; label "跨侧邻接待移除". It violates this template's selected same-side-only policy, not an assertion all table corners are always illegal.
+Small legend "实线：相邻" "虚线：对面" "红色：不符合当前口径". No inferred neighbors from closeness.
+Right inspector title "关系口径", selected option "仅同侧相邻", note "不同侧默认不相邻". Counts "相邻 7 条（1 条阻断）" and "对面 4 对". Issue card red "04 ↔ 05 被同时设为相邻", text "当前口径仅允许同侧相邻". Show precise repair action blue "移除跨侧邻接并复查". Secondary "返回编辑". No ignore or force-save action.
+Bottom summary red "1 项关系阻断"; expected-after-repair neutral forecast "移除后：相邻 6 条 · 对面 4 对". Gray disabled button "保存为可用模板". Note "修复并检查通过后才可保存使用".
+Constraints: user explicitly defines topology; no close-proximity automatic adjudication, no names/people, no venue instantiation, no solved candidate or publish. Keep drawing sparse,8anchors exact,6valid+1invalid adjacency distinct from4 opposing pairs. Chinese captions verbatim, do not add random edges.

@@ -1,0 +1,9 @@
+Use case: precise-object-edit
+Asset type: Chinese rule configuration and pre-solve v2, remove unsafe direct AI activation and clarify check scope.
+Image1 is exact edit target. Keep the entire professional light app shell, layout, navigation, selected VIP rule form, counts120/150/30 and global5000/5500, hard/soft controls, source template and pending-config status, sample table, gray disabled start button, no candidates. Preserve positions and typography.
+Make only the following targeted changes:
+1. In "靠前安排" AI草稿 dashed card, REMOVE the gray toggle switch entirely. Replace with a small outlined button labeled "审阅草稿". Retain explicit "未生效". No switch of any kind in this AI draft card; it cannot be enabled directly.
+2. For the three existing enabled rules, replace the green toggle graphics with compact green textual status "已启用" without any switch. Keep the left list visually consistent and avoid duplicate existing "已启用" labels. Rule activation/deactivation must happen through explicit review, not casual switches.
+3. Right section currently "运行前检查" becomes "当前规则检查". Green heading "基础预检通过" becomes "预览检查通过". Green checks read "人员条件引用有效", "目标区域引用有效", "本规则容量检查通过". Replace informational note with exact "仅检查当前规则，运行前需全量预检". Do NOT claim lock checks or all global constraints passed while edits are pending.
+4. Keep gray "尚未生成候选" and disabled "确认配置后开始", smaller hint "请先保存并检查". Bottom red strip remains "规则变更尚未应用" / "保存后需重新校验".
+Constraints: AI requires review before confirmation; current rule preview is separate from full run precheck. No completed solving, no published state, no performance claims. Labels accurate Simplified Chinese, all other contents and existing main semantics unchanged.

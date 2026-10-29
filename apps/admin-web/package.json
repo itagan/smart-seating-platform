@@ -1,0 +1,26 @@
+{
+  "name": "admin-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/prepare-sites-build.mjs",
+    "preview": "vite preview",
+    "check": "vue-tsc --noEmit",
+    "test": "vitest run tests/domain.test.ts",
+    "test:sites": "node --test tests/sites-worker.test.mjs"
+  },
+  "dependencies": {
+    "vite": "6.4.2",
+    "vue": "^3.5.22",
+    "pixi.js": "^8.14.0",
+    "@tabler/icons-vue": "^3.35.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.1",
+    "typescript": "~5.9.3",
+    "vue-tsc": "^3.1.1",
+    "vitest": "^3.2.4"
+  }
+}
