@@ -6,6 +6,7 @@ import {
   watch,
   onMounted,
   onBeforeUnmount,
+  nextTick,
 } from "vue";
 import {
   IconHandStop,
@@ -23,9 +24,7 @@ import {
   fitViewport,
   zoomViewport,
   focusViewport,
-  panViewport,
   transformFromPointer,
-  changedTransform,
   placeCommand,
   projectEdit,
   type Point,
@@ -34,6 +33,12 @@ import {
   type VenueEdit,
   type Placement,
 } from "./venue-editing";
+import {
+  beginGesture,
+  updateGesture,
+  finishGesture,
+  type VenueGesture,
+} from "./venue-gesture";
 const props = defineProps<{
   room: Room;
   state: RoomState;
@@ -58,8 +63,12 @@ const svg = ref<SVGSVGElement>(),
   host = ref<HTMLElement>(),
   tool = ref("select"),
   space = ref(false),
-  view = ref(props.viewport ? {...props.viewport} : fitViewport(props.room.width, props.room.depth));
-watch(view, v=>emit("viewport", {...v}));
+  view = ref(
+    props.viewport
+      ? { ...props.viewport }
+      : fitViewport(props.room.width, props.room.depth),
+  );
+watch(view, (v) => emit("viewport", { ...v }));
 const fit = computed(() => fitViewport(props.room.width, props.room.depth));
 const pixels = ref({ width: 1, height: 1 });
 const labelSize = computed(
@@ -75,21 +84,7 @@ const zoom = computed(() =>
 const selected = computed(() =>
   props.objects.find((o) => o.entityId === props.selected),
 );
-type Drag = {
-  pointerId: number;
-  startClient: { x: number; y: number };
-  matrix: Matrix;
-  from: Point;
-  view: Viewport;
-  object?: RoomObject;
-  rotate: boolean;
-  pan: boolean;
-  activityId: string;
-  workspaceRevision: number;
-  revision: number;
-  changed: boolean;
-};
-const drag = shallowRef<Drag | null>(null),
+const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
   placementPoint = ref<Point | null>(null);
 let placementFence: {
@@ -130,8 +125,8 @@ function release() {
   const d = drag.value;
   drag.value = null;
   temporary.value = null;
-  if (d && svg.value?.hasPointerCapture(d.pointerId))
-    svg.value.releasePointerCapture(d.pointerId);
+  if (d && svg.value?.hasPointerCapture(d.start.pointerId))
+    svg.value.releasePointerCapture(d.start.pointerId);
 }
 function cancelInteraction(message = true) {
   const has = !!drag.value || !!props.placement;
@@ -142,14 +137,24 @@ function cancelInteraction(message = true) {
   return has;
 }
 defineExpose({ cancelInteraction });
+function focusCanvas() {
+  svg.value?.focus({ preventScroll: true });
+}
+function chooseTool(value: string) {
+  cancelInteraction(false);
+  tool.value = value;
+  focusCanvas();
+}
 function reset() {
   cancelInteraction(false);
   view.value = { ...fit.value };
+  focusCanvas();
 }
 function locate() {
   if (!selected.value) return;
   cancelInteraction(false);
   view.value = focusViewport(fit.value, selected.value);
+  focusCanvas();
 }
 function zoomBy(factor: number, anchor?: Point) {
   if (drag.value) return;
@@ -163,102 +168,90 @@ function zoomBy(factor: number, anchor?: Point) {
     factor,
   );
 }
-function wheel(e: WheelEvent) {
+async function wheel(e: WheelEvent) {
   e.preventDefault();
   if (drag.value) return;
   zoomBy(Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.002), point(e));
+  await nextTick();
+  showPlacement(e);
+}
+function showPlacement(e: PointerEvent | WheelEvent) {
+  if (!svg.value?.isConnected || !props.placement || props.busy || !props.canEdit) return;
+  placementPoint.value = point(e);
+  temporary.value = placeCommand(
+    props.state,
+    props.placement,
+    placementPoint.value,
+  );
 }
 function start(e: PointerEvent, id?: string, rotate = false) {
   if (drag.value || e.button > 1) return;
   const pan = e.button === 1 || space.value || tool.value === "pan";
-  if (!pan && props.placement) return;
   if (!pan && props.busy) return;
   e.preventDefault();
+  focusCanvas();
   const o = id ? props.objects.find((o) => o.entityId === id) : undefined;
-  if (!pan && o) emit("select", o.entityId);
-  if (!pan && !o) {
+  if (!pan && !props.placement && o) emit("select", o.entityId);
+  if (!pan && !props.placement && !o) {
     emit("select", "");
     return;
   }
-  if (!pan && (!props.canEdit || o?.entity?.locked)) {
+  if (!pan && (!props.canEdit || (!props.placement && o?.entity?.locked))) {
     if (o?.entity?.locked) emit("message", "对象布局已锁定，不可移动或旋转。");
     return;
   }
-  const m = matrix();
-  drag.value = {
-    pointerId: e.pointerId,
-    startClient: { x: e.clientX, y: e.clientY },
-    matrix: m,
-    from: screenPoint(m, e.clientX, e.clientY),
-    view: { ...view.value },
-    object: o,
-    rotate,
-    pan,
-    activityId: props.activityId,
-    workspaceRevision: props.workspaceRevision,
-    revision: props.state.revision,
-    changed: false,
-  };
+  const intent = pan
+    ? { mode: "pan" as const }
+    : props.placement
+      ? {
+          mode: "place" as const,
+          placement: props.placement,
+          state: props.state,
+        }
+      : { mode: rotate ? ("rotate" as const) : ("move" as const), object: o! };
+  const fence =
+    intent.mode === "place"
+      ? placementFence!
+      : {
+          activityId: props.activityId,
+          workspaceRevision: props.workspaceRevision,
+          revision: props.state.revision,
+        };
+  drag.value = beginGesture(intent, e, matrix(), view.value, fence);
   svg.value?.setPointerCapture(e.pointerId);
+  if (intent.mode === "place") showPlacement(e);
 }
 function move(e: PointerEvent) {
-  const d = drag.value;
-  if (d) {
-    if (d.pointerId !== e.pointerId) return;
-    const changed =
-      d.changed ||
-      Math.hypot(e.clientX - d.startClient.x, e.clientY - d.startClient.y) >= 4;
-    if (!changed) return;
-    d.changed = true;
-    const to = screenPoint(d.matrix, e.clientX, e.clientY);
-    if (d.pan) view.value = panViewport(d.view, d.from, to);
-    else if (d.object)
-      temporary.value = {
-        ...transformFromPointer(d.object, d.from, to, d.rotate),
-        baseRevision: d.revision,
-      };
-  } else if (props.placement && !props.busy && props.canEdit) {
-    placementPoint.value = point(e);
-    temporary.value = placeCommand(
-      props.state,
-      props.placement,
-      placementPoint.value,
-    );
-  }
-}
-function end(e: PointerEvent) {
-  const d = drag.value;
-  if (d) {
-    if (d.pointerId !== e.pointerId) return;
-    const c = temporary.value;
-    release();
-    if (!d.pan && d.changed && c && d.object && changedTransform(d.object, c))
-      emit("commit", {
-        activityId: d.activityId,
-        workspaceRevision: d.workspaceRevision,
-        command: c,
-      });
+  if (!drag.value) {
+    showPlacement(e);
     return;
   }
-  if (
-    props.placement &&
-    e.button === 0 &&
-    !props.busy &&
-    props.canEdit &&
-    !space.value &&
-    tool.value !== "pan"
-  ) {
-    const c = placeCommand(props.state, props.placement, point(e)),
-      f = placementFence!;
-    c.baseRevision = f.revision;
-    temporary.value = null;
-    placementPoint.value = null;
-    emit("placement-end");
-    emit("commit", {
-      activityId: f.activityId,
-      workspaceRevision: f.workspaceRevision,
-      command: c,
-    });
+  const projection = updateGesture(drag.value, e);
+  if (!projection) return;
+  drag.value = projection.gesture;
+  if (drag.value.mode === "pan") view.value = projection.view;
+  else temporary.value = projection.command;
+}
+function leave() {
+  if (drag.value) return; // Captured pointers keep their projection outside SVG.
+  temporary.value = null;
+  placementPoint.value = null;
+}
+function end(e: PointerEvent) {
+  const completed = finishGesture(drag.value, e);
+  if (!completed) return; // An unrelated release must not place or finish anything.
+  const mode = completed.gesture.mode;
+  if (mode === "pan") view.value = completed.view;
+  release(); // Clear/capture release before emitting: one completed gesture only.
+  if (completed.edit) {
+    if (mode === "place") {
+      placementPoint.value = null;
+      emit("placement-end");
+    }
+    emit("commit", completed.edit);
+  } else if (mode === "place") {
+    showPlacement(e);
+    emit("message", "放置尚未确认，请单击画布创建；Esc取消。");
   }
 }
 function step(degrees: number) {
@@ -281,6 +274,7 @@ function step(degrees: number) {
       baseRevision: props.state.revision,
     },
   });
+  focusCanvas();
 }
 function editable(target: EventTarget | null) {
   return (
@@ -331,6 +325,7 @@ watch(
         revision: props.state.revision,
       };
       emit("message", "移动指针预览，单击放置；Esc取消。");
+      nextTick(focusCanvas);
     } else temporary.value = null;
   },
   { immediate: true },
@@ -369,28 +364,28 @@ onBeforeUnmount(() => {
   >
     <div class="venue-plan-tools">
       <div class="room-modes" role="group" aria-label="画布工具">
-        <button
-          :aria-pressed="tool === 'select'"
-          @click="
-            cancelInteraction(false);
-            tool = 'select';
-          "
-        >
+        <button :aria-pressed="tool === 'select'" @click="chooseTool('select')">
           <IconPointer :size="16" />选择</button
-        ><button
-          :aria-pressed="tool === 'pan'"
-          @click="
-            cancelInteraction(false);
-            tool = 'pan';
-          "
-        >
+        ><button :aria-pressed="tool === 'pan'" @click="chooseTool('pan')">
           <IconHandStop :size="16" />平移
         </button>
       </div>
-      <button aria-label="缩小画布" @click="zoomBy(1 / 1.25)">
+      <button
+        aria-label="缩小画布"
+        @click="
+          zoomBy(1 / 1.25);
+          focusCanvas();
+        "
+      >
         <IconZoomOut :size="16" /></button
       ><span class="venue-zoom" title="相对适应全场的缩放比例">{{ zoom }}%</span
-      ><button aria-label="放大画布" @click="zoomBy(1.25)">
+      ><button
+        aria-label="放大画布"
+        @click="
+          zoomBy(1.25);
+          focusCanvas();
+        "
+      >
         <IconZoomIn :size="16" /></button
       ><button @click="reset">适应全场</button
       ><button :disabled="!selected" @click="locate">
@@ -413,7 +408,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="placement || (drag && !drag.pan)"
+      v-if="placement || (drag && drag.mode !== 'pan')"
       class="venue-gesture-state"
       role="status"
     >
@@ -437,12 +432,13 @@ onBeforeUnmount(() => {
         class="venue-interactive-svg"
         :class="{
           'pan-tool': tool === 'pan' || space,
-          'is-panning': drag?.pan,
+          'is-panning': drag?.mode === 'pan',
           'is-placing': placement,
         }"
         preserveAspectRatio="xMidYMid meet"
         @pointerdown="start($event)"
         @pointermove="move"
+        @pointerleave="leave"
         @pointerup="end"
         @pointercancel="cancelInteraction()"
         @lostpointercapture="drag && cancelInteraction()"
@@ -473,8 +469,9 @@ onBeforeUnmount(() => {
           X · {{ room.width }} m
         </text>
         <text
-          :x="room.width + 0.4"
-          :y="room.depth / 2"
+          :x="room.width - 0.2"
+          :y="room.depth - 0.25"
+          text-anchor="end"
           class="venue-coordinate-label"
         >
           Z · {{ room.depth }} m
@@ -614,6 +611,7 @@ onBeforeUnmount(() => {
 }
 .venue-plan-tools {
   display: flex;
+  flex-shrink: 0;
   gap: 5px;
   align-items: center;
   flex-wrap: wrap;
@@ -633,7 +631,7 @@ onBeforeUnmount(() => {
 }
 .venue-plan-surface {
   flex: 1;
-  min-height: 240px;
+  min-height: 0;
   position: relative;
   overflow: hidden;
 }
@@ -671,6 +669,7 @@ onBeforeUnmount(() => {
   fill: #365271;
 }
 .venue-plan-help {
+  flex-shrink: 0;
   padding: 7px 10px;
   border-top: 1px solid #dde5ef;
   color: #56647a;
@@ -702,14 +701,12 @@ onBeforeUnmount(() => {
   .venue-plan-help {
     line-height: 1.6;
   }
-  .venue-plan-surface {
-    min-height: 330px;
-  }
 }
 </style>
 
 <style scoped>
 .venue-plan-selection {
+  flex-shrink: 0;
   font-size: 12px;
   padding: 6px 10px;
   border-top: 1px solid #dde5ef;

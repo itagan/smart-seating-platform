@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
+  beginGesture,
+  updateGesture,
+  finishGesture,
+} from "../src/venue-gesture";
+import {
   fitViewport,
   screenPoint,
   zoomViewport,
@@ -327,5 +332,125 @@ describe("precise numerical edits", () => {
       (0.02 * Math.PI) / 180,
       10,
     );
+  });
+});
+
+describe("venue pointer sequences", () => {
+  const matrix = { a: 20, b: 0, c: 0, d: 20, e: 100, f: 50 };
+  const pointer = (x: number, z: number, pointerId = 1) => ({
+    pointerId,
+    clientX: 100 + x * 20,
+    clientY: 50 + z * 20,
+  });
+  function gesture(w: W, mode: "move" | "rotate" | "pan" = "move") {
+    const state = activeActivity(w).scene;
+    return beginGesture(
+      mode === "pan" ? { mode } : { mode, object: state.objects[0] },
+      pointer(5, 7),
+      matrix,
+      fitViewport(18, 12.5),
+      {
+        activityId: w.activeId,
+        workspaceRevision: w.revision,
+        revision: state.revision,
+      },
+    );
+  }
+  it("uses the release point even without a final move, commits once and preserves assignments", () => {
+    const w = allocated(),
+      state = activeActivity(w).scene;
+    const g = gesture(w);
+    const moving = updateGesture(g, pointer(6, 6))!;
+    expect(activeActivity(w).scene).toBe(state);
+    const completed = finishGesture(moving.gesture, pointer(7, 5))!;
+    const next = commitVenueEdit(w, completed.edit!, true);
+    const after = activeActivity(next).scene;
+    expect(after.objects[0].entity).toMatchObject({ x: 7, z: 5 });
+    expect(after.assignments).toEqual(state.assignments);
+    expect(after.history).toHaveLength(state.history.length + 1);
+    expect(() => commitVenueEdit(next, completed.edit!, true)).toThrow("修订");
+  });
+  it("does not require a pointermove to recognize a release beyond the drag threshold", () => {
+    const w = fixture(),
+      g = gesture(w);
+    const completed = finishGesture(g, pointer(6, 6))!;
+    expect(completed.edit).not.toBeNull();
+    expect(
+      activeActivity(commitVenueEdit(w, completed.edit!, true)).scene.objects[0]
+        .entity,
+    ).toMatchObject({ x: 6, z: 6 });
+  });
+  it("rejects jitter clicks and a drag returned to its original position", () => {
+    const w = fixture(),
+      g = gesture(w),
+      before = clone(w);
+    expect(finishGesture(g, pointer(5.1, 7.1))!.edit).toBeNull(); // <4 CSS pixels.
+    const moving = updateGesture(g, pointer(8, 7))!;
+    expect(finishGesture(moving.gesture, pointer(5, 7))!.edit).toBeNull();
+    expect(w).toEqual(before);
+  });
+  it("ignores unrelated pointers and releases after cancellation, without writing a checkpoint", () => {
+    const w = fixture(),
+      state = activeActivity(w).scene,
+      g = gesture(w);
+    expect(updateGesture(g, pointer(8, 8, 2))).toBeNull();
+    expect(finishGesture(g, pointer(8, 8, 2))).toBeNull();
+    // The component clears its active gesture on Escape/cancel/blur/lost capture.
+    expect(finishGesture(null, pointer(8, 8))).toBeNull();
+    expect(activeActivity(w).scene).toBe(state);
+  });
+  it("requires a matched click for placement; dragging out and back does not create", () => {
+    const w = fixture(),
+      state = activeActivity(w).scene;
+    const g = beginGesture(
+      {
+        mode: "place",
+        state,
+        placement: { type: "create", kind: "圆桌", token: "new-table" },
+      },
+      pointer(9, 4),
+      matrix,
+      fitViewport(18, 12.5),
+      {
+        activityId: w.activeId,
+        workspaceRevision: w.revision,
+        revision: state.revision,
+      },
+    );
+    expect(finishGesture(null, pointer(9, 4))).toBeNull(); // down began outside canvas.
+    expect(finishGesture(g, pointer(9, 4, 2))).toBeNull();
+    const moved = updateGesture(g, pointer(10, 4))!;
+    expect(finishGesture(moved.gesture, pointer(9, 4))!.edit).toBeNull();
+    expect(state.objects).toHaveLength(2);
+    const clicked = finishGesture(g, pointer(9.1, 4))!;
+    const next = activeActivity(commitVenueEdit(w, clicked.edit!, true)).scene;
+    expect(next.objects).toHaveLength(3);
+    expect(next.objects[2].entity).toMatchObject({ x: 9.1, z: 4 });
+    expect(next.objects[2].entityId).toBe("new-table");
+    expect(next.history).toHaveLength(state.history.length + 1);
+  });
+  it("keeps the original gesture revision across delayed release and rejects changed role or layout lock", () => {
+    let w = fixture();
+    const g = gesture(w);
+    const edited = finishGesture(g, pointer(6, 6))!.edit!;
+    expect(() => commitVenueEdit(w, edited, false)).toThrow("只读");
+    const locked = clone(w);
+    activeActivity(locked).scene.objects[0].entity!.locked = true;
+    expect(() => commitVenueEdit(locked, edited, true)).toThrow("锁定");
+    w = commitVenueEdit(w, move(w, 8, 4), true);
+    const before = clone(w);
+    expect(() => commitVenueEdit(w, edited, true)).toThrow("修订");
+    expect(w).toEqual(before);
+  });
+  it("samples final pan coordinates without changing scene data", () => {
+    const w = fixture(),
+      before = clone(w),
+      g = gesture(w, "pan");
+    const moved = updateGesture(g, pointer(6, 8))!;
+    const completed = finishGesture(moved.gesture, pointer(7, 9))!;
+    expect(completed.edit).toBeNull();
+    expect(completed.view.x).toBeCloseTo(g.view.x - 2);
+    expect(completed.view.z).toBeCloseTo(g.view.z - 2);
+    expect(w).toEqual(before);
   });
 });
