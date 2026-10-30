@@ -20,7 +20,7 @@ Maintain reversible preview/commit/cancel/undo, immutable version input, and 2D/
 
 For visible changes, start/reuse the local preview and check the affected journey plus relevant regressions. Include failure/conflict/read-only states where changed. Inspect console errors; check a mobile viewport for layout/lookup changes. Keep screenshots and reproducible steps in the existing design state index or delivery note. Do not mark verification passed if browser tools are unavailable.
 
-Before handing off source/dependency/build changes, run `npm run check`, `npm test`, `npm run build`, then `npm run test:sites` (the packaging test needs the build artifacts). `npm test` currently selects `tests/domain.test.ts`; if adding another test file, run it explicitly or update test discovery so it is not silently skipped.
+Before handing off source/dependency/build changes, run `npm run check`, `npm test`, `npm run build`, then `npm run test:sites` (the packaging test needs the build artifacts). `npm test` discovers `tests/*.test.ts`; when adding a test file, confirm it appears in the execution report so it is not silently skipped.
 
 Preserve Sites packaging behavior. Packaging changes are allowed when required by the task, but must retain the documented artifact paths and pass packaging tests. No deployment is implied by building.
 

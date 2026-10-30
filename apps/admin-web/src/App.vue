@@ -28,8 +28,9 @@ import { sceneEntities, transformScene, type SceneCommand } from "./scene";
 import type { Component } from "vue";
 import Modal from "./Modal.vue";
 import RoomEditor from "./RoomEditor.vue";
-import { emptyRoomState } from "./room-core";
-const roomState = shallowRef(emptyRoomState());
+import { emptyTemplateWorkspace,activeActivity,replaceActiveScene } from "./template-core";
+const roomWorkspace = shallowRef(emptyTemplateWorkspace());
+const roomState = computed(()=>activeActivity(roomWorkspace.value).scene);
 const roomResetKey = ref(0);
 const roomFocus = ref(false), venueCatalogOpen = ref(true), venueInspectorOpen = ref(true);
 const workPeopleOpen = ref(!window.matchMedia('(max-width: 650px)').matches), workInspectorOpen = ref(true);
@@ -609,7 +610,7 @@ function fixImport() {
   toast("样例错误已修正，请检查新增/更新摘要再提交");
 }
 function reset() {
-  roomState.value = emptyRoomState();
+  roomWorkspace.value = emptyTemplateWorkspace();
   roomResetKey.value++;
   Object.assign(s, createState());
   Object.assign(draftRules, s.rules);
@@ -856,7 +857,7 @@ const isMobile = computed(
             <option>方案 A</option>
           </select>
           <h1 v-else>{{ title }}</h1>
-          <span class="subtle">草稿修订 {{ s.revision }}</span
+          <span class="subtle">{{page==='venue' && venueMode==='room' ? '原示意方案修订' : '草稿修订'}} {{ s.revision }}</span
           ><span class="badge neutral">{{
             ruleChanged && page === "rules"
               ? "规则未保存"
@@ -1271,7 +1272,7 @@ const isMobile = computed(
           ><button @click="modal = 'mapping'">跨活动配置映射</button>
           <div v-if="venueMode !== 'room'" class="venue-panel-tools"><button :aria-expanded="venueCatalogOpen" aria-controls="venue-catalog" @click="venueCatalogOpen=!venueCatalogOpen">{{venueCatalogOpen ? '收起桌型库' : '展开桌型库'}}</button><button :aria-expanded="venueInspectorOpen" aria-controls="venue-inspector" @click="venueInspectorOpen=!venueInspectorOpen">{{venueInspectorOpen ? '收起属性' : '展开属性'}}</button></div>
         </div>
-        <RoomEditor :key="roomResetKey" v-if="venueMode === 'room'" :state="roomState" :can-edit="canEdit" :legacy-seats="s.seats.length" @commit="roomState = $event" @focus="roomFocus = $event" />
+        <RoomEditor :key="roomResetKey" v-if="venueMode === 'room'" :state="roomState" :workspace="roomWorkspace" :can-edit="canEdit" :legacy-seats="s.seats.length" @commit="roomWorkspace = replaceActiveScene(roomWorkspace,$event)" @workspace="roomWorkspace=$event" @focus="roomFocus = $event" />
         <div v-else class="editor-grid" :class="{ 'catalog-collapsed': !venueCatalogOpen, 'inspector-collapsed': !venueInspectorOpen }">
           <aside id="venue-catalog" v-show="venueCatalogOpen" class="catalog">
             <h2>常见桌型</h2>

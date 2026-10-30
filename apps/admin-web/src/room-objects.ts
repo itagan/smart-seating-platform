@@ -1,6 +1,8 @@
 import { makeDefinition, type Kind } from "./domain";
 import {
   previewRoom,
+  geometrySnapshot,
+  trackOverrides,
   protectGeometry,
   type RoomObject,
   type RoomState,
@@ -106,7 +108,10 @@ export function createObject(
       : [],
   });
 }
-function validate(state: RoomState, objects: readonly RoomObject[]) {
+export function validateObjects(
+  state: RoomState,
+  objects: readonly RoomObject[],
+) {
   if (!state.room) throw Error("请先确认创建房间");
   if (objects.length > 200) throw Error("本轮原型最多200个对象");
   if (new Set(objects.map((o) => o.entityId)).size !== objects.length)
@@ -222,7 +227,7 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
       );
     }
   }
-  validate(state, objects);
+  validateObjects(state, objects);
   return { ...state, objects };
 }
 export function commitObject(
@@ -231,8 +236,27 @@ export function commitObject(
   canEdit: boolean,
 ): RoomState {
   if (!canEdit) throw Error("当前演示角色只读");
-  const next = previewObject(state, c);
-  return {
+  let next = previewObject(state, c);
+  if (c.type === "CopyObject") {
+    const copied = next.objects.find((o) => o.entityId === c.newId)!.entity!;
+    const source = state.bindings.find(
+      (b) =>
+        b.scope === "TABLE" &&
+        b.keys.some((key) => b.itemIds[key] === c.entityId),
+    );
+    if (source) {
+      const key = source.keys[0],
+        binding = structuredClone(source);
+      binding.id = `table:${c.newId}`;
+      binding.itemIds = { [key]: c.newId };
+      binding.placement = { x: c.x, z: c.z };
+      binding.overrides.items = {
+        [key]: { name: copied.name, rotationY: copied.rotationY },
+      };
+      next = { ...next, bindings: [...next.bindings, binding] };
+    }
+  }
+  return trackOverrides(state, {
     ...next,
     revision: state.revision + 1,
     usedEntityIds: [
@@ -241,11 +265,8 @@ export function commitObject(
         ...next.objects.map((o) => o.entityId),
       ]),
     ],
-    history: [
-      ...state.history,
-      structuredClone({ room: state.room, objects: state.objects }),
-    ],
-  };
+    history: [...state.history, geometrySnapshot(state)],
+  });
 }
 /** Explicit local test fixture only; cannot overwrite user objects or import legacy people. */
 export function protectedExample(

@@ -28,6 +28,112 @@ import {
 } from "./room-core";
 import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
+import TemplatePanel from "./TemplatePanel.vue";
+import {
+  previewTemplate,
+  commitTemplate,
+  switchActivity,
+  activeActivity,
+  protectTemplateInstance,
+  type TemplateWorkspace,
+  type TemplateCommand,
+  type TemplatePreview,
+  type TemplateIntent,
+} from "./template-core";
+const templateCommand = shallowRef<TemplateCommand | null>(null),
+  templateProjection = shallowRef<TemplatePreview | null>(null);
+const templateStale = computed(
+  () =>
+    templateCommand.value &&
+    (templateCommand.value.baseRevision !== props.workspace.revision ||
+      templateCommand.value.baseSceneRevision !== props.state.revision ||
+      templateCommand.value.activityId !== props.workspace.activeId),
+);
+function prepareTemplate(intent: TemplateIntent) {
+  error.value = "";
+  try {
+    if (pending.value || objectCommand.value || !props.canEdit)
+      throw Error("请先处理已有预览或检查只读状态");
+    const command = {
+      ...intent,
+      activityId: props.workspace.activeId,
+      baseRevision: props.workspace.revision,
+      baseSceneRevision: props.state.revision,
+    } as TemplateCommand;
+    templateProjection.value = previewTemplate(props.workspace, command);
+    templateCommand.value = command;
+    status.value = "模板操作预览未确认，当前活动和模板库未改变。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function confirmTemplate() {
+  error.value = "";
+  try {
+    if (!templateCommand.value) return;
+    const c = templateCommand.value,
+      next = commitTemplate(props.workspace, c, props.canEdit);
+    templateCommand.value = null;
+    templateProjection.value = null;
+    if (c.type === "CreateActivity") selectedObject.value = "";
+    if (c.type === "PlaceTable") selectedObject.value = c.entityId;
+    emit("workspace", next);
+    status.value = `已确认会话内模板操作 · ${activeActivity(next).name} · 场景修订 ${activeActivity(next).scene.revision}`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function protectSource(id: string) {
+  error.value = "";
+  try {
+    if (pending.value || objectCommand.value || templateCommand.value)
+      throw Error("请先处理预览");
+    const next = protectTemplateInstance(props.workspace, id, props.canEdit);
+    emit("workspace", next);
+    status.value = "已载入1个本地合成人员与锁定；仅供模板保护验证。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function cancelTemplate() {
+  templateCommand.value = null;
+  templateProjection.value = null;
+  error.value = "";
+  status.value = "已取消模板预览，模板库与活动状态未变。";
+}
+function repreviewTemplate() {
+  if (!templateCommand.value) return;
+  const c = templateCommand.value;
+  if (c.activityId !== props.workspace.activeId) {
+    error.value = "活动已变化，请取消并在当前活动重新操作";
+    return;
+  }
+  prepareTemplate(
+    c.type === "SaveTemplate"
+      ? {
+          ...c,
+          expectedVersion: Math.max(
+            0,
+            ...props.workspace.templates
+              .filter((v) => v.templateId === c.templateId)
+              .map((v) => v.version),
+          ),
+        }
+      : c,
+  );
+}
+function changeActivity(id: string) {
+  error.value = "";
+  try {
+    if (pending.value || objectCommand.value || templateCommand.value)
+      throw Error("请先确认或取消预览");
+    emit("workspace", switchActivity(props.workspace, id));
+    selectedObject.value = "";
+    status.value = "已切换本地活动，原活动草稿保留。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
 import {
   previewObject,
   commitObject,
@@ -40,7 +146,10 @@ const editingMode = ref("room"),
 const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
 const visibleObjects = computed(
-  () => objectProjection.value?.objects || props.state.objects,
+  () =>
+    templateProjection.value?.scene.objects ||
+    objectProjection.value?.objects ||
+    props.state.objects,
 );
 const reviewObject = computed(() => {
   const c = objectCommand.value;
@@ -56,12 +165,13 @@ const reviewObject = computed(() => {
   ).find((o) => o.entityId === id);
 });
 function selectObject(id: string) {
-  if (!pending.value && !objectCommand.value) selectedObject.value = id;
+  if (!pending.value && !objectCommand.value && !templateCommand.value)
+    selectedObject.value = id;
 }
 function prepareObject(c: ObjectCommand) {
   error.value = "";
   try {
-    if (!props.canEdit || pending.value)
+    if (!props.canEdit || pending.value || templateCommand.value)
       throw Error("请先处理房间预览或检查只读状态");
     objectProjection.value = previewObject(props.state, c);
     objectCommand.value = c;
@@ -111,10 +221,15 @@ function loadProtected() {
 }
 const props = defineProps<{
   state: RoomState;
+  workspace: TemplateWorkspace;
   canEdit: boolean;
   legacySeats: number;
 }>();
-const emit = defineEmits<{ commit: [RoomState]; focus: [boolean] }>();
+const emit = defineEmits<{
+  commit: [RoomState];
+  workspace: [TemplateWorkspace];
+  focus: [boolean];
+}>();
 const draft = reactive(syntheticRoom("pending-room"));
 const pending = shallowRef<RoomCommand | null>(null),
   view = ref("2d"),
@@ -154,7 +269,11 @@ onMounted(() => {
 });
 let loadAttempt = 0;
 const shown = computed(
-  () => pending.value?.room || objectProjection.value?.room || props.state.room,
+  () =>
+    pending.value?.room ||
+    templateProjection.value?.scene.room ||
+    objectProjection.value?.room ||
+    props.state.room,
 );
 const extent = computed(() =>
   Math.max(shown.value?.width || 18, shown.value?.depth || 12.5),
@@ -173,7 +292,8 @@ watch(
 function prepare() {
   error.value = "";
   try {
-    if (objectCommand.value) throw Error("请先确认或取消对象预览");
+    if (objectCommand.value || templateCommand.value)
+      throw Error("请先确认或取消已有预览");
     if (!props.canEdit) throw Error("当前演示角色只读");
     const command: RoomCommand = {
       type: "ConfigureRoom",
@@ -211,7 +331,8 @@ function cancel() {
 function undo() {
   error.value = "";
   try {
-    if (pending.value || objectCommand.value) throw Error("请先确认或取消预览");
+    if (pending.value || objectCommand.value || templateCommand.value)
+      throw Error("请先确认或取消预览");
     emit("commit", undoRoom(props.state, props.canEdit));
     status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
@@ -240,7 +361,7 @@ function fail3D(message: string) {
   status.value = message;
 }
 function guard(e: BeforeUnloadEvent) {
-  if (pending.value || objectCommand.value) {
+  if (pending.value || objectCommand.value || templateCommand.value) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -260,26 +381,52 @@ onBeforeUnmount(() => {
       <h2>房间与对象编排</h2>
       <div class="room-modes" role="group" aria-label="场景编辑模式">
         <button
-          :disabled="!!pending || !!objectCommand"
+          :disabled="!!pending || !!objectCommand || !!templateCommand"
           :aria-pressed="editingMode === 'room'"
           @click="editingMode = 'room'"
         >
           房间尺寸</button
         ><button
-          :disabled="!!pending || !!objectCommand"
+          :disabled="!!pending || !!objectCommand || !!templateCommand"
           :aria-pressed="editingMode === 'objects'"
           @click="editingMode = 'objects'"
         >
           对象编排
         </button>
+        <button
+          :disabled="!!pending || !!objectCommand || !!templateCommand"
+          :aria-pressed="editingMode === 'templates'"
+          @click="
+            editingMode = 'templates';
+            parametersOpen = true;
+          "
+        >
+          模板库
+        </button>
       </div>
+      <label class="activity-picker"
+        >本地活动<select
+          aria-label="当前本地活动"
+          :value="workspace.activeId"
+          :disabled="!!pending || !!objectCommand || !!templateCommand"
+          @change="changeActivity(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="a in workspace.activities" :key="a.id" :value="a.id">
+            {{ a.name }}
+          </option>
+        </select></label
+      >
       <span class="badge warn">本地原型 · 刷新重置</span
       ><span v-if="!canEdit" class="badge neutral">只读演示</span>
       <div class="room-layout-tools">
         <button
           :aria-expanded="parametersOpen && !focused"
           :aria-controls="
-            editingMode === 'room' ? 'room-parameters' : 'room-objects'
+            editingMode === 'room'
+              ? 'room-parameters'
+              : editingMode === 'objects'
+                ? 'room-objects'
+                : 'room-templates'
           "
           @click="toggleParameters"
         >
@@ -322,6 +469,10 @@ onBeforeUnmount(() => {
         碰撞、通道、消防与结构检查均未执行；用户录入尺寸保持待核验。房间仅存在当前原型会话，不写入
         Java/MySQL 服务。
       </p>
+      <p>
+        本地活动选择只切换本编辑器的配置；人员、规则和发布页面仍属于原示意方案，完整运营旅程留待
+        R10。
+      </p>
       <details class="room-debug">
         <summary>异常状态演示（本地）</summary>
         <button
@@ -330,7 +481,9 @@ onBeforeUnmount(() => {
         >
           演示房间 3D 失败</button
         ><button
-          :disabled="(!pending && !objectCommand) || !canEdit"
+          :disabled="
+            (!pending && !objectCommand && !templateCommand) || !canEdit
+          "
           @click="
             emit('commit', { ...state, revision: state.revision + 1 });
             status = '演示：房间修订变化，几何未变。';
@@ -459,12 +612,22 @@ onBeforeUnmount(() => {
         v-show="parametersOpen && !focused && editingMode === 'objects'"
         :state="state"
         :selected="selectedObject"
-        :busy="!!pending || !!objectCommand"
+        :busy="!!pending || !!objectCommand || !!templateCommand"
         :can-edit="canEdit"
         @preview="prepareObject"
         @select="selectObject"
         @example="loadProtected"
         @undo="undo"
+      />
+      <TemplatePanel
+        v-show="parametersOpen && !focused && editingMode === 'templates'"
+        :workspace="workspace"
+        :state="state"
+        :selected="selectedObject"
+        :busy="!!pending || !!objectCommand || !!templateCommand"
+        :can-edit="canEdit"
+        @preview="prepareTemplate"
+        @protect="protectSource"
       />
       <main class="room-workspace">
         <div class="room-toolbar">
@@ -489,7 +652,7 @@ onBeforeUnmount(() => {
           </div>
           <span
             >{{
-              pending || objectCommand
+              pending || objectCommand || templateCommand
                 ? "预览 · 未确认"
                 : state.room
                   ? "已确认 · 本地"
@@ -512,7 +675,11 @@ onBeforeUnmount(() => {
               :room="shown"
               :objects="visibleObjects"
               :selected="selectedObject"
-              :occupied="state.assignments.map((a) => a.seatId)"
+              :occupied="
+                (templateProjection?.scene || state).assignments.map(
+                  (a) => a.seatId,
+                )
+              "
               @select="selectObject"
               @failed="fail3D"
             />
@@ -574,7 +741,7 @@ onBeforeUnmount(() => {
                 :key="o.entityId"
                 role="button"
                 tabindex="0"
-                :aria-label="`选择${o.entity?.name || o.entityId}`"
+                :aria-label="`选择${o.entity?.name || o.entityId}（实例${o.entityId.slice(0, 6)}）`"
                 @click="selectObject(o.entityId)"
                 @keydown.enter.prevent="selectObject(o.entityId)"
                 @keydown.space.prevent="selectObject(o.entityId)"
@@ -616,7 +783,9 @@ onBeforeUnmount(() => {
                     :cy="seat.z"
                     r=".2"
                     :fill="
-                      state.assignments.some((a) => a.seatId === seat.seatId)
+                      (templateProjection?.scene || state).assignments.some(
+                        (a) => a.seatId === seat.seatId,
+                      )
                         ? '#d6a23f'
                         : selectedObject === o.entityId
                           ? '#b4d3ff'
@@ -646,6 +815,81 @@ onBeforeUnmount(() => {
             ><span>{{ roomCheckLabel(shown) }}</span>
           </div>
         </template>
+        <div
+          v-if="templateCommand && templateProjection"
+          class="room-review"
+          aria-label="模板操作预览"
+        >
+          <h3>{{ templateProjection.impact.label }} · 未确认</h3>
+          <p>
+            新增 {{ templateProjection.impact.added.length }} / 删除
+            {{ templateProjection.impact.removed.length }} / 修改
+            {{ templateProjection.impact.changed.length }} 个对象；保留覆盖来源
+            {{ templateProjection.impact.retained.length }} 个；清除覆盖
+            {{ templateProjection.impact.cleared }} 项。
+          </p>
+          <p v-if="templateProjection.newActivity">
+            新活动使用全新房间、对象与席位身份；人员/分配/锁定为0。原活动完整保留。
+          </p>
+          <p v-if="templateProjection.impact.adopted.length">
+            接管本地对象
+            {{
+              templateProjection.impact.adopted.length
+            }}
+            个：保留对象/席位身份及当前值，转为场馆来源覆盖；原独立桌型来源解除。
+          </p>
+          <p v-if="templateCommand.type === 'SaveTemplate'">
+            只保存已确认配置为不可变的会话快照，不包含人员、分配、锁定、权限或未确认预览。
+          </p>
+          <details>
+            <summary>查看配置与对象差异</summary>
+            <p v-if="templateProjection.version">
+              {{ templateProjection.version.name }} · 固定 v{{
+                templateProjection.version.version
+              }}
+              · {{ templateProjection.version.items.length }} 个对象
+            </p>
+            <p>
+              房间变化：{{
+                templateProjection.impact.roomChanges.join("、") || "无"
+              }}
+            </p>
+            <p>
+              新增：{{ templateProjection.impact.added.join("、") || "无" }}
+            </p>
+            <p>
+              删除：{{ templateProjection.impact.removed.join("、") || "无" }}
+            </p>
+            <p>
+              修改：{{ templateProjection.impact.changed.join("、") || "无" }}
+            </p>
+            <p v-if="templateProjection.impact.adopted.length">
+              接管：{{ templateProjection.impact.adopted.join("、") }}
+            </p>
+            <p v-for="line in templateProjection.impact.retained" :key="line">
+              保留 {{ line }}
+            </p>
+          </details>
+          <p v-if="templateStale" class="alert danger">
+            活动或模板修订已变化，确认已阻断；保留意图后重新预览。
+          </p>
+          <div class="room-actions">
+            <button @click="cancelTemplate">取消模板预览</button
+            ><button
+              v-if="templateStale"
+              :disabled="!canEdit"
+              @click="repreviewTemplate"
+            >
+              按当前模板修订重新预览</button
+            ><button
+              class="primary"
+              :disabled="!canEdit || !!templateStale"
+              @click="confirmTemplate"
+            >
+              确认模板操作
+            </button>
+          </div>
+        </div>
         <div v-if="objectCommand" class="room-review" aria-label="对象操作预览">
           <h3>对象变更预览 · 未确认</h3>
           <p>
@@ -779,6 +1023,17 @@ onBeforeUnmount(() => {
 .room-heading h2 {
   margin: 0;
   font-size: 16px;
+}
+.activity-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.activity-picker select {
+  max-width: 180px;
+  min-height: 32px;
+  font-size: 12px;
 }
 .room-layout-tools {
   display: flex;
@@ -979,6 +1234,7 @@ onBeforeUnmount(() => {
   font-weight: 600;
 }
 .room-review {
+  overflow-wrap: anywhere;
   flex-shrink: 0;
   margin-top: 8px;
   padding: 10px;

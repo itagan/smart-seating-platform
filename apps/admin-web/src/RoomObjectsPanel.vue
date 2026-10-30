@@ -88,7 +88,7 @@ function transform() {
           :key="o.entityId"
           :value="o.entityId"
         >
-          {{ o.entity?.name || o.entityId }}
+          {{ o.entity?.name || o.entityId }} · 实例 {{o.entityId.slice(0,6)}}
         </option>
       </select></label
     >

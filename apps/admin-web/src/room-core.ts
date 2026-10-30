@@ -55,14 +55,93 @@ export type RoomObject = {
   maxZ: number;
   topY: number;
 };
-export type RoomState = {
-  revision: number;
+export type RoomConfig = Omit<Room, "roomId">;
+export type ItemConfig = {
+  kind: ObjectKind;
+  name: string;
+  x: number;
+  z: number;
+  rotationY: number;
+  presetVersionId: string;
+};
+export type InstanceOverrides = {
+  room: Partial<
+    Pick<
+      Room,
+      "name" | "width" | "depth" | "height" | "source" | "sourceDetail"
+    >
+  >;
+  items: Record<
+    string,
+    Partial<Pick<ItemConfig, "name" | "x" | "z" | "rotationY">> | null
+  >;
+};
+export type TemplateBinding = {
+  id: string;
+  templateId: string;
+  versionId: string;
+  version: number;
+  scope: "VENUE" | "TABLE";
+  itemIds: Record<string, string>;
+  keys: readonly string[];
+  placement?: { x: number; z: number };
+  overrides: InstanceOverrides;
+};
+export type RoomGeometry = {
   room: Room | null;
   objects: readonly RoomObject[];
+  bindings: readonly TemplateBinding[];
+};
+export type RoomState = RoomGeometry & {
+  revision: number;
   assignments: readonly RoomAssignment[];
   usedEntityIds: readonly string[];
-  history: readonly { room: Room | null; objects: readonly RoomObject[] }[];
+  history: readonly RoomGeometry[];
 };
+export const geometrySnapshot = (state: RoomState): RoomGeometry =>
+  structuredClone({
+    room: state.room,
+    objects: state.objects,
+    bindings: state.bindings,
+  });
+/** Track only explicit changed fields, retaining intent even when a later template equals the override. */
+export function trackOverrides(
+  previous: RoomState,
+  next: RoomState,
+): RoomState {
+  const bindings = structuredClone(next.bindings) as TemplateBinding[];
+  for (const binding of bindings) {
+    if (!previous.bindings.some((b) => b.id === binding.id)) continue;
+    if (binding.scope === "VENUE" && previous.room && next.room) {
+      for (const key of [
+        "name",
+        "width",
+        "depth",
+        "height",
+        "source",
+        "sourceDetail",
+      ] as const) {
+        if (previous.room[key] !== next.room[key])
+          Object.assign(binding.overrides.room, { [key]: next.room[key] });
+      }
+    }
+    for (const key of binding.keys) {
+      const id = binding.itemIds[key];
+      const before = previous.objects.find((o) => o.entityId === id)?.entity,
+        after = next.objects.find((o) => o.entityId === id)?.entity;
+      if (before && !after) binding.overrides.items[key] = null;
+      else if (before && after) {
+        const patch = { ...binding.overrides.items[key] };
+        for (const field of ["name", "x", "z", "rotationY"] as const) {
+          if (before[field] !== after[field])
+            Object.assign(patch, { [field]: after[field] });
+        }
+        if (Object.keys(patch).length) binding.overrides.items[key] = patch;
+      }
+    }
+  }
+  return { ...next, bindings };
+}
 export type RoomCommand = {
   type: "ConfigureRoom";
   baseRevision: number;
@@ -74,6 +153,7 @@ export const emptyRoomState = (): RoomState => ({
   objects: [],
   history: [],
   assignments: [],
+  bindings: [],
   usedEntityIds: [],
 });
 export function syntheticRoom(roomId: string): Room {
@@ -146,20 +226,24 @@ export function commitRoom(
 ): RoomState {
   if (!canEdit) throw Error("当前演示角色只读，不能确认房间");
   const room = previewRoom(state, command);
-  return {
+  return trackOverrides(state, {
     ...state,
     room,
     revision: state.revision + 1,
-    history: [
-      ...state.history,
-      structuredClone({ room: state.room, objects: state.objects }),
-    ],
-  };
+    history: [...state.history, geometrySnapshot(state)],
+  });
 }
 export function undoRoom(state: RoomState, canEdit: boolean): RoomState {
   if (!canEdit) throw Error("当前演示角色只读，不能撤销房间");
   if (!state.history.length) throw Error("没有可撤销的房间操作");
   const previous = structuredClone(state.history.at(-1)!);
+  // Allocation is permanent within a binding, even when its version is undone.
+  for (const binding of previous.bindings) {
+    const current = state.bindings.find(
+      (b) => b.id === binding.id && b.templateId === binding.templateId,
+    );
+    if (current) binding.itemIds = { ...current.itemIds, ...binding.itemIds };
+  }
   if (!previous.room && state.objects.length)
     throw Error("已有对象时不能撤销建场，请先处理对象");
   // Locks are current business facts, never historical geometry to roll back.
@@ -198,7 +282,8 @@ export function protectGeometry(
     if (old.entity?.locked && JSON.stringify(old) !== JSON.stringify(next))
       throw Error("对象已锁定，请先获得授权解锁");
     if (
-      next && old.entity?.seats.some(
+      next &&
+      old.entity?.seats.some(
         (s) =>
           s.locked &&
           !next?.entity?.seats.some((n) => n.seatId === s.seatId && n.locked),
