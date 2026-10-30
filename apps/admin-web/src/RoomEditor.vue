@@ -6,8 +6,17 @@ import {
   shallowRef,
   watch,
   onBeforeUnmount,
+  onMounted,
 } from "vue";
-import { IconCube, IconMap, IconArrowBackUp } from "@tabler/icons-vue";
+import {
+  IconCube,
+  IconMap,
+  IconArrowBackUp,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
+  IconMaximize,
+  IconMinimize,
+} from "@tabler/icons-vue";
 import {
   syntheticRoom,
   previewRoom,
@@ -23,7 +32,7 @@ const props = defineProps<{
   canEdit: boolean;
   legacySeats: number;
 }>();
-const emit = defineEmits<{ commit: [RoomState] }>();
+const emit = defineEmits<{ commit: [RoomState]; focus: [boolean] }>();
 const draft = reactive(syntheticRoom("pending-room"));
 const pending = shallowRef<RoomCommand | null>(null),
   view = ref("2d"),
@@ -31,6 +40,32 @@ const pending = shallowRef<RoomCommand | null>(null),
   status = ref(""),
   error = ref(""),
   loading = ref(false);
+const narrowViewport = window.matchMedia("(max-width: 760px)");
+const parametersOpen = ref(!narrowViewport.matches),
+  infoOpen = ref(false),
+  focused = ref(false);
+function toggleFocus() {
+  focused.value = !focused.value;
+  emit("focus", focused.value);
+}
+function toggleParameters() {
+  if (focused.value) {
+    toggleFocus();
+    parametersOpen.value = true;
+  } else parametersOpen.value = !parametersOpen.value;
+}
+function escapeFocus(e: KeyboardEvent) {
+  if (e.key === "Escape" && focused.value) {
+    toggleFocus();
+  }
+}
+function adaptParameters(e: MediaQueryListEvent) {
+  if (e.matches) parametersOpen.value = false;
+}
+onMounted(() => {
+  window.addEventListener("keydown", escapeFocus);
+  narrowViewport.addEventListener("change", adaptParameters);
+});
 let loadAttempt = 0;
 const shown = computed(() => pending.value?.room || props.state.room);
 const extent = computed(() =>
@@ -123,29 +158,94 @@ function guard(e: BeforeUnloadEvent) {
 window.addEventListener("beforeunload", guard);
 onBeforeUnmount(() => {
   loadAttempt++;
+  emit("focus", false);
+  narrowViewport.removeEventListener("change", adaptParameters);
+  window.removeEventListener("keydown", escapeFocus);
   window.removeEventListener("beforeunload", guard);
 });
 </script>
 <template>
-  <section class="room-editor" aria-label="参数化房间原型">
+  <section class="room-editor" :class="{ focused }" aria-label="参数化房间原型">
     <header class="room-heading">
-      <div>
-        <h2>参数化房间</h2>
-        <p>先确定空间尺寸与来源，再进入桌组编排。</p>
+      <h2>参数化房间</h2>
+      <span class="badge warn">本地原型 · 刷新重置</span
+      ><span v-if="!canEdit" class="badge neutral">只读演示</span>
+      <div class="room-layout-tools">
+        <button
+          :aria-expanded="parametersOpen && !focused"
+          aria-controls="room-parameters"
+          @click="toggleParameters"
+        >
+          <component
+            :is="
+              parametersOpen && !focused
+                ? IconLayoutSidebarLeftCollapse
+                : IconLayoutSidebarLeftExpand
+            "
+            :size="16"
+          />{{ parametersOpen && !focused ? "收起参数" : "展开参数" }}
+        </button>
+        <button
+          :aria-expanded="infoOpen"
+          aria-controls="room-information"
+          @click="infoOpen = !infoOpen"
+        >
+          {{ infoOpen ? "收起说明" : "场景说明" }}
+        </button>
+        <button :aria-pressed="focused" @click="toggleFocus">
+          <component :is="focused ? IconMinimize : IconMaximize" :size="16" />{{
+            focused ? "退出专注" : "专注画布"
+          }}
+        </button>
       </div>
-      <span class="badge warn">本地原型 · 刷新重置</span>
     </header>
-    <div class="room-scope">
-      独立空房间样例 · 原会场
-      {{ legacySeats.toLocaleString() }}
-      席仍保留为未标定示意数据，不会自动迁入或删除。<a href="/?service=1"
-        >单桌组真实服务入口</a
-      >
+    <div v-show="infoOpen" id="room-information" class="room-information">
+      <p>
+        独立空房间样例 · 原会场
+        {{ legacySeats.toLocaleString() }} 席保持未标定，不会自动迁入或删除。<a
+          href="/?service=1"
+          >单桌组真实服务入口</a
+        >
+      </p>
+      <p v-if="shown">
+        {{ shown.sourceDetail }}。两视图读取同一参数；3D
+        线框含实际高度，非实景还原。
+      </p>
+      <p>
+        碰撞、通道、消防与结构检查均未执行；用户录入尺寸保持待核验。房间仅存在当前原型会话，不写入
+        Java/MySQL 服务。
+      </p>
+      <details class="room-debug">
+        <summary>异常状态演示（本地）</summary>
+        <button
+          :disabled="view !== '3d'"
+          @click="fail3D('演示 3D 失败，已返回 2D；房间预览保留')"
+        >
+          演示房间 3D 失败</button
+        ><button
+          :disabled="!pending || !canEdit"
+          @click="
+            emit('commit', { ...state, revision: state.revision + 1 });
+            status = '演示：房间修订变化，几何未变。';
+          "
+        >
+          模拟房间旧修订
+        </button>
+      </details>
     </div>
     <div v-if="error" class="alert danger" role="alert">{{ error }}</div>
     <div v-if="status" class="room-status" role="status">{{ status }}</div>
-    <div class="room-grid">
-      <form class="room-properties" novalidate @submit.prevent="prepare">
+    <div
+      class="room-grid"
+      :class="{ 'parameters-hidden': !parametersOpen || focused }"
+    >
+      <form
+        v-show="parametersOpen && !focused"
+        id="room-parameters"
+        class="room-properties"
+        novalidate
+        @submit.prevent="prepare"
+      >
         <h3>{{ state.room ? "房间参数" : "从合成样板建场" }}</h3>
         <p class="subtle">
           固定样板 synthetic-room-v1。以下范围用于原型体验，不是场地标准。
@@ -223,19 +323,21 @@ onBeforeUnmount(() => {
         >
           <IconArrowBackUp :size="16" />撤销上次房间操作
         </button>
-        <h3>坐标与来源</h3>
-        <dl class="room-facts">
-          <dt>原点</dt>
-          <dd>西北地面角 (0, 0, 0)</dd>
-          <dt>轴向</dt>
-          <dd>右手系 · X 向东、Y 向上、Z 向南</dd>
-          <dt>单位</dt>
-          <dd>米；旧示意坐标不作换算</dd>
-          <dt>确认修订</dt>
-          <dd>{{ state.revision }}</dd>
-          <dt>场景对象</dt>
-          <dd>{{ state.objects.length }} 个 · R8 再加入桌组与物品</dd>
-        </dl>
+        <details class="room-coordinate-details">
+          <summary>坐标与来源 · 修订 {{ state.revision }}</summary>
+          <dl class="room-facts">
+            <dt>原点</dt>
+            <dd>西北地面角 (0, 0, 0)</dd>
+            <dt>轴向</dt>
+            <dd>右手系 · X 向东、Y 向上、Z 向南</dd>
+            <dt>单位</dt>
+            <dd>米；旧示意坐标不作换算</dd>
+            <dt>确认修订</dt>
+            <dd>{{ state.revision }}</dd>
+            <dt>场景对象</dt>
+            <dd>{{ state.objects.length }} 个 · R8 再加入桌组与物品</dd>
+          </dl>
+        </details>
       </form>
       <main class="room-workspace">
         <div class="room-toolbar">
@@ -258,13 +360,16 @@ onBeforeUnmount(() => {
               <IconCube :size="16" />3D 房间
             </button>
           </div>
-          <span>{{
-            pending
-              ? "预览 · 未确认"
-              : state.room
-                ? "已确认 · 本地"
-                : "尚未创建"
-          }}</span>
+          <span
+            >{{
+              pending
+                ? "预览 · 未确认"
+                : state.room
+                  ? "已确认 · 本地"
+                  : "尚未创建"
+            }}
+            · {{ shown ? roomCheckLabel(shown) : "空房间样例" }}</span
+          >
         </div>
         <div class="room-stage">
           <div v-if="!shown" class="room-empty">
@@ -338,11 +443,7 @@ onBeforeUnmount(() => {
               {{ shown.height }} 米</span
             ><span>{{ roomCheckLabel(shown) }}</span>
           </div>
-          <p class="room-source">
-            {{ shown.sourceDetail }}。两视图读取同一房间参数；3D
-            线框含实际高度，非实景还原。
-          </p></template
-        >
+        </template>
         <div v-if="pending" class="room-review" aria-label="房间修改预览">
           <h3>
             {{ state.room ? "确认房间尺寸与来源的变化" : "确认创建空房间" }}
@@ -360,25 +461,28 @@ onBeforeUnmount(() => {
                 : "用户录入待核验"
             }}。
           </p>
-          <p>
-            名称：{{ state.room?.name || "未创建" }} →
-            {{ pending.room.name }}；原来源：{{
-              state.room
-                ? state.room.source === "SYNTHETIC"
-                  ? "合成尺寸"
-                  : "用户录入待核验"
-                : "无"
-            }}。
-          </p>
-          <p>
-            来源说明：{{ state.room?.sourceDetail || "无" }} →
-            {{ pending.room.sourceDetail }}
-          </p>
-          <p>
-            已有房间对象
-            {{ state.objects.length }}
-            个，均保留；原会场人员、分配、锁定和历史版本不变。
-          </p>
+          <details class="room-change-details">
+            <summary>名称、来源说明与保留对象</summary>
+            <p>
+              名称：{{ state.room?.name || "未创建" }} →
+              {{ pending.room.name }}；原来源：{{
+                state.room
+                  ? state.room.source === "SYNTHETIC"
+                    ? "合成尺寸"
+                    : "用户录入待核验"
+                  : "无"
+              }}。
+            </p>
+            <p>
+              来源说明：{{ state.room?.sourceDetail || "无" }} →
+              {{ pending.room.sourceDetail }}
+            </p>
+            <p>
+              已有房间对象
+              {{ state.objects.length }}
+              个，均保留；原会场人员、分配、锁定和历史版本不变。
+            </p>
+          </details>
           <p v-if="stale" class="alert danger">
             房间修订已变化。参数已保留，请重新预览。
           </p>
@@ -395,143 +499,169 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <p class="room-limit">
-          碰撞、通道、消防与结构检查均未执行；用户录入尺寸保持待核验。房间只存在当前原型会话，不写入
-          Java/MySQL 服务。
-        </p>
-        <details class="room-debug">
-          <summary>异常状态演示（本地）</summary>
-          <button
-            :disabled="view !== '3d'"
-            @click="fail3D('演示 3D 失败，已返回 2D；房间预览保留')"
-          >
-            演示房间 3D 失败</button
-          ><button
-            :disabled="!pending || !canEdit"
-            @click="
-              emit('commit', { ...state, revision: state.revision + 1 });
-              status = '演示：房间修订变化，几何未变。';
-            "
-          >
-            模拟房间旧修订
-          </button>
-        </details>
       </main>
     </div>
   </section>
 </template>
 <style scoped>
 .room-editor {
-  padding: 20px;
+  padding: 8px 12px;
   min-width: 0;
 }
 .room-heading {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  margin-bottom: 16px;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
 .room-heading h2 {
-  margin: 0 0 8px;
-  font-size: 20px;
-}
-.room-heading p {
   margin: 0;
-  color: #56647a;
+  font-size: 16px;
 }
-.room-scope {
-  padding: 12px 0 18px;
+.room-layout-tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.room-layout-tools button,
+.room-modes button {
+  min-height: 32px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.room-information {
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: #eef3fa;
+  border-radius: 6px;
+  max-height: 180px;
+  overflow: auto;
   color: #56647a;
+  font-size: 12px;
   line-height: 1.7;
 }
-.room-scope a {
-  margin-left: 12px;
+.room-information p {
+  margin: 4px 0;
+}
+.room-information a {
+  margin-left: 8px;
   color: #1769ed;
 }
 .room-status {
-  padding: 12px 0;
-  color: #17233d;
+  padding: 4px 0 8px;
+  font-size: 12px;
+  color: #365271;
 }
 .room-grid {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 250px minmax(0, 1fr);
+  height: calc(100dvh - 204px);
+  min-height: 440px;
   border: 1px solid #dde5ef;
   border-radius: 8px;
   overflow: hidden;
   background: white;
 }
+.room-grid.parameters-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}
 .room-properties {
-  padding: 20px;
+  padding: 12px;
   border-right: 1px solid #dde5ef;
+  overflow: auto;
+  min-height: 0;
+  font-size: 12px;
 }
 .room-properties h3 {
-  margin: 0 0 12px;
-  font-size: 15px;
+  font-size: 14px;
+  margin: 0 0 8px;
 }
-.room-properties h3:not(:first-child) {
-  margin-top: 28px;
+.room-properties .subtle {
+  line-height: 1.5;
+  font-size: 11px;
+  margin: 0;
 }
 .room-properties fieldset {
-  padding: 0;
   border: 0;
-  margin: 20px 0;
+  padding: 0;
+  margin: 12px 0;
 }
 .room-properties label {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-bottom: 16px;
+  gap: 4px;
+  margin-bottom: 10px;
 }
 .room-properties input,
 .room-properties select,
 .room-properties textarea {
   width: 100%;
   min-width: 0;
+  min-height: 32px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.room-properties textarea {
+  resize: vertical;
 }
 .room-dimensions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0 12px;
+  gap: 0 10px;
 }
 .room-dimensions label:last-child {
   grid-column: 1/-1;
 }
 .room-undo {
-  margin-top: 10px;
+  margin-top: 8px;
   width: 100%;
+}
+.room-properties button {
+  font-size: 12px;
+  min-height: 34px;
+}
+.room-coordinate-details {
+  margin-top: 16px;
+  color: #56647a;
+}
+.room-coordinate-details summary {
+  cursor: pointer;
 }
 .room-facts {
   display: grid;
-  grid-template-columns: 70px minmax(0, 1fr);
-  gap: 10px;
-  font-size: 12px;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
   line-height: 1.6;
-}
-.room-facts dt {
-  color: #56647a;
+  margin-top: 12px;
 }
 .room-facts dd {
   margin: 0;
 }
 .room-workspace {
   min-width: 0;
-  padding: 20px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  overflow: auto;
 }
 .room-toolbar {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 .room-toolbar > span {
-  color: #56647a;
   font-size: 12px;
+  color: #56647a;
 }
 .room-modes {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 .room-modes .active {
   color: #1769ed;
@@ -539,8 +669,9 @@ onBeforeUnmount(() => {
   border-color: #9ebff0;
 }
 .room-stage {
-  height: 390px;
-  margin: 16px 0;
+  flex: 1 0 240px;
+  min-height: 240px;
+  margin: 8px 0;
   background: #fafcff;
   border: 1px solid #dde5ef;
   border-radius: 6px;
@@ -561,8 +692,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 14px;
-  padding: 24px;
+  gap: 12px;
+  padding: 20px;
   text-align: center;
   color: #56647a;
 }
@@ -578,47 +709,57 @@ onBeforeUnmount(() => {
 .room-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  font-size: 13px;
+  gap: 6px 12px;
+  font-size: 12px;
+  flex-shrink: 0;
+  line-height: 1.7;
 }
 .room-summary strong {
   font-weight: 600;
 }
-.room-source,
-.room-limit {
-  color: #56647a;
-  line-height: 1.8;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
 .room-review {
-  margin-top: 20px;
-  padding: 16px;
+  flex-shrink: 0;
+  margin-top: 8px;
+  padding: 10px;
   background: #eef5ff;
   border: 1px solid #c6dcff;
   border-radius: 6px;
+  max-height: 230px;
+  overflow: auto;
 }
 .room-review h3 {
-  margin: 0 0 10px;
-  font-size: 15px;
+  font-size: 13px;
+  margin: 0 0 6px;
 }
 .room-review p {
-  line-height: 1.7;
-  font-size: 13px;
+  margin: 6px 0;
+  line-height: 1.6;
+  font-size: 12px;
+}
+.room-change-details {
+  font-size: 12px;
+  color: #365271;
+}
+.room-change-details summary {
+  cursor: pointer;
 }
 .room-actions {
   display: flex;
+  gap: 8px;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 14px;
+  margin-top: 8px;
+}
+.room-actions button {
+  min-height: 34px;
+  font-size: 12px;
 }
 .room-debug {
-  margin-top: 20px;
   font-size: 12px;
   color: #56647a;
+  margin-top: 8px;
 }
 .room-debug button {
-  margin: 12px 8px 0 0;
+  margin: 8px 8px 0 0;
 }
 .sr-only {
   position: absolute;
@@ -627,13 +768,39 @@ onBeforeUnmount(() => {
   overflow: hidden;
   clip-path: inset(50%);
 }
-@media (max-width: 900px) {
+.room-editor.focused {
+  height: 100dvh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: #f5f7fb;
+}
+.focused .room-grid {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.focused .room-stage {
+  min-height: 200px;
+}
+@media (max-width: 760px) {
   .room-grid {
-    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .room-workspace {
+    min-height: 420px;
+  }
+  .room-stage {
+    height: 340px;
+    flex: 0 0 340px;
   }
   .room-properties {
+    max-height: 400px;
     border-right: 0;
-    border-bottom: 1px solid #dde5ef;
+    border-top: 1px solid #dde5ef;
   }
   .room-dimensions {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -641,17 +808,23 @@ onBeforeUnmount(() => {
   .room-dimensions label:last-child {
     grid-column: auto;
   }
-  .room-heading {
-    flex-wrap: wrap;
+  .room-layout-tools {
+    margin-left: 0;
+    width: 100%;
   }
-  .room-editor {
-    padding: 12px;
+  .room-editor.focused .room-workspace {
+    flex: 1;
+    min-height: 0;
   }
-  .room-workspace {
-    padding: 12px;
+  .room-editor.focused .room-stage {
+    height: auto;
+    flex: 1 0 180px;
   }
-  .room-stage {
-    height: 360px;
+  .focused .room-grid {
+    min-height: 0;
+  }
+  .room-review {
+    max-height: 220px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

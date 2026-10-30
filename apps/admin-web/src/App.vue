@@ -31,6 +31,7 @@ import RoomEditor from "./RoomEditor.vue";
 import { emptyRoomState } from "./room-core";
 const roomState = shallowRef(emptyRoomState());
 const roomResetKey = ref(0);
+const roomFocus = ref(false), venueCatalogOpen = ref(true), venueInspectorOpen = ref(true);
 import {
   commitSceneCommand,
   createState,
@@ -765,7 +766,7 @@ const isMobile = computed(
 </script>
 
 <template>
-  <div class="app" :class="{ 'mobile-lookup': isMobile }">
+  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'canvas-focus': page === 'venue' && venueMode === 'room' && roomFocus }">
     <header class="app-header">
       <a class="brand" href="#workbench" @click.prevent="navigate('workbench')"
         ><IconArmchair :size="25" /><strong>智能排座</strong></a
@@ -1273,10 +1274,11 @@ const isMobile = computed(
           >
             关系检查</button
           ><button @click="modal = 'mapping'">跨活动配置映射</button>
+          <div v-if="venueMode !== 'room'" class="venue-panel-tools"><button :aria-expanded="venueCatalogOpen" aria-controls="venue-catalog" @click="venueCatalogOpen=!venueCatalogOpen">{{venueCatalogOpen ? '收起桌型库' : '展开桌型库'}}</button><button :aria-expanded="venueInspectorOpen" aria-controls="venue-inspector" @click="venueInspectorOpen=!venueInspectorOpen">{{venueInspectorOpen ? '收起属性' : '展开属性'}}</button></div>
         </div>
-        <RoomEditor :key="roomResetKey" v-if="venueMode === 'room'" :state="roomState" :can-edit="canEdit" :legacy-seats="s.seats.length" @commit="roomState = $event" />
-        <div v-else class="editor-grid">
-          <aside class="catalog">
+        <RoomEditor :key="roomResetKey" v-if="venueMode === 'room'" :state="roomState" :can-edit="canEdit" :legacy-seats="s.seats.length" @commit="roomState = $event" @focus="roomFocus = $event" />
+        <div v-else class="editor-grid" :class="{ 'catalog-collapsed': !venueCatalogOpen, 'inspector-collapsed': !venueInspectorOpen }">
+          <aside id="venue-catalog" v-show="venueCatalogOpen" class="catalog">
             <h2>常见桌型</h2>
             <button
               v-for="kind in [
@@ -1403,7 +1405,7 @@ const isMobile = computed(
               </button>
             </div>
           </main>
-          <aside class="inspector">
+          <aside id="venue-inspector" v-show="venueInspectorOpen" class="inspector">
             <template v-if="venueMode === 'layout'">
               <h2>桌组几何编辑</h2>
               <label>选择桌组<select aria-label="选择桌组" :value="currentEntity?.entityId" :disabled="!!scenePreview" @change="selectSceneSeat(entities.find(e => e.entityId === ($event.target as HTMLSelectElement).value)!.seatIds[0])"><option v-for="e in entities" :key="e.entityId" :value="e.entityId">{{ e.table }} · {{ e.kind }}</option></select></label>

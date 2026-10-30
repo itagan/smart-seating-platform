@@ -1686,3 +1686,32 @@ tbody tr:hover {
 .editor-main > .canvas-host { min-height: 280px; }
 .inspector details { margin: 12px 0; }
 .inspector details button { margin-top: 8px; }
+
+/* Canvas space is primary; collapsed panels retain their editing state. */
+.canvas-focus > .app-header,
+.canvas-focus > .app-footer,
+.canvas-focus > .demo-bar,
+.canvas-focus .toolbar,
+.canvas-focus .venue-page > .subnav { display: none; }
+.venue-panel-tools { display:flex; gap:6px; margin-left:auto; flex-shrink:0; }
+.venue-panel-tools button { min-height:32px; font-size:12px; padding:6px 10px; }
+@media (min-width: 1051px) {
+  .venue-page > .editor-grid { grid-template-columns:180px minmax(0,1fr) 250px; min-height:460px; height:calc(100dvh - 185px); }
+  .venue-page > .editor-grid.catalog-collapsed { grid-template-columns:minmax(0,1fr) 250px; }
+  .venue-page > .editor-grid.inspector-collapsed { grid-template-columns:180px minmax(0,1fr); }
+  .venue-page > .editor-grid > .catalog, .venue-page > .editor-grid > .inspector { padding:12px; overflow:auto; }
+}
+.venue-page > .editor-grid.catalog-collapsed.inspector-collapsed { grid-template-columns:minmax(0,1fr); }
+.venue-page > .editor-grid.catalog-collapsed.inspector-collapsed > .editor-main { grid-column:1/-1; }
+@media (min-width: 651px) and (max-width: 1050px) {
+  .venue-page > .editor-grid.catalog-collapsed { grid-template-columns:minmax(0,1fr); }
+  .venue-page > .editor-grid.inspector-collapsed { grid-template-columns:170px minmax(0,1fr); }
+  .venue-page > .editor-grid.catalog-collapsed.inspector-collapsed { grid-template-columns:minmax(0,1fr); }
+}
+@media (min-width:761px) {
+  .venue-editing > .app-header { min-height:48px; padding-inline:16px; }
+  .venue-editing .toolbar { min-height:48px; padding:6px 16px; }
+  .venue-editing .toolbar button { min-height:32px; padding:6px 10px; }
+  .venue-editing .subnav { padding:4px 12px; gap:6px; }
+  .venue-editing .subnav button { min-height:32px; padding:6px 10px; font-size:12px; }
+}

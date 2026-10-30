@@ -23,3 +23,9 @@ For visible changes, start/reuse the local preview and check the affected journe
 Before handing off source/dependency/build changes, run `npm run check`, `npm test`, `npm run build`, then `npm run test:sites` (the packaging test needs the build artifacts). `npm test` currently selects `tests/domain.test.ts`; if adding another test file, run it explicitly or update test discovery so it is not silently skipped.
 
 Preserve Sites packaging behavior. Packaging changes are allowed when required by the task, but must retain the documented artifact paths and pass packaging tests. No deployment is implied by building.
+
+## 布局偏好
+
+- 用户确认画布编辑区域优先：会场桌型库、属性区及房间参数区支持收起，辅助说明默认折叠；采用紧凑工具栏，避免说明和表单挤占画布。
+- 专注画布模式保留视图切换、确认/取消、冲突提示及未核验状态，可用退出按钮或 Esc 恢复；折叠只改变界面，不清空输入、预览或业务状态。
+- 窄屏默认收起房间参数，允许显式展开；视觉顺序与键盘阅读顺序保持一致。

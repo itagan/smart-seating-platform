@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
 .room-three {
   position: relative;
   height: 100%;
-  min-height: 360px;
+  min-height: 0;
 }
 .room-fit {
   position: absolute;
