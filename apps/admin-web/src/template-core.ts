@@ -18,7 +18,8 @@ export type TemplateVersion = {
   room: RoomConfig | null;
   items: readonly TemplateItem[];
 };
-export type LocalActivity = { id: string; name: string; scene: RoomState };
+import { guardActivityGeometry, type ActivityOperations } from "./activity-core";
+export type LocalActivity = { id: string; name: string; scene: RoomState; operations?: ActivityOperations };
 export type TemplateWorkspace = {
   revision: number;
   templates: readonly TemplateVersion[];
@@ -50,6 +51,7 @@ export function replaceActiveScene(
     throw Error("活动房间身份已变化");
   if (scene.revision !== activeActivity(w).scene.revision + 1)
     throw Error("场景输入修订已变化");
+  guardActivityGeometry(activeActivity(w), { ...activeActivity(w), scene });
   return {
     ...w,
     revision: w.revision + 1,
@@ -772,6 +774,10 @@ export function commitTemplate(
         a.id === w.activeId ? { ...a, scene: next } : a,
       ),
     };
+  }
+  for (const a of result.activities) {
+    const previous = w.activities.find(p => p.id === a.id);
+    if (previous && previous.scene !== a.scene) guardActivityGeometry(previous, a);
   }
   return { ...result, revision: w.revision + 1 };
 }
