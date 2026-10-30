@@ -1,0 +1,140 @@
+/** R7 local prototype. No renderer, framework, storage or service dependencies. */
+export type Room = {
+  roomId: string;
+  name: string;
+  width: number;
+  depth: number;
+  height: number;
+  source: "SYNTHETIC" | "USER_UNVERIFIED";
+  sourceDetail: string;
+  templateVersionId: "synthetic-room-v1";
+  coordinateSystem: "Y_UP_METERS";
+  origin: "NORTHWEST_FLOOR";
+};
+/** Reserved geometry boundary for R8; no object-creation UI in R7. */
+export type RoomObject = {
+  entityId: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  topY: number;
+};
+export type RoomState = {
+  revision: number;
+  room: Room | null;
+  objects: readonly RoomObject[];
+  history: readonly (Room | null)[];
+};
+export type RoomCommand = {
+  type: "ConfigureRoom";
+  baseRevision: number;
+  room: Room;
+};
+export const emptyRoomState = (): RoomState => ({
+  revision: 0,
+  room: null,
+  objects: [],
+  history: [],
+});
+export function syntheticRoom(roomId: string): Room {
+  return {
+    roomId,
+    name: "合成会议厅",
+    width: 18,
+    depth: 12.5,
+    height: 4.5,
+    source: "SYNTHETIC",
+    sourceDetail: "R7 工程合成样板；尺寸为虚构参数，非实测场地",
+    templateVersionId: "synthetic-room-v1",
+    coordinateSystem: "Y_UP_METERS",
+    origin: "NORTHWEST_FLOOR",
+  };
+}
+export function previewRoom(state: RoomState, command: RoomCommand): Room {
+  if (
+    command.type !== "ConfigureRoom" ||
+    command.baseRevision !== state.revision
+  )
+    throw Error("房间修订已变化，请保留参数并重新预览");
+  const r = command.room;
+  if (!r.roomId || (state.room && r.roomId !== state.room.roomId))
+    throw Error("房间身份不可替换");
+  if (!r.name.trim() || r.name.length > 80)
+    throw Error("请输入 1–80 字的房间名称");
+  if (
+    ![r.width, r.depth, r.height].every(Number.isFinite) ||
+    r.width < 1 ||
+    r.width > 200 ||
+    r.depth < 1 ||
+    r.depth > 200 ||
+    r.height < 1 ||
+    r.height > 30
+  )
+    throw Error("长宽须为 1–200 米，高度须为 1–30 米的有限数字（原型范围）");
+  if (
+    !["SYNTHETIC", "USER_UNVERIFIED"].includes(r.source) ||
+    !r.sourceDetail.trim() ||
+    r.sourceDetail.length > 240
+  )
+    throw Error("请选择尺寸来源并填写 1–240 字的来源说明");
+  if (
+    r.coordinateSystem !== "Y_UP_METERS" ||
+    r.origin !== "NORTHWEST_FLOOR" ||
+    r.templateVersionId !== "synthetic-room-v1"
+  )
+    throw Error("房间坐标或样板版本不受支持");
+  if (
+    state.objects.some(
+      (o) =>
+        ![o.minX, o.maxX, o.minZ, o.maxZ, o.topY].every(Number.isFinite) ||
+        o.minX < 0 ||
+        o.minZ < 0 ||
+        o.maxX > r.width ||
+        o.maxZ > r.depth ||
+        o.topY > r.height,
+    )
+  )
+    throw Error(
+      "房间调整会使已有对象超出范围；请先处理对象，不会自动删除或移动",
+    );
+  return { ...r, name: r.name.trim(), sourceDetail: r.sourceDetail.trim() };
+}
+export function commitRoom(
+  state: RoomState,
+  command: RoomCommand,
+  canEdit: boolean,
+): RoomState {
+  if (!canEdit) throw Error("当前演示角色只读，不能确认房间");
+  const room = previewRoom(state, command);
+  return {
+    ...state,
+    room,
+    revision: state.revision + 1,
+    history: [...state.history, state.room ? { ...state.room } : null],
+  };
+}
+export function undoRoom(state: RoomState, canEdit: boolean): RoomState {
+  if (!canEdit) throw Error("当前演示角色只读，不能撤销房间");
+  if (!state.history.length) throw Error("没有可撤销的房间操作");
+  const room = state.history.at(-1)!;
+  if (room)
+    previewRoom(state, {
+      type: "ConfigureRoom",
+      baseRevision: state.revision,
+      room,
+    });
+  else if (state.objects.length)
+    throw Error("已有对象时不能撤销建场，请先处理对象");
+  return {
+    ...state,
+    revision: state.revision + 1,
+    room: room ? { ...room } : null,
+    history: state.history.slice(0, -1),
+  };
+}
+export function roomCheckLabel(room: Room) {
+  return room.source === "USER_UNVERIFIED"
+    ? "尺寸待核验 · 物理检查未执行"
+    : "合成尺寸 · 物理检查未执行";
+}

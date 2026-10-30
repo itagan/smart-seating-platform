@@ -27,6 +27,10 @@ import VenueCanvas from "./VenueCanvas.vue";
 import { sceneEntities, transformScene, type SceneCommand } from "./scene";
 import type { Component } from "vue";
 import Modal from "./Modal.vue";
+import RoomEditor from "./RoomEditor.vue";
+import { emptyRoomState } from "./room-core";
+const roomState = shallowRef(emptyRoomState());
+const roomResetKey = ref(0);
 import {
   commitSceneCommand,
   createState,
@@ -601,6 +605,8 @@ function fixImport() {
   toast("样例错误已修正，请检查新增/更新摘要再提交");
 }
 function reset() {
+  roomState.value = emptyRoomState();
+  roomResetKey.value++;
   Object.assign(s, createState());
   Object.assign(draftRules, s.rules);
   ruleBase.value = s.revision;
@@ -1250,6 +1256,7 @@ const isMobile = computed(
 
       <div v-if="page === 'venue'" class="venue-page">
         <div class="subnav">
+          <button :class="{ active: venueMode === 'room' }" @click="venueMode = 'room'">参数化房间</button>
           <button
             :class="{ active: venueMode === 'layout' }"
             @click="venueMode = 'layout'"
@@ -1267,7 +1274,8 @@ const isMobile = computed(
             关系检查</button
           ><button @click="modal = 'mapping'">跨活动配置映射</button>
         </div>
-        <div class="editor-grid">
+        <RoomEditor :key="roomResetKey" v-if="venueMode === 'room'" :state="roomState" :can-edit="canEdit" :legacy-seats="s.seats.length" @commit="roomState = $event" />
+        <div v-else class="editor-grid">
           <aside class="catalog">
             <h2>常见桌型</h2>
             <button
