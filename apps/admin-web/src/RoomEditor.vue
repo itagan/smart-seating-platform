@@ -73,11 +73,11 @@ function confirmTemplate() {
     if (!templateCommand.value) return;
     const c = templateCommand.value,
       next = commitTemplate(props.workspace, c, props.canEdit);
+    saveWorkspace(next);
     templateCommand.value = null;
     templateProjection.value = null;
     if (c.type === "CreateActivity") selectedObject.value = "";
     if (c.type === "PlaceTable") selectedObject.value = c.entityId;
-    emit("workspace", next);
     status.value = `已确认会话内模板操作 · ${activeActivity(next).name} · 场景修订 ${activeActivity(next).scene.revision}`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -89,7 +89,7 @@ function protectSource(id: string) {
     if (pending.value || objectCommand.value || templateCommand.value)
       throw Error("请先处理预览");
     const next = protectTemplateInstance(props.workspace, id, props.canEdit);
-    emit("workspace", next);
+    saveWorkspace(next);
     status.value = "已载入1个本地合成人员与锁定；仅供模板保护验证。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -127,7 +127,7 @@ function changeActivity(id: string) {
   try {
     if (pending.value || objectCommand.value || templateCommand.value)
       throw Error("请先确认或取消预览");
-    emit("workspace", switchActivity(props.workspace, id));
+    saveWorkspace(switchActivity(props.workspace, id));
     selectedObject.value = "";
     status.value = "已切换本地活动，原活动草稿保留。";
   } catch (e) {
@@ -194,9 +194,9 @@ function confirmObject() {
           : c.type === "DeleteObject"
             ? ""
             : c.entityId;
+    saveScene(next);
     objectCommand.value = null;
     objectProjection.value = null;
-    emit("commit", next);
     status.value = `已确认本地场景修订 ${next.revision}`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -211,7 +211,7 @@ function cancelObject() {
 function loadProtected() {
   try {
     const next = protectedExample(props.state, props.canEdit);
-    emit("commit", next);
+    saveScene(next);
     error.value = "";
     selectedObject.value = next.objects[0].entityId;
     status.value = `已载入本地保护样例 · 修订 ${next.revision}，含一名锁定分配。`;
@@ -224,11 +224,15 @@ const props = defineProps<{
   workspace: TemplateWorkspace;
   canEdit: boolean;
   legacySeats: number;
+  hideActivityPicker?: boolean;
+  saveScene?: (s: RoomState) => void;
+  saveWorkspace?: (w: TemplateWorkspace) => void;
 }>();
 const emit = defineEmits<{
   commit: [RoomState];
   workspace: [TemplateWorkspace];
   focus: [boolean];
+  busy: [boolean];
 }>();
 const draft = reactive(syntheticRoom("pending-room"));
 const pending = shallowRef<RoomCommand | null>(null),
@@ -237,6 +241,9 @@ const pending = shallowRef<RoomCommand | null>(null),
   status = ref(""),
   error = ref(""),
   loading = ref(false);
+function saveScene(s: RoomState) { if(props.saveScene) props.saveScene(s); else emit("commit", s); }
+function saveWorkspace(w: TemplateWorkspace) { if(props.saveWorkspace) props.saveWorkspace(w); else emit("workspace", w); }
+watch(() => !!pending.value || !!objectCommand.value || !!templateCommand.value, v => emit("busy",v), {immediate:true});
 const narrowViewport = window.matchMedia("(max-width: 760px)");
 const parametersOpen = ref(!narrowViewport.matches),
   infoOpen = ref(false),
@@ -315,8 +322,8 @@ function confirm() {
   try {
     if (!pending.value) return;
     const next = commitRoom(props.state, pending.value, props.canEdit);
+    saveScene(next);
     pending.value = null;
-    emit("commit", next);
     status.value = `房间已确认到本地原型 · 修订 ${next.revision}，刷新将重置。`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -333,7 +340,7 @@ function undo() {
   try {
     if (pending.value || objectCommand.value || templateCommand.value)
       throw Error("请先确认或取消预览");
-    emit("commit", undoRoom(props.state, props.canEdit));
+    saveScene(undoRoom(props.state, props.canEdit));
     status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -370,6 +377,7 @@ window.addEventListener("beforeunload", guard);
 onBeforeUnmount(() => {
   loadAttempt++;
   emit("focus", false);
+  emit("busy", false);
   narrowViewport.removeEventListener("change", adaptParameters);
   window.removeEventListener("keydown", escapeFocus);
   window.removeEventListener("beforeunload", guard);
@@ -404,7 +412,7 @@ onBeforeUnmount(() => {
           模板库
         </button>
       </div>
-      <label class="activity-picker"
+      <label v-if="!hideActivityPicker" class="activity-picker"
         >本地活动<select
           aria-label="当前本地活动"
           :value="workspace.activeId"
@@ -470,8 +478,7 @@ onBeforeUnmount(() => {
         Java/MySQL 服务。
       </p>
       <p>
-        本地活动选择只切换本编辑器的配置；人员、规则和发布页面仍属于原示意方案，完整运营旅程留待
-        R10。
+        公共活动选择贯通当前活动的名单、规则、排座、版本及查座；旧示意样例保持独立。所有运营功能为会话内原型，刷新重置。
       </p>
       <details class="room-debug">
         <summary>异常状态演示（本地）</summary>
@@ -485,7 +492,7 @@ onBeforeUnmount(() => {
             (!pending && !objectCommand && !templateCommand) || !canEdit
           "
           @click="
-            emit('commit', { ...state, revision: state.revision + 1 });
+            saveScene({ ...state, revision: state.revision + 1 });
             status = '演示：房间修订变化，几何未变。';
           "
         >

@@ -9,8 +9,11 @@ const props = defineProps<{
   objects?: readonly RoomObject[];
   selected?: string;
   occupied?: readonly string[];
+  selectedSeat?: string;
+  disabled?: readonly string[];
+  reserved?: readonly string[];
 }>();
-const emit = defineEmits<{ failed: [string]; select: [string] }>();
+const emit = defineEmits<{ failed: [string]; select: [string]; "select-seat": [string] }>();
 const host = ref<HTMLElement>();
 let renderer: T.WebGLRenderer | undefined,
   scene: T.Scene,
@@ -114,6 +117,7 @@ function draw(reset = true) {
       mesh.position.set(x, y, z);
       mesh.userData.entityId = o.entityId;
       group.add(mesh);
+      return mesh;
     };
     const color =
       props.selected === o.entityId
@@ -139,18 +143,21 @@ function draw(reset = true) {
         p.z,
         color,
       );
-    for (const seat of e.seats)
-      add(
+    for (const seat of e.seats) {
+      const mesh = add(
         new T.BoxGeometry(0.4, 0.85, 0.4),
         seat.x,
         0.425,
         seat.z,
-        props.occupied?.includes(seat.seatId)
+        props.selectedSeat === seat.seatId ? "#1769ed" : props.disabled?.includes(seat.seatId) ? "#6b7280" : props.occupied?.includes(seat.seatId)
           ? "#d6a23f"
+          : props.reserved?.includes(seat.seatId) ? "#a3b7d6"
           : props.selected === o.entityId
             ? "#3579cf"
             : "#9fb2cd",
       );
+      mesh.userData.seatId = seat.seatId;
+    }
   }
   if (reset) fit();
   else render();
@@ -177,6 +184,7 @@ function pick(e: MouseEvent) {
   for (const hit of ray.intersectObjects(shape?.children || [], true)) {
     if (hit.object.userData.entityId) {
       emit("select", hit.object.userData.entityId);
+      if (hit.object.userData.seatId) emit("select-seat", hit.object.userData.seatId);
       return;
     }
   }
@@ -218,7 +226,7 @@ watch(
   () => draw(true),
 );
 watch(
-  () => [props.objects, props.selected, props.occupied],
+  () => [props.objects, props.selected, props.occupied, props.selectedSeat, props.disabled, props.reserved],
   () => draw(false),
 );
 document.addEventListener("visibilitychange", render);

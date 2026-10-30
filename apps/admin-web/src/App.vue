@@ -28,10 +28,15 @@ import { sceneEntities, transformScene, type SceneCommand } from "./scene";
 import type { Component } from "vue";
 import Modal from "./Modal.vue";
 import RoomEditor from "./RoomEditor.vue";
-import { emptyTemplateWorkspace,activeActivity,replaceActiveScene } from "./template-core";
+import ActivityJourney from "./ActivityJourney.vue";
+import type { ActivityRole } from "./activity-core";
+import type { RoomState } from "./room-core";
+import type { TemplateWorkspace } from "./template-core";
+import { emptyTemplateWorkspace,activeActivity,replaceActiveScene,switchActivity } from "./template-core";
 const roomWorkspace = shallowRef(emptyTemplateWorkspace());
 const roomState = computed(()=>activeActivity(roomWorkspace.value).scene);
 const roomResetKey = ref(0);
+const localMode=ref(true), roomBusy=ref(false), operationsBusy=ref(false), operationsFocus=ref(false);
 const roomFocus = ref(false), venueCatalogOpen = ref(true), venueInspectorOpen = ref(true);
 const workPeopleOpen = ref(!window.matchMedia('(max-width: 650px)').matches), workInspectorOpen = ref(true);
 const rulesLibraryOpen = ref(!window.matchMedia('(max-width: 650px)').matches), rulesInspectorOpen = ref(true);
@@ -78,8 +83,8 @@ import type {
   Snapshot,
 } from "./domain";
 const s = reactive(createState());
-const page = ref("workbench"),
-  venueMode = ref("layout"),
+const page = ref("overview"),
+  venueMode = ref("room"),
   role = ref("排座人员"),
   modal = ref(""),
   notice = ref(""),
@@ -323,7 +328,29 @@ function act(fn: () => void, editing = true) {
     failure.value = (e as Error).message;
   }
 }
+function acceptScene(scene:RoomState) {
+  if(!canEdit.value)throw Error("当前演示角色只读");
+  if(networkFailure.value)throw Error("演示提交故障：未写入，请关闭故障后重试");
+  roomWorkspace.value=replaceActiveScene(roomWorkspace.value,scene);
+}
+function acceptWorkspace(w:TemplateWorkspace) {
+  if(networkFailure.value)throw Error("演示提交故障：未写入，请关闭故障后重试");
+  roomWorkspace.value=w;
+}
+function chooseActivity(e:Event) {
+  const input=e.target as HTMLSelectElement;
+  try {
+    if(roomBusy.value||operationsBusy.value||preview.value||scenePreview.value||(page.value==="rules"&&ruleChanged.value&&!localMode.value))throw Error("请先确认或取消当前预览／输入");
+    if(input.value==="legacy-r6"){localMode.value=false;venueMode.value="layout";}
+    else {roomWorkspace.value=switchActivity(roomWorkspace.value,input.value);localMode.value=true;venueMode.value="room";}
+    page.value="overview"; failure.value=""; notice.value="已切换活动，原活动已确认数据保留。";
+  }catch(e){failure.value=(e as Error).message;input.value=localMode.value?roomWorkspace.value.activeId:"legacy-r6";}
+}
+watch(venueMode,v=>{if(v==="room")localMode.value=true;});
 function navigate(id: string) {
+  failure.value = "";
+  if(roomBusy.value||operationsBusy.value){failure.value="请先确认或取消当前预览／输入";return;}
+  if(localMode.value){page.value=id;venueMode.value="room";viewState.value="正常";return;}
   if (preview.value || scenePreview.value) {
     failure.value = "请先应用或取消会场预览";
     return;
@@ -611,6 +638,7 @@ function fixImport() {
 }
 function reset() {
   roomWorkspace.value = emptyTemplateWorkspace();
+  localMode.value=true; venueMode.value="room"; roomBusy.value=false; operationsBusy.value=false; operationsFocus.value=false; roomFocus.value=false;
   roomResetKey.value++;
   Object.assign(s, createState());
   Object.assign(draftRules, s.rules);
@@ -645,14 +673,15 @@ function reset() {
   lookupRole.value = "工作人员";
   credential.value = "有效";
   offline.value = false;
-  page.value = "workbench";
-  toast("已恢复 5,000 人 / 5,500 席演示基线");
+  page.value = "overview";
+  toast("已重置会话活动；原5,000人示意样例可从公共活动入口选择");
 }
 function snapshotLookup() {
   lookupVersion.value = s.activeRelease || "";
   page.value = "lookup";
 }
 function simulateRevision() {
+  if(localMode.value){act(()=>{acceptScene({...roomState.value,revision:roomState.value.revision+1});toast("已模拟当前活动场景修订变化，旧输入须重新预览");});return;}
   act(() => {
     s.revision++;
     toast("已模拟另一编辑修订；旧预览或候选不能直接覆盖");
@@ -669,6 +698,7 @@ function releaseSeat(id: string) {
   );
 }
 function key(e: KeyboardEvent) {
+  if(localMode.value)return;
   // Room commands own their undo; never route room shortcuts into the legacy seating draft.
   if (page.value === "venue" && venueMode.value === "room") return;
   if (
@@ -772,15 +802,14 @@ const isMobile = computed(
 </script>
 
 <template>
-  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'arrangement-editing': ['workbench','rules','tasks'].includes(page), 'canvas-focus': page === 'venue' && venueMode === 'room' && roomFocus }">
+  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'arrangement-editing': ['workbench','rules','tasks'].includes(page), 'canvas-focus': (page === 'venue' && venueMode === 'room' && roomFocus) || operationsFocus }">
     <header class="app-header">
       <a class="brand" href="#workbench" @click.prevent="navigate('workbench')"
         ><IconArmchair :size="25" /><strong>智能排座</strong></a
-      ><span class="event-name">年度合作伙伴大会</span
-      ><span class="badge neutral">交互原型 · 演示数据</span>
+      ><label class="global-activity">活动<select aria-label="当前活动" :value="localMode?roomWorkspace.activeId:'legacy-r6'" :disabled="roomBusy||operationsBusy" @change="chooseActivity"><option v-for="a in roomWorkspace.activities" :key="a.id" :value="a.id">{{a.name}}</option><option value="legacy-r6">原示意样例（未标定）</option></select></label><span class="badge neutral">交互原型 · 演示数据</span>
       <nav aria-label="主导航">
         <button
-          v-for="item in nav"
+          v-for="item in nav.filter(i=>!localMode||i.id!=='exports')"
           :key="item.id"
           :class="{ active: page === item.id }"
           @click="navigate(item.id)"
@@ -848,6 +877,9 @@ const isMobile = computed(
       </button>
     </div>
     <template v-else>
+      <RoomEditor v-if="localMode && page==='venue'" :key="roomResetKey+roomWorkspace.activeId" :state="roomState" :workspace="roomWorkspace" :can-edit="canEdit" :legacy-seats="s.seats.length" hide-activity-picker :save-scene="acceptScene" :save-workspace="acceptWorkspace" @busy="roomBusy=$event" @focus="roomFocus=$event" />
+      <ActivityJourney v-else-if="localMode" :key="roomWorkspace.activeId+roomResetKey" :workspace="roomWorkspace" :page="page" :role="role as ActivityRole" :network-failure="networkFailure" @workspace="acceptWorkspace" @navigate="navigate" @busy="operationsBusy=$event" @focus="operationsFocus=$event" />
+      <template v-else>
       <div v-if="!['lookup'].includes(page)" class="toolbar">
         <div class="toolbar-title">
           <select
@@ -2339,10 +2371,11 @@ const isMobile = computed(
         </p>
       </section>
     </template>
+    </template>
     <footer class="app-footer">
       <span>高性能 · 智能化 · 自定义 · 配置化</span
       ><span>本地交互原型 · 未连接真实后端或求解器</span
-      ><button class="textbtn" @click="page = 'overview'">四条演示旅程</button>
+      ><button class="textbtn" @click="navigate('overview')">活动旅程</button>
     </footer>
 
     <Modal

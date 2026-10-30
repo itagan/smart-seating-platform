@@ -45,14 +45,20 @@ export type ActivityTask = {
   outcome: Outcome;
   candidate: ActivityCandidate | null;
 };
+export type LocalLookupIndex = {
+  byExternal: Record<string, string>;
+  byName: Record<string, string[]>;
+};
 export type ActivityVersion = {
   id: string;
   name: string;
   data: ActivitySnapshot;
   approved: boolean;
   ready: boolean;
+  lookupIndex?: LocalLookupIndex;
 };
 export type ActivityRelease = {
+  lookupIndex: LocalLookupIndex;
   id: string;
   versionId: string;
   name: string;
@@ -676,11 +682,14 @@ export function commitActivity(
       )
         throw Error("应排人员尚未全部入座，不能交付");
       if (c.type === "ReviewVersion") v.approved = true;
-      else if (c.type === "PrepareRelease") v.ready = true;
-      else {
-        if (!v.approved || !v.ready)
+      else if (c.type === "PrepareRelease") {
+        v.lookupIndex = buildLookupIndex(v.data);
+        v.ready = true;
+      } else {
+        if (!v.approved || !v.ready || !v.lookupIndex)
           throw Error("须先审核该固定版本并准备查座索引");
         const r = {
+          lookupIndex: freeze(clone(v.lookupIndex)),
           id: `${a.id}:release:${o.releases.length + 1}`,
           versionId: v.id,
           name: v.name,
@@ -701,8 +710,16 @@ export function commitActivity(
       a.scene = { ...a.scene, revision: a.scene.revision + 1 };
   }
   // Freeze archival input after cloning the containing activity; only metadata can change later.
-  o.versions = o.versions.map((v) => ({ ...v, data: freeze(v.data) }));
-  o.releases = o.releases.map((r) => ({ ...r, data: freeze(r.data) }));
+  o.versions = o.versions.map((v) => ({
+    ...v,
+    data: freeze(v.data),
+    lookupIndex: v.lookupIndex ? freeze(v.lookupIndex) : undefined,
+  }));
+  o.releases = o.releases.map((r) => ({
+    ...r,
+    data: freeze(r.data),
+    lookupIndex: freeze(r.lookupIndex),
+  }));
   if (o.task) {
     o.task.source = freeze(o.task.source);
     if (o.task.candidate) o.task.candidate = freeze(o.task.candidate);
@@ -712,6 +729,31 @@ export function commitActivity(
     revision: w.revision + 1,
     activities: w.activities.map((x) => (x.id === a.id ? a : x)),
   };
+}
+function buildLookupIndex(data: ActivitySnapshot): LocalLookupIndex {
+  const names = new Map<string, string[]>();
+  for (const p of data.people)
+    names.set(p.name, [...(names.get(p.name) || []), p.id]);
+  return freeze({
+    byExternal: Object.fromEntries(data.people.map((p) => [p.external, p.id])),
+    byName: Object.fromEntries(names),
+  });
+}
+export function lookupPublished(
+  release: ActivityRelease,
+  query: string,
+): Participant[] {
+  const q = query.trim();
+  if (!q) return [];
+  const index = release.lookupIndex;
+  const ids = Object.hasOwn(index.byExternal, q)
+    ? [index.byExternal[q]]
+    : Object.entries(index.byName)
+        .filter(([name]) => name.includes(q))
+        .flatMap(([, ids]) => ids);
+  return ids
+    .map((id) => release.data.people.find((p) => p.id === id))
+    .filter((p): p is Participant => !!p);
 }
 export function previewActivity(
   w: TemplateWorkspace,

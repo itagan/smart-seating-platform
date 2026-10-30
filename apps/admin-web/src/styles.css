@@ -1807,3 +1807,418 @@ tbody tr:hover {
   .arrangement-editing .workbench .people-list { margin-inline:-12px; }
   .arrangement-editing .workbench .people-panel .tabs button { flex:1; min-width:0; padding-inline:2px; font-size:11px; }
 }
+
+/* R10 keeps shared navigation and gives the operational canvas the available space. */
+.global-activity {
+  flex-direction: row;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.global-activity select {
+  width: 174px;
+  min-width: 0;
+}
+.app-header nav {
+  min-width: 0;
+  overflow-x: auto;
+  flex: 1;
+}
+.app-header nav button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.activity-journey {
+  padding: 16px 22px;
+  min-width: 0;
+  flex: 1;
+}
+.activity-heading,
+.activity-work-tools,
+.activity-task-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.activity-heading {
+  margin-bottom: 14px;
+}
+.activity-heading h1 {
+  font-size: 20px;
+  margin: 0;
+}
+.activity-heading > span:not(.badge) {
+  font-size: 12px;
+  color: #56647a;
+}
+.activity-heading > .actions {
+  margin-left: auto;
+}
+.activity-summary,
+.activity-selection {
+  font-size: 13px;
+  color: #3c506c;
+  margin: 10px 0;
+}
+.activity-review {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: #f2f7ff;
+  border: 1px solid #b6cef0;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.activity-review p {
+  margin: 5px 0;
+  font-size: 13px;
+}
+.activity-review p span {
+  color: #a32d21;
+  font-weight: 600;
+}
+.activity-document,
+.activity-intro {
+  background: #fff;
+  border: 1px solid #dde3ec;
+  border-radius: 8px;
+  padding: 20px;
+  min-width: 0;
+  overflow-x: auto;
+}
+.activity-document > h2,
+.activity-intro > h2 {
+  font-size: 18px;
+  margin-top: 0;
+}
+.activity-intro p {
+  max-width: 74ch;
+  line-height: 1.8;
+}
+.activity-document p {
+  line-height: 1.7;
+}
+.activity-document .section-head {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.activity-document table {
+  width: 100%;
+}
+.activity-document fieldset {
+  border: 0;
+  padding: 4px 0;
+  margin: 12px 0;
+}
+.activity-document fieldset label {
+  flex-direction: row;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.activity-document fieldset input[type="checkbox"] {
+  width: 16px;
+  flex: none;
+}
+.activity-rules {
+  max-width: 900px;
+}
+.activity-roster-editor input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 100px;
+}
+.activity-roster-editor .actions {
+  padding-top: 14px;
+  justify-content: flex-end;
+}
+.activity-roster-editor table {
+  min-width: 680px;
+}
+.block {
+  display: block;
+}
+.activity-work-tools {
+  justify-content: space-between;
+  font-size: 12px;
+}
+.activity-selection {
+  padding: 9px 12px;
+  background: #fff;
+  border: 1px solid #dde3ec;
+  border-radius: 6px;
+  color: #17233d;
+}
+.activity-work-grid {
+  display: grid;
+  grid-template-columns: 214px minmax(240px, 1fr) 248px;
+  gap: 10px;
+  min-height: 430px;
+  height: calc(100dvh - 290px);
+}
+.activity-work-grid.no-people {
+  grid-template-columns: minmax(240px, 1fr) 248px;
+}
+.activity-work-grid.no-inspector {
+  grid-template-columns: 214px minmax(240px, 1fr);
+}
+.activity-work-grid.no-people.no-inspector {
+  grid-template-columns: minmax(0, 1fr);
+}
+.activity-people,
+.activity-inspector {
+  padding: 12px;
+  background: #fff;
+  border: 1px solid #dde3ec;
+  border-radius: 8px;
+  overflow: auto;
+  min-width: 0;
+}
+.activity-people label,
+.activity-inspector > label {
+  display: grid;
+  gap: 7px;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.activity-person {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+  background: #fff;
+}
+.activity-person:hover {
+  background: #f3f6fb;
+}
+.activity-person.active {
+  background: #eaf2ff;
+  border-color: #b4cdf2;
+}
+.activity-person small {
+  font-size: 11px;
+  color: #56647a;
+  margin-top: 5px;
+}
+.activity-person strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.activity-inspector h3 {
+  font-size: 14px;
+  margin: 4px 0 14px;
+}
+.activity-inspector select {
+  width: 100%;
+  min-width: 0;
+}
+.activity-inspector-actions {
+  display: grid;
+  gap: 7px;
+}
+.activity-inspector fieldset {
+  border: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.activity-inspector small {
+  display: block;
+  color: #56647a;
+  font-size: 12px;
+  line-height: 1.6;
+  margin-top: 12px;
+}
+.activity-inspector hr,
+.activity-document hr {
+  border: 0;
+  border-top: 1px solid #e3e8f0;
+  margin: 20px 0;
+}
+.activity-canvas {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid #dde3ec;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+.activity-stage {
+  flex: 1;
+  min-height: 300px;
+  position: relative;
+  background: #fafcff;
+}
+.activity-stage > .room-plan {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.activity-stage .room-3d {
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.activity-canvas .room-summary {
+  font-size: 11px;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+.activity-canvas .room-toolbar {
+  padding: 8px 10px;
+  font-size: 11px;
+  flex-wrap: wrap;
+}
+.activity-issues {
+  background: #fff6e7;
+  padding: 12px 28px;
+  border: 1px solid #e6c588;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.activity-task-state {
+  background: #f6f8fc;
+  padding: 12px;
+  border: 1px solid #e3e8f0;
+  border-radius: 6px;
+}
+.activity-task-state span {
+  font-size: 12px;
+  color: #56647a;
+}
+.activity-candidate {
+  margin-top: 20px;
+}
+.activity-lookup {
+  max-width: 580px;
+  margin: 0 auto;
+}
+.activity-lookup > label {
+  display: grid;
+  gap: 8px;
+  margin: 22px 0;
+}
+.activity-lookup-result {
+  padding: 15px 0;
+  border-top: 1px solid #e3e8f0;
+}
+.activity-lookup-result h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.activity-lookup-result strong {
+  font-size: 16px;
+}
+.activity-journey.focused {
+  padding: 10px;
+}
+.activity-journey.focused .activity-work-grid {
+  height: calc(100dvh - 155px);
+}
+.activity-journey.focused .activity-heading {
+  margin-bottom: 8px;
+}
+.activity-journey.focused .activity-heading > span {
+  display: none;
+}
+.activity-journey.focused .activity-work-tools {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .activity-work-grid {
+    grid-template-columns: 180px minmax(220px, 1fr) 220px;
+  }
+  .activity-work-grid.no-people {
+    grid-template-columns: minmax(220px, 1fr) 220px;
+  }
+  .global-activity select {
+    width: 140px;
+  }
+  .app-header > .badge {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .activity-journey {
+    padding: 12px;
+  }
+  .activity-heading {
+    gap: 8px;
+  }
+  .activity-heading > .actions {
+    margin-left: 0;
+  }
+  .activity-heading > span:not(.badge) {
+    width: 100%;
+  }
+  .activity-work-grid,
+  .activity-work-grid.no-people,
+  .activity-work-grid.no-inspector,
+  .activity-work-grid.no-people.no-inspector {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-people {
+    max-height: 250px;
+  }
+  .activity-stage {
+    min-height: 380px;
+  }
+  .activity-canvas {
+    min-height: 450px;
+  }
+  .activity-inspector {
+    overflow: visible;
+  }
+  .activity-inspector-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+  .activity-document {
+    padding: 14px;
+  }
+  .activity-review .actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .activity-document .actions {
+    flex-wrap: wrap;
+  }
+  .activity-task-state {
+    align-items: flex-start;
+  }
+  .activity-journey.focused .activity-work-grid {
+    height: calc(100dvh - 170px);
+  }
+  .activity-journey.focused .activity-canvas {
+    min-height: 0;
+  }
+  .global-activity select {
+    width: 150px;
+  }
+  .activity-selection {
+    line-height: 1.7;
+  }
+  .activity-lookup {
+    border: 0;
+    padding: 12px 4px;
+  }
+}
+
+.activity-inspector fieldset label { flex-direction: row; align-items: center; gap: 8px; }
+.activity-inspector fieldset input[type="checkbox"] { width: 16px; flex: none; }

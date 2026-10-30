@@ -13,6 +13,7 @@ import {
   previewActivity,
   operationsOf,
   rosterFixture,
+  lookupPublished,
   seatCatalog,
   activitySnapshot,
   activityIssues,
@@ -66,7 +67,7 @@ const placed = () => {
 };
 const person = (w: W, n = 0) => operationsOf(activeActivity(w)).people[n];
 const seat = (w: W, n = 0) => seatCatalog(activeActivity(w).scene)[n].seatId;
-describe("R10 activity operations on calibrated synthetic configuration", () => {
+describe("R10 activity operations on synthetic meter configuration", () => {
   it("golden journey derives 20 seats; previews cancel without writes; import preserves identity on increment", () => {
     let w = fixture();
     expect(seatCatalog(activeActivity(w).scene)).toHaveLength(20);
@@ -462,4 +463,53 @@ describe("R10 defensive boundaries", () => {
     expect(o.versions[0].data.people).not.toBe(o.people);
     expect(Object.isFrozen(o.versions[0].data.scene.objects)).toBe(true);
   });
+});
+
+describe("R10 local lookup index", () => {
+  it("prepares an actual frozen index, retains duplicate names, and reads only published input", () => {
+    let w = placed();
+    const rows = rosterFixture("正常");
+    rows[1].name = rows[0].name;
+    w = apply(w, { type: "ImportRoster", rows });
+    w = apply(w, { type: "SaveVersion", name: "lookup" });
+    let o = operationsOf(activeActivity(w));
+    const id = o.versions[0].id;
+    w = apply(w, { type: "ReviewVersion", versionId: id }, "审核人员");
+    w = apply(w, { type: "PrepareRelease", versionId: id });
+    o = operationsOf(activeActivity(w));
+    expect(o.versions[0].lookupIndex?.byName[rows[0].name]).toHaveLength(2);
+    w = apply(w, { type: "Publish", versionId: id }, "活动负责人");
+    const release = operationsOf(activeActivity(w)).releases[0];
+    expect(Object.isFrozen(release.lookupIndex.byName)).toBe(true);
+    expect(lookupPublished(release, "合成嘉宾01")).toHaveLength(2);
+    expect(lookupPublished(release, "DEMO-02")).toHaveLength(1);
+    expect(lookupPublished(release, "")).toHaveLength(0);
+    rows[0].name = "草稿新名";
+    w = apply(w, { type: "ImportRoster", rows });
+    expect(
+      lookupPublished(operationsOf(activeActivity(w)).releases[0], "DEMO-01")[0]
+        .name,
+    ).toBe("合成嘉宾01");
+  });
+});
+describe("R10 task terminal scenarios", () => {
+  it.each([
+    ["超时有候选", "超时", true],
+    ["超时无候选", "超时", false],
+    ["执行失败", "失败", false],
+  ] as const)(
+    "%s keeps the frozen input and does not write allocations",
+    (outcome, state, hasCandidate) => {
+      let w = imported();
+      w = apply(w, { type: "StartTask", outcome });
+      const source = copy(operationsOf(activeActivity(w)).task!.source);
+      for (let i = 0; i < 3; i++) w = apply(w, { type: "AdvanceTask" });
+      const task = operationsOf(activeActivity(w)).task!;
+      expect(task.state).toBe(state);
+      expect(!!task.candidate).toBe(hasCandidate);
+      expect(task.source).toEqual(source);
+      expect(activeActivity(w).scene.assignments).toHaveLength(0);
+      expect(() => apply(w, { type: "AdvanceTask" })).toThrow("结束");
+    },
+  );
 });
