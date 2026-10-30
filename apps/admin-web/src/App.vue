@@ -32,6 +32,9 @@ import { emptyRoomState } from "./room-core";
 const roomState = shallowRef(emptyRoomState());
 const roomResetKey = ref(0);
 const roomFocus = ref(false), venueCatalogOpen = ref(true), venueInspectorOpen = ref(true);
+const workPeopleOpen = ref(!window.matchMedia('(max-width: 650px)').matches), workInspectorOpen = ref(true);
+const rulesLibraryOpen = ref(!window.matchMedia('(max-width: 650px)').matches), rulesInspectorOpen = ref(true);
+const workIssuesOpen = ref(false);
 import {
   commitSceneCommand,
   createState,
@@ -766,7 +769,7 @@ const isMobile = computed(
 </script>
 
 <template>
-  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'canvas-focus': page === 'venue' && venueMode === 'room' && roomFocus }">
+  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'arrangement-editing': ['workbench','rules','tasks'].includes(page), 'canvas-focus': page === 'venue' && venueMode === 'room' && roomFocus }">
     <header class="app-header">
       <a class="brand" href="#workbench" @click.prevent="navigate('workbench')"
         ><IconArmchair :size="25" /><strong>智能排座</strong></a
@@ -1026,8 +1029,12 @@ const isMobile = computed(
         </p>
       </section>
 
-      <div v-if="page === 'workbench'" class="workbench">
-        <aside class="people-panel">
+      <div v-if="page === 'workbench'" class="arrangement-panel-bar" aria-label="工作台面板布局">
+        <span>已选 {{ selected.length }} 人 · 目标 {{ focusedSeat?.code || '未选择' }}</span>
+        <div><button :aria-expanded="workPeopleOpen" aria-controls="work-people" @click="workPeopleOpen=!workPeopleOpen">{{workPeopleOpen ? '收起人员列表' : '展开人员列表'}}</button><button :aria-expanded="workInspectorOpen" aria-controls="work-inspector" @click="workInspectorOpen=!workInspectorOpen">{{workInspectorOpen ? '收起安排属性' : '展开安排属性'}}</button></div>
+      </div>
+      <div v-if="page === 'workbench'" class="workbench" :class="{'people-collapsed':!workPeopleOpen,'attributes-collapsed':!workInspectorOpen}">
+        <aside id="work-people" v-show="workPeopleOpen" class="people-panel">
           <div class="panel-heading">
             <h2>人员</h2>
             <span>{{ filtered.length }} 人</span>
@@ -1145,29 +1152,15 @@ const isMobile = computed(
               撤销上一操作
             </button>
           </div>
-          <div class="bottom-panel">
-            <div class="tabs">
-              <button class="active">
-                问题 {{ c.unassigned + issues.length }}</button
-              ><button @click="page = 'tasks'">任务与候选</button>
-            </div>
-            <div class="issue-row">
-              <IconAlertCircle class="red" :size="20" /><strong>{{
-                issues.length ? issues[0] : `${c.unassigned} 人尚未安排座位`
-              }}</strong
-              ><button @click="personFilter = '未排'">查看未排人员</button>
-            </div>
-            <small
-              >部分草稿可保存；未排、硬冲突或失效验证未解决前不能发布。</small
-            >
-          </div>
+          <div class="work-issue-summary"><span><IconAlertCircle class="red" :size="16"/>{{ issues.length ? issues[0] : `${c.unassigned} 人尚未安排座位` }}</span><button class="textbtn" :aria-expanded="workIssuesOpen" aria-controls="work-issue-details" @click="workIssuesOpen=!workIssuesOpen">{{workIssuesOpen ? '收起问题详情' : '展开问题详情'}}</button><button class="textbtn" @click="page='tasks'">任务与候选</button></div>
+          <div v-show="workIssuesOpen" id="work-issue-details" class="work-issue-details"><p>问题 {{c.unassigned + issues.length}} · 部分草稿可保存；未排、硬冲突或失效验证未解决前不能发布。</p><button @click="personFilter='未排';workPeopleOpen=true">查看未排人员</button></div>
         </main>
-        <aside class="inspector">
+        <aside id="work-inspector" v-show="workInspectorOpen" class="inspector">
           <h2>{{ selected.length > 1 ? "批量安排" : "人员详情" }}</h2>
           <template v-if="focusPerson"
             ><h3>{{ focusPerson.name }}</h3>
-            <p class="subtle">{{ focusPerson.id }}</p>
-            <dl>
+            <p class="subtle">{{ focusPerson.id }} · {{currentSeat(focusPerson)}} · {{s.locks.includes(focusPerson.id) ? '已锁定' : '未锁定'}}</p>
+            <details class="work-person-details"><summary>{{focusPerson.department || '部门缺失'}} · {{focusPerson.status}} · 资料详情</summary><dl>
               <dt>部门</dt>
               <dd>{{ focusPerson.department || "缺失" }}</dd>
               <dt>状态</dt>
@@ -1178,7 +1171,7 @@ const isMobile = computed(
               <dd>
                 {{ s.locks.includes(focusPerson.id) ? "已锁定" : "未锁定" }}
               </dd>
-            </dl>
+            </dl></details>
             <button
               :disabled="!canEdit || !s.assignments[focusPerson.id]"
               @click="
@@ -1650,8 +1643,9 @@ const isMobile = computed(
         </p>
       </section>
 
-      <section v-if="page === 'rules'" class="rules-grid">
-        <aside class="catalog">
+      <div v-if="page === 'rules'" class="arrangement-panel-bar" aria-label="规则面板布局"><span>规则条件{{ruleChanged ? '已修改 · 尚未保存' : '与草稿一致'}}</span><div><button :aria-expanded="rulesLibraryOpen" aria-controls="rules-library" @click="rulesLibraryOpen=!rulesLibraryOpen">{{rulesLibraryOpen ? '收起规则模板' : '展开规则模板'}}</button><button :aria-expanded="rulesInspectorOpen" aria-controls="rules-inspector" @click="rulesInspectorOpen=!rulesInspectorOpen">{{rulesInspectorOpen ? '收起规则条件' : '展开规则条件'}}</button></div></div>
+      <section v-if="page === 'rules'" class="rules-grid" :class="{'library-collapsed':!rulesLibraryOpen,'conditions-collapsed':!rulesInspectorOpen}">
+        <aside id="rules-library" v-show="rulesLibraryOpen" class="catalog">
           <h2>规则模板</h2>
           <button
             v-for="r in [
@@ -1721,7 +1715,7 @@ const isMobile = computed(
             配置语义展示不等于真实求解能力。原型只执行唯一、容量、禁用、保留、VIP、锁定及输入修订检查。
           </p>
         </main>
-        <aside class="inspector">
+        <aside id="rules-inspector" v-show="rulesInspectorOpen" class="inspector">
           <h2>同部门尽量同区</h2>
           <label
             >条件组<select v-model="draftRules.condition">
@@ -1792,7 +1786,7 @@ const isMobile = computed(
         </aside>
       </section>
 
-      <section v-if="page === 'tasks'" class="page-content">
+      <section v-if="page === 'tasks'" class="page-content task-page">
         <div class="section-heading">
           <div>
             <h2>任务与候选</h2>
