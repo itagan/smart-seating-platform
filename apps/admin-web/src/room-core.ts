@@ -1,4 +1,4 @@
-/** R7 local prototype. No renderer, framework, storage or service dependencies. */
+/** R7/R8 local prototype. No renderer, framework, storage or service dependencies. */
 export type Room = {
   roomId: string;
   name: string;
@@ -11,9 +11,44 @@ export type Room = {
   coordinateSystem: "Y_UP_METERS";
   origin: "NORTHWEST_FLOOR";
 };
-/** Reserved geometry boundary for R8; no object-creation UI in R7. */
+export type ObjectKind =
+  | "圆桌"
+  | "长桌"
+  | "U 型"
+  | "课桌式"
+  | "剧院式"
+  | "舞台"
+  | "大屏"
+  | "讲台";
+export type RoomEntity = {
+  kind: ObjectKind;
+  name: string;
+  x: number;
+  z: number;
+  rotationY: number;
+  width: number;
+  depth: number;
+  height: number;
+  templateVersionId: string;
+  source: "SYNTHETIC";
+  locked: boolean;
+  seats: {
+    seatId: string;
+    anchorId: string;
+    x: number;
+    z: number;
+    locked: boolean;
+  }[];
+};
+export type RoomAssignment = {
+  personId: string;
+  seatId: string;
+  locked: boolean;
+};
+/** Bounds-only fixtures remain readable; editable entities always carry typed geometry. */
 export type RoomObject = {
   entityId: string;
+  entity?: RoomEntity;
   minX: number;
   maxX: number;
   minZ: number;
@@ -24,7 +59,9 @@ export type RoomState = {
   revision: number;
   room: Room | null;
   objects: readonly RoomObject[];
-  history: readonly (Room | null)[];
+  assignments: readonly RoomAssignment[];
+  usedEntityIds: readonly string[];
+  history: readonly { room: Room | null; objects: readonly RoomObject[] }[];
 };
 export type RoomCommand = {
   type: "ConfigureRoom";
@@ -36,6 +73,8 @@ export const emptyRoomState = (): RoomState => ({
   room: null,
   objects: [],
   history: [],
+  assignments: [],
+  usedEntityIds: [],
 });
 export function syntheticRoom(roomId: string): Room {
   return {
@@ -111,27 +150,82 @@ export function commitRoom(
     ...state,
     room,
     revision: state.revision + 1,
-    history: [...state.history, state.room ? { ...state.room } : null],
+    history: [
+      ...state.history,
+      structuredClone({ room: state.room, objects: state.objects }),
+    ],
   };
 }
 export function undoRoom(state: RoomState, canEdit: boolean): RoomState {
   if (!canEdit) throw Error("当前演示角色只读，不能撤销房间");
   if (!state.history.length) throw Error("没有可撤销的房间操作");
-  const room = state.history.at(-1)!;
-  if (room)
-    previewRoom(state, {
-      type: "ConfigureRoom",
-      baseRevision: state.revision,
-      room,
-    });
-  else if (state.objects.length)
+  const previous = structuredClone(state.history.at(-1)!);
+  if (!previous.room && state.objects.length)
     throw Error("已有对象时不能撤销建场，请先处理对象");
-  return {
+  // Locks are current business facts, never historical geometry to roll back.
+  for (const o of previous.objects) {
+    const current = state.objects.find(
+      (n) => n.entityId === o.entityId,
+    )?.entity;
+    if (!o.entity || !current) continue;
+    o.entity.locked = current.locked;
+    for (const seat of o.entity.seats) {
+      const now = current.seats.find((s) => s.seatId === seat.seatId);
+      if (now) seat.locked = now.locked;
+    }
+  }
+  protectGeometry(state, previous.objects);
+  const next = {
     ...state,
+    ...previous,
     revision: state.revision + 1,
-    room: room ? { ...room } : null,
     history: state.history.slice(0, -1),
   };
+  if (next.room)
+    previewRoom(next, {
+      type: "ConfigureRoom",
+      baseRevision: next.revision,
+      room: next.room,
+    });
+  return next;
+}
+export function protectGeometry(
+  state: RoomState,
+  nextObjects: readonly RoomObject[],
+) {
+  for (const old of state.objects) {
+    const next = nextObjects.find((o) => o.entityId === old.entityId);
+    if (old.entity?.locked && JSON.stringify(old) !== JSON.stringify(next))
+      throw Error("对象已锁定，请先获得授权解锁");
+    if (
+      next && old.entity?.seats.some(
+        (s) =>
+          s.locked &&
+          !next?.entity?.seats.some((n) => n.seatId === s.seatId && n.locked),
+      )
+    )
+      throw Error("锁定席位不能删除或解除锁定");
+    if (
+      !next &&
+      old.entity?.seats.some(
+        (s) => s.locked || state.assignments.some((a) => a.seatId === s.seatId),
+      )
+    )
+      throw Error("桌组包含已分配或锁定席位，不能删除");
+  }
+  const ids = nextObjects.flatMap(
+    (o) => o.entity?.seats.map((s) => s.seatId) || [],
+  );
+  if (new Set(ids).size !== ids.length) throw Error("席位身份重复");
+  if (
+    new Set(state.assignments.map((a) => a.personId)).size !==
+      state.assignments.length ||
+    new Set(state.assignments.map((a) => a.seatId)).size !==
+      state.assignments.length
+  )
+    throw Error("人员分配身份重复");
+  if (state.assignments.some((a) => !ids.includes(a.seatId)))
+    throw Error("操作会丢失人员分配引用");
 }
 export function roomCheckLabel(room: Room) {
   return room.source === "USER_UNVERIFIED"

@@ -27,6 +27,88 @@ import {
   type RoomCommand,
 } from "./room-core";
 import type { Component } from "vue";
+import RoomObjectsPanel from "./RoomObjectsPanel.vue";
+import {
+  previewObject,
+  commitObject,
+  protectedExample,
+  bodyParts,
+  type ObjectCommand,
+} from "./room-objects";
+const editingMode = ref("room"),
+  selectedObject = ref("");
+const objectCommand = shallowRef<ObjectCommand | null>(null),
+  objectProjection = shallowRef<RoomState | null>(null);
+const visibleObjects = computed(
+  () => objectProjection.value?.objects || props.state.objects,
+);
+const reviewObject = computed(() => {
+  const c = objectCommand.value;
+  if (!c) return null;
+  const id =
+    c.type === "CreateObject"
+      ? c.object.entityId
+      : c.type === "CopyObject"
+        ? c.newId
+        : c.entityId;
+  return (
+    c.type === "DeleteObject" ? props.state.objects : visibleObjects.value
+  ).find((o) => o.entityId === id);
+});
+function selectObject(id: string) {
+  if (!pending.value && !objectCommand.value) selectedObject.value = id;
+}
+function prepareObject(c: ObjectCommand) {
+  error.value = "";
+  try {
+    if (!props.canEdit || pending.value)
+      throw Error("请先处理房间预览或检查只读状态");
+    objectProjection.value = previewObject(props.state, c);
+    objectCommand.value = c;
+    status.value = "对象预览未提交；仅校验房间范围，碰撞和通道未检查。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function confirmObject() {
+  error.value = "";
+  try {
+    if (!objectCommand.value) return;
+    const next = commitObject(props.state, objectCommand.value, props.canEdit);
+    const c = objectCommand.value;
+    selectedObject.value =
+      c.type === "CreateObject"
+        ? c.object.entityId
+        : c.type === "CopyObject"
+          ? c.newId
+          : c.type === "DeleteObject"
+            ? ""
+            : c.entityId;
+    objectCommand.value = null;
+    objectProjection.value = null;
+    emit("commit", next);
+    status.value = `已确认本地场景修订 ${next.revision}`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function cancelObject() {
+  objectCommand.value = null;
+  objectProjection.value = null;
+  status.value = "对象预览已取消，确认状态不变。";
+  error.value = "";
+}
+function loadProtected() {
+  try {
+    const next = protectedExample(props.state, props.canEdit);
+    emit("commit", next);
+    error.value = "";
+    selectedObject.value = next.objects[0].entityId;
+    status.value = `已载入本地保护样例 · 修订 ${next.revision}，含一名锁定分配。`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
 const props = defineProps<{
   state: RoomState;
   canEdit: boolean;
@@ -44,7 +126,10 @@ const narrowViewport = window.matchMedia("(max-width: 760px)");
 const parametersOpen = ref(!narrowViewport.matches),
   infoOpen = ref(false),
   focused = ref(false);
+let parametersBeforeFocus = parametersOpen.value;
 function toggleFocus() {
+  if (!focused.value) parametersBeforeFocus = parametersOpen.value;
+  else parametersOpen.value = parametersBeforeFocus;
   focused.value = !focused.value;
   emit("focus", focused.value);
 }
@@ -56,6 +141,7 @@ function toggleParameters() {
 }
 function escapeFocus(e: KeyboardEvent) {
   if (e.key === "Escape" && focused.value) {
+    e.preventDefault();
     toggleFocus();
   }
 }
@@ -67,7 +153,9 @@ onMounted(() => {
   narrowViewport.addEventListener("change", adaptParameters);
 });
 let loadAttempt = 0;
-const shown = computed(() => pending.value?.room || props.state.room);
+const shown = computed(
+  () => pending.value?.room || objectProjection.value?.room || props.state.room,
+);
 const extent = computed(() =>
   Math.max(shown.value?.width || 18, shown.value?.depth || 12.5),
 );
@@ -85,6 +173,7 @@ watch(
 function prepare() {
   error.value = "";
   try {
+    if (objectCommand.value) throw Error("请先确认或取消对象预览");
     if (!props.canEdit) throw Error("当前演示角色只读");
     const command: RoomCommand = {
       type: "ConfigureRoom",
@@ -122,8 +211,9 @@ function cancel() {
 function undo() {
   error.value = "";
   try {
+    if (pending.value || objectCommand.value) throw Error("请先确认或取消预览");
     emit("commit", undoRoom(props.state, props.canEdit));
-    status.value = "已撤销房间操作，并生成新的本地修订。";
+    status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
     error.value = (e as Error).message;
   }
@@ -150,7 +240,7 @@ function fail3D(message: string) {
   status.value = message;
 }
 function guard(e: BeforeUnloadEvent) {
-  if (pending.value) {
+  if (pending.value || objectCommand.value) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -167,13 +257,30 @@ onBeforeUnmount(() => {
 <template>
   <section class="room-editor" :class="{ focused }" aria-label="参数化房间原型">
     <header class="room-heading">
-      <h2>参数化房间</h2>
+      <h2>房间与对象编排</h2>
+      <div class="room-modes" role="group" aria-label="场景编辑模式">
+        <button
+          :disabled="!!pending || !!objectCommand"
+          :aria-pressed="editingMode === 'room'"
+          @click="editingMode = 'room'"
+        >
+          房间尺寸</button
+        ><button
+          :disabled="!!pending || !!objectCommand"
+          :aria-pressed="editingMode === 'objects'"
+          @click="editingMode = 'objects'"
+        >
+          对象编排
+        </button>
+      </div>
       <span class="badge warn">本地原型 · 刷新重置</span
       ><span v-if="!canEdit" class="badge neutral">只读演示</span>
       <div class="room-layout-tools">
         <button
           :aria-expanded="parametersOpen && !focused"
-          aria-controls="room-parameters"
+          :aria-controls="
+            editingMode === 'room' ? 'room-parameters' : 'room-objects'
+          "
           @click="toggleParameters"
         >
           <component
@@ -223,7 +330,7 @@ onBeforeUnmount(() => {
         >
           演示房间 3D 失败</button
         ><button
-          :disabled="!pending || !canEdit"
+          :disabled="(!pending && !objectCommand) || !canEdit"
           @click="
             emit('commit', { ...state, revision: state.revision + 1 });
             status = '演示：房间修订变化，几何未变。';
@@ -240,7 +347,7 @@ onBeforeUnmount(() => {
       :class="{ 'parameters-hidden': !parametersOpen || focused }"
     >
       <form
-        v-show="parametersOpen && !focused"
+        v-show="parametersOpen && !focused && editingMode === 'room'"
         id="room-parameters"
         class="room-properties"
         novalidate
@@ -321,7 +428,7 @@ onBeforeUnmount(() => {
           :disabled="!canEdit || !!pending || !state.history.length"
           @click="undo"
         >
-          <IconArrowBackUp :size="16" />撤销上次房间操作
+          <IconArrowBackUp :size="16" />撤销上次场景操作
         </button>
         <details class="room-coordinate-details">
           <summary>坐标与来源 · 修订 {{ state.revision }}</summary>
@@ -335,10 +442,30 @@ onBeforeUnmount(() => {
             <dt>确认修订</dt>
             <dd>{{ state.revision }}</dd>
             <dt>场景对象</dt>
-            <dd>{{ state.objects.length }} 个 · R8 再加入桌组与物品</dd>
+            <dd>
+              {{ state.objects.length }} 个 · 席位
+              {{
+                state.objects.reduce(
+                  (n, o) => n + (o.entity?.seats.length || 0),
+                  0,
+                )
+              }}
+              个
+            </dd>
           </dl>
         </details>
       </form>
+      <RoomObjectsPanel
+        v-show="parametersOpen && !focused && editingMode === 'objects'"
+        :state="state"
+        :selected="selectedObject"
+        :busy="!!pending || !!objectCommand"
+        :can-edit="canEdit"
+        @preview="prepareObject"
+        @select="selectObject"
+        @example="loadProtected"
+        @undo="undo"
+      />
       <main class="room-workspace">
         <div class="room-toolbar">
           <div class="room-modes" role="group" aria-label="房间视图">
@@ -362,13 +489,14 @@ onBeforeUnmount(() => {
           </div>
           <span
             >{{
-              pending
+              pending || objectCommand
                 ? "预览 · 未确认"
                 : state.room
                   ? "已确认 · 本地"
                   : "尚未创建"
             }}
-            · {{ shown ? roomCheckLabel(shown) : "空房间样例" }}</span
+            · 场景修订 {{ state.revision }} ·
+            {{ shown ? roomCheckLabel(shown) : "空房间样例" }}</span
           >
         </div>
         <div class="room-stage">
@@ -382,6 +510,10 @@ onBeforeUnmount(() => {
               v-if="view === '3d' && renderer && !loading"
               :is="renderer"
               :room="shown"
+              :objects="visibleObjects"
+              :selected="selectedObject"
+              :occupied="state.assignments.map((a) => a.seatId)"
+              @select="selectObject"
               @failed="fail3D"
             />
             <div v-else-if="view === '3d'" class="room-empty" role="status">
@@ -389,7 +521,7 @@ onBeforeUnmount(() => {
             </div>
             <svg
               v-else
-              role="img"
+              role="group"
               :aria-label="`房间二维平面：${shown.width} × ${shown.depth} 米；高度 ${shown.height} 米`"
               :viewBox="`${-extent * 0.15} ${-extent * 0.15} ${shown.width + extent * 0.3} ${shown.depth + extent * 0.3}`"
               :style="{ '--room-label-size': `${extent * 0.035}px` }"
@@ -427,11 +559,81 @@ onBeforeUnmount(() => {
               <text x="0.25" y="0.7">原点</text>
               <text
                 :x="shown.width / 2"
-                :y="shown.depth / 2"
+                :y="
+                  visibleObjects.length
+                    ? shown.depth + extent * 0.1
+                    : shown.depth / 2
+                "
                 text-anchor="middle"
               >
-                空房间 · {{ shown.width * shown.depth }} m²
+                {{ visibleObjects.length ? "场景" : "空房间" }} ·
+                {{ Number((shown.width * shown.depth).toFixed(2)) }} m²
               </text>
+              <g
+                v-for="o in visibleObjects"
+                :key="o.entityId"
+                role="button"
+                tabindex="0"
+                :aria-label="`选择${o.entity?.name || o.entityId}`"
+                @click="selectObject(o.entityId)"
+                @keydown.enter.prevent="selectObject(o.entityId)"
+                @keydown.space.prevent="selectObject(o.entityId)"
+                :transform="
+                  o.entity
+                    ? `translate(${o.entity.x},${o.entity.z}) rotate(${(-o.entity.rotationY * 180) / Math.PI})`
+                    : ''
+                "
+                style="cursor: pointer"
+              >
+                <template v-if="o.entity">
+                  <ellipse
+                    v-if="o.entity.kind === '圆桌'"
+                    :rx="o.entity.width / 2"
+                    :ry="o.entity.depth / 2"
+                    :fill="
+                      selectedObject === o.entityId ? '#b4d3ff' : '#dce5f1'
+                    "
+                    stroke="#5276a2"
+                    stroke-width=".05"
+                  />
+                  <rect
+                    v-for="(part, pi) in bodyParts(o.entity)"
+                    :key="pi"
+                    :x="part.x - part.width / 2"
+                    :y="part.z - part.depth / 2"
+                    :width="part.width"
+                    :height="part.depth"
+                    :fill="
+                      selectedObject === o.entityId ? '#b4d3ff' : '#dce5f1'
+                    "
+                    stroke="#5276a2"
+                    stroke-width=".05"
+                  />
+                  <circle
+                    v-for="seat in o.entity.seats"
+                    :key="seat.seatId"
+                    :cx="seat.x"
+                    :cy="seat.z"
+                    r=".2"
+                    :fill="
+                      state.assignments.some((a) => a.seatId === seat.seatId)
+                        ? '#d6a23f'
+                        : selectedObject === o.entityId
+                          ? '#b4d3ff'
+                          : '#fff'
+                    "
+                    stroke="#1769ed"
+                    stroke-width=".04"
+                  />
+                  <text
+                    text-anchor="middle"
+                    y="0"
+                    style="font-size: 0.35px; pointer-events: none"
+                  >
+                    {{ o.entity.kind }}
+                  </text>
+                </template>
+              </g>
             </svg>
           </template>
         </div>
@@ -444,6 +646,65 @@ onBeforeUnmount(() => {
             ><span>{{ roomCheckLabel(shown) }}</span>
           </div>
         </template>
+        <div v-if="objectCommand" class="room-review" aria-label="对象操作预览">
+          <h3>对象变更预览 · 未确认</h3>
+          <p>
+            {{
+              {
+                CreateObject: "添加对象",
+                TransformObject: "修改对象",
+                CopyObject: "复制对象",
+                DeleteObject: "删除对象",
+              }[objectCommand.type]
+            }}
+            · 对象 {{ state.objects.length }} →
+            {{ objectProjection?.objects.length }}；{{
+              state.assignments.length
+            }}
+            个人员分配保持。
+          </p>
+          <p v-if="reviewObject?.entity">
+            {{ reviewObject.entity.name }} · X {{ reviewObject.entity.x }} / Z
+            {{ reviewObject.entity.z }} 米 ·
+            {{
+              Number(
+                ((reviewObject.entity.rotationY * 180) / Math.PI).toFixed(1),
+              )
+            }}° · {{ reviewObject.entity.seats.length }} 席。
+          </p>
+          <p v-if="objectCommand.type === 'CopyObject'">
+            副本生成全新对象与席位身份，不复制人员分配或锁定。
+          </p>
+          <p
+            v-if="objectCommand.baseRevision !== state.revision"
+            class="alert danger"
+          >
+            输入已过期，请按当前修订重新预览。
+          </p>
+          <div class="room-actions">
+            <button @click="cancelObject">取消对象预览</button
+            ><button
+              v-if="objectCommand.baseRevision !== state.revision"
+              :disabled="!canEdit"
+              @click="
+                prepareObject({
+                  ...objectCommand,
+                  baseRevision: state.revision,
+                })
+              "
+            >
+              按当前对象修订重新预览</button
+            ><button
+              class="primary"
+              :disabled="
+                !canEdit || objectCommand.baseRevision !== state.revision
+              "
+              @click="confirmObject"
+            >
+              确认对象操作
+            </button>
+          </div>
+        </div>
         <div v-if="pending" class="room-review" aria-label="房间修改预览">
           <h3>
             {{ state.room ? "确认房间尺寸与来源的变化" : "确认创建空房间" }}

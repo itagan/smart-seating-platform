@@ -43,7 +43,7 @@ test("create and edit keep room identity, fixed source version and prior snapsho
   expect(second.room?.roomId).toBe(first.room?.roomId);
   expect(second.room?.templateVersionId).toBe("synthetic-room-v1");
   expect(JSON.stringify(first)).toBe(frozen);
-  expect(second.history[1]?.width).toBe(18);
+  expect(second.history[1]?.room?.width).toBe(18);
 });
 test("read-only and stale revisions reject atomically and can re-preview preserved intent", () => {
   const state = commitRoom(emptyRoomState(), command(), true),

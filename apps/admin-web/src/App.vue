@@ -668,6 +668,8 @@ function releaseSeat(id: string) {
   );
 }
 function key(e: KeyboardEvent) {
+  // Room commands own their undo; never route room shortcuts into the legacy seating draft.
+  if (page.value === "venue" && venueMode.value === "room") return;
   if (
     ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName)
   )
