@@ -83,7 +83,7 @@ import type {
   Snapshot,
 } from "./domain";
 const s = reactive(createState());
-const page = ref("overview"),
+const page = ref("venue"),
   venueMode = ref("room"),
   role = ref("排座人员"),
   modal = ref(""),
@@ -343,7 +343,7 @@ function chooseActivity(e:Event) {
     if(roomBusy.value||operationsBusy.value||preview.value||scenePreview.value||(page.value==="rules"&&ruleChanged.value&&!localMode.value))throw Error("请先确认或取消当前预览／输入");
     if(input.value==="legacy-r6"){localMode.value=false;venueMode.value="layout";}
     else {roomWorkspace.value=switchActivity(roomWorkspace.value,input.value);localMode.value=true;venueMode.value="room";}
-    page.value="overview"; failure.value=""; notice.value="已切换活动，原活动已确认数据保留。";
+    page.value=localMode.value?"venue":"overview"; failure.value=""; notice.value="已切换活动，原活动已确认数据保留。";
   }catch(e){failure.value=(e as Error).message;input.value=localMode.value?roomWorkspace.value.activeId:"legacy-r6";}
 }
 watch(venueMode,v=>{if(v==="room")localMode.value=true;});
@@ -673,7 +673,7 @@ function reset() {
   lookupRole.value = "工作人员";
   credential.value = "有效";
   offline.value = false;
-  page.value = "overview";
+  page.value = "venue";
   toast("已重置会话活动；原5,000人示意样例可从公共活动入口选择");
 }
 function snapshotLookup() {

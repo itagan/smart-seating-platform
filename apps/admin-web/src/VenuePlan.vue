@@ -1,0 +1,720 @@
+<script setup lang="ts">
+import {
+  ref,
+  computed,
+  shallowRef,
+  watch,
+  onMounted,
+  onBeforeUnmount,
+} from "vue";
+import {
+  IconHandStop,
+  IconPointer,
+  IconZoomIn,
+  IconZoomOut,
+  IconFocusCentered,
+  IconRotateClockwise,
+  IconRotate2,
+} from "@tabler/icons-vue";
+import { worldPoint, bodyParts, type ObjectCommand } from "./room-objects";
+import type { Room, RoomState, RoomObject } from "./room-core";
+import {
+  screenPoint,
+  fitViewport,
+  zoomViewport,
+  focusViewport,
+  panViewport,
+  transformFromPointer,
+  changedTransform,
+  placeCommand,
+  projectEdit,
+  type Point,
+  type Matrix,
+  type Viewport,
+  type VenueEdit,
+  type Placement,
+} from "./venue-editing";
+const props = defineProps<{
+  room: Room;
+  state: RoomState;
+  objects: readonly RoomObject[];
+  selected: string;
+  canEdit: boolean;
+  busy: boolean;
+  activityId: string;
+  workspaceRevision: number;
+  placement: Placement | null;
+  viewport?: Viewport | null;
+}>();
+const emit = defineEmits<{
+  select: [string];
+  viewport: [Viewport];
+  commit: [VenueEdit];
+  busy: [boolean];
+  "placement-end": [];
+  message: [string];
+}>();
+const svg = ref<SVGSVGElement>(),
+  host = ref<HTMLElement>(),
+  tool = ref("select"),
+  space = ref(false),
+  view = ref(props.viewport ? {...props.viewport} : fitViewport(props.room.width, props.room.depth));
+watch(view, v=>emit("viewport", {...v}));
+const fit = computed(() => fitViewport(props.room.width, props.room.depth));
+const pixels = ref({ width: 1, height: 1 });
+const labelSize = computed(
+  () =>
+    Math.max(
+      view.value.width / pixels.value.width,
+      view.value.depth / pixels.value.height,
+    ) * 11,
+);
+const zoom = computed(() =>
+  Math.round((fit.value.width / view.value.width) * 100),
+);
+const selected = computed(() =>
+  props.objects.find((o) => o.entityId === props.selected),
+);
+type Drag = {
+  pointerId: number;
+  startClient: { x: number; y: number };
+  matrix: Matrix;
+  from: Point;
+  view: Viewport;
+  object?: RoomObject;
+  rotate: boolean;
+  pan: boolean;
+  activityId: string;
+  workspaceRevision: number;
+  revision: number;
+  changed: boolean;
+};
+const drag = shallowRef<Drag | null>(null),
+  temporary = shallowRef<ObjectCommand | null>(null),
+  placementPoint = ref<Point | null>(null);
+let placementFence: {
+  activityId: string;
+  workspaceRevision: number;
+  revision: number;
+} | null = null;
+const active = computed(() => !!drag.value || !!props.placement);
+watch(active, (b) => emit("busy", b), { immediate: true });
+const live = computed(() =>
+  temporary.value ? projectEdit(props.state, temporary.value) : props.objects,
+);
+const boundsError = computed(
+  () =>
+    !!temporary.value &&
+    live.value.some(
+      (o) =>
+        o.minX < 0 ||
+        o.minZ < 0 ||
+        o.maxX > props.room.width ||
+        o.maxZ > props.room.depth ||
+        o.topY > props.room.height,
+    ),
+);
+const handle = computed(() => {
+  const o = live.value.find((o) => o.entityId === props.selected);
+  return o?.entity ? worldPoint(o.entity, 0, -o.entity.depth / 2 - 0.85) : null;
+});
+function matrix() {
+  const m = svg.value?.getScreenCTM();
+  if (!m) throw Error("画布暂不可定位");
+  return { a: m.a, b: m.b, c: m.c, d: m.d, e: m.e, f: m.f };
+}
+function point(e: PointerEvent | WheelEvent) {
+  return screenPoint(matrix(), e.clientX, e.clientY);
+}
+function release() {
+  const d = drag.value;
+  drag.value = null;
+  temporary.value = null;
+  if (d && svg.value?.hasPointerCapture(d.pointerId))
+    svg.value.releasePointerCapture(d.pointerId);
+}
+function cancelInteraction(message = true) {
+  const has = !!drag.value || !!props.placement;
+  release();
+  placementPoint.value = null;
+  if (props.placement) emit("placement-end");
+  if (has && message) emit("message", "已取消未提交手势，确认场景未改变。");
+  return has;
+}
+defineExpose({ cancelInteraction });
+function reset() {
+  cancelInteraction(false);
+  view.value = { ...fit.value };
+}
+function locate() {
+  if (!selected.value) return;
+  cancelInteraction(false);
+  view.value = focusViewport(fit.value, selected.value);
+}
+function zoomBy(factor: number, anchor?: Point) {
+  if (drag.value) return;
+  view.value = zoomViewport(
+    view.value,
+    fit.value,
+    anchor || {
+      x: view.value.x + view.value.width / 2,
+      z: view.value.z + view.value.depth / 2,
+    },
+    factor,
+  );
+}
+function wheel(e: WheelEvent) {
+  e.preventDefault();
+  if (drag.value) return;
+  zoomBy(Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.002), point(e));
+}
+function start(e: PointerEvent, id?: string, rotate = false) {
+  if (drag.value || e.button > 1) return;
+  const pan = e.button === 1 || space.value || tool.value === "pan";
+  if (!pan && props.placement) return;
+  if (!pan && props.busy) return;
+  e.preventDefault();
+  const o = id ? props.objects.find((o) => o.entityId === id) : undefined;
+  if (!pan && o) emit("select", o.entityId);
+  if (!pan && !o) {
+    emit("select", "");
+    return;
+  }
+  if (!pan && (!props.canEdit || o?.entity?.locked)) {
+    if (o?.entity?.locked) emit("message", "对象布局已锁定，不可移动或旋转。");
+    return;
+  }
+  const m = matrix();
+  drag.value = {
+    pointerId: e.pointerId,
+    startClient: { x: e.clientX, y: e.clientY },
+    matrix: m,
+    from: screenPoint(m, e.clientX, e.clientY),
+    view: { ...view.value },
+    object: o,
+    rotate,
+    pan,
+    activityId: props.activityId,
+    workspaceRevision: props.workspaceRevision,
+    revision: props.state.revision,
+    changed: false,
+  };
+  svg.value?.setPointerCapture(e.pointerId);
+}
+function move(e: PointerEvent) {
+  const d = drag.value;
+  if (d) {
+    if (d.pointerId !== e.pointerId) return;
+    const changed =
+      d.changed ||
+      Math.hypot(e.clientX - d.startClient.x, e.clientY - d.startClient.y) >= 4;
+    if (!changed) return;
+    d.changed = true;
+    const to = screenPoint(d.matrix, e.clientX, e.clientY);
+    if (d.pan) view.value = panViewport(d.view, d.from, to);
+    else if (d.object)
+      temporary.value = {
+        ...transformFromPointer(d.object, d.from, to, d.rotate),
+        baseRevision: d.revision,
+      };
+  } else if (props.placement && !props.busy && props.canEdit) {
+    placementPoint.value = point(e);
+    temporary.value = placeCommand(
+      props.state,
+      props.placement,
+      placementPoint.value,
+    );
+  }
+}
+function end(e: PointerEvent) {
+  const d = drag.value;
+  if (d) {
+    if (d.pointerId !== e.pointerId) return;
+    const c = temporary.value;
+    release();
+    if (!d.pan && d.changed && c && d.object && changedTransform(d.object, c))
+      emit("commit", {
+        activityId: d.activityId,
+        workspaceRevision: d.workspaceRevision,
+        command: c,
+      });
+    return;
+  }
+  if (
+    props.placement &&
+    e.button === 0 &&
+    !props.busy &&
+    props.canEdit &&
+    !space.value &&
+    tool.value !== "pan"
+  ) {
+    const c = placeCommand(props.state, props.placement, point(e)),
+      f = placementFence!;
+    c.baseRevision = f.revision;
+    temporary.value = null;
+    placementPoint.value = null;
+    emit("placement-end");
+    emit("commit", {
+      activityId: f.activityId,
+      workspaceRevision: f.workspaceRevision,
+      command: c,
+    });
+  }
+}
+function step(degrees: number) {
+  if (!selected.value?.entity || props.busy || active.value || !props.canEdit)
+    return;
+  const o = selected.value,
+    e = o.entity!;
+  const from = worldPoint(e, 0, -e.depth / 2 - 1),
+    angle = (-degrees * Math.PI) / 180,
+    c = Math.cos(angle),
+    s = Math.sin(angle),
+    x = from.x - e.x,
+    z = from.z - e.z;
+  const to = { x: e.x + x * c - z * s, z: e.z + x * s + z * c };
+  emit("commit", {
+    activityId: props.activityId,
+    workspaceRevision: props.workspaceRevision,
+    command: {
+      ...transformFromPointer(o, from, to, true),
+      baseRevision: props.state.revision,
+    },
+  });
+}
+function editable(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest('input,select,textarea,[contenteditable="true"]')
+  );
+}
+function key(e: KeyboardEvent) {
+  if (editable(e.target) || e.defaultPrevented) return;
+  if (
+    e.code === "Space" &&
+    !(e.target instanceof Element && e.target.closest("button,a"))
+  ) {
+    e.preventDefault();
+    space.value = true;
+  }
+}
+function up(e: KeyboardEvent) {
+  if (e.code === "Space") space.value = false;
+}
+function blur() {
+  space.value = false;
+  cancelInteraction();
+}
+let resize: ResizeObserver | undefined;
+onMounted(() => {
+  svg.value?.addEventListener("wheel", wheel, { passive: false });
+  window.addEventListener("keydown", key);
+  window.addEventListener("keyup", up);
+  window.addEventListener("blur", blur);
+  resize = new ResizeObserver((entries) => {
+    const r = entries[0]?.contentRect;
+    if (r) pixels.value = { width: r.width || 1, height: r.height || 1 };
+    if (drag.value) cancelInteraction();
+  });
+  if (host.value) resize.observe(host.value);
+});
+watch(
+  () => props.placement,
+  (p) => {
+    release();
+    placementPoint.value = null;
+    if (p) {
+      tool.value = "select";
+      placementFence = {
+        activityId: props.activityId,
+        workspaceRevision: props.workspaceRevision,
+        revision: props.state.revision,
+      };
+      emit("message", "移动指针预览，单击放置；Esc取消。");
+    } else temporary.value = null;
+  },
+  { immediate: true },
+);
+watch(
+  () => props.canEdit,
+  (v) => {
+    if (!v) cancelInteraction();
+  },
+);
+watch(
+  () => props.busy,
+  (v) => {
+    if (v) cancelInteraction(false);
+  },
+);
+watch(
+  () => [props.room.roomId, props.room.width, props.room.depth].join(":"),
+  reset,
+);
+onBeforeUnmount(() => {
+  cancelInteraction(false);
+  resize?.disconnect();
+  svg.value?.removeEventListener("wheel", wheel);
+  window.removeEventListener("keydown", key);
+  window.removeEventListener("keyup", up);
+  window.removeEventListener("blur", blur);
+  emit("busy", false);
+});
+</script>
+<template>
+  <section
+    class="venue-plan-editor"
+    :style="{ '--venue-label-size': `${labelSize}px` }"
+    aria-label="会场二维编辑器"
+  >
+    <div class="venue-plan-tools">
+      <div class="room-modes" role="group" aria-label="画布工具">
+        <button
+          :aria-pressed="tool === 'select'"
+          @click="
+            cancelInteraction(false);
+            tool = 'select';
+          "
+        >
+          <IconPointer :size="16" />选择</button
+        ><button
+          :aria-pressed="tool === 'pan'"
+          @click="
+            cancelInteraction(false);
+            tool = 'pan';
+          "
+        >
+          <IconHandStop :size="16" />平移
+        </button>
+      </div>
+      <button aria-label="缩小画布" @click="zoomBy(1 / 1.25)">
+        <IconZoomOut :size="16" /></button
+      ><span class="venue-zoom" title="相对适应全场的缩放比例">{{ zoom }}%</span
+      ><button aria-label="放大画布" @click="zoomBy(1.25)">
+        <IconZoomIn :size="16" /></button
+      ><button @click="reset">适应全场</button
+      ><button :disabled="!selected" @click="locate">
+        <IconFocusCentered :size="16" />定位选中
+      </button>
+      <button
+        :disabled="
+          !selected || !canEdit || busy || active || selected.entity?.locked
+        "
+        @click="step(-15)"
+      >
+        <IconRotate2 :size="16" />旋转 −15°</button
+      ><button
+        :disabled="
+          !selected || !canEdit || busy || active || selected.entity?.locked
+        "
+        @click="step(15)"
+      >
+        <IconRotateClockwise :size="16" />旋转 +15°
+      </button>
+    </div>
+    <div
+      v-if="placement || (drag && !drag.pan)"
+      class="venue-gesture-state"
+      role="status"
+    >
+      {{
+        placement
+          ? "放置预览 · 单击创建，Esc取消"
+          : "变换预览 · 松手校验提交，Esc取消"
+      }}<span v-if="temporary?.type === 'TransformObject'"
+        >X {{ temporary.x.toFixed(3) }} / Z {{ temporary.z.toFixed(3) }} 米 ·
+        {{ ((temporary.rotationY * 180) / Math.PI).toFixed(1) }}°</span
+      ><strong v-if="boundsError">超出房间范围，不能提交</strong
+      ><button @click="cancelInteraction()">取消手势</button>
+    </div>
+    <div ref="host" class="venue-plan-surface">
+      <svg
+        ref="svg"
+        tabindex="0"
+        role="group"
+        :aria-label="`房间二维平面：${room.width} × ${room.depth} 米；高度 ${room.height} 米`"
+        :viewBox="`${view.x} ${view.z} ${view.width} ${view.depth}`"
+        class="venue-interactive-svg"
+        :class="{
+          'pan-tool': tool === 'pan' || space,
+          'is-panning': drag?.pan,
+          'is-placing': placement,
+        }"
+        preserveAspectRatio="xMidYMid meet"
+        @pointerdown="start($event)"
+        @pointermove="move"
+        @pointerup="end"
+        @pointercancel="cancelInteraction()"
+        @lostpointercapture="drag && cancelInteraction()"
+        @contextmenu.prevent
+      >
+        <rect
+          x="0"
+          y="0"
+          :width="room.width"
+          :height="room.depth"
+          fill="#edf3fb"
+          stroke="#6b85a5"
+          stroke-width=".045"
+        />
+        <path
+          d="M 0 1.5 L 0 0 L 1.5 0"
+          fill="none"
+          stroke="#1769ed"
+          stroke-width=".06"
+        />
+        <text x=".2" y=".55" class="venue-coordinate-label">原点</text>
+        <text
+          :x="room.width / 2"
+          y="-.4"
+          text-anchor="middle"
+          class="venue-coordinate-label"
+        >
+          X · {{ room.width }} m
+        </text>
+        <text
+          :x="room.width + 0.4"
+          :y="room.depth / 2"
+          class="venue-coordinate-label"
+        >
+          Z · {{ room.depth }} m
+        </text>
+        <g
+          v-for="o in live"
+          :key="o.entityId"
+          :data-entity-id="o.entityId"
+          role="button"
+          tabindex="0"
+          :aria-label="`选择${o.entity?.name || o.entityId}（实例${o.entityId.slice(0, 6)}）`"
+          :transform="
+            o.entity
+              ? `translate(${o.entity.x},${o.entity.z}) rotate(${(-o.entity.rotationY * 180) / Math.PI})`
+              : ''
+          "
+          :class="{
+            'venue-object-selected': selected?.entityId === o.entityId,
+            'venue-object-preview':
+              temporary &&
+              (temporary.type === 'CreateObject'
+                ? temporary.object.entityId
+                : temporary.type === 'CopyObject'
+                  ? temporary.newId
+                  : temporary.entityId) === o.entityId,
+          }"
+          @pointerdown.stop="start($event, o.entityId)"
+          @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
+        >
+          <template v-if="o.entity">
+            <ellipse
+              v-if="o.entity.kind === '圆桌'"
+              :rx="o.entity.width / 2"
+              :ry="o.entity.depth / 2"
+              :fill="selected?.entityId === o.entityId ? '#b4d3ff' : '#dce5f1'"
+              stroke="#5276a2"
+              stroke-width=".045"
+            />
+            <rect
+              v-for="(part, i) in bodyParts(o.entity)"
+              :key="i"
+              :x="part.x - part.width / 2"
+              :y="part.z - part.depth / 2"
+              :width="part.width"
+              :height="part.depth"
+              :fill="selected?.entityId === o.entityId ? '#b4d3ff' : '#dce5f1'"
+              stroke="#5276a2"
+              stroke-width=".045"
+            />
+            <circle
+              v-for="seat in o.entity.seats"
+              :key="seat.seatId"
+              :cx="seat.x"
+              :cy="seat.z"
+              r=".2"
+              :fill="
+                state.assignments.some((a) => a.seatId === seat.seatId)
+                  ? '#d6a23f'
+                  : '#fff'
+              "
+              stroke="#1769ed"
+              stroke-width=".035"
+            />
+            <rect
+              v-if="o.entityId === selected?.entityId"
+              :x="-o.entity.width / 2 - 0.35"
+              :y="-o.entity.depth / 2 - 0.35"
+              :width="o.entity.width + 0.7"
+              :height="o.entity.depth + 0.7"
+              fill="none"
+              :stroke="boundsError ? '#c83242' : '#1769ed'"
+              stroke-width=".055"
+              stroke-dasharray=".16 .1"
+              pointer-events="none"
+            />
+            <text y=".08" text-anchor="middle" class="venue-object-label">
+              {{ o.entity.kind }}
+            </text>
+          </template>
+        </g>
+        <g
+          v-if="
+            handle &&
+            selected?.entity &&
+            !busy &&
+            !placement &&
+            canEdit &&
+            !selected.entity.locked &&
+            tool === 'select'
+          "
+          role="button"
+          tabindex="0"
+          aria-label="拖动旋转选中对象"
+          @pointerdown.stop="start($event, selected.entityId, true)"
+        >
+          <line
+            :x1="selected.entity.x"
+            :y1="selected.entity.z"
+            :x2="handle.x"
+            :y2="handle.z"
+            stroke="#1769ed"
+            stroke-width=".045"
+            pointer-events="none"
+          />
+          <circle
+            :cx="handle.x"
+            :cy="handle.z"
+            r=".22"
+            fill="#fff"
+            stroke="#1769ed"
+            stroke-width=".06"
+            style="cursor: crosshair"
+          />
+        </g>
+      </svg>
+    </div>
+    <div v-if="selected?.entity" class="venue-plan-selection">
+      选中：{{ selected.entity.name }} · X {{ selected.entity.x.toFixed(3) }} /
+      Z {{ selected.entity.z.toFixed(3) }} 米 ·
+      {{ ((selected.entity.rotationY * 180) / Math.PI).toFixed(1) }}° ·
+      {{ selected.entity.locked ? "布局锁定" : "布局可编辑" }}
+    </div>
+    <div class="venue-plan-help">
+      拖动对象移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
+      Z撤销。布局几何与人员分配分离；碰撞与通道未检查。
+    </div>
+  </section>
+</template>
+<style scoped>
+.venue-plan-editor {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fafcff;
+}
+.venue-plan-tools {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-bottom: 1px solid #dde5ef;
+  background: #fff;
+}
+.venue-plan-tools button {
+  min-height: 30px;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.venue-zoom {
+  font-size: 12px;
+  min-width: 38px;
+  text-align: center;
+}
+.venue-plan-surface {
+  flex: 1;
+  min-height: 240px;
+  position: relative;
+  overflow: hidden;
+}
+.venue-interactive-svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+}
+.venue-interactive-svg [data-entity-id] {
+  cursor: move;
+}
+.venue-interactive-svg.pan-tool,
+.venue-interactive-svg.pan-tool [data-entity-id] {
+  cursor: grab;
+}
+.venue-interactive-svg.is-panning {
+  cursor: grabbing;
+}
+.venue-interactive-svg.is-placing {
+  cursor: crosshair;
+}
+.venue-object-preview {
+  opacity: 0.65;
+}
+.venue-object-label {
+  font-size: var(--venue-label-size);
+  pointer-events: none;
+  fill: #17233d;
+}
+.venue-coordinate-label {
+  font-size: var(--venue-label-size);
+  fill: #365271;
+}
+.venue-plan-help {
+  padding: 7px 10px;
+  border-top: 1px solid #dde5ef;
+  color: #56647a;
+  font-size: 11px;
+}
+.venue-gesture-state {
+  position: absolute;
+  bottom: 34px;
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+  padding: 6px 10px;
+  background: #eff5ff;
+}
+.venue-gesture-state strong {
+  color: #b02c3a;
+}
+.venue-gesture-state button {
+  margin-left: auto;
+  min-height: 28px;
+  padding: 3px 8px;
+}
+@media (max-width: 760px) {
+  .venue-plan-help {
+    line-height: 1.6;
+  }
+  .venue-plan-surface {
+    min-height: 330px;
+  }
+}
+</style>
+
+<style scoped>
+.venue-plan-selection {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-top: 1px solid #dde5ef;
+  background: #fff;
+  color: #17233d;
+  overflow-wrap: anywhere;
+}
+</style>

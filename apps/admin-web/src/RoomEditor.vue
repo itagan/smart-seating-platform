@@ -7,6 +7,7 @@ import {
   watch,
   onBeforeUnmount,
   onMounted,
+  nextTick,
 } from "vue";
 import {
   IconCube,
@@ -28,6 +29,16 @@ import {
 } from "./room-core";
 import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
+import VenuePlan from "./VenuePlan.vue";
+import {
+  commitVenueEdit,
+  previewVenueEdit,
+  editFence,
+  isEditStale,
+  type VenueEdit,
+  type Placement,
+  type Viewport,
+} from "./venue-editing";
 import TemplatePanel from "./TemplatePanel.vue";
 import {
   previewTemplate,
@@ -52,7 +63,12 @@ const templateStale = computed(
 function prepareTemplate(intent: TemplateIntent) {
   error.value = "";
   try {
-    if (pending.value || objectCommand.value || !props.canEdit)
+    if (
+      pending.value ||
+      objectCommand.value ||
+      interactiveBusy.value ||
+      !props.canEdit
+    )
       throw Error("请先处理已有预览或检查只读状态");
     const command = {
       ...intent,
@@ -86,7 +102,12 @@ function confirmTemplate() {
 function protectSource(id: string) {
   error.value = "";
   try {
-    if (pending.value || objectCommand.value || templateCommand.value)
+    if (
+      pending.value ||
+      objectCommand.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
       throw Error("请先处理预览");
     const next = protectTemplateInstance(props.workspace, id, props.canEdit);
     saveWorkspace(next);
@@ -125,7 +146,12 @@ function repreviewTemplate() {
 function changeActivity(id: string) {
   error.value = "";
   try {
-    if (pending.value || objectCommand.value || templateCommand.value)
+    if (
+      pending.value ||
+      objectCommand.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
       throw Error("请先确认或取消预览");
     saveWorkspace(switchActivity(props.workspace, id));
     selectedObject.value = "";
@@ -134,17 +160,30 @@ function changeActivity(id: string) {
     error.value = (e as Error).message;
   }
 }
-import {
-  previewObject,
-  commitObject,
-  protectedExample,
-  bodyParts,
-  type ObjectCommand,
-} from "./room-objects";
+import { protectedExample, type ObjectCommand } from "./room-objects";
 const editingMode = ref("room"),
   selectedObject = ref("");
+const plan = ref<InstanceType<typeof VenuePlan>>(),
+  placementRequest = shallowRef<Placement | null>(null),
+  gestureBusy = ref(false),
+  conflictIntent = shallowRef<VenueEdit | null>(null),
+  objectFence = shallowRef<VenueEdit | null>(null);
+const planViewport = shallowRef<Viewport|null>(null);
+const interactiveBusy = computed(
+  () => !!placementRequest.value || gestureBusy.value || !!conflictIntent.value,
+);
 const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
+const deleteImpact = ref("");
+function describeDelete(id: string) {
+  const o = props.state.objects.find((o) => o.entityId === id),
+    seats = o?.entity?.seats || [],
+    a = props.state.assignments.filter((a) =>
+      seats.some((s) => s.seatId === a.seatId),
+    ),
+    op = activeActivity(props.workspace).operations;
+  return `${o?.entity?.name || id}：移除${seats.length}席，现有${a.length}个分配、${a.filter(x=>x.locked).length}个锁定安排、${seats.filter((s) => s.locked).length}个锁定席${o?.entity?.locked ? "、布局已锁定" : ""}${op?.rules.vipEntityIds.includes(id) ? "、VIP规则引用" : ""}${seats.some((s) => op?.policies[s.seatId]) ? "、禁用/保留配置引用" : ""}；已发布快照保持不变。`;
+}
 const visibleObjects = computed(
   () =>
     templateProjection.value?.scene.objects ||
@@ -165,28 +204,49 @@ const reviewObject = computed(() => {
   ).find((o) => o.entityId === id);
 });
 function selectObject(id: string) {
-  if (!pending.value && !objectCommand.value && !templateCommand.value)
+  if (
+    !pending.value &&
+    !objectCommand.value &&
+    !templateCommand.value &&
+    !interactiveBusy.value
+  )
     selectedObject.value = id;
 }
 function prepareObject(c: ObjectCommand) {
   error.value = "";
+  deleteImpact.value =
+    c.type === "DeleteObject" ? describeDelete(c.entityId) : "";
   try {
-    if (!props.canEdit || pending.value || templateCommand.value)
+    if (
+      !props.canEdit ||
+      pending.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
       throw Error("请先处理房间预览或检查只读状态");
-    objectProjection.value = previewObject(props.state, c);
+    const request = editFence(props.workspace, c);
+    objectProjection.value = previewVenueEdit(props.workspace, request);
+    objectFence.value = request;
     objectCommand.value = c;
     status.value = "对象预览未提交；仅校验房间范围，碰撞和通道未检查。";
   } catch (e) {
-    error.value = (e as Error).message;
+    error.value =
+      (e as Error).message +
+      (deleteImpact.value ? "；" + deleteImpact.value : "");
   }
 }
 function confirmObject() {
   error.value = "";
   try {
     if (!objectCommand.value) return;
-    const next = commitObject(props.state, objectCommand.value, props.canEdit);
+    const nextWorkspace = commitVenueEdit(
+      props.workspace,
+      objectFence.value!,
+      props.canEdit,
+    );
+    const next = activeActivity(nextWorkspace).scene;
     const c = objectCommand.value;
-    selectedObject.value =
+    const nextSelection =
       c.type === "CreateObject"
         ? c.object.entityId
         : c.type === "CopyObject"
@@ -194,7 +254,8 @@ function confirmObject() {
           : c.type === "DeleteObject"
             ? ""
             : c.entityId;
-    saveScene(next);
+    saveWorkspace(nextWorkspace);
+    selectedObject.value = nextSelection;
     objectCommand.value = null;
     objectProjection.value = null;
     status.value = `已确认本地场景修订 ${next.revision}`;
@@ -205,6 +266,7 @@ function confirmObject() {
 function cancelObject() {
   objectCommand.value = null;
   objectProjection.value = null;
+  objectFence.value = null;
   status.value = "对象预览已取消，确认状态不变。";
   error.value = "";
 }
@@ -241,9 +303,23 @@ const pending = shallowRef<RoomCommand | null>(null),
   status = ref(""),
   error = ref(""),
   loading = ref(false);
-function saveScene(s: RoomState) { if(props.saveScene) props.saveScene(s); else emit("commit", s); }
-function saveWorkspace(w: TemplateWorkspace) { if(props.saveWorkspace) props.saveWorkspace(w); else emit("workspace", w); }
-watch(() => !!pending.value || !!objectCommand.value || !!templateCommand.value, v => emit("busy",v), {immediate:true});
+function saveScene(s: RoomState) {
+  if (props.saveScene) props.saveScene(s);
+  else emit("commit", s);
+}
+function saveWorkspace(w: TemplateWorkspace) {
+  if (props.saveWorkspace) props.saveWorkspace(w);
+  else emit("workspace", w);
+}
+watch(
+  () =>
+    !!pending.value ||
+    !!objectCommand.value ||
+    !!templateCommand.value ||
+    interactiveBusy.value,
+  (v) => emit("busy", v),
+  { immediate: true },
+);
 const narrowViewport = window.matchMedia("(max-width: 760px)");
 const parametersOpen = ref(!narrowViewport.matches),
   infoOpen = ref(false),
@@ -262,11 +338,137 @@ function toggleParameters() {
   } else parametersOpen.value = !parametersOpen.value;
 }
 function escapeFocus(e: KeyboardEvent) {
-  if (e.key === "Escape" && focused.value) {
+  if (
+    (e.target as Element)?.closest?.(
+      'input,textarea,select,[contenteditable="true"]',
+    ) ||
+    e.defaultPrevented
+  )
+    return;
+  if (e.key === "Escape") {
+    if (plan.value?.cancelInteraction()) {
+      e.preventDefault();
+      return;
+    }
+    if (conflictIntent.value) {
+      conflictIntent.value = null;
+      error.value = "";
+      e.preventDefault();
+      return;
+    }
+    if (pending.value) {
+      cancel();
+      e.preventDefault();
+      return;
+    }
+    if (objectCommand.value) {
+      cancelObject();
+      e.preventDefault();
+      return;
+    }
+    if (templateCommand.value) {
+      cancelTemplate();
+      e.preventDefault();
+      return;
+    }
+    if (focused.value) toggleFocus();
+    else selectedObject.value = "";
     e.preventDefault();
-    toggleFocus();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    if (plan.value?.cancelInteraction()) return;
+    undo();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+    e.preventDefault();
+    if (selectedObject.value)
+      beginPlacement({
+        type: "copy",
+        entityId: selectedObject.value,
+        token: crypto.randomUUID(),
+      });
+  } else if (
+    e.key === "Delete" &&
+    selectedObject.value &&
+    !interactiveBusy.value
+  ) {
+    e.preventDefault();
+    prepareObject({
+      type: "DeleteObject",
+      entityId: selectedObject.value,
+      baseRevision: props.state.revision,
+    });
   }
 }
+async function beginPlacement(p: Placement) {
+  error.value = "";
+  if (
+    !props.canEdit ||
+    pending.value ||
+    objectCommand.value ||
+    templateCommand.value ||
+    interactiveBusy.value
+  ) {
+    error.value = "请先确认或取消已有预览，或检查只读状态";
+    return;
+  }
+  if (!props.state.room) {
+    error.value = "请先确认创建房间";
+    return;
+  }
+  editingMode.value = "objects";
+  view.value = "2d";
+  loadAttempt++;
+  await nextTick();
+  placementRequest.value = p;
+}
+function directEdit(c: VenueEdit) {
+  error.value = "";
+  try {
+    const next = commitVenueEdit(props.workspace, c, props.canEdit);
+    saveWorkspace(next);
+    selectedObject.value =
+      c.command.type === "CreateObject"
+        ? c.command.object.entityId
+        : c.command.type === "CopyObject"
+          ? c.command.newId
+          : c.command.entityId;
+    status.value = `已提交场景修订 ${activeActivity(next).scene.revision} · 一次操作可撤销`;
+  } catch (e) {
+    error.value = (e as Error).message;
+    if (isEditStale(props.workspace, c)) {
+      conflictIntent.value = c;
+      status.value = "修订冲突，保留操作意图；未自动重放。";
+    }
+  }
+}
+function repreviewDirect() {
+  const c = conflictIntent.value;
+  if (!c) return;
+  if (c.activityId !== props.workspace.activeId) {
+    error.value = "活动已变化，请取消后重新操作";
+    return;
+  }
+  try {
+    const request = editFence(props.workspace, {
+      ...c.command,
+      baseRevision: props.state.revision,
+    });
+    objectProjection.value = previewVenueEdit(props.workspace, request);
+    objectCommand.value = request.command;
+    objectFence.value = request;
+    conflictIntent.value = null;
+    error.value = "";
+    status.value = "已按当前修订重新预览，需显式确认。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+const objectStale = computed(
+  () => !!objectFence.value && isEditStale(props.workspace, objectFence.value),
+);
+watch(() => props.state.objects, objects => {
+  if (selectedObject.value && !objects.some(o => o.entityId === selectedObject.value)) selectedObject.value = "";
+});
 function adaptParameters(e: MediaQueryListEvent) {
   if (e.matches) parametersOpen.value = false;
 }
@@ -282,9 +484,6 @@ const shown = computed(
     objectProjection.value?.room ||
     props.state.room,
 );
-const extent = computed(() =>
-  Math.max(shown.value?.width || 18, shown.value?.depth || 12.5),
-);
 const stale = computed(
   () => pending.value && pending.value.baseRevision !== props.state.revision,
 );
@@ -299,7 +498,7 @@ watch(
 function prepare() {
   error.value = "";
   try {
-    if (objectCommand.value || templateCommand.value)
+    if (objectCommand.value || templateCommand.value || interactiveBusy.value)
       throw Error("请先确认或取消已有预览");
     if (!props.canEdit) throw Error("当前演示角色只读");
     const command: RoomCommand = {
@@ -324,6 +523,7 @@ function confirm() {
     const next = commitRoom(props.state, pending.value, props.canEdit);
     saveScene(next);
     pending.value = null;
+    editingMode.value = "objects";
     status.value = `房间已确认到本地原型 · 修订 ${next.revision}，刷新将重置。`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -338,7 +538,12 @@ function cancel() {
 function undo() {
   error.value = "";
   try {
-    if (pending.value || objectCommand.value || templateCommand.value)
+    if (
+      pending.value ||
+      objectCommand.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
       throw Error("请先确认或取消预览");
     saveScene(undoRoom(props.state, props.canEdit));
     status.value = "已撤销场景操作，并生成新的本地修订。";
@@ -347,6 +552,7 @@ function undo() {
   }
 }
 async function enable3D() {
+  plan.value?.cancelInteraction(false);
   error.value = "";
   view.value = "3d";
   loading.value = true;
@@ -368,7 +574,12 @@ function fail3D(message: string) {
   status.value = message;
 }
 function guard(e: BeforeUnloadEvent) {
-  if (pending.value || objectCommand.value || templateCommand.value) {
+  if (
+    pending.value ||
+    objectCommand.value ||
+    templateCommand.value ||
+    interactiveBusy.value
+  ) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -389,20 +600,26 @@ onBeforeUnmount(() => {
       <h2>房间与对象编排</h2>
       <div class="room-modes" role="group" aria-label="场景编辑模式">
         <button
-          :disabled="!!pending || !!objectCommand || !!templateCommand"
+          :disabled="
+            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+          "
           :aria-pressed="editingMode === 'room'"
           @click="editingMode = 'room'"
         >
           房间尺寸</button
         ><button
-          :disabled="!!pending || !!objectCommand || !!templateCommand"
+          :disabled="
+            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+          "
           :aria-pressed="editingMode === 'objects'"
           @click="editingMode = 'objects'"
         >
           对象编排
         </button>
         <button
-          :disabled="!!pending || !!objectCommand || !!templateCommand"
+          :disabled="
+            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+          "
           :aria-pressed="editingMode === 'templates'"
           @click="
             editingMode = 'templates';
@@ -416,7 +633,9 @@ onBeforeUnmount(() => {
         >本地活动<select
           aria-label="当前本地活动"
           :value="workspace.activeId"
-          :disabled="!!pending || !!objectCommand || !!templateCommand"
+          :disabled="
+            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+          "
           @change="changeActivity(($event.target as HTMLSelectElement).value)"
         >
           <option v-for="a in workspace.activities" :key="a.id" :value="a.id">
@@ -501,6 +720,31 @@ onBeforeUnmount(() => {
       </details>
     </div>
     <div v-if="error" class="alert danger" role="alert">{{ error }}</div>
+    <div
+      v-if="conflictIntent"
+      class="room-review"
+      aria-label="直接操作修订冲突"
+    >
+      <strong
+        >操作未提交 · 原修订 {{ conflictIntent.command.baseRevision }}</strong
+      >
+      <p v-if="conflictIntent.command.type === 'TransformObject'">
+        保留意图：X {{ conflictIntent.command.x }} / Z
+        {{ conflictIntent.command.z }} 米，朝向
+        {{ ((conflictIntent.command.rotationY * 180) / Math.PI).toFixed(1) }}°。
+      </p>
+      <p v-else>保留原放置对象和目标位置，按当前修订重新校验后再确认。</p>
+      <button
+        @click="
+          conflictIntent = null;
+          error = '';
+        "
+      >
+        取消冲突意图</button
+      ><button :disabled="!canEdit" @click="repreviewDirect">
+        按当前修订重新预览
+      </button>
+    </div>
     <div v-if="status" class="room-status" role="status">{{ status }}</div>
     <div
       class="room-grid"
@@ -619,9 +863,12 @@ onBeforeUnmount(() => {
         v-show="parametersOpen && !focused && editingMode === 'objects'"
         :state="state"
         :selected="selectedObject"
-        :busy="!!pending || !!objectCommand || !!templateCommand"
+        :busy="
+          !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+        "
         :can-edit="canEdit"
         @preview="prepareObject"
+        @place="beginPlacement"
         @select="selectObject"
         @example="loadProtected"
         @undo="undo"
@@ -631,7 +878,9 @@ onBeforeUnmount(() => {
         :workspace="workspace"
         :state="state"
         :selected="selectedObject"
-        :busy="!!pending || !!objectCommand || !!templateCommand"
+        :busy="
+          !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+        "
         :can-edit="canEdit"
         @preview="prepareTemplate"
         @protect="protectSource"
@@ -693,124 +942,31 @@ onBeforeUnmount(() => {
             <div v-else-if="view === '3d'" class="room-empty" role="status">
               正在载入房间 3D 视图…
             </div>
-            <svg
+            <VenuePlan
               v-else
-              role="group"
-              :aria-label="`房间二维平面：${shown.width} × ${shown.depth} 米；高度 ${shown.height} 米`"
-              :viewBox="`${-extent * 0.15} ${-extent * 0.15} ${shown.width + extent * 0.3} ${shown.depth + extent * 0.3}`"
-              :style="{ '--room-label-size': `${extent * 0.035}px` }"
-              class="room-plan"
-              preserveAspectRatio="xMidYMid meet"
-            >
-              <rect
-                x="0"
-                y="0"
-                :width="shown.width"
-                :height="shown.depth"
-                fill="#edf3fb"
-                stroke="#5276a2"
-                stroke-width="0.07"
-              />
-              <path
-                :d="`M 0 2 L 0 0 L 2 0 M 1.7 -0.2 L 2 0 L 1.7 0.2 M -0.2 1.7 L 0 2 L 0.2 1.7`"
-                fill="none"
-                stroke="#1769ed"
-                stroke-width="0.08"
-              />
-              <text
-                :x="shown.width / 2"
-                :y="-extent * 0.06"
-                text-anchor="middle"
-              >
-                X · {{ shown.width }} m
-              </text>
-              <text
-                :transform="`translate(${shown.width + extent * 0.06},${shown.depth / 2}) rotate(90)`"
-                text-anchor="middle"
-              >
-                Z · {{ shown.depth }} m
-              </text>
-              <text x="0.25" y="0.7">原点</text>
-              <text
-                :x="shown.width / 2"
-                :y="
-                  visibleObjects.length
-                    ? shown.depth + extent * 0.1
-                    : shown.depth / 2
-                "
-                text-anchor="middle"
-              >
-                {{ visibleObjects.length ? "场景" : "空房间" }} ·
-                {{ Number((shown.width * shown.depth).toFixed(2)) }} m²
-              </text>
-              <g
-                v-for="o in visibleObjects"
-                :key="o.entityId"
-                role="button"
-                tabindex="0"
-                :aria-label="`选择${o.entity?.name || o.entityId}（实例${o.entityId.slice(0, 6)}）`"
-                @click="selectObject(o.entityId)"
-                @keydown.enter.prevent="selectObject(o.entityId)"
-                @keydown.space.prevent="selectObject(o.entityId)"
-                :transform="
-                  o.entity
-                    ? `translate(${o.entity.x},${o.entity.z}) rotate(${(-o.entity.rotationY * 180) / Math.PI})`
-                    : ''
-                "
-                style="cursor: pointer"
-              >
-                <template v-if="o.entity">
-                  <ellipse
-                    v-if="o.entity.kind === '圆桌'"
-                    :rx="o.entity.width / 2"
-                    :ry="o.entity.depth / 2"
-                    :fill="
-                      selectedObject === o.entityId ? '#b4d3ff' : '#dce5f1'
-                    "
-                    stroke="#5276a2"
-                    stroke-width=".05"
-                  />
-                  <rect
-                    v-for="(part, pi) in bodyParts(o.entity)"
-                    :key="pi"
-                    :x="part.x - part.width / 2"
-                    :y="part.z - part.depth / 2"
-                    :width="part.width"
-                    :height="part.depth"
-                    :fill="
-                      selectedObject === o.entityId ? '#b4d3ff' : '#dce5f1'
-                    "
-                    stroke="#5276a2"
-                    stroke-width=".05"
-                  />
-                  <circle
-                    v-for="seat in o.entity.seats"
-                    :key="seat.seatId"
-                    :cx="seat.x"
-                    :cy="seat.z"
-                    r=".2"
-                    :fill="
-                      (templateProjection?.scene || state).assignments.some(
-                        (a) => a.seatId === seat.seatId,
-                      )
-                        ? '#d6a23f'
-                        : selectedObject === o.entityId
-                          ? '#b4d3ff'
-                          : '#fff'
-                    "
-                    stroke="#1769ed"
-                    stroke-width=".04"
-                  />
-                  <text
-                    text-anchor="middle"
-                    y="0"
-                    style="font-size: 0.35px; pointer-events: none"
-                  >
-                    {{ o.entity.kind }}
-                  </text>
-                </template>
-              </g>
-            </svg>
+              ref="plan"
+              :room="shown"
+              :state="state"
+              :objects="visibleObjects"
+              :selected="selectedObject"
+              :can-edit="canEdit"
+              :busy="
+                !!pending ||
+                !!objectCommand ||
+                !!templateCommand ||
+                !!conflictIntent
+              "
+              :activity-id="workspace.activeId"
+              :workspace-revision="workspace.revision"
+              :placement="placementRequest"
+              :viewport="planViewport"
+              @viewport="planViewport=$event"
+              @select="selectObject"
+              @commit="directEdit"
+              @busy="gestureBusy = $event"
+              @placement-end="placementRequest = null"
+              @message="status = $event"
+            />
           </template>
         </div>
         <template v-if="shown"
@@ -840,9 +996,7 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="templateProjection.impact.adopted.length">
             接管本地对象
-            {{
-              templateProjection.impact.adopted.length
-            }}
+            {{ templateProjection.impact.adopted.length }}
             个：保留对象/席位身份及当前值，转为场馆来源覆盖；原独立桌型来源解除。
           </p>
           <p v-if="templateCommand.type === 'SaveTemplate'">
@@ -923,19 +1077,19 @@ onBeforeUnmount(() => {
               )
             }}° · {{ reviewObject.entity.seats.length }} 席。
           </p>
+          <p v-if="objectCommand.type === 'DeleteObject'">
+            {{ deleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
+          </p>
           <p v-if="objectCommand.type === 'CopyObject'">
             副本生成全新对象与席位身份，不复制人员分配或锁定。
           </p>
-          <p
-            v-if="objectCommand.baseRevision !== state.revision"
-            class="alert danger"
-          >
+          <p v-if="objectStale" class="alert danger">
             输入已过期，请按当前修订重新预览。
           </p>
           <div class="room-actions">
             <button @click="cancelObject">取消对象预览</button
             ><button
-              v-if="objectCommand.baseRevision !== state.revision"
+              v-if="objectStale"
               :disabled="!canEdit"
               @click="
                 prepareObject({
@@ -947,9 +1101,7 @@ onBeforeUnmount(() => {
               按当前对象修订重新预览</button
             ><button
               class="primary"
-              :disabled="
-                !canEdit || objectCommand.baseRevision !== state.revision
-              "
+              :disabled="!canEdit || objectStale"
               @click="confirmObject"
             >
               确认对象操作

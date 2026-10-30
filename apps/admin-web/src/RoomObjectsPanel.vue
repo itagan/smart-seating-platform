@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { objectKinds, createObject, type ObjectCommand } from "./room-objects";
+import type { Placement } from "./venue-editing";
 import type { RoomState, ObjectKind } from "./room-core";
 const props = defineProps<{
   state: RoomState;
@@ -10,28 +11,38 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   preview: [ObjectCommand];
+  place: [Placement];
   select: [string];
   example: [];
   undo: [];
 }>();
+const newId = () => crypto.randomUUID();
 const kind = ref<ObjectKind>("圆桌"),
   pose = reactive({ x: 5, z: 5, degrees: 0, name: "" });
 const selectedObject = computed(() =>
   props.state.objects.find((o) => o.entityId === props.selected),
 );
+let syncedObject: typeof selectedObject.value;
 watch(
-  selectedObject,
-  (o) => {
-    if (o?.entity && !props.busy)
+  () => [selectedObject.value, props.busy] as const,
+  ([o, busy]) => {
+    if (!o) {
+      syncedObject = undefined;
+      return;
+    }
+    if (o.entity && !busy && o !== syncedObject) {
       Object.assign(pose, {
         x: o.entity.x,
         z: o.entity.z,
-        degrees: (o.entity.rotationY * 180) / Math.PI,
+        degrees: Number(((o.entity.rotationY * 180) / Math.PI).toPrecision(12)),
         name: o.entity.name,
       });
+      syncedObject = o;
+    }
   },
   { immediate: true },
 );
+
 function create() {
   emit("preview", {
     type: "CreateObject",
@@ -70,8 +81,14 @@ function transform() {
         >对象类型<select aria-label="添加对象类型" v-model="kind">
           <option v-for="k in objectKinds" :key="k">{{ k }}</option>
         </select></label
-      ><button class="primary full" :disabled="!state.room" @click="create">
-        预览添加对象
+      ><button
+        class="primary full"
+        :disabled="!state.room"
+        @click="emit('place', { type: 'create', kind, token: newId() })"
+      >
+        在画布放置</button
+      ><button class="full" :disabled="!state.room" @click="create">
+        按坐标预览添加
       </button>
     </fieldset>
     <h3>对象列表 · {{ state.objects.length }}</h3>
@@ -88,7 +105,7 @@ function transform() {
           :key="o.entityId"
           :value="o.entityId"
         >
-          {{ o.entity?.name || o.entityId }} · 实例 {{o.entityId.slice(0,6)}}
+          {{ o.entity?.name || o.entityId }} · 实例 {{ o.entityId.slice(0, 6) }}
         </option>
       </select></label
     >
@@ -142,6 +159,13 @@ function transform() {
           人；布局{{ selectedObject.entity.locked ? "已锁定" : "未锁定" }}
         </p>
         <button class="primary full" @click="transform">预览对象修改</button
+        ><button
+          class="full"
+          @click="
+            emit('place', { type: 'copy', entityId: selected, token: newId() })
+          "
+        >
+          在画布放置副本</button
         ><button class="full" @click="copy">预览复制到填写位置</button
         ><button
           class="full"
