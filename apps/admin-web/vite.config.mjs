@@ -7,6 +7,7 @@ export default defineConfig({
   },
   server: {
     host: "127.0.0.1",
+    proxy: { "/api": process.env.SEATING_API_TARGET || "http://127.0.0.1:8080" },
     allowedHosts: ["terminal.local"],
     warmup: {
       clientFiles: ["./src/main.ts"],

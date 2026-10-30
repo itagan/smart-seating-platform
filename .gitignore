@@ -21,3 +21,6 @@ __pycache__/
 *.pem
 *.key
 *.local
+
+# Java build outputs
+services/api/target/

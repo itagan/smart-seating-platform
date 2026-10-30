@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "commandId",
+    "schemaVersion",
+    "baseRevision",
+    "type",
+    "entityId",
+    "x",
+    "z",
+    "rotationY"
+  ],
+  "properties": {
+    "commandId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]{1,64}$"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "baseRevision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "type": {
+      "const": "TransformTableGroup"
+    },
+    "entityId": {
+      "type": "string"
+    },
+    "x": {
+      "type": "number"
+    },
+    "z": {
+      "type": "number"
+    },
+    "rotationY": {
+      "type": "number",
+      "minimum": -3.141592653589793,
+      "maximum": 3.141592653589793
+    }
+  }
+}

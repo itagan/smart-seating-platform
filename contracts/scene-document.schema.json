@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sceneId",
+    "layoutVersionId",
+    "coordinateSystem",
+    "calibration",
+    "entity",
+    "assignments"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "sceneId": {
+      "type": "string"
+    },
+    "layoutVersionId": {
+      "type": "string"
+    },
+    "coordinateSystem": {
+      "const": "Y_UP_METERS"
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "source",
+        "origin",
+        "axes"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "SYNTHETIC",
+            "SURVEYED",
+            "UNCALIBRATED"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "axes": {
+          "type": "string"
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entityId",
+        "type",
+        "templateVersionId",
+        "assetVersionId",
+        "x",
+        "z",
+        "rotationY",
+        "radius",
+        "locked",
+        "anchors"
+      ],
+      "properties": {
+        "entityId": {
+          "type": "string"
+        },
+        "type": {
+          "const": "TABLE_GROUP"
+        },
+        "templateVersionId": {
+          "type": "string"
+        },
+        "assetVersionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "rotationY": {
+          "type": "number",
+          "minimum": -3.141592653589793,
+          "maximum": 3.141592653589793
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "seatId",
+              "x",
+              "z"
+            ],
+            "properties": {
+              "seatId": {
+                "type": "string"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "personId",
+          "seatId",
+          "locked"
+        ],
+        "properties": {
+          "personId": {
+            "type": "string"
+          },
+          "seatId": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,7 +4,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { sceneEntities } from './scene';
 import type { Seat } from './domain';
-const props = defineProps<{ seats: Seat[]; occupied: Record<string, string>; selected: string; revision: number }>();
+const props = defineProps<{ seats: Seat[]; occupied: Record<string, string>; selected: string; revision: number; caption?: string }>();
 const emit = defineEmits<{ select: [string]; failed: [string] }>();
 const host = ref<HTMLElement>();
 const loading = ref(true);
@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="canvas-host" ref="host">
     <div v-if="loading" class="canvas-caption" role="status">正在载入 3D 示意场景…</div>
-    <div v-else class="canvas-caption">参数化低模 · {{ seats.length.toLocaleString() }} 席 · 未标定示意单位</div>
+    <div v-else class="canvas-caption">{{ caption || `参数化低模 · ${seats.length.toLocaleString()} 席 · 未标定示意单位` }}</div>
     <div class="canvas-controls"><button @click="focus">聚焦所选桌组</button><button @click="fit">适应全场</button></div>
     <div class="canvas-hint">拖动环视 · 右键平移 · 滚轮缩放 · 点选桌组后在属性区预览编辑</div>
   </div>

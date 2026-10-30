@@ -5,6 +5,7 @@ import { sceneEntities } from "./scene";
 import { relations } from "./domain";
 import type { Seat, Anchor, Kind } from "./domain";
 const props = defineProps<{
+  caption?: string;
   seats?: Seat[];
   occupied?: Record<string, string>;
   selected?: string;
@@ -306,7 +307,7 @@ onBeforeUnmount(() => {
       图形初始化失败，请使用下方文字席位选择器。{{ error }}
     </div>
     <div class="canvas-caption">
-      {{ definition ? "模板局部坐标" : "真实样例对象 · 非建筑安全认证" }} ·
+      {{ caption || (definition ? "模板局部坐标" : "真实样例对象 · 非建筑安全认证") }} ·
       {{ count.toLocaleString() }} {{ definition ? "锚点" : "席" }}
     </div>
     <div class="canvas-controls">

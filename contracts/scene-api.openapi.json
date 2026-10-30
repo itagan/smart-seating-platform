@@ -1,0 +1,257 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Single table scene slice",
+    "version": "0.1.0"
+  },
+  "security": [
+    {
+      "basic": []
+    }
+  ],
+  "paths": {
+    "/api/v1/events/{eventId}/scene-drafts/{draftId}": {
+      "parameters": [
+        {
+          "name": "eventId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "draftId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Confirmed server state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/State"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Revision, command ID or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or business validation"
+          },
+          "503": {
+            "description": "Database unavailable; lookup before retry"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{eventId}/scene-drafts/{draftId}/commands": {
+      "parameters": [
+        {
+          "name": "eventId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "draftId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "./scene-command.schema.json"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed server state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Revision, command ID or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or business validation"
+          },
+          "503": {
+            "description": "Database unavailable; lookup before retry"
+          }
+        }
+      }
+    },
+    "/api/v1/events/{eventId}/scene-drafts/{draftId}/commands/{commandId}": {
+      "parameters": [
+        {
+          "name": "eventId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "draftId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "commandId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Confirmed server state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Revision, command ID or idempotency conflict"
+          },
+          "422": {
+            "description": "Invalid command or business validation"
+          },
+          "503": {
+            "description": "Database unavailable; lookup before retry"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "basic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Local profile only; credentials configured server-side. No cookie authentication."
+      }
+    },
+    "schemas": {
+      "State": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "document"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "document": {
+            "$ref": "./scene-document.schema.json"
+          }
+        }
+      },
+      "Result": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "newRevision",
+          "changeSet",
+          "affectedDependencies",
+          "traceId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "newRevision": {
+            "type": "integer"
+          },
+          "changeSet": {
+            "$ref": "./scene-document.schema.json"
+          },
+          "affectedDependencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "traceId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

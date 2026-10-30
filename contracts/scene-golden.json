@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "sceneId": "synthetic-room-1",
+  "layoutVersionId": "synthetic-layout-v1",
+  "coordinateSystem": "Y_UP_METERS",
+  "calibration": {
+    "status": "SYNTHETIC",
+    "source": "Engineering golden fixture, 2026-10-30; invented 18m x 12.5m room, not surveyed venue",
+    "origin": "room southwest floor corner",
+    "axes": "right-handed X east, Y up, Z south; positive Y rotation maps +X toward -Z"
+  },
+  "entity": {
+    "entityId": "table-gold-1",
+    "type": "TABLE_GROUP",
+    "templateVersionId": "round-synthetic-v1",
+    "assetVersionId": null,
+    "x": 4,
+    "z": 4,
+    "rotationY": 0,
+    "radius": 1.2,
+    "locked": false,
+    "anchors": [
+      {
+        "seatId": "seat-gold-1",
+        "x": 1,
+        "z": 0
+      },
+      {
+        "seatId": "seat-gold-2",
+        "x": -1,
+        "z": 0
+      }
+    ]
+  },
+  "assignments": [
+    {
+      "personId": "person-gold-1",
+      "seatId": "seat-gold-1",
+      "locked": true
+    }
+  ]
+}
