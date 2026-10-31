@@ -4,6 +4,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bodyParts } from "./room-objects";
+import type { ObjectCommand } from "./room-objects";
 import type { Room, RoomObject, SpaceFeature } from "./room-core";
 const props = defineProps<{
   room: Room;
@@ -14,8 +15,16 @@ const props = defineProps<{
   selectedSeat?: string;
   disabled?: readonly string[];
   reserved?: readonly string[];
+  baseRevision?: number;
+  canEdit?: boolean;
+  busy?: boolean;
 }>();
-const emit = defineEmits<{ failed: [string]; select: [string]; "select-seat": [string] }>();
+const emit = defineEmits<{
+  failed: [string];
+  select: [string];
+  "select-seat": [string];
+  "edit-transform": [ObjectCommand];
+}>();
 const host = ref<HTMLElement>();
 let renderer: T.WebGLRenderer | undefined,
   scene: T.Scene,
@@ -28,8 +37,22 @@ let framing: ViewMode = "room";
 const activeView = ref<ViewMode>("room"),
   quality = ref<"standard" | "low">("standard"),
   hideNearWall = ref(false),
-  viewTiming = ref("");
+  viewTiming = ref(""),
+  objectEditMode = ref(false),
+  editStatus = ref("");
 let walls: { key: string; mesh: T.Mesh }[] = [];
+const objectGroups = new Map<string, T.Group>();
+let drag: {
+  pointerId: number;
+  entityId: string;
+  group: T.Group;
+  startX: number;
+  startZ: number;
+  grabX: number;
+  grabZ: number;
+  currentX: number;
+  currentZ: number;
+} | undefined;
 const stageObject = computed(() =>
   props.objects?.find((o) => o.entity?.kind === "舞台"),
 );
@@ -63,6 +86,34 @@ function focusSelected() {
   activeView.value = "selected";
   frame((o.minX + o.maxX) / 2, o.topY / 2, (o.minZ + o.maxZ) / 2,
     o.maxX - o.minX + 1.6, o.topY + 1, o.maxZ - o.minZ + 1.6);
+}
+function setEditMode(enabled: boolean) {
+  objectEditMode.value = enabled;
+  controls && (controls.enabled = !enabled);
+  editStatus.value = enabled
+    ? "3D编辑：拖动所选对象在地面移动，0.1米吸附；±15°按钮生成预览；自由相机暂停"
+    : "已返回3D观察；编辑状态和场景修订分离";
+  if (!enabled) viewTiming.value = editStatus.value;
+}
+function normalizeAngle(radians: number) {
+  const turn = Math.PI * 2;
+  return Math.round(((radians % turn) + turn) % turn * 1000) / 1000;
+}
+function previewRotation(deltaDegrees: number) {
+  const o = props.objects?.find((item) => item.entityId === props.selected),
+    entity = o?.entity;
+  if (!o || !entity || props.busy || !props.canEdit) return;
+  let next = normalizeAngle(entity.rotationY + (deltaDegrees * Math.PI) / 180);
+  if (next > Math.PI) next -= Math.PI * 2;
+  emit("edit-transform", {
+    type: "TransformObject",
+    baseRevision: props.baseRevision ?? 0,
+    entityId: o.entityId,
+    x: entity.x,
+    z: entity.z,
+    rotationY: next,
+    name: entity.name,
+  });
 }
 function focusStage() {
   const selectedStage = props.objects?.find(
@@ -182,6 +233,7 @@ function draw(reset = true) {
   shape = new T.Group();
   scene.add(shape);
   walls = [];
+  objectGroups.clear();
   const { width: w, depth: d, height: h } = props.room;
   const floor = new T.Mesh(
     new T.PlaneGeometry(w, d),
@@ -224,7 +276,9 @@ function draw(reset = true) {
     const group = new T.Group();
     group.position.set(e.x, 0, e.z);
     group.rotation.y = e.rotationY;
+    group.userData.entityId = o.entityId;
     shape.add(group);
+    objectGroups.set(o.entityId, group);
     const add = (
       geometry: T.BufferGeometry,
       x: number,
@@ -334,6 +388,108 @@ function draw(reset = true) {
 let pointerStart = { x: 0, y: 0 };
 function start(e: PointerEvent) {
   pointerStart = { x: e.clientX, y: e.clientY };
+  if (!objectEditMode.value || props.busy || !props.canEdit || !renderer || !shape) return;
+  const hit = pickAt(e.clientX, e.clientY);
+  const entityId = hit?.object.userData.entityId;
+  const group = entityId ? objectGroups.get(entityId) : undefined,
+    entity = props.objects?.find((o) => o.entityId === entityId)?.entity;
+  if (!entityId || !group || !entity || entityId !== props.selected) return;
+  const ground = groundPointAt(e.clientX, e.clientY);
+  if (!ground) return;
+  drag = {
+    pointerId: e.pointerId,
+    entityId,
+    group,
+    startX: entity.x,
+    startZ: entity.z,
+    grabX: ground.x - entity.x,
+    grabZ: ground.z - entity.z,
+    currentX: entity.x,
+    currentZ: entity.z,
+  };
+  renderer.domElement.setPointerCapture(e.pointerId);
+}
+function groundPointAt(x: number, y: number) {
+  if (!renderer || !camera) return undefined;
+  const ray = new T.Raycaster();
+  ray.setFromCamera(pointerPositionAt(x, y), camera);
+  const point = new T.Vector3();
+  return ray.ray.intersectPlane(
+    new T.Plane(new T.Vector3(0, 1, 0), 0),
+    point,
+  )
+    ? point
+    : undefined;
+}
+function pointerPositionAt(x: number, y: number) {
+  const r = renderer!.domElement.getBoundingClientRect();
+  return new T.Vector2(
+    ((x - r.left) / r.width) * 2 - 1,
+    (-(y - r.top) / r.height) * 2 + 1,
+  );
+}
+function pickAt(x: number, y: number) {
+  if (!renderer || !camera) return undefined;
+  const ray = new T.Raycaster();
+  ray.setFromCamera(pointerPositionAt(x, y), camera);
+  return ray.intersectObjects(shape?.children || [], true)[0];
+}
+function move(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.pointerId || !props.canEdit) return;
+  const ground = groundPointAt(e.clientX, e.clientY);
+  if (!ground) return;
+  const x = Math.round((ground.x - drag.grabX) * 10) / 10,
+    z = Math.round((ground.z - drag.grabZ) * 10) / 10;
+  drag.currentX = x;
+  drag.currentZ = z;
+  drag.group.position.x = x;
+  drag.group.position.z = z;
+  editStatus.value = `3D编辑预览：X ${x.toFixed(1)} / Z ${z.toFixed(1)} 米 · 0.1米吸附；松手生成业务预览`;
+  render();
+}
+function endDrag(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const current = drag;
+  drag = undefined;
+  renderer?.domElement.releasePointerCapture?.(e.pointerId);
+  current.group.position.x = current.startX;
+  current.group.position.z = current.startZ;
+  const entity = props.objects?.find((o) => o.entityId === current.entityId)?.entity;
+  if (!entity || props.busy || !props.canEdit) {
+    editStatus.value = "3D编辑手势已取消，确认几何未变化";
+    render();
+    return;
+  }
+  const x = current.currentX,
+    z = current.currentZ;
+  if (x === entity.x && z === entity.z) {
+    editStatus.value = "3D编辑没有有效位移，未生成业务预览";
+    render();
+    return;
+  }
+  emit("edit-transform", {
+    type: "TransformObject",
+    baseRevision: props.baseRevision ?? 0,
+    entityId: current.entityId,
+    x,
+    z,
+    rotationY: entity.rotationY,
+    name: entity.name,
+  });
+}
+function cancelActiveDrag() {
+  if (!drag) return;
+  const current = drag;
+  drag = undefined;
+  renderer?.domElement.releasePointerCapture?.(current.pointerId);
+  current.group.position.x = current.startX;
+  current.group.position.z = current.startZ;
+  editStatus.value = "3D编辑手势已取消，确认几何未变化";
+  render();
+}
+function cancelDrag(e: PointerEvent) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  cancelActiveDrag();
 }
 function pick(e: MouseEvent) {
   if (
@@ -376,6 +532,9 @@ onMounted(() => {
     controls.addEventListener("start", () => { framing = "free"; activeView.value = "free"; });
     renderer.domElement.addEventListener("webglcontextlost", lost);
     renderer.domElement.addEventListener("pointerdown", start);
+    renderer.domElement.addEventListener("pointermove", move);
+    renderer.domElement.addEventListener("pointerup", endDrag);
+    renderer.domElement.addEventListener("pointercancel", cancelDrag);
     renderer.domElement.addEventListener("click", pick);
     resize = new ResizeObserver(() => {
       if (!host.value || !renderer) return;
@@ -404,6 +563,22 @@ watch(
   () => [props.objects, props.features, props.selected, props.occupied, props.selectedSeat, props.disabled, props.reserved],
   () => draw(false),
 );
+watch(
+  () => props.canEdit,
+  (canEdit) => {
+    // A role change must restore camera observation even when it arrives during edit mode.
+    if (!canEdit && objectEditMode.value) {
+      cancelActiveDrag();
+      setEditMode(false);
+    }
+  },
+);
+watch(
+  () => props.busy,
+  (busy) => {
+    if (busy) cancelActiveDrag();
+  },
+);
 document.addEventListener("visibilitychange", render);
 onBeforeUnmount(() => {
   resize?.disconnect();
@@ -413,6 +588,9 @@ onBeforeUnmount(() => {
   if (renderer) {
     renderer.domElement.removeEventListener("webglcontextlost", lost);
     renderer.domElement.removeEventListener("pointerdown", start);
+    renderer.domElement.removeEventListener("pointermove", move);
+    renderer.domElement.removeEventListener("pointerup", endDrag);
+    renderer.domElement.removeEventListener("pointercancel", cancelDrag);
     renderer.domElement.removeEventListener("click", pick);
     renderer.dispose();
     renderer.forceContextLoss();
@@ -436,8 +614,21 @@ onBeforeUnmount(() => {
       </div>
       <button :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>
       <button @click="toggleQuality">{{ quality === "standard" ? "切换低配" : "切换标准画质" }}</button>
-      <span>观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排</span>
+      <button
+        v-if="canEdit"
+        :aria-pressed="objectEditMode"
+        :disabled="busy || (!objectEditMode && !selected)"
+        @click="setEditMode(!objectEditMode)"
+      >
+        {{ objectEditMode ? "退出3D编辑" : "进入3D编辑" }}
+      </button>
+      <div v-if="objectEditMode" class="edit-actions" role="group" aria-label="3D对象编辑">
+        <button :disabled="busy" @click="previewRotation(-15)">旋转−15°</button>
+        <button :disabled="busy" @click="previewRotation(15)">旋转+15°</button>
+      </div>
+      <span>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
       <p class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
+      <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>
   </div>
 </template>
@@ -460,6 +651,7 @@ onBeforeUnmount(() => {
 }
 .room-three-tools button { min-height: 30px; font-size: 12px; }
 .view-actions { display: flex; gap: 6px; }
+.edit-actions { display: flex; gap: 6px; }
 .view-status { flex-basis: 100%; margin: 0; color: #526275; }
 .room-three :deep(canvas) { min-height: 0; flex-shrink: 1; }
 

@@ -1173,12 +1173,22 @@ onBeforeUnmount(() => {
               :objects="visibleObjects"
               :features="visibleFeatures"
               :selected="selectedObject"
+              :base-revision="state.revision"
+              :can-edit="canEdit"
+              :busy="
+                !!pending ||
+                !!objectCommand ||
+                !!featureCommand ||
+                !!templateCommand ||
+                interactiveBusy
+              "
               :occupied="
                 (templateProjection?.scene || state).assignments.map(
                   (a) => a.seatId,
                 )
               "
               @select="selectObject"
+              @edit-transform="prepareObject"
               @failed="fail3D"
             />
             <div v-else-if="view === '3d'" class="room-empty" role="status">
