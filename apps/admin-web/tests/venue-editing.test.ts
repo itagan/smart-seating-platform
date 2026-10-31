@@ -454,3 +454,41 @@ describe("venue pointer sequences", () => {
     expect(w).toEqual(before);
   });
 });
+
+
+describe("continuous placement against current protected scene", () => {
+  it("places distinct copies one checkpoint at a time and undoes without changing occupied identities", () => {
+    let w = allocated();
+    w = act(w, { type: "ToggleLock", personId: operationsOf(activeActivity(w)).people[0].id });
+    const before = activeActivity(w).scene;
+    for (const [token, x] of [["copy-a", 4], ["copy-b", 10]] as const) {
+      const s = activeActivity(w).scene;
+      const p = { type: "copy" as const, entityId: "one", token, repeat: true };
+      w = commitVenueEdit(w, editFence(w, placeCommand(s, p, { x, z: 3 })), true);
+    }
+    const s = activeActivity(w).scene;
+    expect(s.history.length).toBe(before.history.length + 2);
+    expect(s.assignments).toEqual(before.assignments);
+    expect(new Set(s.objects.flatMap(o => o.entity!.seats.map(seat => seat.seatId))).size).toBe(40);
+    expect(s.objects.slice(2).every(o => !o.entity!.locked && o.entity!.seats.every(seat => !seat.locked))).toBe(true);
+    const once = undoRoom(s, true);
+    expect(once.objects.map(o => o.entityId)).toEqual(["one", "two", "copy-a"]);
+    expect(once.assignments).toEqual(before.assignments);
+    const twice = undoRoom(once, true);
+    expect(twice.objects).toEqual(before.objects);
+    expect(twice.assignments).toEqual(before.assignments);
+  });
+
+  it("rejects a suspended placement's old fence after a scene change without losing the earlier placement", () => {
+    let w = fixture();
+    const first = placeCommand(activeActivity(w).scene, { type: "create", kind: "讲台", token: "podium", repeat: true }, { x: 9, z: 2 });
+    w = commitVenueEdit(w, editFence(w, first), true);
+    const suspended = editFence(w, placeCommand(activeActivity(w).scene, { type: "create", kind: "讲台", token: "next", repeat: true }, { x: 11, z: 2 }));
+    w = commitVenueEdit(w, move(w), true);
+    const current = clone(w);
+    expect(() => commitVenueEdit(w, suspended, true)).toThrow(/修订/);
+    expect(w).toEqual(current);
+    expect(activeActivity(w).scene.objects.some(o => o.entityId === "podium")).toBe(true);
+    expect(activeActivity(w).scene.objects.some(o => o.entityId === "next")).toBe(false);
+  });
+});

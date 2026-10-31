@@ -35,6 +35,7 @@ import {
   previewVenueEdit,
   editFence,
   isEditStale,
+  changedTransform,
   type VenueEdit,
   type Placement,
   type Viewport,
@@ -175,6 +176,8 @@ const interactiveBusy = computed(
 const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
 const deleteImpact = ref("");
+const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
+const selectedSummary = computed(() => visibleObjects.value.find(o => o.entityId === selectedObject.value)?.entity);
 function describeDelete(id: string) {
   const o = props.state.objects.find((o) => o.entityId === id),
     seats = o?.entity?.seats || [],
@@ -225,7 +228,13 @@ function prepareObject(c: ObjectCommand) {
     )
       throw Error("请先处理房间预览或检查只读状态");
     const request = editFence(props.workspace, c);
-    objectProjection.value = previewVenueEdit(props.workspace, request);
+    const projection = previewVenueEdit(props.workspace, request);
+    const original = props.state.objects.find(o => o.entityId === selectedObject.value);
+    if (original && !changedTransform(original, c)) {
+      status.value = "属性没有变化，无需提交；场景修订不变。";
+      return;
+    }
+    objectProjection.value = projection;
     objectFence.value = request;
     objectCommand.value = c;
     status.value = "对象预览未提交；仅校验房间范围，碰撞和通道未检查。";
@@ -267,6 +276,7 @@ function cancelObject() {
   objectCommand.value = null;
   objectProjection.value = null;
   objectFence.value = null;
+  resetObjectDraft.value++;
   status.value = "对象预览已取消，确认状态不变。";
   error.value = "";
 }
@@ -421,7 +431,7 @@ async function beginPlacement(p: Placement) {
   await nextTick();
   placementRequest.value = p;
 }
-function directEdit(c: VenueEdit) {
+function directEdit(c: VenueEdit, placement?: Placement) {
   error.value = "";
   try {
     const next = commitVenueEdit(props.workspace, c, props.canEdit);
@@ -433,11 +443,14 @@ function directEdit(c: VenueEdit) {
           ? c.command.newId
           : c.command.entityId;
     status.value = `已提交场景修订 ${activeActivity(next).scene.revision} · 一次操作可撤销`;
+    if (placement?.repeat) placementRequest.value = { ...placement, token: crypto.randomUUID() };
   } catch (e) {
     error.value = (e as Error).message;
     if (isEditStale(props.workspace, c)) {
       conflictIntent.value = c;
       status.value = "修订冲突，保留操作意图；未自动重放。";
+    } else if (placement && props.canEdit) {
+      placementRequest.value = { ...placement };
     }
   }
 }
@@ -552,7 +565,7 @@ function undo() {
   }
 }
 async function enable3D() {
-  plan.value?.cancelInteraction(false);
+  plan.value?.suspendInteraction();
   error.value = "";
   view.value = "3d";
   loading.value = true;
@@ -863,6 +876,8 @@ onBeforeUnmount(() => {
         v-show="parametersOpen && !focused && editingMode === 'objects'"
         :state="state"
         :selected="selectedObject"
+        :reset-draft="resetObjectDraft"
+        @dirty="objectDraftDirty = $event"
         :busy="
           !!pending || !!objectCommand || !!templateCommand || interactiveBusy
         "
@@ -918,6 +933,14 @@ onBeforeUnmount(() => {
             {{ shown ? roomCheckLabel(shown) : "空房间样例" }}</span
           >
         </div>
+        <div v-if="placementRequest && view === '3d'" class="room-selection" role="status">
+          放置已暂停，意图保留；返回 2D 继续放置。<button @click="plan?.cancelInteraction()">取消放置</button>
+        </div>
+        <div v-if="selectedSummary" class="room-selection" aria-label="当前对象状态">
+          <span>{{ objectCommand ? '预览未确认' : '选中' }}：{{ selectedSummary.name }}（{{ selectedObject.slice(0, 6) }}） · X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ (selectedSummary.rotationY * 180 / Math.PI).toFixed(1) }}° · {{ selectedSummary.seats.length }} 席 · {{ selectedSummary.locked ? '布局锁定' : canEdit ? '布局可编辑' : '只读' }}</span>
+          <span v-if="objectDraftDirty && !objectCommand">属性输入未预览</span>
+          <button v-if="!parametersOpen || focused" @click="toggleParameters">编辑所选属性</button>
+        </div>
         <div class="room-stage">
           <div v-if="!shown" class="room-empty">
             <IconCube :size="38" />
@@ -943,7 +966,8 @@ onBeforeUnmount(() => {
               正在载入房间 3D 视图…
             </div>
             <VenuePlan
-              v-else
+              v-show="view === '2d'"
+              :visible="view === '2d'"
               ref="plan"
               :room="shown"
               :state="state"
@@ -976,6 +1000,7 @@ onBeforeUnmount(() => {
               >{{ shown.width }} × {{ shown.depth }} ×
               {{ shown.height }} 米</span
             ><span>{{ roomCheckLabel(shown) }}</span>
+            <span>对象 {{ state.objects.length }} · 已确认席位 {{ state.objects.reduce((n,o) => n + (o.entity?.seats.length || 0), 0) }} · 已分配 {{ state.assignments.length }} 人</span>
           </div>
         </template>
         <div
@@ -1343,6 +1368,8 @@ onBeforeUnmount(() => {
   background: #eef5ff;
   border-color: #9ebff0;
 }
+.room-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
+.room-selection button { min-height: 30px; font-size: 12px; }
 .room-stage {
   flex: 1 0 240px;
   min-height: 240px;

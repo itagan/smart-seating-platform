@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { objectKinds, createObject, type ObjectCommand } from "./room-objects";
-import type { Placement } from "./venue-editing";
+import { changedTransform, type Placement } from "./venue-editing";
 import type { RoomState, ObjectKind } from "./room-core";
 const props = defineProps<{
   state: RoomState;
   selected: string;
   busy: boolean;
   canEdit: boolean;
+  resetDraft: number;
 }>();
 const emit = defineEmits<{
   preview: [ObjectCommand];
@@ -15,22 +16,35 @@ const emit = defineEmits<{
   select: [string];
   example: [];
   undo: [];
+  dirty: [boolean];
 }>();
 const newId = () => crypto.randomUUID();
+const repeat = ref(false);
+const addPosition = reactive({ x: 5, z: 5 });
 const kind = ref<ObjectKind>("圆桌"),
   pose = reactive({ x: 5, z: 5, degrees: 0, name: "" });
 const selectedObject = computed(() =>
   props.state.objects.find((o) => o.entityId === props.selected),
 );
+const dirty = computed(() => !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
+  type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
+  ...pose, rotationY: pose.degrees * Math.PI / 180,
+})));
+watch(dirty, value => emit("dirty", value), { immediate: true });
+function restore() {
+  const e = selectedObject.value?.entity;
+  if (e) Object.assign(pose, { x: e.x, z: e.z, degrees: Number((e.rotationY * 180 / Math.PI).toPrecision(12)), name: e.name });
+}
+watch(() => props.resetDraft, restore);
 let syncedObject: typeof selectedObject.value;
 watch(
   () => [selectedObject.value, props.busy] as const,
-  ([o, busy]) => {
+  ([o]) => {
     if (!o) {
       syncedObject = undefined;
       return;
     }
-    if (o.entity && !busy && o !== syncedObject) {
+    if (o.entity && o !== syncedObject) {
       Object.assign(pose, {
         x: o.entity.x,
         z: o.entity.z,
@@ -47,7 +61,7 @@ function create() {
   emit("preview", {
     type: "CreateObject",
     baseRevision: props.state.revision,
-    object: createObject(kind.value, crypto.randomUUID(), pose.x, pose.z),
+    object: createObject(kind.value, crypto.randomUUID(), addPosition.x, addPosition.z),
   });
 }
 function copy() {
@@ -84,12 +98,17 @@ function transform() {
       ><button
         class="primary full"
         :disabled="!state.room"
-        @click="emit('place', { type: 'create', kind, token: newId() })"
+        @click="emit('place', { type: 'create', kind, token: newId(), repeat })"
       >
         在画布放置</button
-      ><button class="full" :disabled="!state.room" @click="create">
-        按坐标预览添加
-      </button>
+      >
+      <label class="repeat-option"><input type="checkbox" v-model="repeat" />连续放置同类对象</label>
+      <details>
+        <summary>按坐标添加 {{ kind }}</summary>
+        <label>添加 X（米）<input aria-label="添加 X" type="number" step=".1" v-model.number="addPosition.x" /></label>
+        <label>添加 Z（米）<input aria-label="添加 Z" type="number" step=".1" v-model.number="addPosition.z" /></label>
+        <button class="full" :disabled="!state.room" @click="create">按坐标预览添加</button>
+      </details>
     </fieldset>
     <h3>对象列表 · {{ state.objects.length }}</h3>
     <label
@@ -110,7 +129,9 @@ function transform() {
       </select></label
     >
     <p v-if="!state.objects.length">尚无对象。先确认房间，再预览添加。</p>
-    <fieldset :disabled="busy || !canEdit">
+    <h3 v-if="selectedObject?.entity">所选属性 · {{ selectedObject.entity.name }}</h3>
+    <p v-if="dirty && !busy" role="status">属性输入未预览；画布仍显示已确认布局。</p>
+    <fieldset v-if="selectedObject?.entity" :disabled="busy || !canEdit">
       <label
         >位置 X（米）<input
           aria-label="对象 X"
@@ -139,10 +160,10 @@ function transform() {
             v-model.number="pose.degrees"
         /></label>
         <p>
-          {{ selectedObject.entity.width }} ×
+          固定对象尺寸：{{ selectedObject.entity.width }} ×
           {{ selectedObject.entity.depth }} ×
-          {{ selectedObject.entity.height }} 米 ·
-          {{ selectedObject.entity.seats.length }} 席
+          {{ selectedObject.entity.height }} 米；
+          业务席位 {{ selectedObject.entity.seats.length }} 个（本预设尺寸与席位数不可修改）
         </p>
         <p>
           {{ selectedObject.entity.templateVersionId }}<br />{{
@@ -159,10 +180,11 @@ function transform() {
           人；布局{{ selectedObject.entity.locked ? "已锁定" : "未锁定" }}
         </p>
         <button class="primary full" @click="transform">预览对象修改</button
+        ><button v-if="dirty" class="full" @click="restore">还原已确认属性</button
         ><button
           class="full"
           @click="
-            emit('place', { type: 'copy', entityId: selected, token: newId() })
+            emit('place', { type: 'copy', entityId: selected, token: newId(), repeat })
           "
         >
           在画布放置副本</button
@@ -245,6 +267,8 @@ function transform() {
   margin: 4px 0;
   min-height: 34px;
 }
+.objects-panel .repeat-option { flex-direction: row; align-items: center; }
+.objects-panel .repeat-option input { width: auto; min-height: auto; }
 .objects-panel details {
   margin-top: 14px;
 }

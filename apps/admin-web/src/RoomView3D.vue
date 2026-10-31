@@ -21,6 +21,7 @@ let renderer: T.WebGLRenderer | undefined,
   controls: OrbitControls | undefined,
   resize: ResizeObserver | undefined,
   shape: T.Group | undefined;
+let framing: "room" | "selected" | "free" = "room";
 const render = () => {
   if (renderer && scene && camera && !document.hidden)
     renderer.render(scene, camera);
@@ -39,7 +40,19 @@ function clear() {
 }
 function fit() {
   if (!controls || !camera) return;
-  const r = props.room;
+  framing = "room";
+  frame(props.room.width / 2, props.room.height / 2, props.room.depth / 2, props.room.width, props.room.height, props.room.depth);
+}
+function focusSelected() {
+  const o = props.objects?.find(o => o.entityId === props.selected);
+  if (!o) { fit(); return; }
+  framing = "selected";
+  frame((o.minX + o.maxX) / 2, o.topY / 2, (o.minZ + o.maxZ) / 2,
+    o.maxX - o.minX + 1.6, o.topY + 1, o.maxZ - o.minZ + 1.6);
+}
+function frame(x: number, y: number, z: number, width: number, height: number, depth: number) {
+  if (!controls || !camera) return;
+  const r = { width, height, depth };
   const radius = Math.hypot(r.width, r.depth, r.height) / 2;
   const direction = new T.Vector3(1, 0.9, 1.2).normalize();
   const right = new T.Vector3()
@@ -65,7 +78,7 @@ function fit() {
     ),
   );
   const distance = Math.max(...distances) * 1.12;
-  controls.target.set(r.width / 2, r.height / 2, r.depth / 2);
+  controls.target.set(x, y, z);
   camera.position
     .copy(controls.target)
     .add(new T.Vector3(1, 0.9, 1.2).normalize().multiplyScalar(distance));
@@ -204,16 +217,20 @@ onMounted(() => {
     controls = new OrbitControls(camera, renderer.domElement);
     controls.maxPolarAngle = Math.PI / 2.05;
     controls.addEventListener("change", render);
+    controls.addEventListener("start", () => { framing = "free"; });
     renderer.domElement.addEventListener("webglcontextlost", lost);
     renderer.domElement.addEventListener("pointerdown", start);
     renderer.domElement.addEventListener("click", pick);
     resize = new ResizeObserver(() => {
       if (!host.value || !renderer) return;
       const w = host.value.clientWidth,
-        h = host.value.clientHeight;
+        h = Math.max(1, host.value.clientHeight - (host.value.querySelector<HTMLElement>('.room-three-tools')?.offsetHeight || 0));
       renderer.setSize(w, h);
       camera.aspect = w / h;
-      fit();
+      camera.updateProjectionMatrix();
+      if (framing === "selected") focusSelected();
+      else if (framing === "room") fit();
+      else render();
     });
     resize.observe(host.value!);
     draw();
@@ -222,7 +239,7 @@ onMounted(() => {
   }
 });
 watch(
-  () => props.room,
+  () => [props.room.roomId, props.room.width, props.room.depth, props.room.height].join(":"),
   () => draw(true),
 );
 watch(
@@ -249,10 +266,14 @@ onBeforeUnmount(() => {
   <div
     ref="host"
     class="room-three"
-    role="img"
+    role="group"
     :aria-label="`房间三维线框：${room.width} × ${room.depth} × ${room.height} 米`"
   >
-    <button class="room-fit" @click="fit">适应房间</button>
+    <div class="room-three-tools">
+      <button :disabled="!objects?.some(o => o.entityId === selected)" @click="focusSelected">定位选中对象</button>
+      <button @click="fit">适应房间</button>
+      <span>拖动环视 · 右键平移 · 滚轮缩放 · 点选对象；返回 2D 继续编排</span>
+    </div>
   </div>
 </template>
 <style scoped>
@@ -260,10 +281,19 @@ onBeforeUnmount(() => {
   position: relative;
   height: 100%;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.room-fit {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
+.room-three-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 7px 10px;
+  font-size: 12px;
+  flex-shrink: 0;
 }
+.room-three-tools button { min-height: 30px; font-size: 12px; }
+.room-three :deep(canvas) { min-height: 0; flex-shrink: 1; }
+
 </style>

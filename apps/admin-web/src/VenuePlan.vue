@@ -49,12 +49,13 @@ const props = defineProps<{
   activityId: string;
   workspaceRevision: number;
   placement: Placement | null;
+  visible: boolean;
   viewport?: Viewport | null;
 }>();
 const emit = defineEmits<{
   select: [string];
   viewport: [Viewport];
-  commit: [VenueEdit];
+  commit: [VenueEdit, Placement?];
   busy: [boolean];
   "placement-end": [];
   message: [string];
@@ -133,10 +134,15 @@ function cancelInteraction(message = true) {
   release();
   placementPoint.value = null;
   if (props.placement) emit("placement-end");
-  if (has && message) emit("message", "已取消未提交手势，确认场景未改变。");
+  if (has && message) emit("message", "已结束本次手势；已确认对象保留，未提交影像已丢弃。");
   return has;
 }
-defineExpose({ cancelInteraction });
+function suspendInteraction() {
+  release();
+  placementPoint.value = null;
+  space.value = false;
+}
+defineExpose({ cancelInteraction, suspendInteraction });
 function focusCanvas() {
   svg.value?.focus({ preventScroll: true });
 }
@@ -146,13 +152,13 @@ function chooseTool(value: string) {
   focusCanvas();
 }
 function reset() {
-  cancelInteraction(false);
+  suspendInteraction();
   view.value = { ...fit.value };
   focusCanvas();
 }
 function locate() {
   if (!selected.value) return;
-  cancelInteraction(false);
+  suspendInteraction();
   view.value = focusViewport(fit.value, selected.value);
   focusCanvas();
 }
@@ -248,7 +254,7 @@ function end(e: PointerEvent) {
       placementPoint.value = null;
       emit("placement-end");
     }
-    emit("commit", completed.edit);
+    emit("commit", completed.edit, completed.gesture.mode === "place" ? completed.gesture.placement : undefined);
   } else if (mode === "place") {
     showPlacement(e);
     emit("message", "放置尚未确认，请单击画布创建；Esc取消。");
@@ -283,7 +289,7 @@ function editable(target: EventTarget | null) {
   );
 }
 function key(e: KeyboardEvent) {
-  if (editable(e.target) || e.defaultPrevented) return;
+  if (!props.visible || editable(e.target) || e.defaultPrevented) return;
   if (
     e.code === "Space" &&
     !(e.target instanceof Element && e.target.closest("button,a"))
@@ -324,7 +330,7 @@ watch(
         workspaceRevision: props.workspaceRevision,
         revision: props.state.revision,
       };
-      emit("message", "移动指针预览，单击放置；Esc取消。");
+      emit("message", p.repeat ? "连续放置：每次单击创建一个，Esc或完成放置结束。" : "移动指针预览，单击放置；Esc取消。");
       nextTick(focusCanvas);
     } else temporary.value = null;
   },
@@ -414,13 +420,13 @@ onBeforeUnmount(() => {
     >
       {{
         placement
-          ? "放置预览 · 单击创建，Esc取消"
+          ? `${placement.repeat ? '连续放置' : '放置预览'} · 单击创建，Esc取消`
           : "变换预览 · 松手校验提交，Esc取消"
       }}<span v-if="temporary?.type === 'TransformObject'"
         >X {{ temporary.x.toFixed(3) }} / Z {{ temporary.z.toFixed(3) }} 米 ·
         {{ ((temporary.rotationY * 180) / Math.PI).toFixed(1) }}°</span
       ><strong v-if="boundsError">超出房间范围，不能提交</strong
-      ><button @click="cancelInteraction()">取消手势</button>
+      ><button @click="cancelInteraction()">{{ placement?.repeat ? '完成放置' : '取消手势' }}</button>
     </div>
     <div ref="host" class="venue-plan-surface">
       <svg
@@ -587,12 +593,6 @@ onBeforeUnmount(() => {
           />
         </g>
       </svg>
-    </div>
-    <div v-if="selected?.entity" class="venue-plan-selection">
-      选中：{{ selected.entity.name }} · X {{ selected.entity.x.toFixed(3) }} /
-      Z {{ selected.entity.z.toFixed(3) }} 米 ·
-      {{ ((selected.entity.rotationY * 180) / Math.PI).toFixed(1) }}° ·
-      {{ selected.entity.locked ? "布局锁定" : "布局可编辑" }}
     </div>
     <div class="venue-plan-help">
       拖动对象移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘

@@ -28,7 +28,7 @@ export type VenueEdit = {
   workspaceRevision: number;
   command: ObjectCommand;
 };
-export type Placement = { token: string } & (
+export type Placement = { token: string; repeat?: boolean } & (
   | { type: "create"; kind: ObjectKind }
   | { type: "copy"; entityId: string }
 );
