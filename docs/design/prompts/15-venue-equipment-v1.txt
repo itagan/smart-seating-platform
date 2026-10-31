@@ -1,0 +1,14 @@
+Use case: ui-mockup
+Asset type: Chinese desktop venue building product target design, not implemented screenshot.
+Edit target: supplied image 12 single selection. Preserve its professional white/blue palette, Chinese type, entire three-column shell, room and the existing six tables A-01..A-06 in two columns three rows, stage, screen, entrance. Flat application screenshot style, 1672x941 landscape.
+Purpose: show selection and placement properties of a NON-SEATING lectern, while seating feature development is deferred.
+Top app nav: active "会场搭建"; replace other main tabs with ONE muted "排座 · 暂缓开发" with a small lock icon. Do not show active personnel/auto seat/publish actions. Keep brand 智能排座, 合成会场 A and 目标设计稿.
+Canvas toolbar keep 选择 平移, then 2D/3D 适应全场 定位. Remove measurement and snapping buttons for this simpler supported scope.
+State row "已确认 · 修订 13"; summary "9 个物品 · 60 席"; small note "6 张桌组 · 3 件设备". Keep synthetic dimensions18x12.5m and 空间检查未执行. Six tables have 10 small chair symbols each, no assignments shown. Unselect A-03, remove its dimension line, bounding box, and rotation handle.
+Add exactly ONE small lectern, rectangle labeled "讲台-01", in the clear space to the left of the stage, not overlapping tables or stage. Select only this lectern with a blue outline. No ghost duplicate, no new tables. Room now contains six tables, one stage, one screen, one lectern =9 physical objects; entrance and walls are spatial features outside that count. Layout geometry illustrative, no false safety claim.
+Left library: tables section simplified to 圆桌/长桌 cards, then "舞台设备" with three cards 舞台 "6×2×0.4 m", 大屏 "4×0.3×2.5 m", and selected 讲台 "0.8×0.6×1.2 m". On selected lectern card badge "不产生席位". Below collapsed 空间要素 and 我的模板. Preserve search and tabs 物品库/场景对象.
+Right sidebar entirely replace table inspector: header "讲台-01", subtitle "舞台设备 · 已选 1 个物品".
+Section "物品信息": 名称 text field 讲台-01; readonly size "0.8 × 0.6 × 1.2 m"; caption "长 × 深 × 高 · 固定预设"; source badge "合成预设 · 非实测".
+Section "位置与朝向": X "3.0 m", Z "2.0 m", 角度 "0°". Small inline note "设备不产生席位，不改变排座容量". No 席位10 control, no assigned count, no fake zero capacity input. Collapsed 模板来源, 详细信息.
+Bottom right button "预览更改". Canvas bottom contextual bar "讲台-01" "旋转" "复制" "定位". No confirmation bar because layout is confirmed, no pending edit. Footer 本地演示·刷新清空 and 合成尺寸·非实测.
+Clear hierarchy and legibility, maintain restrained blue #1769ed, pale gray canvas. Do not add performance figures, pass results, people, unrelated decor or new capabilities. Target design only.
