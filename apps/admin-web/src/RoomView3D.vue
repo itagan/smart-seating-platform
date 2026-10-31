@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { seatCode } from "./table-configuration";
-import { onMounted, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bodyParts } from "./room-objects";
@@ -23,7 +23,16 @@ let renderer: T.WebGLRenderer | undefined,
   controls: OrbitControls | undefined,
   resize: ResizeObserver | undefined,
   shape: T.Group | undefined;
-let framing: "room" | "selected" | "free" = "room";
+type ViewMode = "room" | "stage" | "selected" | "eye" | "free";
+let framing: ViewMode = "room";
+const activeView = ref<ViewMode>("room"),
+  quality = ref<"standard" | "low">("standard"),
+  hideNearWall = ref(false),
+  viewTiming = ref("");
+let walls: { key: string; mesh: T.Mesh }[] = [];
+const stageObject = computed(() =>
+  props.objects?.find((o) => o.entity?.kind === "舞台"),
+);
 const render = () => {
   if (renderer && scene && camera && !document.hidden)
     renderer.render(scene, camera);
@@ -44,14 +53,49 @@ function clear() {
 function fit() {
   if (!controls || !camera) return;
   framing = "room";
+  activeView.value = "room";
   frame(props.room.width / 2, props.room.height / 2, props.room.depth / 2, props.room.width, props.room.height, props.room.depth);
 }
 function focusSelected() {
   const o = props.objects?.find(o => o.entityId === props.selected);
   if (!o) { fit(); return; }
   framing = "selected";
+  activeView.value = "selected";
   frame((o.minX + o.maxX) / 2, o.topY / 2, (o.minZ + o.maxZ) / 2,
     o.maxX - o.minX + 1.6, o.topY + 1, o.maxZ - o.minZ + 1.6);
+}
+function focusStage() {
+  const selectedStage = props.objects?.find(
+    (o) => o.entityId === props.selected && o.entity?.kind === "舞台",
+  );
+  const o = selectedStage || stageObject.value;
+  if (!o) return;
+  framing = "stage";
+  activeView.value = "stage";
+  frame((o.minX + o.maxX) / 2, o.topY / 2, (o.minZ + o.maxZ) / 2,
+    Math.max(o.maxX - o.minX + 8, props.room.width * 0.55),
+    o.topY + 2,
+    Math.max(o.maxZ - o.minZ + 6, props.room.depth * 0.55));
+}
+function focusEye() {
+  if (!controls || !camera) return;
+  const entrance = props.features?.find((f) => f.kind === "ENTRANCE"),
+    stage = stageObject.value,
+    targetX = stage ? (stage.minX + stage.maxX) / 2 : props.room.width / 2,
+    targetZ = stage ? (stage.minZ + stage.maxZ) / 2 : props.room.depth / 2,
+    x = entrance?.x ?? 0.4,
+    z = entrance?.z ?? props.room.depth / 2;
+  framing = "eye";
+  activeView.value = "eye";
+  hideNearWall.value = true;
+  controls.target.set(targetX, Math.min(1.45, props.room.height * 0.45), targetZ);
+  camera.position.set(x, 1.6, z);
+  camera.near = 0.01;
+  camera.far = Math.hypot(props.room.width, props.room.depth, props.room.height) * 4;
+  camera.updateProjectionMatrix();
+  controls.update();
+  updateWallVisibility();
+  render();
 }
 function frame(x: number, y: number, z: number, width: number, height: number, depth: number) {
   if (!controls || !camera) return;
@@ -89,13 +133,55 @@ function frame(x: number, y: number, z: number, width: number, height: number, d
   camera.far = distance + radius * 4;
   camera.updateProjectionMatrix();
   controls.update();
+  updateWallVisibility();
   render();
+}
+function timedView(label: string, apply: () => void) {
+  const start = performance.now();
+  apply();
+  requestAnimationFrame(() => {
+    const elapsed = Math.max(0, Math.round((performance.now() - start) * 10) / 10);
+    viewTiming.value = `${label} · 本机视角切换${elapsed}ms；仅视图观察，不改变场景修订`;
+  });
+}
+function updateWallVisibility() {
+  if (!walls.length) return;
+  if (!hideNearWall.value) {
+    walls.forEach((wall) => (wall.mesh.visible = true));
+    return;
+  }
+  const p = camera.position,
+    distances: Record<string, number> = {
+      west: Math.abs(p.x),
+      east: Math.abs(p.x - props.room.width),
+      north: Math.abs(p.z),
+      south: Math.abs(p.z - props.room.depth),
+    },
+    nearest = Object.entries(distances).sort((a, b) => a[1] - b[1])[0][0];
+  walls.forEach((wall) => (wall.mesh.visible = wall.key !== nearest));
+}
+function toggleWalls() {
+  hideNearWall.value = !hideNearWall.value;
+  updateWallVisibility();
+  render();
+  viewTiming.value = hideNearWall.value
+    ? "已隐藏离相机最近的墙面；空间要素和检查事实不变"
+    : "已显示全部低模墙面；视图状态不变";
+}
+function toggleQuality() {
+  quality.value = quality.value === "standard" ? "low" : "standard";
+  renderer?.setPixelRatio(quality.value === "standard" ? Math.min(devicePixelRatio, 2) : 1);
+  draw(false);
+  viewTiming.value = quality.value === "standard"
+    ? "画质：标准（至多2x像素，显示席位标签）"
+    : "画质：低配（1x像素，隐藏席位标签）；仅渲染视图降级";
 }
 function draw(reset = true) {
   if (!renderer) return;
   clear();
   shape = new T.Group();
   scene.add(shape);
+  walls = [];
   const { width: w, depth: d, height: h } = props.room;
   const floor = new T.Mesh(
     new T.PlaneGeometry(w, d),
@@ -112,6 +198,23 @@ function draw(reset = true) {
   geometry.dispose();
   edges.position.set(w / 2, h / 2, d / 2);
   shape.add(edges);
+  const addWall = (key: string, geometry: T.PlaneGeometry, x: number, y: number, z: number, rotationY: number) => {
+    const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({
+      color: key === "north" ? "#e5ecf6" : "#dde7f4",
+      transparent: true,
+      opacity: 0.24,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }));
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotationY;
+    shape!.add(mesh);
+    walls.push({ key, mesh });
+  };
+  addWall("west", new T.PlaneGeometry(d, h), 0, h / 2, d / 2, Math.PI / 2);
+  addWall("east", new T.PlaneGeometry(d, h), w, h / 2, d / 2, Math.PI / 2);
+  addWall("north", new T.PlaneGeometry(w, h), w / 2, h / 2, 0, 0);
+  addWall("south", new T.PlaneGeometry(w, h), w / 2, h / 2, d, 0);
   // Actual world axes and a small origin marker, with no perspective-derived business facts.
   const axes = new T.AxesHelper(Math.min(w, d, h) * 0.65);
   shape.add(axes);
@@ -173,17 +276,26 @@ function draw(reset = true) {
             : "#9fb2cd",
       );
       mesh.userData.seatId = seat.seatId;
-      const canvas = document.createElement("canvas");
-      canvas.width = 512; canvas.height = 64;
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.font = "bold 32px sans-serif"; ctx.textAlign = "center";
-        ctx.fillStyle = "#17233d"; ctx.fillText(seatCode(seat, index), 256, 44, 500);
-        const texture = new T.CanvasTexture(canvas);
-        const label = new T.Sprite(new T.SpriteMaterial({ map: texture, depthTest: false }));
-        label.position.set(seat.x, 1.05, seat.z); label.scale.set(1.6, .2, 1);
-        label.userData.entityId = o.entityId; label.userData.seatId = seat.seatId;
-        group.add(label);
+      if (quality.value === "standard") {
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 64;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.font = "bold 32px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#17233d";
+          ctx.fillText(seatCode(seat, index), 256, 44, 500);
+          const texture = new T.CanvasTexture(canvas);
+          const label = new T.Sprite(
+            new T.SpriteMaterial({ map: texture, depthTest: false }),
+          );
+          label.position.set(seat.x, 1.05, seat.z);
+          label.scale.set(1.6, 0.2, 1);
+          label.userData.entityId = o.entityId;
+          label.userData.seatId = seat.seatId;
+          group.add(label);
+        }
       }
     }
   }
@@ -214,7 +326,10 @@ function draw(reset = true) {
     shape.add(plane);
   }
   if (reset) fit();
-  else render();
+  else {
+    updateWallVisibility();
+    render();
+  }
 }
 let pointerStart = { x: 0, y: 0 };
 function start(e: PointerEvent) {
@@ -258,7 +373,7 @@ onMounted(() => {
     controls = new OrbitControls(camera, renderer.domElement);
     controls.maxPolarAngle = Math.PI / 2.05;
     controls.addEventListener("change", render);
-    controls.addEventListener("start", () => { framing = "free"; });
+    controls.addEventListener("start", () => { framing = "free"; activeView.value = "free"; });
     renderer.domElement.addEventListener("webglcontextlost", lost);
     renderer.domElement.addEventListener("pointerdown", start);
     renderer.domElement.addEventListener("click", pick);
@@ -270,6 +385,8 @@ onMounted(() => {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       if (framing === "selected") focusSelected();
+      else if (framing === "stage") focusStage();
+      else if (framing === "eye") focusEye();
       else if (framing === "room") fit();
       else render();
     });
@@ -311,9 +428,16 @@ onBeforeUnmount(() => {
     :aria-label="`房间三维线框：${room.width} × ${room.depth} × ${room.height} 米`"
   >
     <div class="room-three-tools">
-      <button :disabled="!objects?.some(o => o.entityId === selected)" @click="focusSelected">定位选中对象</button>
-      <button @click="fit">适应房间</button>
-      <span>拖动环视 · 右键平移 · 滚轮缩放 · 点选对象；返回 2D 继续编排</span>
+      <div class="view-actions" role="group" aria-label="3D观察定位">
+        <button :aria-pressed="activeView === 'room'" @click="() => timedView('全场', fit)">全场</button>
+        <button :aria-pressed="activeView === 'stage'" :disabled="!stageObject" @click="() => timedView('舞台', focusStage)">舞台</button>
+        <button :aria-pressed="activeView === 'selected'" :disabled="!objects?.some(o => o.entityId === selected)" @click="() => timedView('所选对象', focusSelected)">所选对象</button>
+        <button :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">入口人眼</button>
+      </div>
+      <button :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>
+      <button @click="toggleQuality">{{ quality === "standard" ? "切换低配" : "切换标准画质" }}</button>
+      <span>观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排</span>
+      <p class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
     </div>
   </div>
 </template>
@@ -335,6 +459,8 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .room-three-tools button { min-height: 30px; font-size: 12px; }
+.view-actions { display: flex; gap: 6px; }
+.view-status { flex-basis: 100%; margin: 0; color: #526275; }
 .room-three :deep(canvas) { min-height: 0; flex-shrink: 1; }
 
 </style>
