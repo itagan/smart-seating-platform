@@ -181,11 +181,24 @@ const editingMode = ref("room"),
 const plan = ref<InstanceType<typeof VenuePlan>>(),
   placementRequest = shallowRef<Placement | null>(null),
   gestureBusy = ref(false),
+  threeGestureBusy = ref(false),
   conflictIntent = shallowRef<VenueEdit | null>(null),
   objectFence = shallowRef<VenueEdit | null>(null);
 const planViewport = shallowRef<Viewport|null>(null);
+const room3D = shallowRef<{ cancelDrag?: () => void } | null>(null);
+const operationBusy = computed(
+  () =>
+    !!pending.value ||
+    !!objectCommand.value ||
+    !!featureCommand.value ||
+    !!templateCommand.value,
+);
 const interactiveBusy = computed(
-  () => !!placementRequest.value || gestureBusy.value || !!conflictIntent.value,
+  () =>
+    !!placementRequest.value ||
+    gestureBusy.value ||
+    threeGestureBusy.value ||
+    !!conflictIntent.value,
 );
 const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
@@ -280,7 +293,7 @@ async function frameDuration(start: number) {
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   return Math.max(0, Math.round((performance.now() - start) * 10) / 10);
 }
-async function prepareObject(c: ObjectCommand) {
+async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
   error.value = "";
   deleteImpact.value =
     c.type === "DeleteObject" ? describeDelete(c.entityId) : "";
@@ -294,7 +307,9 @@ async function prepareObject(c: ObjectCommand) {
       interactiveBusy.value
     )
       throw Error("请先处理房间预览或检查只读状态");
-    const request = editFence(props.workspace, c);
+    const request = edit ?? editFence(props.workspace, c);
+    if (isEditStale(props.workspace, request))
+      throw Error("活动或场景修订已变化，请重新预览");
     const previewStart = performance.now(),
       projection = previewVenueEdit(props.workspace, request);
     const previewMs =
@@ -321,6 +336,9 @@ async function prepareObject(c: ObjectCommand) {
       (e as Error).message +
       (deleteImpact.value ? "；" + deleteImpact.value : "");
   }
+}
+function prepareThreeEdit(edit: VenueEdit) {
+  void prepareObject(edit.command, edit);
 }
 const featureStale = computed(
   () => !!featureCommand.value && featureCommand.value.baseRevision !== props.state.revision,
@@ -564,6 +582,10 @@ function escapeFocus(e: KeyboardEvent) {
     e.preventDefault();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
+    if (threeGestureBusy.value) {
+      room3D.value?.cancelDrag?.();
+      return;
+    }
     if (plan.value?.cancelInteraction()) return;
     undo();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
@@ -741,6 +763,11 @@ function cancel() {
 function undo() {
   error.value = "";
   try {
+    if (threeGestureBusy.value) {
+      room3D.value?.cancelDrag?.();
+      status.value = "已取消3D拖动；确认几何未变化。";
+      return;
+    }
     if (
       pending.value ||
       objectCommand.value ||
@@ -1169,19 +1196,16 @@ onBeforeUnmount(() => {
             <component
               v-if="view === '3d' && renderer && !loading"
               :is="renderer"
+              ref="room3D"
               :room="shown"
               :objects="visibleObjects"
               :features="visibleFeatures"
               :selected="selectedObject"
               :base-revision="state.revision"
+              :activity-id="workspace.activeId"
+              :workspace-revision="workspace.revision"
               :can-edit="canEdit"
-              :busy="
-                !!pending ||
-                !!objectCommand ||
-                !!featureCommand ||
-                !!templateCommand ||
-                interactiveBusy
-              "
+              :busy="operationBusy"
               :occupied="
                 (templateProjection?.scene || state).assignments.map(
                   (a) => a.seatId,
@@ -1189,6 +1213,8 @@ onBeforeUnmount(() => {
               "
               @select="selectObject"
               @edit-transform="prepareObject"
+              @gesture-edit="prepareThreeEdit"
+              @busy="threeGestureBusy = $event"
               @failed="fail3D"
             />
             <div v-else-if="view === '3d'" class="room-empty" role="status">

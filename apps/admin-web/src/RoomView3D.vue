@@ -6,6 +6,13 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bodyParts } from "./room-objects";
 import type { ObjectCommand } from "./room-objects";
 import type { Room, RoomObject, SpaceFeature } from "./room-core";
+import type { VenueEdit } from "./venue-editing";
+import {
+  beginThreeDrag,
+  finishThreeDrag,
+  updateThreeDrag,
+  type ThreeDrag,
+} from "./three-drag";
 const props = defineProps<{
   room: Room;
   objects?: readonly RoomObject[];
@@ -16,6 +23,8 @@ const props = defineProps<{
   disabled?: readonly string[];
   reserved?: readonly string[];
   baseRevision?: number;
+  activityId: string;
+  workspaceRevision: number;
   canEdit?: boolean;
   busy?: boolean;
 }>();
@@ -24,6 +33,8 @@ const emit = defineEmits<{
   select: [string];
   "select-seat": [string];
   "edit-transform": [ObjectCommand];
+  "gesture-edit": [VenueEdit];
+  busy: [boolean];
 }>();
 const host = ref<HTMLElement>();
 let renderer: T.WebGLRenderer | undefined,
@@ -42,17 +53,7 @@ const activeView = ref<ViewMode>("room"),
   editStatus = ref("");
 let walls: { key: string; mesh: T.Mesh }[] = [];
 const objectGroups = new Map<string, T.Group>();
-let drag: {
-  pointerId: number;
-  entityId: string;
-  group: T.Group;
-  startX: number;
-  startZ: number;
-  grabX: number;
-  grabZ: number;
-  currentX: number;
-  currentZ: number;
-} | undefined;
+let drag: (ThreeDrag & { group: T.Group }) | undefined;
 const stageObject = computed(() =>
   props.objects?.find((o) => o.entity?.kind === "舞台"),
 );
@@ -88,6 +89,7 @@ function focusSelected() {
     o.maxX - o.minX + 1.6, o.topY + 1, o.maxZ - o.minZ + 1.6);
 }
 function setEditMode(enabled: boolean) {
+  if (!enabled) cancelActiveDrag("edit-mode-exited");
   objectEditMode.value = enabled;
   controls && (controls.enabled = !enabled);
   editStatus.value = enabled
@@ -102,7 +104,7 @@ function normalizeAngle(radians: number) {
 function previewRotation(deltaDegrees: number) {
   const o = props.objects?.find((item) => item.entityId === props.selected),
     entity = o?.entity;
-  if (!o || !entity || props.busy || !props.canEdit) return;
+  if (!o || !entity || props.busy || props.canEdit === false || drag) return;
   let next = normalizeAngle(entity.rotationY + (deltaDegrees * Math.PI) / 180);
   if (next > Math.PI) next -= Math.PI * 2;
   emit("edit-transform", {
@@ -397,17 +399,20 @@ function start(e: PointerEvent) {
   const ground = groundPointAt(e.clientX, e.clientY);
   if (!ground) return;
   drag = {
-    pointerId: e.pointerId,
-    entityId,
+    ...beginThreeDrag({
+      pointerId: e.pointerId,
+      ground,
+      object: props.objects!.find((o) => o.entityId === entityId)!,
+      fence: {
+        activityId: props.activityId,
+        workspaceRevision: props.workspaceRevision,
+        revision: props.baseRevision ?? 0,
+      },
+    }),
     group,
-    startX: entity.x,
-    startZ: entity.z,
-    grabX: ground.x - entity.x,
-    grabZ: ground.z - entity.z,
-    currentX: entity.x,
-    currentZ: entity.z,
   };
   renderer.domElement.setPointerCapture(e.pointerId);
+  emit("busy", true);
 }
 function groundPointAt(x: number, y: number) {
   if (!renderer || !camera) return undefined;
@@ -432,59 +437,67 @@ function pickAt(x: number, y: number) {
   if (!renderer || !camera) return undefined;
   const ray = new T.Raycaster();
   ray.setFromCamera(pointerPositionAt(x, y), camera);
-  return ray.intersectObjects(shape?.children || [], true)[0];
+  return ray
+    .intersectObjects(shape?.children || [], true)
+    .find((hit) => hit.object.userData.entityId);
 }
 function move(e: PointerEvent) {
-  if (!drag || e.pointerId !== drag.pointerId || !props.canEdit) return;
+  if (!drag || e.pointerId !== drag.pointerId || props.canEdit === false) return;
   const ground = groundPointAt(e.clientX, e.clientY);
   if (!ground) return;
-  const x = Math.round((ground.x - drag.grabX) * 10) / 10,
-    z = Math.round((ground.z - drag.grabZ) * 10) / 10;
-  drag.currentX = x;
-  drag.currentZ = z;
-  drag.group.position.x = x;
-  drag.group.position.z = z;
-  editStatus.value = `3D编辑预览：X ${x.toFixed(1)} / Z ${z.toFixed(1)} 米 · 0.1米吸附；松手生成业务预览`;
+  const projection = updateThreeDrag(drag, e.pointerId, ground);
+  if (!projection) return;
+  drag = { ...projection.drag, group: drag.group };
+  drag.group.position.x = drag.currentX;
+  drag.group.position.z = drag.currentZ;
+  editStatus.value = `3D编辑预览：X ${drag.currentX.toFixed(1)} / Z ${drag.currentZ.toFixed(1)} 米 · 0.1米吸附；松手生成业务预览`;
   render();
 }
 function endDrag(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.pointerId) return;
   const current = drag;
   drag = undefined;
-  renderer?.domElement.releasePointerCapture?.(e.pointerId);
+  if (renderer?.domElement.hasPointerCapture(e.pointerId))
+    renderer.domElement.releasePointerCapture(e.pointerId);
+  emit("busy", false);
   current.group.position.x = current.startX;
   current.group.position.z = current.startZ;
-  const entity = props.objects?.find((o) => o.entityId === current.entityId)?.entity;
-  if (!entity || props.busy || !props.canEdit) {
-    editStatus.value = "3D编辑手势已取消，确认几何未变化";
+  const object = props.objects?.find((o) => o.entityId === current.entityId),
+    result = finishThreeDrag(
+      current,
+      e.pointerId,
+      object,
+      {
+        activityId: props.activityId,
+        workspaceRevision: props.workspaceRevision,
+        revision: props.baseRevision ?? 0,
+      },
+      props.canEdit !== false,
+      !!props.busy,
+    );
+  if (result.status === "canceled") {
+    editStatus.value = `3D编辑手势已取消（${result.reason}），确认几何未变化`;
     render();
     return;
   }
-  const x = current.currentX,
-    z = current.currentZ;
-  if (x === entity.x && z === entity.z) {
+  if (result.status === "noop" || result.status === "ignored") {
     editStatus.value = "3D编辑没有有效位移，未生成业务预览";
     render();
     return;
   }
-  emit("edit-transform", {
-    type: "TransformObject",
-    baseRevision: props.baseRevision ?? 0,
-    entityId: current.entityId,
-    x,
-    z,
-    rotationY: entity.rotationY,
-    name: entity.name,
-  });
+  editStatus.value = "3D手势已生成业务预览；确认前不会写入场景修订";
+  emit("gesture-edit", result.edit);
 }
-function cancelActiveDrag() {
+function cancelActiveDrag(reason = "interrupted") {
   if (!drag) return;
   const current = drag;
   drag = undefined;
-  renderer?.domElement.releasePointerCapture?.(current.pointerId);
+  if (renderer?.domElement.hasPointerCapture(current.pointerId))
+    renderer.domElement.releasePointerCapture(current.pointerId);
   current.group.position.x = current.startX;
   current.group.position.z = current.startZ;
-  editStatus.value = "3D编辑手势已取消，确认几何未变化";
+  editStatus.value = `3D编辑手势已取消（${reason}），确认几何未变化`;
+  emit("busy", false);
   render();
 }
 function cancelDrag(e: PointerEvent) {
@@ -518,6 +531,13 @@ function lost(e: Event) {
   e.preventDefault();
   emit("failed", "3D 上下文丢失，已返回 2D；房间预览保留");
 }
+function documentVisibility() {
+  if (document.hidden) cancelActiveDrag("hidden");
+  render();
+}
+function windowBlur() {
+  cancelActiveDrag("window-blur");
+}
 onMounted(() => {
   try {
     renderer = new T.WebGLRenderer({ antialias: true });
@@ -535,9 +555,11 @@ onMounted(() => {
     renderer.domElement.addEventListener("pointermove", move);
     renderer.domElement.addEventListener("pointerup", endDrag);
     renderer.domElement.addEventListener("pointercancel", cancelDrag);
+    renderer.domElement.addEventListener("lostpointercapture", cancelDrag);
     renderer.domElement.addEventListener("click", pick);
     resize = new ResizeObserver(() => {
       if (!host.value || !renderer) return;
+      if (drag) cancelActiveDrag("resize");
       const w = host.value.clientWidth,
         h = Math.max(1, host.value.clientHeight - (host.value.querySelector<HTMLElement>('.room-three-tools')?.offsetHeight || 0));
       renderer.setSize(w, h);
@@ -557,18 +579,35 @@ onMounted(() => {
 });
 watch(
   () => [props.room.roomId, props.room.width, props.room.depth, props.room.height].join(":"),
-  () => draw(true),
+  () => {
+    cancelActiveDrag("room-changed");
+    draw(true);
+  },
 );
 watch(
-  () => [props.objects, props.features, props.selected, props.occupied, props.selectedSeat, props.disabled, props.reserved],
+  () => [props.objects, props.features, props.selected],
+  () => {
+    if (drag) cancelActiveDrag("scene-changed");
+    draw(false);
+  },
+);
+watch(
+  () => [props.occupied, props.selectedSeat, props.disabled, props.reserved],
   () => draw(false),
+);
+watch(
+  () =>
+    [props.activityId, props.workspaceRevision, props.baseRevision].join(":"),
+  () => {
+    if (drag) cancelActiveDrag("edit-fence-changed");
+  },
 );
 watch(
   () => props.canEdit,
   (canEdit) => {
     // A role change must restore camera observation even when it arrives during edit mode.
     if (!canEdit && objectEditMode.value) {
-      cancelActiveDrag();
+      cancelActiveDrag("read-only");
       setEditMode(false);
     }
   },
@@ -576,27 +615,32 @@ watch(
 watch(
   () => props.busy,
   (busy) => {
-    if (busy) cancelActiveDrag();
+    if (busy) cancelActiveDrag("busy");
   },
 );
-document.addEventListener("visibilitychange", render);
+document.addEventListener("visibilitychange", documentVisibility);
+window.addEventListener("blur", windowBlur);
 onBeforeUnmount(() => {
+  cancelActiveDrag("unmounted");
   resize?.disconnect();
   controls?.dispose();
   clear();
-  document.removeEventListener("visibilitychange", render);
+  document.removeEventListener("visibilitychange", documentVisibility);
+  window.removeEventListener("blur", windowBlur);
   if (renderer) {
     renderer.domElement.removeEventListener("webglcontextlost", lost);
     renderer.domElement.removeEventListener("pointerdown", start);
     renderer.domElement.removeEventListener("pointermove", move);
     renderer.domElement.removeEventListener("pointerup", endDrag);
     renderer.domElement.removeEventListener("pointercancel", cancelDrag);
+    renderer.domElement.removeEventListener("lostpointercapture", cancelDrag);
     renderer.domElement.removeEventListener("click", pick);
     renderer.dispose();
     renderer.forceContextLoss();
     renderer.domElement.remove();
   }
 });
+defineExpose({ cancelDrag: cancelActiveDrag });
 </script>
 <template>
   <div
