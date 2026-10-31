@@ -30,6 +30,7 @@ import {
 import { configurationLabel } from "./table-configuration";
 import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
+import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
 import VenuePlan from "./VenuePlan.vue";
 import {
   commitVenueEdit,
@@ -69,6 +70,7 @@ function prepareTemplate(intent: TemplateIntent) {
     if (
       pending.value ||
       objectCommand.value ||
+      featureCommand.value ||
       interactiveBusy.value ||
       !props.canEdit
     )
@@ -108,6 +110,7 @@ function protectSource(id: string) {
     if (
       pending.value ||
       objectCommand.value ||
+      featureCommand.value ||
       templateCommand.value ||
       interactiveBusy.value
     )
@@ -152,6 +155,7 @@ function changeActivity(id: string) {
     if (
       pending.value ||
       objectCommand.value ||
+      featureCommand.value ||
       templateCommand.value ||
       interactiveBusy.value
     )
@@ -164,6 +168,13 @@ function changeActivity(id: string) {
   }
 }
 import { protectedExample, type ObjectCommand } from "./room-objects";
+import {
+  commitSpaceFeature,
+  previewSpaceFeature,
+  runSpaceChecks,
+  spaceReportStale,
+  type SpaceFeatureCommand,
+} from "./space-features";
 const editingMode = ref("room"),
   selectedObject = ref(""),
   selectedIds = ref<string[]>([]);
@@ -178,6 +189,9 @@ const interactiveBusy = computed(
 );
 const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
+const featureCommand = shallowRef<SpaceFeatureCommand | null>(null),
+  featureProjection = shallowRef<RoomState | null>(null),
+  selectedFeature = ref("");
 const deleteImpact = ref("");
 const seatImpact = shallowRef<ReturnType<typeof tableSeatImpact> | null>(null);
 const operationTiming = shallowRef<{
@@ -203,6 +217,14 @@ const visibleObjects = computed(
     templateProjection.value?.scene.objects ||
     objectProjection.value?.objects ||
     props.state.objects,
+);
+const visibleFeatures = computed(
+  () =>
+    featureProjection.value?.features ||
+    templateProjection.value?.scene.features ||
+    objectProjection.value?.features ||
+    props.state.features ||
+    [],
 );
 const reviewObject = computed(() => {
   const c = objectCommand.value;
@@ -267,6 +289,7 @@ async function prepareObject(c: ObjectCommand) {
     if (
       !props.canEdit ||
       pending.value ||
+      featureCommand.value ||
       templateCommand.value ||
       interactiveBusy.value
     )
@@ -292,11 +315,79 @@ async function prepareObject(c: ObjectCommand) {
       previewMs,
       frameMs,
     };
-    status.value = "对象预览未提交；仅校验房间范围，碰撞和通道未检查。";
+    status.value = "对象预览未提交；命令仅校验房间范围，空间问题需在检查报告中查看。";
   } catch (e) {
     error.value =
       (e as Error).message +
       (deleteImpact.value ? "；" + deleteImpact.value : "");
+  }
+}
+const featureStale = computed(
+  () => !!featureCommand.value && featureCommand.value.baseRevision !== props.state.revision,
+);
+function prepareFeature(c: SpaceFeatureCommand) {
+  error.value = "";
+  try {
+    if (
+      !props.canEdit ||
+      pending.value ||
+      objectCommand.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
+      throw Error("请先处理已有预览或检查只读状态");
+    featureProjection.value = previewSpaceFeature(props.state, c);
+    featureCommand.value = c;
+    if (c.type !== "DeleteSpaceFeature") selectedFeature.value = c.feature.featureId;
+    status.value = "空间要素预览未提交；确认几何修订不变。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function confirmFeature() {
+  error.value = "";
+  try {
+    if (!featureCommand.value) return;
+    const c = featureCommand.value,
+      next = commitSpaceFeature(props.state, c, props.canEdit);
+    saveScene(next);
+    featureCommand.value = null;
+    featureProjection.value = null;
+    selectedFeature.value = c.type === "DeleteSpaceFeature" ? "" : c.feature.featureId;
+    status.value = `已确认空间要素 · 场景修订 ${next.revision}；基础检查结果按修订失效。`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function cancelFeature() {
+  featureCommand.value = null;
+  featureProjection.value = null;
+  error.value = "";
+  status.value = "空间要素预览已取消，确认状态不变。";
+}
+function repreviewFeature() {
+  const c = featureCommand.value;
+  if (!c) return;
+  prepareFeature({ ...c, baseRevision: props.state.revision });
+}
+function checkSpace() {
+  error.value = "";
+  try {
+    if (pending.value || objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value)
+      throw Error("请先确认或取消预览，再执行检查");
+    const report = runSpaceChecks(props.state);
+    const current = activeActivity(props.workspace);
+    saveWorkspace({
+      ...props.workspace,
+      activities: props.workspace.activities.map((activity) =>
+        activity.id === current.id
+          ? { ...activity, scene: { ...activity.scene, spaceReport: report } }
+          : activity,
+      ),
+    });
+    status.value = `基础空间检查已完成 · 基于修订 ${report.baseRevision}；未知项不会显示合格。`;
+  } catch (e) {
+    error.value = (e as Error).message;
   }
 }
 async function confirmObject() {
@@ -403,6 +494,7 @@ watch(
   () =>
     !!pending.value ||
     !!objectCommand.value ||
+    !!featureCommand.value ||
     !!templateCommand.value ||
     interactiveBusy.value,
   (v) => emit("busy", v),
@@ -454,6 +546,11 @@ function escapeFocus(e: KeyboardEvent) {
       e.preventDefault();
       return;
     }
+    if (featureCommand.value) {
+      cancelFeature();
+      e.preventDefault();
+      return;
+    }
     if (templateCommand.value) {
       cancelTemplate();
       e.preventDefault();
@@ -496,6 +593,7 @@ async function beginPlacement(p: Placement) {
     !props.canEdit ||
     pending.value ||
     objectCommand.value ||
+    featureCommand.value ||
     templateCommand.value ||
     interactiveBusy.value
   ) {
@@ -570,6 +668,10 @@ watch(() => props.state.objects, objects => {
   if (selectedIds.value.length && !selectedObject.value)
     selectedObject.value = selectedIds.value[0];
 });
+watch(() => props.state.features, features => {
+  if (selectedFeature.value && !features?.some((f) => f.featureId === selectedFeature.value))
+    selectedFeature.value = features?.[0]?.featureId || "";
+});
 function adaptParameters(e: MediaQueryListEvent) {
   if (e.matches) parametersOpen.value = false;
 }
@@ -599,7 +701,7 @@ watch(
 function prepare() {
   error.value = "";
   try {
-    if (objectCommand.value || templateCommand.value || interactiveBusy.value)
+    if (objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value)
       throw Error("请先确认或取消已有预览");
     if (!props.canEdit) throw Error("当前演示角色只读");
     const command: RoomCommand = {
@@ -642,6 +744,7 @@ function undo() {
     if (
       pending.value ||
       objectCommand.value ||
+      featureCommand.value ||
       templateCommand.value ||
       interactiveBusy.value
     )
@@ -678,6 +781,7 @@ function guard(e: BeforeUnloadEvent) {
   if (
     pending.value ||
     objectCommand.value ||
+    featureCommand.value ||
     templateCommand.value ||
     interactiveBusy.value
   ) {
@@ -702,7 +806,7 @@ onBeforeUnmount(() => {
       <div class="room-modes" role="group" aria-label="场景编辑模式">
         <button
           :disabled="
-            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'room'"
           @click="editingMode = 'room'"
@@ -710,7 +814,7 @@ onBeforeUnmount(() => {
           房间尺寸</button
         ><button
           :disabled="
-            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'objects'"
           @click="editingMode = 'objects'"
@@ -719,7 +823,16 @@ onBeforeUnmount(() => {
         </button>
         <button
           :disabled="
-            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+          "
+          :aria-pressed="editingMode === 'space'"
+          @click="editingMode = 'space'"
+        >
+          空间要素
+        </button>
+        <button
+          :disabled="
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'templates'"
           @click="
@@ -735,7 +848,7 @@ onBeforeUnmount(() => {
           aria-label="当前本地活动"
           :value="workspace.activeId"
           :disabled="
-            !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           @change="changeActivity(($event.target as HTMLSelectElement).value)"
         >
@@ -754,7 +867,9 @@ onBeforeUnmount(() => {
               ? 'room-parameters'
               : editingMode === 'objects'
                 ? 'room-objects'
-                : 'room-templates'
+                : editingMode === 'space'
+                  ? 'space-features'
+                  : 'room-templates'
           "
           @click="toggleParameters"
         >
@@ -794,7 +909,7 @@ onBeforeUnmount(() => {
         线框含实际高度，非实景还原。
       </p>
       <p>
-        碰撞、通道、消防与结构检查均未执行；用户录入尺寸保持待核验。房间仅存在当前原型会话，不写入
+        空间检查需在空间要素页显式执行；未执行、输入不足或未实现的SP项保持未知。用户录入尺寸保持待核验，消防与结构认证不由平台给出。房间仅存在当前原型会话，不写入
         Java/MySQL 服务。
       </p>
       <p>
@@ -968,7 +1083,7 @@ onBeforeUnmount(() => {
         :reset-draft="resetObjectDraft"
         @dirty="objectDraftDirty = $event"
         :busy="
-          !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+          !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "
         :can-edit="canEdit"
         @preview="prepareObject"
@@ -978,13 +1093,25 @@ onBeforeUnmount(() => {
         @example="loadProtected"
         @undo="undo"
       />
+      <SpaceFeaturesPanel
+        v-show="parametersOpen && !focused && editingMode === 'space'"
+        v-model:selected="selectedFeature"
+        :state="state"
+        :busy="
+          !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+        "
+        :can-edit="canEdit"
+        @preview="prepareFeature"
+        @run="checkSpace"
+        @undo="undo"
+      />
       <TemplatePanel
         v-show="parametersOpen && !focused && editingMode === 'templates'"
         :workspace="workspace"
         :state="state"
         :selected="selectedObject"
         :busy="
-          !!pending || !!objectCommand || !!templateCommand || interactiveBusy
+          !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "
         :can-edit="canEdit"
         @preview="prepareTemplate"
@@ -1013,7 +1140,7 @@ onBeforeUnmount(() => {
           </div>
           <span
             >{{
-              pending || objectCommand || templateCommand
+              pending || objectCommand || featureCommand || templateCommand
                 ? "预览 · 未确认"
                 : state.room
                   ? "已确认 · 本地"
@@ -1044,6 +1171,7 @@ onBeforeUnmount(() => {
               :is="renderer"
               :room="shown"
               :objects="visibleObjects"
+              :features="visibleFeatures"
               :selected="selectedObject"
               :occupied="
                 (templateProjection?.scene || state).assignments.map(
@@ -1063,12 +1191,15 @@ onBeforeUnmount(() => {
               :room="shown"
               :state="state"
               :objects="visibleObjects"
+              :features="visibleFeatures"
+              :report="state.spaceReport"
               :selected="selectedObject"
               :selected-ids="selectedIds"
               :can-edit="canEdit"
               :busy="
                 !!pending ||
                 !!objectCommand ||
+                !!featureCommand ||
                 !!templateCommand ||
                 !!conflictIntent
               "
@@ -1093,7 +1224,7 @@ onBeforeUnmount(() => {
               >{{ shown.width }} × {{ shown.depth }} ×
               {{ shown.height }} 米</span
             ><span>{{ roomCheckLabel(shown) }}</span>
-            <span>对象 {{ state.objects.length }} · 已确认席位 {{ state.objects.reduce((n,o) => n + (o.entity?.seats.length || 0), 0) }} · 已分配 {{ state.assignments.length }} 人</span>
+            <span>对象 {{ state.objects.length }} · 空间要素 {{ (state.features || []).length }} · 已确认席位 {{ state.objects.reduce((n,o) => n + (o.entity?.seats.length || 0), 0) }} · 已分配 {{ state.assignments.length }} 人</span>
           </div>
         </template>
         <div
@@ -1168,6 +1299,33 @@ onBeforeUnmount(() => {
             >
               确认模板操作
             </button>
+          </div>
+        </div>
+        <div v-if="featureCommand && featureProjection" class="room-review" aria-label="空间要素操作预览">
+          <h3>空间要素变更预览 · 未确认</h3>
+          <p>
+            {{ { CreateSpaceFeature: '新增', UpdateSpaceFeature: '修改', DeleteSpaceFeature: '删除' }[featureCommand.type] }}
+            · 要素 {{ (state.features || []).length }} → {{ (featureProjection.features || []).length }}；
+            对象/席位身份与人员分配保持。
+          </p>
+          <p v-if="featureCommand.type !== 'DeleteSpaceFeature'">
+            {{ featureCommand.feature.name }} · X {{ featureCommand.feature.x }} / Z {{ featureCommand.feature.z }}米 ·
+            {{ featureCommand.feature.width }}×{{ featureCommand.feature.depth }}米 ·
+            {{ featureCommand.feature.source === 'SYNTHETIC' ? '合成非实测' : '用户录入待核验' }}
+          </p>
+          <p v-else>将删除所选空间要素；已有对象和席位不被自动移动或删除。</p>
+          <p v-if="spaceReportStale(state)" class="alert warn">当前检查报告已因几何修订过期。</p>
+          <p v-if="featureStale" class="alert danger">输入已过期，请按当前修订重新预览。</p>
+          <div class="room-actions">
+            <button @click="cancelFeature">取消空间要素预览</button><button
+              v-if="featureStale"
+              :disabled="!canEdit"
+              @click="repreviewFeature"
+            >按当前要素修订重新预览</button><button
+              class="primary"
+              :disabled="!canEdit || featureStale"
+              @click="confirmFeature"
+            >确认空间要素操作</button>
           </div>
         </div>
         <div v-if="objectCommand || seatImpact" class="room-review" aria-label="对象操作预览">

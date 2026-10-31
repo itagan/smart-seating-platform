@@ -233,7 +233,7 @@ function arrange() {
 <template>
   <aside id="room-objects" class="objects-panel" aria-label="房间对象编排">
     <h3>添加桌组与物品</h3>
-    <p>合成参数预设 · 非实测。圆桌/长桌可配置；其他类型保持固定。不检查对象碰撞或通道。</p>
+    <p>合成参数预设 · 非实测。圆桌/长桌可配置；其他类型保持固定。对象命令不自动给出空间合格结论。</p>
     <fieldset :disabled="busy || !canEdit">
       <label
         >对象类型<select aria-label="添加对象类型" v-model="kind">

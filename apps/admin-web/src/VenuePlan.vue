@@ -19,7 +19,13 @@ import {
   IconRotate2,
 } from "@tabler/icons-vue";
 import { worldPoint, bodyParts, type ObjectCommand } from "./room-objects";
-import type { Room, RoomState, RoomObject } from "./room-core";
+import type {
+  Room,
+  RoomState,
+  RoomObject,
+  SpaceFeature,
+  SpaceCheckReport,
+} from "./room-core";
 import {
   screenPoint,
   fitViewport,
@@ -44,6 +50,8 @@ const props = defineProps<{
   room: Room;
   state: RoomState;
   objects: readonly RoomObject[];
+  features?: readonly SpaceFeature[];
+  report?: SpaceCheckReport;
   selected: string;
   selectedIds: readonly string[];
   canEdit: boolean;
@@ -115,6 +123,21 @@ const batchDelta = computed(() => {
     ? { dx: first.x - before.x, dz: first.z - before.z, count: c.moves.length }
     : null;
 });
+const featureVisual = {
+  ZONE: { fill: "#dff0ff", stroke: "#5f8fb4", label: "分区" },
+  ENTRANCE: { fill: "#e8f7ee", stroke: "#16835b", label: "入口" },
+  COLUMN: { fill: "#d8dcE5", stroke: "#5b6473", label: "柱体" },
+  NO_PLACEMENT: { fill: "#ffe9ec", stroke: "#c83242", label: "禁放" },
+  CHANNEL: { fill: "#fff6dd", stroke: "#b7791f", label: "通道" },
+} as const;
+const failMarkers = computed(() =>
+  props.report?.baseRevision === props.state.revision
+    ? props.report.issues.filter(
+        (item): item is typeof item & { x: number; z: number } =>
+          item.status === "FAIL" && item.x !== undefined && item.z !== undefined,
+      )
+    : [],
+);
 const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
   placementPoint = ref<Point | null>(null);
@@ -577,6 +600,45 @@ onBeforeUnmount(() => {
           Z · {{ room.depth }} m
         </text>
         <g
+          v-for="feature in features || []"
+          :key="feature.featureId"
+          pointer-events="none"
+        >
+          <rect
+            :x="feature.x - feature.width / 2"
+            :y="feature.z - feature.depth / 2"
+            :width="feature.width"
+            :height="feature.depth"
+            :fill="featureVisual[feature.kind].fill"
+            :stroke="featureVisual[feature.kind].stroke"
+            :stroke-width=".045"
+            :stroke-dasharray="feature.kind === 'NO_PLACEMENT' ? '.14 .09' : undefined"
+            opacity=".78"
+          />
+          <path
+            v-if="feature.kind === 'ENTRANCE'"
+            :d="`M ${feature.x - Math.min(.6, feature.width / 4)} ${feature.z} H ${feature.x + Math.min(.6, feature.width / 4)} M ${feature.x + Math.min(.25, feature.width / 8)} ${feature.z - Math.min(.22, feature.depth / 4)} L ${feature.x + Math.min(.6, feature.width / 4)} ${feature.z} L ${feature.x + Math.min(.25, feature.width / 8)} ${feature.z + Math.min(.22, feature.depth / 4)}`"
+            fill="none"
+            :stroke="featureVisual.ENTRANCE.stroke"
+            stroke-width=".06"
+          />
+          <text
+            :x="feature.x"
+            :y="feature.z + .06"
+            text-anchor="middle"
+            style="font-size:.2px;fill:#17233d"
+          >
+            {{ featureVisual[feature.kind].label }} · {{ feature.name }}
+          </text>
+        </g>
+        <g v-if="report" pointer-events="none">
+          <g v-for="item in failMarkers" :key="`${item.checkId}-${item.x}-${item.z}`">
+            <circle :cx="item.x" :cy="item.z" r=".35" fill="none" stroke="#c83242" stroke-width=".07" />
+            <line :x1="item.x - .22" :y1="item.z - .22" :x2="item.x + .22" :y2="item.z + .22" stroke="#c83242" stroke-width=".07" />
+            <line :x1="item.x + .22" :y1="item.z - .22" :x2="item.x - .22" :y2="item.z + .22" stroke="#c83242" stroke-width=".07" />
+          </g>
+        </g>
+        <g
           v-for="o in live"
           :key="o.entityId"
           :data-entity-id="o.entityId"
@@ -694,7 +756,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="venue-plan-help">
       拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
-      Z撤销。布局几何与人员分配分离；碰撞与通道未检查。
+      Z撤销。布局几何与人员分配分离；空间问题以检查报告为准，未执行不显示合格。
     </div>
   </section>
 </template>

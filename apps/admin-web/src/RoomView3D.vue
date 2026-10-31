@@ -4,10 +4,11 @@ import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { bodyParts } from "./room-objects";
-import type { Room, RoomObject } from "./room-core";
+import type { Room, RoomObject, SpaceFeature } from "./room-core";
 const props = defineProps<{
   room: Room;
   objects?: readonly RoomObject[];
+  features?: readonly SpaceFeature[];
   selected?: string;
   occupied?: readonly string[];
   selectedSeat?: string;
@@ -186,6 +187,32 @@ function draw(reset = true) {
       }
     }
   }
+  const featureStyle: Record<SpaceFeature["kind"], { color: string; opacity: number }> = {
+    ZONE: { color: "#8bbdf0", opacity: 0.18 },
+    ENTRANCE: { color: "#3fa97c", opacity: 0.24 },
+    COLUMN: { color: "#778194", opacity: 0.82 },
+    NO_PLACEMENT: { color: "#d56373", opacity: 0.2 },
+    CHANNEL: { color: "#e0b552", opacity: 0.2 },
+  };
+  for (const feature of props.features || []) {
+    const style = featureStyle[feature.kind];
+    if (feature.kind === "COLUMN") {
+      const column = new T.Mesh(
+        new T.BoxGeometry(feature.width, props.room.height, feature.depth),
+        new T.MeshBasicMaterial({ color: style.color, transparent: true, opacity: style.opacity }),
+      );
+      column.position.set(feature.x, props.room.height / 2, feature.z);
+      shape.add(column);
+      continue;
+    }
+    const plane = new T.Mesh(
+      new T.PlaneGeometry(feature.width, feature.depth),
+      new T.MeshBasicMaterial({ color: style.color, transparent: true, opacity: style.opacity, side: T.DoubleSide }),
+    );
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(feature.x, feature.kind === "CHANNEL" ? 0.025 : 0.015, feature.z);
+    shape.add(plane);
+  }
   if (reset) fit();
   else render();
 }
@@ -257,7 +284,7 @@ watch(
   () => draw(true),
 );
 watch(
-  () => [props.objects, props.selected, props.occupied, props.selectedSeat, props.disabled, props.reserved],
+  () => [props.objects, props.features, props.selected, props.occupied, props.selectedSeat, props.disabled, props.reserved],
   () => draw(false),
 );
 document.addEventListener("visibilitychange", render);

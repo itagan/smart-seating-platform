@@ -1,0 +1,199 @@
+<script setup lang="ts">
+import { computed, reactive, watch } from "vue";
+import type { RoomState, SpaceFeature, SpaceFeatureKind } from "./room-core";
+import {
+  featureBounds,
+  spaceFeatureKinds,
+  spaceReportStale,
+  type SpaceFeatureCommand,
+} from "./space-features";
+
+const props = defineProps<{
+  state: RoomState;
+  busy: boolean;
+  canEdit: boolean;
+}>();
+const emit = defineEmits<{
+  preview: [SpaceFeatureCommand];
+  run: [];
+  undo: [];
+}>();
+const draft = reactive({
+  kind: "ZONE" as SpaceFeatureKind,
+  name: "A分区",
+  x: 4,
+  z: 4,
+  width: 5,
+  depth: 4,
+  source: "USER_UNVERIFIED" as SpaceFeature["source"],
+  minimumWidth: 1.8,
+  thresholdSource: "场务书面要求（待核验）",
+});
+const selectedId = defineModel<string | undefined>("selected", { default: undefined });
+const selected = computed(() =>
+  (props.state.features || []).find((f) => f.featureId === selectedId.value),
+);
+watch(
+  () => props.state.features,
+  (features) => {
+    if (selectedId.value && !features?.some((f) => f.featureId === selectedId.value))
+      selectedId.value = features?.[0]?.featureId;
+  },
+  { immediate: true },
+);
+watch(
+  () => draft.kind,
+  (kind) => {
+    draft.name = spaceFeatureKinds.find((k) => k.kind === kind)?.label || "空间要素";
+  },
+);
+watch(selected, (feature) => {
+  if (!feature) return;
+  Object.assign(draft, {
+    kind: feature.kind,
+    name: feature.name,
+    x: feature.x,
+    z: feature.z,
+    width: feature.width,
+    depth: feature.depth,
+    source: feature.source,
+    minimumWidth: feature.minimumWidth ?? 1.8,
+    thresholdSource: feature.thresholdSource || "场务书面要求（待核验）",
+  });
+}, { immediate: true });
+function command(type: "create" | "update"): SpaceFeatureCommand {
+  const feature: SpaceFeature = {
+    featureId: type === "create" ? crypto.randomUUID() : selected.value!.featureId,
+    kind: draft.kind,
+    name: draft.name,
+    x: Number(draft.x),
+    z: Number(draft.z),
+    width: Number(draft.width),
+    depth: Number(draft.depth),
+    source: draft.source,
+    ...(draft.kind === "CHANNEL"
+      ? {
+          minimumWidth: Number(draft.minimumWidth),
+          thresholdSource: draft.thresholdSource,
+        }
+      : {}),
+  };
+  return {
+    type: type === "create" ? "CreateSpaceFeature" : "UpdateSpaceFeature",
+    baseRevision: props.state.revision,
+    feature,
+  };
+}
+function preview(type: "create" | "update") {
+  if (type === "create" || selected.value) emit("preview", command(type));
+}
+function remove() {
+  if (!selected.value) return;
+  emit("preview", {
+    type: "DeleteSpaceFeature",
+    baseRevision: props.state.revision,
+    featureId: selected.value.featureId,
+  });
+}
+function membership(f: SpaceFeature) {
+  if (f.kind !== "ZONE") return null;
+  const b = featureBounds(f),
+    objects = props.state.objects.filter((o) => {
+      const x = (o.minX + o.maxX) / 2,
+        z = (o.minZ + o.maxZ) / 2;
+      return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+    });
+  return {
+    objects: objects.length,
+    seats: objects.reduce((n, o) => n + (o.entity?.seats.length || 0), 0),
+  };
+}
+</script>
+<template>
+  <aside id="space-features" class="space-panel" aria-label="空间要素与基础检查">
+    <h3>空间要素 · {{ (state.features || []).length }}</h3>
+    <p>平层矩形表达；ID稳定，移动/改名不改变席位身份。检查只覆盖下方列出的SP01—04子集。</p>
+    <fieldset :disabled="busy || !canEdit || !state.room">
+      <div class="feature-grid">
+        <label>类型<select aria-label="空间要素类型" v-model="draft.kind">
+          <option v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind">{{ k.label }}</option>
+        </select></label>
+        <label>名称<input aria-label="空间要素名称" v-model="draft.name" maxlength="40" /></label>
+        <label>中心X（米）<input aria-label="要素中心X" type="number" step=".1" v-model.number="draft.x" /></label>
+        <label>中心Z（米）<input aria-label="要素中心Z" type="number" step=".1" v-model.number="draft.z" /></label>
+        <label>宽X（米）<input aria-label="要素宽X" type="number" min=".2" step=".1" v-model.number="draft.width" /></label>
+        <label>深Z（米）<input aria-label="要素深Z" type="number" min=".2" step=".1" v-model.number="draft.depth" /></label>
+      </div>
+      <label>来源<select aria-label="空间要素来源" v-model="draft.source">
+        <option value="USER_UNVERIFIED">用户录入 · 待核验</option>
+        <option value="SYNTHETIC">工程合成 · 非实测</option>
+      </select></label>
+      <template v-if="draft.kind === 'CHANNEL'">
+        <label>最小净宽阈值（米）<input aria-label="通道最小净宽" type="number" min=".2" step=".05" v-model.number="draft.minimumWidth" /></label>
+        <label>阈值来源<input aria-label="通道阈值来源" v-model="draft.thresholdSource" maxlength="120" /></label>
+        <p class="subtle">阈值须来自场务/产品确认；本原型只检查矩形区域无对象占用和短边达到录入值。</p>
+      </template>
+      <button class="primary full" @click="preview('create')">预览新增要素</button>
+      <button class="full" :disabled="!selected" @click="preview('update')">预览修改所选要素</button>
+      <button class="full danger" :disabled="!selected" @click="remove">预览删除所选要素</button>
+    </fieldset>
+    <h3>要素列表</h3>
+    <div class="feature-list" role="listbox" aria-label="空间要素选择">
+      <button
+        v-for="f in state.features || []"
+        :key="f.featureId"
+        type="button"
+        role="option"
+        :aria-selected="selectedId === f.featureId"
+        :class="{ active: selectedId === f.featureId }"
+        @click="selectedId = f.featureId"
+      >
+        <strong>{{ f.name }}</strong>
+        <small>{{ spaceFeatureKinds.find(k => k.kind === f.kind)?.label }} · {{ f.width }}×{{ f.depth }}m · {{ f.featureId.slice(0, 6) }}<template v-if="f.kind === 'ZONE'"><br>对象 {{ membership(f)!.objects }} / 席位 {{ membership(f)!.seats }}</template></small>
+      </button>
+    </div>
+    <p v-if="!(state.features || []).length">尚无空间要素。先配置分区/入口，再按需加入柱体、禁放区或主通道。</p>
+    <h3>基础空间检查</h3>
+    <button class="full" :disabled="busy || !state.room" @click="emit('run')">执行 / 重新检查</button>
+    <template v-if="state.spaceReport">
+      <p :class="spaceReportStale(state) ? 'subtle stale' : 'subtle'">
+        检查基于修订 {{ state.spaceReport.baseRevision }}；当前修订 {{ state.revision }}。
+        {{ spaceReportStale(state) ? "结果已过期，只保留记录，不授权当前布局。" : "报告与当前几何修订一致。" }}
+      </p>
+      <p>{{ state.spaceReport.sourceStatus }} · 网格 {{ state.spaceReport.gridResolutionMeters }}米 · {{ state.spaceReport.checkVersion }}</p>
+      <div v-for="item in state.spaceReport.issues" :key="`${item.checkId}-${item.title}`" class="check-result" :class="item.status.toLowerCase()">
+        <strong>{{ item.checkId }} · {{ item.title }}</strong>
+        <span>{{ item.detail }}</span>
+        <small v-if="item.measured || item.expected">实测 {{ item.measured || "—" }} / 期望 {{ item.expected || "—" }}</small>
+        <small v-if="item.x !== undefined && item.z !== undefined">定位 X {{ item.x.toFixed(2) }} / Z {{ item.z.toFixed(2) }}米</small>
+        <small v-if="item.objectIds.length">对象 {{ item.objectIds.map(id => id.slice(0, 6)).join("、") }}</small>
+        <small v-if="item.featureIds.length">要素 {{ item.featureIds.map(id => id.slice(0, 6)).join("、") }}</small>
+      </div>
+    </template>
+    <p v-else class="subtle">尚未执行检查；不能因页面可见或对象生成成功显示合格。</p>
+    <button class="full" :disabled="busy || !canEdit || !state.history.length" @click="emit('undo')">撤销上次场景操作</button>
+  </aside>
+</template>
+<style scoped>
+.space-panel { padding: 12px; overflow-y: auto; border-right: 1px solid #dde5ef; background: #fff; }
+.space-panel h3 { margin: 14px 0 7px; font-size: 14px; }
+.space-panel p { margin: 6px 0; font-size: 12px; color: #526275; }
+.space-panel fieldset, .feature-grid { display: grid; gap: 7px; }
+.feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.space-panel label { display: grid; gap: 3px; font-size: 11px; color: #334156; }
+.space-panel input, .space-panel select { min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
+.space-panel button { min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; }
+.space-panel .primary { background: #1769ed; border-color: #1769ed; color: #fff; }
+.space-panel .danger { color: #a4162a; border-color: #d69aa5; }
+.space-panel .full { width: 100%; margin-top: 6px; }
+.feature-list { display: grid; gap: 6px; }
+.feature-list button { display: grid; text-align: left; padding: 7px; }
+.feature-list button.active { border-color: #1769ed; box-shadow: inset 0 0 0 1px #1769ed; }
+.feature-list small { color: #526275; }
+.check-result { display: grid; gap: 3px; margin: 7px 0; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f6f8fb; font-size: 11px; }
+.check-result.pass { border-color: #9ecdb9; }
+.check-result.fail { border-color: #e2a4ab; background: #fff2f3; }
+.check-result.unknown { border-color: #dfc38a; background: #fffaeb; }
+.check-result small { color: #526275; }
+.stale { color: #a4162a; font-weight: 600; }
+</style>

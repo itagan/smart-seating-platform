@@ -9,6 +9,7 @@ import {
   type TemplateBinding,
 } from "./room-core";
 import { createObject, bounded, validateObjects } from "./room-objects";
+import { validateSpaceFeatures } from "./space-features";
 export type TemplateItem = ItemConfig & { key: string };
 export type TemplateVersion = {
   templateId: string;
@@ -540,6 +541,7 @@ function applyBinding(
       .map((old) => (old.id === b.id ? binding : old)),
   };
   validateObjects({ ...scene, room }, objects);
+  if (b.scope === "VENUE") validateSpaceFeatures(room!, scene.features || []);
   return next;
 }
 export function previewTemplate(

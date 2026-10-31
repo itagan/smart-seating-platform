@@ -52,6 +52,45 @@ export type RoomAssignment = {
   seatId: string;
   locked: boolean;
 };
+export type SpaceFeatureKind =
+  | "ZONE"
+  | "ENTRANCE"
+  | "COLUMN"
+  | "NO_PLACEMENT"
+  | "CHANNEL";
+export type SpaceFeature = {
+  featureId: string;
+  kind: SpaceFeatureKind;
+  name: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  source: "SYNTHETIC" | "USER_UNVERIFIED";
+  minimumWidth?: number;
+  thresholdSource?: string;
+};
+export type SpaceCheckStatus = "PASS" | "FAIL" | "UNKNOWN";
+export type SpaceCheckIssue = {
+  checkId: "SP01" | "SP02" | "SP03" | "SP04" | "SP05" | "SP06" | "SP07";
+  status: SpaceCheckStatus;
+  title: string;
+  detail: string;
+  objectIds: string[];
+  featureIds: string[];
+  measured?: string;
+  expected?: string;
+  x?: number;
+  z?: number;
+};
+export type SpaceCheckReport = {
+  checkVersion: "space-check-lite-v1";
+  baseRevision: number;
+  generatedAt: string;
+  sourceStatus: string;
+  gridResolutionMeters: number;
+  issues: readonly SpaceCheckIssue[];
+};
 /** Bounds-only fixtures remain readable; editable entities always carry typed geometry. */
 export type RoomObject = {
   entityId: string;
@@ -99,19 +138,23 @@ export type RoomGeometry = {
   room: Room | null;
   objects: readonly RoomObject[];
   bindings: readonly TemplateBinding[];
+  features?: readonly SpaceFeature[];
 };
 export type RoomState = RoomGeometry & {
   revision: number;
   assignments: readonly RoomAssignment[];
   usedEntityIds: readonly string[];
   usedSeatIds?: readonly string[];
+  usedFeatureIds?: readonly string[];
   history: readonly RoomGeometry[];
+  spaceReport?: SpaceCheckReport;
 };
 export const geometrySnapshot = (state: RoomState): RoomGeometry =>
   structuredClone({
     room: state.room,
     objects: state.objects,
     bindings: state.bindings,
+    features: state.features || [],
   });
 /** Track only explicit changed fields, retaining intent even when a later template equals the override. */
 export function trackOverrides(
@@ -163,6 +206,8 @@ export const emptyRoomState = (): RoomState => ({
   history: [],
   assignments: [],
   bindings: [],
+  features: [],
+  usedFeatureIds: [],
   usedEntityIds: [],
 });
 export function syntheticRoom(roomId: string): Room {
@@ -226,6 +271,13 @@ export function previewRoom(state: RoomState, command: RoomCommand): Room {
     throw Error(
       "房间调整会使已有对象超出范围；请先处理对象，不会自动删除或移动",
     );
+  if ((state.features || []).some((feature) => {
+    const halfWidth = feature.width / 2,
+      halfDepth = feature.depth / 2;
+    return feature.x - halfWidth < -0.001 || feature.x + halfWidth > r.width + 0.001 ||
+      feature.z - halfDepth < -0.001 || feature.z + halfDepth > r.depth + 0.001;
+  }))
+    throw Error("房间调整会使空间要素超出范围；请先处理分区、入口、柱体、禁放区或通道");
   return { ...r, name: r.name.trim(), sourceDetail: r.sourceDetail.trim() };
 }
 export function commitRoom(
