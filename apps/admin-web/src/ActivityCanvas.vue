@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { seatCode } from "./table-configuration";
 import {
   ref,
   computed,
@@ -205,7 +206,7 @@ function seatName(id: string) {
                 "
                 style="font-size: 0.19px; pointer-events: none"
               >
-                {{ i + 1 }}
+                {{ seatCode(seat, i) }}
               </text>
             </g>
           </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { seatCode } from "./table-configuration";
 import {
   ref,
   computed,
@@ -541,6 +542,7 @@ onBeforeUnmount(() => {
               stroke="#1769ed"
               stroke-width=".035"
             />
+            <text v-for="(seat, i) in o.entity.seats" :key="'code-' + seat.seatId" :x="seat.x" :y="seat.z + .06" text-anchor="middle" style="font-size:.16px;pointer-events:none;fill:#17233d">{{ seatCode(seat, i) }}</text>
             <rect
               v-if="o.entityId === selected?.entityId"
               :x="-o.entity.width / 2 - 0.35"

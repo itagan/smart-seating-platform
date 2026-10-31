@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { seatCode } from "./table-configuration";
 import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -30,6 +31,7 @@ function clear() {
   if (!shape) return;
   scene.remove(shape);
   shape.traverse((o) => {
+    if (o instanceof T.Sprite) { o.material.map?.dispose(); o.material.dispose(); }
     if (o instanceof T.Mesh || o instanceof T.LineSegments) {
       o.geometry.dispose();
       (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) =>
@@ -156,7 +158,7 @@ function draw(reset = true) {
         p.z,
         color,
       );
-    for (const seat of e.seats) {
+    for (const [index, seat] of e.seats.entries()) {
       const mesh = add(
         new T.BoxGeometry(0.4, 0.85, 0.4),
         seat.x,
@@ -170,6 +172,18 @@ function draw(reset = true) {
             : "#9fb2cd",
       );
       mesh.userData.seatId = seat.seatId;
+      const canvas = document.createElement("canvas");
+      canvas.width = 512; canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.font = "bold 32px sans-serif"; ctx.textAlign = "center";
+        ctx.fillStyle = "#17233d"; ctx.fillText(seatCode(seat, index), 256, 44, 500);
+        const texture = new T.CanvasTexture(canvas);
+        const label = new T.Sprite(new T.SpriteMaterial({ map: texture, depthTest: false }));
+        label.position.set(seat.x, 1.05, seat.z); label.scale.set(1.6, .2, 1);
+        label.userData.entityId = o.entityId; label.userData.seatId = seat.seatId;
+        group.add(label);
+      }
     }
   }
   if (reset) fit();

@@ -1,3 +1,4 @@
+import { configuredEntity, tableConfiguration, configurationLabel, seatCode } from "./table-configuration";
 /** R9 session-only configuration. No renderer, framework, storage or service dependencies. */
 import {
   emptyRoomState,
@@ -144,6 +145,7 @@ export type TemplateImpact = {
   adopted: string[];
   retained: string[];
   roomChanges: string[];
+  seatChanges: string[];
   cleared: number;
   label: string;
 };
@@ -214,7 +216,7 @@ function itemConfig(
   key: string,
 ): TemplateItem {
   const e = o.entity;
-  if (!e) throw Error("只支持固定参数预设对象");
+  if (!e) throw Error("只支持已登记参数的对象");
   return {
     key,
     kind: e.kind,
@@ -223,6 +225,7 @@ function itemConfig(
     z: e.z,
     rotationY: e.rotationY,
     presetVersionId: e.templateVersionId,
+    ...(e.tableConfiguration ? { tableConfiguration: clone(e.tableConfiguration) } : {}),
   };
 }
 function materialize(
@@ -238,11 +241,12 @@ function materialize(
   );
   if (item.presetVersionId !== object.entity!.templateVersionId)
     throw Error("预设来源版本不受支持");
-  return bounded(id, {
-    ...object.entity!,
-    name: item.name,
-    rotationY: item.rotationY,
-  });
+  const entity = { ...object.entity!, name: item.name, rotationY: item.rotationY };
+  // Template-local slots describe topology; new instances use fresh entity-scoped seats.
+  return bounded(id, item.tableConfiguration
+    ? configuredEntity(id, entity, item.tableConfiguration, slot => `template-${slot}`)
+    : entity);
+
 }
 function verifyVersion(v: TemplateVersion) {
   if (
@@ -264,7 +268,7 @@ function verifyVersion(v: TemplateVersion) {
       v.items.length !== 1 ||
       !["圆桌", "长桌", "U 型", "课桌式", "剧院式"].includes(v.items[0].kind))
   )
-    throw Error("仅可保存五类固定桌型预设");
+    throw Error("仅可保存五类受支持桌型");
   if (v.kind === "VENUE" && !v.room) throw Error("场馆模板缺少房间");
   const base = emptyRoomState(),
     objects = v.items.map((i) =>
@@ -314,9 +318,11 @@ const labels: Record<string, string> = {
   x: "X",
   z: "Z",
   rotationY: "朝向",
+  tableConfiguration: "桌型/席位/编号",
 };
 function display(key: string, value: unknown) {
-  if (value === undefined || value === null) return "无";
+  if (value === undefined || value === null) return key === "tableConfiguration" ? "固定预设" : "无";
+  if (key === "tableConfiguration") return configurationLabel(value as NonNullable<ItemConfig["tableConfiguration"]>);
   if (key === "rotationY")
     return `${Number(((Number(value) * 180) / Math.PI).toFixed(1))}°`;
   if (value === "SYNTHETIC") return "合成尺寸";
@@ -331,8 +337,8 @@ function changes(
   return fields
     .filter(
       (k) =>
-        (before as Record<string, unknown> | null)?.[k] !==
-        (after as Record<string, unknown> | null)?.[k],
+        JSON.stringify((before as Record<string, unknown> | null)?.[k]) !==
+        JSON.stringify((after as Record<string, unknown> | null)?.[k]),
     )
     .map(
       (k) =>
@@ -374,7 +380,7 @@ function impact(
     })
     .map(
       (o) =>
-        `${o.entity?.name || o.entityId}：${changes(before.objects.find((n) => n.entityId === o.entityId)?.entity, o.entity, ["name", "x", "z", "rotationY"]).join("；")}`,
+        `${o.entity?.name || o.entityId}：${changes(before.objects.find((n) => n.entityId === o.entityId)?.entity, o.entity, ["name", "x", "z", "rotationY", "tableConfiguration"]).join("；")}`,
     );
   const roomChanges = changes(before.room, after.room, [
     "name",
@@ -406,6 +412,13 @@ function impact(
           ),
       ),
     roomChanges,
+    seatChanges: [...new Set([...before.objects.map(o => o.entityId), ...after.objects.map(o => o.entityId)])].flatMap(id => {
+      const old = before.objects.find(o => o.entityId === id)?.entity, next = after.objects.find(o => o.entityId === id)?.entity;
+      if (JSON.stringify(old?.seats) === JSON.stringify(next?.seats)) return [];
+      const a = old?.seats || [], b = next?.seats || [];
+      const describe = (s: typeof a[number], i: number) => `${seatCode(s, i)}（${s.seatId}）`;
+      return [`${next?.name || old?.name}（${id}）：新增 ${b.filter(s => !a.some(n => n.seatId === s.seatId)).map(describe).join('、') || '无'}；保留 ${b.filter(s => a.some(n => n.seatId === s.seatId)).map(describe).join('、') || '无'}；移除 ${a.filter(s => !b.some(n => n.seatId === s.seatId)).map(describe).join('、') || '无'}`];
+    }),
     retained: after.bindings
       .filter((b) => overrideCount(b))
       .map(
@@ -450,6 +463,7 @@ function applyBinding(
         x: local.x,
         z: local.z,
         rotationY: local.rotationY,
+        ...(local.tableConfiguration ? { tableConfiguration: clone(local.tableConfiguration) } : {}),
       };
     }
   const freshIds = target.items
@@ -477,18 +491,24 @@ function applyBinding(
       object = materialize(item, id, b.placement),
       e = object.entity!,
       old = scene.objects.find((o) => o.entityId === id)?.entity;
-    objects.push(
-      bounded(id, {
-        ...e,
-        ...patch,
-        locked: old?.locked || false,
-        seats: e.seats.map((s) => ({
-          ...s,
-          locked:
-            old?.seats.find((n) => n.seatId === s.seatId)?.locked || false,
-        })),
-      }),
-    );
+    let effective = { ...e, ...patch, locked: old?.locked || false };
+    const allocate = (slot: string) => {
+      let anchor = `template-${slot}-r${scene.revision + 1}`;
+      const used = new Set([...(scene.usedSeatIds || []), ...scene.history.flatMap(h => h.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []))]);
+      while (used.has(`${id}:${anchor}`)) anchor += "-new";
+      return anchor;
+    };
+    if (old && (e.kind === "圆桌" || e.kind === "长桌")) {
+      // Source parameters and explicit overrides use the instance's surviving semantic slots.
+      const configuration = effective.tableConfiguration || tableConfiguration(e);
+      effective = configuredEntity(id, { ...old, ...effective, seats: old.seats }, configuration, allocate);
+    } else if (effective.tableConfiguration) {
+      effective = configuredEntity(id, effective, effective.tableConfiguration, allocate);
+    }
+    objects.push(bounded(id, {
+      ...effective,
+      seats: effective.seats.map(s => ({ ...s, locked: old?.seats.find(n => n.seatId === s.seatId)?.locked || false })),
+    }));
   }
   binding.version = target.version;
   binding.versionId = target.versionId;
@@ -712,7 +732,7 @@ export function previewTemplate(
       const old = last?.items.find((n) => n.key === i.key);
       return old && JSON.stringify(old) !== JSON.stringify(i)
         ? [
-            `${i.name}：${changes(old, i, ["name", "x", "z", "rotationY"]).join("；")}`,
+            `${i.name}：${changes(old, i, ["name", "x", "z", "rotationY", "tableConfiguration"]).join("；")}`,
           ]
         : [];
     });
@@ -766,6 +786,7 @@ export function commitTemplate(
             ...p.scene.objects.map((o) => o.entityId),
           ]),
         ],
+        usedSeatIds: [...new Set([...(previous.usedSeatIds || []), ...previous.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []), ...p.scene.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || [])])],
         history: [...previous.history, geometrySnapshot(previous)],
       };
     result = {

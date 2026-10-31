@@ -1,3 +1,4 @@
+import { seatCode } from "./table-configuration";
 /** R10 session-only operations. No UI, renderer, storage, network or production solver. */
 import type { Person } from "./domain";
 import {
@@ -118,7 +119,7 @@ export function seatCatalog(scene: RoomState) {
       o.entity?.seats.map((s, i) => ({
         seatId: s.seatId,
         entityId: o.entityId,
-        name: `${o.entity!.name} · 席${String(i + 1).padStart(2, "0")}（${o.entityId.slice(0, 6)}）`,
+        name: `${o.entity!.name} · 席${seatCode(s, i)}（${o.entityId.slice(0, 6)}）`,
         locked: s.locked,
         ...worldPoint(o.entity!, s.x, s.z),
       })) || [],
@@ -280,6 +281,9 @@ export function guardActivityGeometry(
   )
     throw Error("场景编辑不能改变活动分配，请使用排座命令");
   protectGeometry(before.scene, after.scene.objects);
+  const removedPolicies = Object.keys(before.operations.policies).filter(id =>
+    !after.scene.objects.some(o => o.entity?.seats.some(s => s.seatId === id)));
+  if (removedPolicies.length) throw Error(`禁用/保留席位引用不存在，阻断删除：${removedPolicies.map(id => seatCatalog(before.scene).find(s => s.seatId === id)?.name + "（" + id + "）").join("；")}；请先显式处理席位配置`);
   references({ ...activitySnapshot(before), scene: after.scene });
 }
 export function rosterFixture(type: "正常" | "错误" | "增量"): RosterRow[] {

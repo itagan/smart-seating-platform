@@ -1,3 +1,4 @@
+import { configuredEntity, tableConfiguration, seatCode, seatSlot } from "./table-configuration";
 /** Venue editor math and fenced commands. No UI, DOM, renderer or persistence. */
 import {
   activeActivity,
@@ -119,6 +120,7 @@ export function transformFromPointer(
   };
 }
 export function changedTransform(o: RoomObject, c: ObjectCommand) {
+  if (c.type === "ConfigureTable" && o.entity) return JSON.stringify(tableConfiguration(o.entity)) !== JSON.stringify(c.configuration);
   return (
     c.type !== "TransformObject" ||
     !o.entity ||
@@ -171,6 +173,8 @@ export function projectEdit(
       }),
     ];
   }
+  if (c.type === "ConfigureTable") return state.objects.map(o => o === original
+    ? bounded(o.entityId, configuredEntity(o.entityId, o.entity!, c.configuration, slot => c.newAnchorIds[slot])) : o);
   return state.objects.filter((o) => o.entityId !== c.entityId);
 }
 export function placeCommand(
@@ -226,10 +230,31 @@ export function commitVenueEdit(
   if (!canEdit) throw Error("当前演示角色只读");
   previewVenueEdit(w, c);
   const s = activeActivity(w).scene;
-  if (c.command.type === "TransformObject") {
+  if (c.command.type === "TransformObject" || c.command.type === "ConfigureTable") {
     const id = c.command.entityId;
     const original = s.objects.find((o) => o.entityId === id);
     if (original && !changedTransform(original, c.command)) return w;
   }
   return replaceActiveScene(w, commitObject(s, c.command, canEdit));
+}
+
+/** Impact inspection deliberately does not commit or project a blocked deletion. */
+export function tableSeatImpact(w: TemplateWorkspace, c: Extract<ObjectCommand, { type: "ConfigureTable" }>) {
+  const a = activeActivity(w), o = a.scene.objects.find(o => o.entityId === c.entityId);
+  if (!o?.entity) throw Error("桌组不存在");
+  const next = configuredEntity(o.entityId, o.entity, c.configuration, slot => c.newAnchorIds[slot]);
+  const describe = (s: typeof next.seats[number], i: number) => {
+    const assignment = a.scene.assignments.find(a => a.seatId === s.seatId);
+    return { seatId: s.seatId, label: seatCode(s, i), slot: seatSlot(next, s),
+      reasons: [assignment ? `已分配 ${assignment.personId}${assignment.locked ? '（锁定安排）' : ''}` : '',
+        s.locked ? '锁定席位' : '', a.operations?.policies[s.seatId] ? '禁用/保留配置引用' : ''].filter(Boolean) };
+  };
+  return { name: o.entity.name, entityId: o.entityId,
+    before: tableConfiguration(o.entity), after: c.configuration,
+    layoutLocked: o.entity.locked,
+    ruleReferenced: !!a.operations?.rules.vipEntityIds.includes(o.entityId),
+    added: next.seats.filter(s => !o.entity!.seats.some(n => n.seatId === s.seatId)).map(describe),
+    retained: next.seats.filter(s => o.entity!.seats.some(n => n.seatId === s.seatId)).map(describe),
+    removed: o.entity.seats.map(describe).filter(s => !next.seats.some(n => n.seatId === s.seatId)),
+  };
 }

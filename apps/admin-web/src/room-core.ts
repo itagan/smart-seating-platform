@@ -20,7 +20,12 @@ export type ObjectKind =
   | "舞台"
   | "大屏"
   | "讲台";
+export type TableConfiguration = {
+  width: number; depth: number; seatsA: number; seatsB: number;
+  numberPrefix: string; numberStart: number;
+};
 export type RoomEntity = {
+  tableConfiguration?: TableConfiguration;
   kind: ObjectKind;
   name: string;
   x: number;
@@ -33,6 +38,8 @@ export type RoomEntity = {
   source: "SYNTHETIC";
   locked: boolean;
   seats: {
+    slot?: string;
+    code?: string;
     seatId: string;
     anchorId: string;
     x: number;
@@ -63,6 +70,7 @@ export type ItemConfig = {
   z: number;
   rotationY: number;
   presetVersionId: string;
+  tableConfiguration?: TableConfiguration;
 };
 export type InstanceOverrides = {
   room: Partial<
@@ -73,7 +81,7 @@ export type InstanceOverrides = {
   >;
   items: Record<
     string,
-    Partial<Pick<ItemConfig, "name" | "x" | "z" | "rotationY">> | null
+    Partial<Pick<ItemConfig, "name" | "x" | "z" | "rotationY" | "tableConfiguration">> | null
   >;
 };
 export type TemplateBinding = {
@@ -96,6 +104,7 @@ export type RoomState = RoomGeometry & {
   revision: number;
   assignments: readonly RoomAssignment[];
   usedEntityIds: readonly string[];
+  usedSeatIds?: readonly string[];
   history: readonly RoomGeometry[];
 };
 export const geometrySnapshot = (state: RoomState): RoomGeometry =>
@@ -132,8 +141,8 @@ export function trackOverrides(
       if (before && !after) binding.overrides.items[key] = null;
       else if (before && after) {
         const patch = { ...binding.overrides.items[key] };
-        for (const field of ["name", "x", "z", "rotationY"] as const) {
-          if (before[field] !== after[field])
+        for (const field of ["name", "x", "z", "rotationY", "tableConfiguration"] as const) {
+          if (JSON.stringify(before[field]) !== JSON.stringify(after[field]))
             Object.assign(patch, { [field]: after[field] });
         }
         if (Object.keys(patch).length) binding.overrides.items[key] = patch;
@@ -281,22 +290,15 @@ export function protectGeometry(
     const next = nextObjects.find((o) => o.entityId === old.entityId);
     if (old.entity?.locked && JSON.stringify(old) !== JSON.stringify(next))
       throw Error("对象已锁定，请先获得授权解锁");
-    if (
-      next &&
-      old.entity?.seats.some(
-        (s) =>
-          s.locked &&
-          !next?.entity?.seats.some((n) => n.seatId === s.seatId && n.locked),
-      )
-    )
+    const removed = old.entity?.seats.filter(s => !next?.entity?.seats.some(n => n.seatId === s.seatId)) || [];
+    const blocked = removed.flatMap(s => {
+      const a = state.assignments.find(a => a.seatId === s.seatId);
+      const reasons = [s.locked ? "锁定席位" : "", a ? `已分配${a.personId}${a.locked ? "（锁定安排）" : ""}` : ""].filter(Boolean);
+      return reasons.length ? [`${old.entity?.name} / ${s.code || s.anchorId}（${s.seatId}）：${reasons.join("、")}`] : [];
+    });
+    if (blocked.length) throw Error(`不能删除已分配或锁定席位：${blocked.join("；")}；请先处理对应安排/锁定`);
+    if (next && old.entity?.seats.some(s => s.locked && !next.entity?.seats.find(n => n.seatId === s.seatId)?.locked))
       throw Error("锁定席位不能删除或解除锁定");
-    if (
-      !next &&
-      old.entity?.seats.some(
-        (s) => s.locked || state.assignments.some((a) => a.seatId === s.seatId),
-      )
-    )
-      throw Error("桌组包含已分配或锁定席位，不能删除");
   }
   const ids = nextObjects.flatMap(
     (o) => o.entity?.seats.map((s) => s.seatId) || [],

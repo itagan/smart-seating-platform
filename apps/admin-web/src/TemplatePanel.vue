@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { configurationLabel } from "./table-configuration";
 import { computed, ref, watch } from "vue";
 import {
   bindingSummary,
@@ -131,7 +132,7 @@ function upgrade() {
         <label
           >新模板类别<select aria-label="新模板类别" v-model="saveKind">
             <option value="VENUE">场馆布局</option>
-            <option value="TABLE">固定桌型预设</option>
+            <option value="TABLE">桌型配置</option>
           </select></label
         ><label
           >模板名称<input
@@ -140,7 +141,7 @@ function upgrade() {
             maxlength="80"
         /></label>
         <p v-if="saveKind === 'TABLE'">
-          先在对象编排或2D/3D选中一个桌组；桌型保存名称与朝向，放置位置另填。
+          先在对象编排或2D/3D选中一个桌组；圆桌/长桌保存尺寸、边席数和编号；其他桌型保持固定。名称与朝向一并保存，放置位置另填。
         </p>
         <button
           class="primary full"
@@ -228,7 +229,7 @@ function upgrade() {
           {{ item.name }} · {{ item.kind }} · X{{ item.x }} / Z{{ item.z }} ·
           {{ Number(((item.rotationY * 180) / Math.PI).toFixed(1)) }}°<br />{{
             item.presetVersionId
-          }}
+          }}<br />{{ item.tableConfiguration ? configurationLabel(item.tableConfiguration) : '旧版/其他类型固定预设' }}
         </p>
       </details></template
     >

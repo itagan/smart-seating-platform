@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { objectKinds, createObject, type ObjectCommand } from "./room-objects";
+import { configurableTable, tableConfiguration, tableSlots } from "./table-configuration";
 import { changedTransform, type Placement } from "./venue-editing";
-import type { RoomState, ObjectKind } from "./room-core";
+import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
   state: RoomState;
   selected: string;
@@ -26,13 +27,16 @@ const kind = ref<ObjectKind>("圆桌"),
 const selectedObject = computed(() =>
   props.state.objects.find((o) => o.entityId === props.selected),
 );
-const dirty = computed(() => !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
+const configuration = reactive<TableConfiguration>({ width: 1.8, depth: 1.8, seatsA: 10, seatsB: 0, numberPrefix: "", numberStart: 1 });
+const configurationDirty = computed(() => !!selectedObject.value?.entity && configurableTable(selectedObject.value.entity) && JSON.stringify(configuration) !== JSON.stringify(tableConfiguration(selectedObject.value.entity)));
+const dirty = computed(() => configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
   type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
   ...pose, rotationY: pose.degrees * Math.PI / 180,
 })));
 watch(dirty, value => emit("dirty", value), { immediate: true });
 function restore() {
   const e = selectedObject.value?.entity;
+  if (e && configurableTable(e)) Object.assign(configuration, tableConfiguration(e));
   if (e) Object.assign(pose, { x: e.x, z: e.z, degrees: Number((e.rotationY * 180 / Math.PI).toPrecision(12)), name: e.name });
 }
 watch(() => props.resetDraft, restore);
@@ -51,12 +55,24 @@ watch(
         degrees: Number(((o.entity.rotationY * 180) / Math.PI).toPrecision(12)),
         name: o.entity.name,
       });
+      if (configurableTable(o.entity)) Object.assign(configuration, tableConfiguration(o.entity));
       syncedObject = o;
     }
   },
   { immediate: true },
 );
 
+const localError = ref("");
+function configure() {
+  localError.value = "";
+  try {
+    const e = selectedObject.value!.entity!, c = { ...configuration };
+    if (e.kind === "圆桌") c.depth = c.width;
+    const slots = tableSlots(e.kind, c);
+    emit("preview", { type: "ConfigureTable", baseRevision: props.state.revision, entityId: props.selected,
+      configuration: c, newAnchorIds: Object.fromEntries(slots.map(s => [s.slot, crypto.randomUUID()])) });
+  } catch (e) { localError.value = (e as Error).message; }
+}
 function create() {
   emit("preview", {
     type: "CreateObject",
@@ -89,7 +105,7 @@ function transform() {
 <template>
   <aside id="room-objects" class="objects-panel" aria-label="房间对象编排">
     <h3>添加桌组与物品</h3>
-    <p>合成参数预设 · 非实测。尺寸和拓扑本轮固定；不检查对象碰撞或通道。</p>
+    <p>合成参数预设 · 非实测。圆桌/长桌可配置；其他类型保持固定。不检查对象碰撞或通道。</p>
     <fieldset :disabled="busy || !canEdit">
       <label
         >对象类型<select aria-label="添加对象类型" v-model="kind">
@@ -160,11 +176,26 @@ function transform() {
             v-model.number="pose.degrees"
         /></label>
         <p>
-          固定对象尺寸：{{ selectedObject.entity.width }} ×
+          当前对象尺寸：{{ selectedObject.entity.width }} ×
           {{ selectedObject.entity.depth }} ×
           {{ selectedObject.entity.height }} 米；
-          业务席位 {{ selectedObject.entity.seats.length }} 个（本预设尺寸与席位数不可修改）
+          业务席位 {{ selectedObject.entity.seats.length }} 个
         </p>
+        <button class="primary full" @click="transform">预览对象修改</button>
+        <details v-if="configurableTable(selectedObject.entity)" open>
+          <summary>桌型、席位与编号</summary>
+          <label>{{ selectedObject.entity.kind === '圆桌' ? '直径' : '长边 X' }}（米）<input aria-label="桌型长度或直径" type="number" step=".1" v-model.number="configuration.width" @input="selectedObject.entity.kind === '圆桌' && (configuration.depth = configuration.width)" /></label>
+          <label v-if="selectedObject.entity.kind === '长桌'">短边 Z（米）<input aria-label="桌型宽度" type="number" step=".1" v-model.number="configuration.depth" /></label>
+          <label>{{ selectedObject.entity.kind === '圆桌' ? '圆桌席数（2–24）' : 'A边席数（1–12，局部 −Z）' }}<input aria-label="圆桌或A边席数" type="number" step="1" v-model.number="configuration.seatsA" /></label>
+          <label v-if="selectedObject.entity.kind === '长桌'">B边席数（1–12，局部 +Z）<input aria-label="B边席数" type="number" step="1" v-model.number="configuration.seatsB" /></label>
+          <label>席号前缀（可空，最多12字）<input aria-label="席号前缀" maxlength="12" v-model="configuration.numberPrefix" /></label>
+          <label>起始编号（1–9999）<input aria-label="起始编号" type="number" step="1" v-model.number="configuration.numberStart" /></label>
+          <p>{{ selectedObject.entity.kind === '圆桌' ? '直径0.8–4米；沿环序末尾增减。' : '长1–8米、宽0.6–2米；两条长边各自末尾增减，无端席。' }}存续锚点保持身份；编号仅为桌内标签。尺寸范围为原型预算，非场地标准。</p>
+          <p v-if="localError" role="alert">{{ localError }}</p>
+          <button class="primary full" @click="configure">预览桌型与席位配置</button>
+          <p v-if="configurationDirty">此预览只应用桌型/席位/编号；位置和名称使用上方对象修改入口。</p>
+        </details>
+        <p v-else>本类型尺寸与席位仍使用固定预设。</p>
         <p>
           {{ selectedObject.entity.templateVersionId }}<br />{{
             selectedObject.entityId
@@ -179,8 +210,7 @@ function transform() {
           }}
           人；布局{{ selectedObject.entity.locked ? "已锁定" : "未锁定" }}
         </p>
-        <button class="primary full" @click="transform">预览对象修改</button
-        ><button v-if="dirty" class="full" @click="restore">还原已确认属性</button
+        <button v-if="dirty" class="full" @click="restore">还原已确认属性</button
         ><button
           class="full"
           @click="

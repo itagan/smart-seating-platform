@@ -1,3 +1,4 @@
+import { configuredEntity, tableSlots, seatSlot } from "./table-configuration";
 import { makeDefinition, type Kind } from "./domain";
 import {
   previewRoom,
@@ -8,6 +9,7 @@ import {
   type RoomState,
   type RoomEntity,
   type ObjectKind,
+  type TableConfiguration,
 } from "./room-core";
 export const objectKinds: ObjectKind[] = [
   "圆桌",
@@ -36,6 +38,7 @@ export type ObjectCommand = { baseRevision: number } & (
       x: number;
       z: number;
     }
+  | { type: "ConfigureTable"; entityId: string; configuration: TableConfiguration; newAnchorIds: Record<string, string> }
   | { type: "DeleteObject"; entityId: string }
 );
 export function worldPoint(e: RoomEntity, x: number, z: number) {
@@ -135,7 +138,20 @@ export function validateObjects(
     )
       throw Error("对象名称、来源或位置角度不合法");
     const preset = createObject(e.kind, o.entityId, e.x, e.z).entity!;
-    if (
+    if (e.tableConfiguration) {
+      tableSlots(e.kind, e.tableConfiguration);
+      const expected = configuredEntity(o.entityId, e, e.tableConfiguration, () => "");
+      if (e.templateVersionId !== preset.templateVersionId || e.height !== preset.height ||
+        e.width !== expected.width || e.depth !== expected.depth ||
+        new Set(e.seats.map(s => s.anchorId)).size !== e.seats.length ||
+        new Set(e.seats.map(s => seatSlot(e, s))).size !== e.seats.length ||
+        e.seats.length !== expected.seats.length || e.seats.some((s, i) => {
+          const n = expected.seats[i];
+          return !n || s.seatId !== `${o.entityId}:${s.anchorId}` ||
+            s.slot !== n.slot || s.code !== n.code || s.x !== n.x || s.z !== n.z;
+        }))
+        throw Error("桌型配置与尺寸/锚点/编号不一致");
+    } else if (
       e.templateVersionId !== preset.templateVersionId ||
       e.width !== preset.width ||
       e.depth !== preset.depth ||
@@ -143,6 +159,7 @@ export function validateObjects(
       e.seats.length !== preset.seats.length ||
       e.seats.some(
         (s, i) =>
+          s.slot !== undefined || s.code !== undefined ||
           s.anchorId !== preset.seats[i]?.anchorId ||
           s.seatId !== `${o.entityId}:${s.anchorId}` ||
           s.x !== preset.seats[i]?.x ||
@@ -203,7 +220,16 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
             })
           : n,
       );
-    else {
+    else if (c.type === "ConfigureTable") {
+      const known = new Set([...(state.usedSeatIds || []), ...state.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []),
+        ...state.history.flatMap(h => h.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []))]);
+      const entity = configuredEntity(o.entityId, e, c.configuration, slot => {
+        const anchor = c.newAnchorIds[slot];
+        if (!anchor || known.has(`${o.entityId}:${anchor}`)) throw Error("新增席位须使用未用过的锚点身份");
+        return anchor;
+      });
+      objects = objects.map(n => n === o ? bounded(o.entityId, entity) : n);
+    } else {
       if (
         state.usedEntityIds.includes(c.newId) ||
         [...state.objects, ...state.history.flatMap((h) => h.objects)].some(
@@ -251,7 +277,7 @@ export function commitObject(
       binding.itemIds = { [key]: c.newId };
       binding.placement = { x: c.x, z: c.z };
       binding.overrides.items = {
-        [key]: { name: copied.name, rotationY: copied.rotationY },
+        [key]: { name: copied.name, rotationY: copied.rotationY, ...(copied.tableConfiguration ? { tableConfiguration: structuredClone(copied.tableConfiguration) } : {}) },
       };
       next = { ...next, bindings: [...next.bindings, binding] };
     }
@@ -265,6 +291,7 @@ export function commitObject(
         ...next.objects.map((o) => o.entityId),
       ]),
     ],
+    usedSeatIds: [...new Set([...(state.usedSeatIds || []), ...state.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []), ...next.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || [])])],
     history: [...state.history, geometrySnapshot(state)],
   });
 }

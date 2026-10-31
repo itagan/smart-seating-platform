@@ -27,6 +27,7 @@ import {
   type RoomState,
   type RoomCommand,
 } from "./room-core";
+import { configurationLabel } from "./table-configuration";
 import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
 import VenuePlan from "./VenuePlan.vue";
@@ -36,6 +37,7 @@ import {
   editFence,
   isEditStale,
   changedTransform,
+  tableSeatImpact,
   type VenueEdit,
   type Placement,
   type Viewport,
@@ -176,6 +178,8 @@ const interactiveBusy = computed(
 const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
 const deleteImpact = ref("");
+const seatImpact = shallowRef<ReturnType<typeof tableSeatImpact> | null>(null);
+
 const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
 const selectedSummary = computed(() => visibleObjects.value.find(o => o.entityId === selectedObject.value)?.entity);
 function describeDelete(id: string) {
@@ -220,6 +224,7 @@ function prepareObject(c: ObjectCommand) {
   deleteImpact.value =
     c.type === "DeleteObject" ? describeDelete(c.entityId) : "";
   try {
+    seatImpact.value = c.type === "ConfigureTable" ? tableSeatImpact(props.workspace, c) : null;
     if (
       !props.canEdit ||
       pending.value ||
@@ -231,6 +236,7 @@ function prepareObject(c: ObjectCommand) {
     const projection = previewVenueEdit(props.workspace, request);
     const original = props.state.objects.find(o => o.entityId === selectedObject.value);
     if (original && !changedTransform(original, c)) {
+      seatImpact.value = null;
       status.value = "属性没有变化，无需提交；场景修订不变。";
       return;
     }
@@ -267,12 +273,14 @@ function confirmObject() {
     selectedObject.value = nextSelection;
     objectCommand.value = null;
     objectProjection.value = null;
+    seatImpact.value = null;
     status.value = `已确认本地场景修订 ${next.revision}`;
   } catch (e) {
     error.value = (e as Error).message;
   }
 }
 function cancelObject() {
+  seatImpact.value = null;
   objectCommand.value = null;
   objectProjection.value = null;
   objectFence.value = null;
@@ -1052,6 +1060,7 @@ onBeforeUnmount(() => {
             <p v-if="templateProjection.impact.adopted.length">
               接管：{{ templateProjection.impact.adopted.join("、") }}
             </p>
+            <p v-for="line in templateProjection.impact.seatChanges" :key="line">席位变化：{{ line }}</p>
             <p v-for="line in templateProjection.impact.retained" :key="line">
               保留 {{ line }}
             </p>
@@ -1076,13 +1085,15 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <div v-if="objectCommand" class="room-review" aria-label="对象操作预览">
+        <div v-if="objectCommand || seatImpact" class="room-review" aria-label="对象操作预览">
+          <template v-if="objectCommand">
           <h3>对象变更预览 · 未确认</h3>
           <p>
             {{
               {
                 CreateObject: "添加对象",
                 TransformObject: "修改对象",
+                ConfigureTable: "配置桌型与席位",
                 CopyObject: "复制对象",
                 DeleteObject: "删除对象",
               }[objectCommand.type]
@@ -1102,6 +1113,7 @@ onBeforeUnmount(() => {
               )
             }}° · {{ reviewObject.entity.seats.length }} 席。
           </p>
+          <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
           <p v-if="objectCommand.type === 'DeleteObject'">
             {{ deleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
           </p>
@@ -1132,6 +1144,20 @@ onBeforeUnmount(() => {
               确认对象操作
             </button>
           </div>
+          </template>
+        <div v-if="seatImpact" class="seat-impact" aria-label="席位配置影响">
+          <h3>{{ seatImpact.name }} · 席位影响{{ objectCommand ? '预览未确认' : '检查未通过，确认布局不变' }}</h3>
+          <p>{{ configurationLabel(seatImpact.before) }} → {{ configurationLabel(seatImpact.after) }}</p>
+          <p>新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席。{{ seatImpact.layoutLocked ? '布局已锁定。' : '' }}{{ seatImpact.ruleReferenced ? 'VIP桌组规则引用保留，候选需重验。' : '' }}已发布快照不变。</p>
+          <details :open="!objectCommand">
+            <summary>查看具体席号、身份与保护影响</summary>
+            <p v-for="group in [{label:'移除', seats:seatImpact.removed}, {label:'新增', seats:seatImpact.added}, {label:'保留', seats:seatImpact.retained}]" :key="group.label">
+              {{ group.label }}：<span v-if="!group.seats.length">无</span>
+              <span v-for="s in group.seats" :key="s.seatId" class="seat-impact-line">{{ s.label }} · {{ s.slot }} · {{ s.seatId }}{{ s.reasons.length ? '：' + s.reasons.join('、') : '：无占用/锁定/席位配置引用' }}</span>
+            </p>
+          </details>
+          <button v-if="!objectCommand" @click="cancelObject">关闭影响并还原参数</button>
+        </div>
         </div>
         <div v-if="pending" class="room-review" aria-label="房间修改预览">
           <h3>
@@ -1430,6 +1456,8 @@ onBeforeUnmount(() => {
   max-height: 230px;
   overflow: auto;
 }
+.seat-impact { margin-top: 8px; border-top: 1px solid #c6dcff; padding-top: 8px; }
+.seat-impact-line { display: block; margin: 4px 0; overflow-wrap: anywhere; }
 .room-review h3 {
   font-size: 13px;
   margin: 0 0 6px;
