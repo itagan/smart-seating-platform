@@ -40,7 +40,33 @@ export type ObjectCommand = { baseRevision: number } & (
     }
   | { type: "ConfigureTable"; entityId: string; configuration: TableConfiguration; newAnchorIds: Record<string, string> }
   | { type: "DeleteObject"; entityId: string }
+  | {
+      type: "BatchTransformObject";
+      moves: {
+        entityId: string;
+        x: number;
+        z: number;
+        rotationY: number;
+        name: string;
+      }[];
+    }
+  | {
+      type: "ArrangeObjects";
+      entityId: string;
+      x: number;
+      z: number;
+      rows: number;
+      columns: number;
+      spacingX: number;
+      spacingZ: number;
+      newIds: string[];
+    }
 );
+export type TransformMove = Extract<
+  ObjectCommand,
+  { type: "BatchTransformObject" }
+>["moves"][number];
+const roundArrayPosition = (n: number) => Math.round(n * 1000) / 1000;
 export function worldPoint(e: RoomEntity, x: number, z: number) {
   return {
     x: e.x + x * Math.cos(e.rotationY) + z * Math.sin(e.rotationY),
@@ -203,6 +229,26 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
     )
       throw Error("席位身份已使用或来源不合法");
     objects.push(bounded(c.object.entityId, structuredClone(c.object.entity)));
+  } else if (c.type === "BatchTransformObject") {
+    const moves = new Map(c.moves.map((m) => [m.entityId, m]));
+    if (!c.moves.length || moves.size !== c.moves.length)
+      throw Error("批量对象不能为空或重复");
+    for (const id of moves.keys()) {
+      if (!objects.some((n) => n.entityId === id))
+        throw Error("批量对象不存在或不可编辑");
+    }
+    objects = objects.map((n) => {
+      const m = moves.get(n.entityId);
+      return !m || !n.entity
+        ? n
+        : bounded(n.entityId, {
+            ...n.entity,
+            x: m.x,
+            z: m.z,
+            rotationY: m.rotationY,
+            name: m.name,
+          });
+    });
   } else {
     const o = objects.find((o) => o.entityId === c.entityId);
     if (!o?.entity) throw Error("对象不存在或不可编辑");
@@ -229,6 +275,70 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
         return anchor;
       });
       objects = objects.map(n => n === o ? bounded(o.entityId, entity) : n);
+    } else if (c.type === "ArrangeObjects") {
+      const source = objects.find((n) => n.entityId === c.entityId);
+      if (!source?.entity) throw Error("阵列来源对象不存在");
+      const sourceEntity = source.entity;
+      if (sourceEntity.locked)
+        throw Error("来源对象已锁定，请先获得授权解锁");
+      if (
+        !Number.isInteger(c.rows) ||
+        !Number.isInteger(c.columns) ||
+        c.rows < 1 ||
+        c.rows > 10 ||
+        c.columns < 1 ||
+        c.columns > 10 ||
+        ![c.x, c.z, c.spacingX, c.spacingZ].every(Number.isFinite) ||
+        c.spacingX < 0.2 ||
+        c.spacingZ < 0.2
+      )
+        throw Error("阵列须为1–10行列、0.2米以上有限间距");
+      const count = c.rows * c.columns;
+      if (
+        c.newIds.length !== count - 1 ||
+        new Set(c.newIds).size !== c.newIds.length
+      )
+        throw Error("阵列需要与新增对象数量一致的未重复身份");
+      const known = new Set([
+        ...state.usedEntityIds,
+        ...state.objects.map((n) => n.entityId),
+        ...state.history.flatMap((h) => h.objects.map((n) => n.entityId)),
+      ]);
+      if (c.newIds.some((id) => known.has(id)))
+        throw Error("阵列对象身份已使用，不能复用");
+      if (state.objects.length + count - 1 > 200)
+        throw Error("本轮原型最多200个对象");
+      const cells = Array.from({ length: count }, (_, i) => ({
+        row: Math.floor(i / c.columns),
+        column: i % c.columns,
+      }));
+      objects = objects.map((n) =>
+        n === source
+          ? bounded(source.entityId, {
+              ...sourceEntity,
+              x: roundArrayPosition(c.x),
+              z: roundArrayPosition(c.z),
+            })
+          : n,
+      );
+      let nextId = 0;
+      for (const cell of cells.slice(1)) {
+        const id = c.newIds[nextId++];
+        objects.push(
+          bounded(id, {
+            ...sourceEntity,
+            name: `${sourceEntity.name.slice(0, 68)} R${cell.row + 1}C${cell.column + 1}`,
+            x: roundArrayPosition(c.x + cell.column * c.spacingX),
+            z: roundArrayPosition(c.z + cell.row * c.spacingZ),
+            locked: false,
+            seats: sourceEntity.seats.map((s) => ({
+              ...s,
+              seatId: `${id}:${s.anchorId}`,
+              locked: false,
+            })),
+          }),
+        );
+      }
     } else {
       if (
         state.usedEntityIds.includes(c.newId) ||
@@ -263,19 +373,21 @@ export function commitObject(
 ): RoomState {
   if (!canEdit) throw Error("当前演示角色只读");
   let next = previewObject(state, c);
-  if (c.type === "CopyObject") {
-    const copied = next.objects.find((o) => o.entityId === c.newId)!.entity!;
+  if (c.type === "CopyObject" || c.type === "ArrangeObjects") {
     const source = state.bindings.find(
       (b) =>
         b.scope === "TABLE" &&
         b.keys.some((key) => b.itemIds[key] === c.entityId),
     );
-    if (source) {
+    const newIds = c.type === "CopyObject" ? [c.newId] : c.newIds;
+    for (const newId of newIds) {
+      if (!source) break;
+      const copied = next.objects.find((o) => o.entityId === newId)!.entity!;
       const key = source.keys[0],
         binding = structuredClone(source);
-      binding.id = `table:${c.newId}`;
-      binding.itemIds = { [key]: c.newId };
-      binding.placement = { x: c.x, z: c.z };
+      binding.id = `table:${newId}`;
+      binding.itemIds = { [key]: newId };
+      binding.placement = { x: copied.x, z: copied.z };
       binding.overrides.items = {
         [key]: { name: copied.name, rotationY: copied.rotationY, ...(copied.tableConfiguration ? { tableConfiguration: structuredClone(copied.tableConfiguration) } : {}) },
       };

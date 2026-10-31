@@ -95,8 +95,8 @@ function confirmTemplate() {
     saveWorkspace(next);
     templateCommand.value = null;
     templateProjection.value = null;
-    if (c.type === "CreateActivity") selectedObject.value = "";
-    if (c.type === "PlaceTable") selectedObject.value = c.entityId;
+    if (c.type === "CreateActivity") selectMany([]);
+    if (c.type === "PlaceTable") selectMany([c.entityId]);
     status.value = `已确认会话内模板操作 · ${activeActivity(next).name} · 场景修订 ${activeActivity(next).scene.revision}`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -157,7 +157,7 @@ function changeActivity(id: string) {
     )
       throw Error("请先确认或取消预览");
     saveWorkspace(switchActivity(props.workspace, id));
-    selectedObject.value = "";
+    selectMany([]);
     status.value = "已切换本地活动，原活动草稿保留。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -165,7 +165,8 @@ function changeActivity(id: string) {
 }
 import { protectedExample, type ObjectCommand } from "./room-objects";
 const editingMode = ref("room"),
-  selectedObject = ref("");
+  selectedObject = ref(""),
+  selectedIds = ref<string[]>([]);
 const plan = ref<InstanceType<typeof VenuePlan>>(),
   placementRequest = shallowRef<Placement | null>(null),
   gestureBusy = ref(false),
@@ -179,6 +180,12 @@ const objectCommand = shallowRef<ObjectCommand | null>(null),
   objectProjection = shallowRef<RoomState | null>(null);
 const deleteImpact = ref("");
 const seatImpact = shallowRef<ReturnType<typeof tableSeatImpact> | null>(null);
+const operationTiming = shallowRef<{
+  label: string;
+  previewMs?: number;
+  commitMs?: number;
+  frameMs?: number;
+} | null>(null);
 
 const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
 const selectedSummary = computed(() => visibleObjects.value.find(o => o.entityId === selectedObject.value)?.entity);
@@ -205,7 +212,9 @@ const reviewObject = computed(() => {
       ? c.object.entityId
       : c.type === "CopyObject"
         ? c.newId
-        : c.entityId;
+        : c.type === "BatchTransformObject"
+          ? ""
+          : c.entityId;
   return (
     c.type === "DeleteObject" ? props.state.objects : visibleObjects.value
   ).find((o) => o.entityId === id);
@@ -216,10 +225,40 @@ function selectObject(id: string) {
     !objectCommand.value &&
     !templateCommand.value &&
     !interactiveBusy.value
-  )
+  ) {
     selectedObject.value = id;
+    selectedIds.value = id ? [id] : [];
+  }
 }
-function prepareObject(c: ObjectCommand) {
+function selectMany(ids: string[]) {
+  if (
+    !pending.value &&
+    !objectCommand.value &&
+    !templateCommand.value &&
+    !interactiveBusy.value
+  ) applySelection(ids);
+}
+function applySelection(ids: string[]) {
+  selectedIds.value = ids;
+  selectedObject.value = ids[0] || "";
+}
+function commandLabel(c: ObjectCommand) {
+  return {
+    CreateObject: "添加对象",
+    TransformObject: "修改对象",
+    ConfigureTable: "配置桌型与席位",
+    CopyObject: "复制对象",
+    DeleteObject: "删除对象",
+    ArrangeObjects: "生成对象阵列",
+    BatchTransformObject: "批量移动或排布",
+  }[c.type];
+}
+async function frameDuration(start: number) {
+  await nextTick();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  return Math.max(0, Math.round((performance.now() - start) * 10) / 10);
+}
+async function prepareObject(c: ObjectCommand) {
   error.value = "";
   deleteImpact.value =
     c.type === "DeleteObject" ? describeDelete(c.entityId) : "";
@@ -233,7 +272,10 @@ function prepareObject(c: ObjectCommand) {
     )
       throw Error("请先处理房间预览或检查只读状态");
     const request = editFence(props.workspace, c);
-    const projection = previewVenueEdit(props.workspace, request);
+    const previewStart = performance.now(),
+      projection = previewVenueEdit(props.workspace, request);
+    const previewMs =
+      Math.max(0, Math.round((performance.now() - previewStart) * 10) / 10);
     const original = props.state.objects.find(o => o.entityId === selectedObject.value);
     if (original && !changedTransform(original, c)) {
       seatImpact.value = null;
@@ -243,6 +285,13 @@ function prepareObject(c: ObjectCommand) {
     objectProjection.value = projection;
     objectFence.value = request;
     objectCommand.value = c;
+    const frameStart = performance.now();
+    const frameMs = await frameDuration(frameStart);
+    operationTiming.value = {
+      label: commandLabel(c),
+      previewMs,
+      frameMs,
+    };
     status.value = "对象预览未提交；仅校验房间范围，碰撞和通道未检查。";
   } catch (e) {
     error.value =
@@ -250,11 +299,12 @@ function prepareObject(c: ObjectCommand) {
       (deleteImpact.value ? "；" + deleteImpact.value : "");
   }
 }
-function confirmObject() {
+async function confirmObject() {
   error.value = "";
   try {
     if (!objectCommand.value) return;
-    const nextWorkspace = commitVenueEdit(
+    const commitStart = performance.now(),
+      nextWorkspace = commitVenueEdit(
       props.workspace,
       objectFence.value!,
       props.canEdit,
@@ -268,13 +318,31 @@ function confirmObject() {
           ? c.newId
           : c.type === "DeleteObject"
             ? ""
-            : c.entityId;
+            : c.type === "ArrangeObjects"
+              ? [c.entityId, ...c.newIds]
+              : c.type === "BatchTransformObject"
+                ? c.moves.map((m) => m.entityId)
+                : c.entityId;
     saveWorkspace(nextWorkspace);
-    selectedObject.value = nextSelection;
+    applySelection(Array.isArray(nextSelection)
+      ? nextSelection
+      : nextSelection
+        ? [nextSelection]
+        : []);
     objectCommand.value = null;
     objectProjection.value = null;
     seatImpact.value = null;
-    status.value = `已确认本地场景修订 ${next.revision}`;
+    const commitMs =
+      Math.max(0, Math.round((performance.now() - commitStart) * 10) / 10);
+    const frameStart = performance.now();
+    const frameMs = await frameDuration(frameStart);
+    operationTiming.value = {
+      ...operationTiming.value,
+      label: commandLabel(c),
+      commitMs,
+      frameMs,
+    };
+    status.value = `已确认本地场景修订 ${next.revision} · 本机单次确认${operationTiming.value.commitMs}ms/画面${frameMs}ms，非性能门禁`;
   } catch (e) {
     error.value = (e as Error).message;
   }
@@ -284,6 +352,7 @@ function cancelObject() {
   objectCommand.value = null;
   objectProjection.value = null;
   objectFence.value = null;
+  operationTiming.value = null;
   resetObjectDraft.value++;
   status.value = "对象预览已取消，确认状态不变。";
   error.value = "";
@@ -294,6 +363,7 @@ function loadProtected() {
     saveScene(next);
     error.value = "";
     selectedObject.value = next.objects[0].entityId;
+    applySelection([next.objects[0].entityId]);
     status.value = `已载入本地保护样例 · 修订 ${next.revision}，含一名锁定分配。`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -390,7 +460,10 @@ function escapeFocus(e: KeyboardEvent) {
       return;
     }
     if (focused.value) toggleFocus();
-    else selectedObject.value = "";
+    else {
+      selectedObject.value = "";
+      selectedIds.value = [];
+    }
     e.preventDefault();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
@@ -444,12 +517,16 @@ function directEdit(c: VenueEdit, placement?: Placement) {
   try {
     const next = commitVenueEdit(props.workspace, c, props.canEdit);
     saveWorkspace(next);
-    selectedObject.value =
-      c.command.type === "CreateObject"
-        ? c.command.object.entityId
-        : c.command.type === "CopyObject"
-          ? c.command.newId
-          : c.command.entityId;
+    if (c.command.type === "BatchTransformObject")
+      applySelection(c.command.moves.map((m) => m.entityId));
+    else
+      applySelection(
+        c.command.type === "CreateObject"
+          ? [c.command.object.entityId]
+          : c.command.type === "CopyObject"
+            ? [c.command.newId]
+            : [c.command.entityId],
+      );
     status.value = `已提交场景修订 ${activeActivity(next).scene.revision} · 一次操作可撤销`;
     if (placement?.repeat) placementRequest.value = { ...placement, token: crypto.randomUUID() };
   } catch (e) {
@@ -489,6 +566,9 @@ const objectStale = computed(
 );
 watch(() => props.state.objects, objects => {
   if (selectedObject.value && !objects.some(o => o.entityId === selectedObject.value)) selectedObject.value = "";
+  selectedIds.value = selectedIds.value.filter(id => objects.some(o => o.entityId === id));
+  if (selectedIds.value.length && !selectedObject.value)
+    selectedObject.value = selectedIds.value[0];
 });
 function adaptParameters(e: MediaQueryListEvent) {
   if (e.matches) parametersOpen.value = false;
@@ -884,6 +964,7 @@ onBeforeUnmount(() => {
         v-show="parametersOpen && !focused && editingMode === 'objects'"
         :state="state"
         :selected="selectedObject"
+        :selected-ids="selectedIds"
         :reset-draft="resetObjectDraft"
         @dirty="objectDraftDirty = $event"
         :busy="
@@ -893,6 +974,7 @@ onBeforeUnmount(() => {
         @preview="prepareObject"
         @place="beginPlacement"
         @select="selectObject"
+        @select-many="selectMany"
         @example="loadProtected"
         @undo="undo"
       />
@@ -946,6 +1028,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="selectedSummary" class="room-selection" aria-label="当前对象状态">
           <span>{{ objectCommand ? '预览未确认' : '选中' }}：{{ selectedSummary.name }}（{{ selectedObject.slice(0, 6) }}） · X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ (selectedSummary.rotationY * 180 / Math.PI).toFixed(1) }}° · {{ selectedSummary.seats.length }} 席 · {{ selectedSummary.locked ? '布局锁定' : canEdit ? '布局可编辑' : '只读' }}</span>
+          <span v-if="selectedIds.length > 1">共选 {{ selectedIds.length }} 个对象；拖动任一选中对象整体移动。</span>
           <span v-if="objectDraftDirty && !objectCommand">属性输入未预览</span>
           <button v-if="!parametersOpen || focused" @click="toggleParameters">编辑所选属性</button>
         </div>
@@ -981,6 +1064,7 @@ onBeforeUnmount(() => {
               :state="state"
               :objects="visibleObjects"
               :selected="selectedObject"
+              :selected-ids="selectedIds"
               :can-edit="canEdit"
               :busy="
                 !!pending ||
@@ -994,6 +1078,7 @@ onBeforeUnmount(() => {
               :viewport="planViewport"
               @viewport="planViewport=$event"
               @select="selectObject"
+              @select-many="selectMany"
               @commit="directEdit"
               @busy="gestureBusy = $event"
               @placement-end="placementRequest = null"
@@ -1096,6 +1181,8 @@ onBeforeUnmount(() => {
                 ConfigureTable: "配置桌型与席位",
                 CopyObject: "复制对象",
                 DeleteObject: "删除对象",
+                ArrangeObjects: "生成对象阵列",
+                BatchTransformObject: "批量移动或排布",
               }[objectCommand.type]
             }}
             · 对象 {{ state.objects.length }} →
@@ -1119,6 +1206,9 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="objectCommand.type === 'CopyObject'">
             副本生成全新对象与席位身份，不复制人员分配或锁定。
+          </p>
+          <p v-if="operationTiming?.previewMs !== undefined">
+            本机单次预览{{ operationTiming.previewMs }}ms / 画面{{ operationTiming.frameMs }}ms；仅记录该样例，不作为性能门禁。
           </p>
           <p v-if="objectStale" class="alert danger">
             输入已过期，请按当前修订重新预览。

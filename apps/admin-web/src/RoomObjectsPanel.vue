@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
-import { objectKinds, createObject, type ObjectCommand } from "./room-objects";
+import {
+  objectKinds,
+  createObject,
+  type ObjectCommand,
+  type TransformMove,
+} from "./room-objects";
 import { configurableTable, tableConfiguration, tableSlots } from "./table-configuration";
 import { changedTransform, type Placement } from "./venue-editing";
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
   state: RoomState;
   selected: string;
+  selectedIds: readonly string[];
   busy: boolean;
   canEdit: boolean;
   resetDraft: number;
@@ -15,6 +21,7 @@ const emit = defineEmits<{
   preview: [ObjectCommand];
   place: [Placement];
   select: [string];
+  "select-many": [string[]];
   example: [];
   undo: [];
   dirty: [boolean];
@@ -22,10 +29,15 @@ const emit = defineEmits<{
 const newId = () => crypto.randomUUID();
 const repeat = ref(false);
 const addPosition = reactive({ x: 5, z: 5 });
+const batchMove = reactive({ dx: 1, dz: 0 });
+const array = reactive({ rows: 2, columns: 3, spacingX: 3, spacingZ: 3 });
 const kind = ref<ObjectKind>("圆桌"),
   pose = reactive({ x: 5, z: 5, degrees: 0, name: "" });
 const selectedObject = computed(() =>
   props.state.objects.find((o) => o.entityId === props.selected),
+);
+const selectedObjects = computed(() =>
+  props.state.objects.filter((o) => props.selectedIds.includes(o.entityId)),
 );
 const configuration = reactive<TableConfiguration>({ width: 1.8, depth: 1.8, seatsA: 10, seatsB: 0, numberPrefix: "", numberStart: 1 });
 const configurationDirty = computed(() => !!selectedObject.value?.entity && configurableTable(selectedObject.value.entity) && JSON.stringify(configuration) !== JSON.stringify(tableConfiguration(selectedObject.value.entity)));
@@ -101,6 +113,122 @@ function transform() {
     name: pose.name,
   });
 }
+function setSelection(ids: string[]) {
+  emit("select-many", ids);
+}
+function toggleSelection(id: string, checked: boolean) {
+  const next = new Set(props.selectedIds);
+  if (checked) next.add(id);
+  else next.delete(id);
+  setSelection([...next]);
+}
+function movesFor(
+  project: (
+    o: (typeof selectedObjects.value)[number],
+  ) => { x: number; z: number },
+): TransformMove[] {
+  if (selectedObjects.value.some((o) => o.entity?.locked)) {
+    localError.value = "多选包含布局锁定对象；请先取消选择或获得授权解锁。";
+    return [];
+  }
+  return selectedObjects.value.flatMap((o) => {
+    const e = o.entity;
+    if (!e) return [];
+    const p = project(o);
+    return [{
+      entityId: o.entityId,
+      name: e.name,
+      x: Math.round(p.x * 1000) / 1000,
+      z: Math.round(p.z * 1000) / 1000,
+      rotationY: e.rotationY,
+    }];
+  });
+}
+function batchTransform(
+  project: (
+    o: (typeof selectedObjects.value)[number],
+  ) => { x: number; z: number },
+) {
+  localError.value = "";
+  const moves = movesFor(project);
+  if (moves.length)
+    emit("preview", {
+      type: "BatchTransformObject",
+      baseRevision: props.state.revision,
+      moves,
+    });
+}
+function moveSelection() {
+  batchTransform((o) => ({
+    x: o.entity!.x + batchMove.dx,
+    z: o.entity!.z + batchMove.dz,
+  }));
+}
+function align(edge: "left" | "right" | "top" | "bottom") {
+  const value =
+    edge === "left"
+      ? Math.min(...selectedObjects.value.map((o) => o.minX))
+      : edge === "right"
+        ? Math.max(...selectedObjects.value.map((o) => o.maxX))
+        : edge === "top"
+          ? Math.min(...selectedObjects.value.map((o) => o.minZ))
+          : Math.max(...selectedObjects.value.map((o) => o.maxZ));
+  batchTransform((o) => ({
+    x: o.entity!.x + (edge === "left" ? value - o.minX : edge === "right" ? value - o.maxX : 0),
+    z: o.entity!.z + (edge === "top" ? value - o.minZ : edge === "bottom" ? value - o.maxZ : 0),
+  }));
+}
+function distribute(axis: "x" | "z") {
+  const objects = [...selectedObjects.value].sort((a, b) =>
+    axis === "x" ? a.minX - b.minX : a.minZ - b.minZ,
+  );
+  if (objects.length < 3) {
+    localError.value = "分布至少需要3个对象。";
+    return;
+  }
+  const first = objects[0],
+    last = objects.at(-1)!;
+  const start = axis === "x" ? first.minX : first.minZ;
+  const span = axis === "x" ? last.minX - first.minX : last.minZ - first.minZ;
+  const step = span / (objects.length - 1);
+  const target = new Map(
+    objects.map((o, i) => [o.entityId, start + step * i]),
+  );
+  batchTransform((o) => ({
+    x:
+      axis === "x"
+        ? o.entity!.x + target.get(o.entityId)! + (o.maxX - o.minX) - o.maxX
+        : o.entity!.x,
+    z:
+      axis === "z"
+        ? o.entity!.z + target.get(o.entityId)! + (o.maxZ - o.minZ) - o.maxZ
+        : o.entity!.z,
+  }));
+}
+function arrange() {
+  localError.value = "";
+  const source = selectedObject.value?.entity;
+  if (!source) {
+    localError.value = "请先选择阵列来源对象。";
+    return;
+  }
+  const count = array.rows * array.columns;
+  emit("preview", {
+    type: "ArrangeObjects",
+    baseRevision: props.state.revision,
+    entityId: props.selected,
+    x: source.x,
+    z: source.z,
+    rows: array.rows,
+    columns: array.columns,
+    spacingX: array.spacingX,
+    spacingZ: array.spacingZ,
+    newIds: Array.from(
+      { length: Math.max(0, count - 1) },
+      () => crypto.randomUUID(),
+    ),
+  });
+}
 </script>
 <template>
   <aside id="room-objects" class="objects-panel" aria-label="房间对象编排">
@@ -145,6 +273,48 @@ function transform() {
       </select></label
     >
     <p v-if="!state.objects.length">尚无对象。先确认房间，再预览添加。</p>
+    <div class="selection-tools" role="group" aria-label="多选与批量布场">
+      <button type="button" :disabled="busy || !state.objects.length" @click="setSelection(state.objects.map(o => o.entityId))">全选</button>
+      <button type="button" :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button>
+    </div>
+    <fieldset class="selection-list" :disabled="busy">
+      <legend class="sr-only">对象多选</legend>
+      <label v-for="o in state.objects" :key="o.entityId" class="repeat-option">
+        <input type="checkbox" :checked="selectedIds.includes(o.entityId)" @change="toggleSelection(o.entityId, ($event.target as HTMLInputElement).checked)" />
+        <span>{{ o.entity?.name || o.entityId }}<small>{{ o.entity?.kind }} · {{ o.entity?.seats.length || 0 }}席</small></span>
+      </label>
+    </fieldset>
+    <details class="batch-tools" open>
+      <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
+      <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
+      <p v-if="localError" role="alert">{{ localError }}</p>
+      <fieldset :disabled="busy || !canEdit || !selectedObject">
+        <legend class="sr-only">阵列生成</legend>
+        <div class="batch-grid">
+          <label>行<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
+          <label>列<input aria-label="阵列列数" type="number" min="1" max="10" step="1" v-model.number="array.columns" /></label>
+          <label>X间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
+          <label>Z间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
+        </div>
+        <button class="primary full" @click="arrange">预览生成阵列</button>
+      </fieldset>
+      <fieldset :disabled="busy || !canEdit || selectedIds.length < 2">
+        <legend class="sr-only">批量移动与排布</legend>
+        <div class="batch-grid">
+          <label>整体X位移（米）<input aria-label="批量X位移" type="number" step=".1" v-model.number="batchMove.dx" /></label>
+          <label>整体Z位移（米）<input aria-label="批量Z位移" type="number" step=".1" v-model.number="batchMove.dz" /></label>
+        </div>
+        <button class="full" @click="moveSelection">预览整体移动</button>
+        <div class="button-row">
+          <button type="button" @click="align('left')">左对齐</button>
+          <button type="button" @click="align('right')">右对齐</button>
+          <button type="button" @click="align('top')">上对齐</button>
+          <button type="button" @click="align('bottom')">下对齐</button>
+          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('x')">横向分布</button>
+          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('z')">纵向分布</button>
+        </div>
+      </fieldset>
+    </details>
     <h3 v-if="selectedObject?.entity">所选属性 · {{ selectedObject.entity.name }}</h3>
     <p v-if="dirty && !busy" role="status">属性输入未预览；画布仍显示已确认布局。</p>
     <fieldset v-if="selectedObject?.entity" :disabled="busy || !canEdit">
@@ -299,6 +469,50 @@ function transform() {
 }
 .objects-panel .repeat-option { flex-direction: row; align-items: center; }
 .objects-panel .repeat-option input { width: auto; min-height: auto; }
+.objects-panel .selection-tools,
+.objects-panel .button-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.objects-panel .selection-tools button,
+.objects-panel .button-row button {
+  flex: 1;
+  min-width: 76px;
+}
+.objects-panel .selection-list {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid #dde5ef;
+  border-radius: 6px;
+  padding: 8px;
+}
+.objects-panel .selection-list label {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+.objects-panel .selection-list span {
+  display: grid;
+  line-height: 1.35;
+}
+.objects-panel .selection-list small {
+  color: #56647a;
+}
+.objects-panel .batch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.objects-panel .batch-tools fieldset {
+  border: 1px solid #dde5ef;
+  border-radius: 6px;
+  padding: 8px;
+}
+.objects-panel .subtle {
+  color: #56647a;
+}
 .objects-panel details {
   margin-top: 14px;
 }

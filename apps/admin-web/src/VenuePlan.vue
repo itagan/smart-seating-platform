@@ -45,6 +45,7 @@ const props = defineProps<{
   state: RoomState;
   objects: readonly RoomObject[];
   selected: string;
+  selectedIds: readonly string[];
   canEdit: boolean;
   busy: boolean;
   activityId: string;
@@ -55,6 +56,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   select: [string];
+  "select-many": [string[]];
   viewport: [Viewport];
   commit: [VenueEdit, Placement?];
   busy: [boolean];
@@ -86,6 +88,33 @@ const zoom = computed(() =>
 const selected = computed(() =>
   props.objects.find((o) => o.entityId === props.selected),
 );
+const selectedObjects = computed(() =>
+  props.objects.filter((o) => props.selectedIds.includes(o.entityId)),
+);
+const previewIds = computed(() => {
+  const c = temporary.value;
+  if (!c) return new Set<string>();
+  return new Set(
+    c.type === "CreateObject"
+      ? [c.object.entityId]
+      : c.type === "CopyObject"
+        ? [c.newId]
+        : c.type === "BatchTransformObject"
+          ? c.moves.map((m) => m.entityId)
+          : c.type === "ArrangeObjects"
+            ? [c.entityId, ...c.newIds]
+            : [c.entityId],
+  );
+});
+const batchDelta = computed(() => {
+  const c = temporary.value;
+  if (c?.type !== "BatchTransformObject" || !c.moves.length) return null;
+  const first = c.moves[0],
+    before = props.objects.find((o) => o.entityId === first.entityId)?.entity;
+  return before
+    ? { dx: first.x - before.x, dz: first.z - before.z, count: c.moves.length }
+    : null;
+});
 const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
   placementPoint = ref<Point | null>(null);
@@ -115,6 +144,17 @@ const handle = computed(() => {
   const o = live.value.find((o) => o.entityId === props.selected);
   return o?.entity ? worldPoint(o.entity, 0, -o.entity.depth / 2 - 0.85) : null;
 });
+const marquee = shallowRef<{
+  pointerId: number;
+  from: Point;
+  to: Point;
+} | null>(null);
+const marqueeRect = computed(() => marquee.value ? {
+  x: Math.min(marquee.value.from.x, marquee.value.to.x),
+  z: Math.min(marquee.value.from.z, marquee.value.to.z),
+  width: Math.abs(marquee.value.to.x - marquee.value.from.x),
+  depth: Math.abs(marquee.value.to.z - marquee.value.from.z),
+} : null);
 function matrix() {
   const m = svg.value?.getScreenCTM();
   if (!m) throw Error("画布暂不可定位");
@@ -125,13 +165,16 @@ function point(e: PointerEvent | WheelEvent) {
 }
 function release() {
   const d = drag.value;
+  const marqueePointer = marquee.value?.pointerId;
   drag.value = null;
+  marquee.value = null;
   temporary.value = null;
-  if (d && svg.value?.hasPointerCapture(d.start.pointerId))
-    svg.value.releasePointerCapture(d.start.pointerId);
+  for (const id of [d?.start.pointerId, marqueePointer])
+    if (id !== undefined && svg.value?.hasPointerCapture(id))
+      svg.value.releasePointerCapture(id);
 }
 function cancelInteraction(message = true) {
-  const has = !!drag.value || !!props.placement;
+  const has = !!drag.value || !!props.placement || !!marquee.value;
   release();
   placementPoint.value = null;
   if (props.placement) emit("placement-end");
@@ -198,9 +241,26 @@ function start(e: PointerEvent, id?: string, rotate = false) {
   e.preventDefault();
   focusCanvas();
   const o = id ? props.objects.find((o) => o.entityId === id) : undefined;
-  if (!pan && !props.placement && o) emit("select", o.entityId);
+  if (!pan && !props.placement && o) {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      const next = props.selectedIds.includes(o.entityId)
+        ? props.selectedIds.filter((n) => n !== o.entityId)
+        : [...props.selectedIds, o.entityId];
+      emit("select-many", next);
+      return;
+    }
+    if (!(props.selectedIds.length > 1 && props.selectedIds.includes(o.entityId)))
+      emit("select", o.entityId);
+  }
   if (!pan && !props.placement && !o) {
-    emit("select", "");
+    if (tool.value === "select" && !space.value) {
+      marquee.value = {
+        pointerId: e.pointerId,
+        from: point(e),
+        to: point(e),
+      };
+      svg.value?.setPointerCapture(e.pointerId);
+    } else emit("select", "");
     return;
   }
   if (!pan && (!props.canEdit || (!props.placement && o?.entity?.locked))) {
@@ -215,7 +275,13 @@ function start(e: PointerEvent, id?: string, rotate = false) {
           placement: props.placement,
           state: props.state,
         }
-      : { mode: rotate ? ("rotate" as const) : ("move" as const), object: o! };
+      : !rotate && props.selectedIds.length > 1 && selectedObjects.value.some((n) => n.entityId === id)
+        ? { mode: "move-many" as const, objects: selectedObjects.value }
+        : { mode: rotate ? ("rotate" as const) : ("move" as const), object: o! };
+  if (intent.mode === "move-many" && intent.objects.some((n) => n.entity?.locked)) {
+    emit("message", "多选包含布局锁定对象；请先取消选择或获得授权解锁。");
+    return;
+  }
   const fence =
     intent.mode === "place"
       ? placementFence!
@@ -229,6 +295,11 @@ function start(e: PointerEvent, id?: string, rotate = false) {
   if (intent.mode === "place") showPlacement(e);
 }
 function move(e: PointerEvent) {
+  if (marquee.value) {
+    if (marquee.value.pointerId !== e.pointerId) return;
+    marquee.value = { ...marquee.value, to: point(e) };
+    return;
+  }
   if (!drag.value) {
     showPlacement(e);
     return;
@@ -245,6 +316,24 @@ function leave() {
   placementPoint.value = null;
 }
 function end(e: PointerEvent) {
+  if (marquee.value) {
+    if (marquee.value.pointerId !== e.pointerId) return;
+    const r = marqueeRect.value;
+    const next = props.objects
+      .filter((o) => o.minX >= r!.x && o.maxX <= r!.x + r!.width &&
+        o.minZ >= r!.z && o.maxZ <= r!.z + r!.depth)
+      .map((o) => o.entityId);
+    const moved = Math.hypot(
+      marquee.value.to.x - marquee.value.from.x,
+      marquee.value.to.z - marquee.value.from.z,
+    ) >= 4 / Math.max(1, fit.value.width / pixels.value.width);
+    marquee.value = null;
+    if (svg.value?.hasPointerCapture(e.pointerId))
+      svg.value.releasePointerCapture(e.pointerId);
+    if (moved) emit("select-many", next);
+    else emit("select", "");
+    return;
+  }
   const completed = finishGesture(drag.value, e);
   if (!completed) return; // An unrelated release must not place or finish anything.
   const mode = completed.gesture.mode;
@@ -422,10 +511,14 @@ onBeforeUnmount(() => {
       {{
         placement
           ? `${placement.repeat ? '连续放置' : '放置预览'} · 单击创建，Esc取消`
+          : drag?.mode === 'move-many'
+            ? `整体移动预览 · ${selectedIds.length}个对象`
           : "变换预览 · 松手校验提交，Esc取消"
       }}<span v-if="temporary?.type === 'TransformObject'"
         >X {{ temporary.x.toFixed(3) }} / Z {{ temporary.z.toFixed(3) }} 米 ·
         {{ ((temporary.rotationY * 180) / Math.PI).toFixed(1) }}°</span
+      ><span v-else-if="batchDelta"
+        >整体位移 ΔX {{ batchDelta.dx.toFixed(3) }} / ΔZ {{ batchDelta.dz.toFixed(3) }} 米 · {{ batchDelta.count }}个对象</span
       ><strong v-if="boundsError">超出房间范围，不能提交</strong
       ><button @click="cancelInteraction()">{{ placement?.repeat ? '完成放置' : '取消手势' }}</button>
     </div>
@@ -448,7 +541,7 @@ onBeforeUnmount(() => {
         @pointerleave="leave"
         @pointerup="end"
         @pointercancel="cancelInteraction()"
-        @lostpointercapture="drag && cancelInteraction()"
+        @lostpointercapture="(drag || marquee) && cancelInteraction()"
         @contextmenu.prevent
       >
         <rect
@@ -496,14 +589,8 @@ onBeforeUnmount(() => {
               : ''
           "
           :class="{
-            'venue-object-selected': selected?.entityId === o.entityId,
-            'venue-object-preview':
-              temporary &&
-              (temporary.type === 'CreateObject'
-                ? temporary.object.entityId
-                : temporary.type === 'CopyObject'
-                  ? temporary.newId
-                  : temporary.entityId) === o.entityId,
+            'venue-object-selected': props.selectedIds.includes(o.entityId),
+            'venue-object-preview': previewIds.has(o.entityId),
           }"
           @pointerdown.stop="start($event, o.entityId)"
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
@@ -513,7 +600,7 @@ onBeforeUnmount(() => {
               v-if="o.entity.kind === '圆桌'"
               :rx="o.entity.width / 2"
               :ry="o.entity.depth / 2"
-              :fill="selected?.entityId === o.entityId ? '#b4d3ff' : '#dce5f1'"
+              :fill="props.selectedIds.includes(o.entityId) ? '#b4d3ff' : '#dce5f1'"
               stroke="#5276a2"
               stroke-width=".045"
             />
@@ -524,7 +611,7 @@ onBeforeUnmount(() => {
               :y="part.z - part.depth / 2"
               :width="part.width"
               :height="part.depth"
-              :fill="selected?.entityId === o.entityId ? '#b4d3ff' : '#dce5f1'"
+              :fill="props.selectedIds.includes(o.entityId) ? '#b4d3ff' : '#dce5f1'"
               stroke="#5276a2"
               stroke-width=".045"
             />
@@ -544,7 +631,7 @@ onBeforeUnmount(() => {
             />
             <text v-for="(seat, i) in o.entity.seats" :key="'code-' + seat.seatId" :x="seat.x" :y="seat.z + .06" text-anchor="middle" style="font-size:.16px;pointer-events:none;fill:#17233d">{{ seatCode(seat, i) }}</text>
             <rect
-              v-if="o.entityId === selected?.entityId"
+              v-if="props.selectedIds.includes(o.entityId)"
               :x="-o.entity.width / 2 - 0.35"
               :y="-o.entity.depth / 2 - 0.35"
               :width="o.entity.width + 0.7"
@@ -560,6 +647,15 @@ onBeforeUnmount(() => {
             </text>
           </template>
         </g>
+        <rect
+          v-if="marqueeRect"
+          :x="marqueeRect.x"
+          :y="marqueeRect.z"
+          :width="marqueeRect.width"
+          :height="marqueeRect.depth"
+          class="venue-marquee"
+          pointer-events="none"
+        />
         <g
           v-if="
             handle &&
@@ -597,7 +693,7 @@ onBeforeUnmount(() => {
       </svg>
     </div>
     <div class="venue-plan-help">
-      拖动对象移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
+      拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
       Z撤销。布局几何与人员分配分离；碰撞与通道未检查。
     </div>
   </section>
@@ -660,6 +756,12 @@ onBeforeUnmount(() => {
 }
 .venue-object-preview {
   opacity: 0.65;
+}
+.venue-marquee {
+  fill: rgba(23, 105, 237, 0.08);
+  stroke: #1769ed;
+  stroke-width: 0.045;
+  stroke-dasharray: 0.14 0.1;
 }
 .venue-object-label {
   font-size: var(--venue-label-size);

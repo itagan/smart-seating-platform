@@ -120,6 +120,16 @@ export function transformFromPointer(
   };
 }
 export function changedTransform(o: RoomObject, c: ObjectCommand) {
+  if (c.type === "BatchTransformObject")
+    return c.moves.some(m => {
+      const current = m.entityId === o.entityId ? o.entity : undefined;
+      return !current ||
+        Math.abs(current.x - m.x) > 1e-9 ||
+        Math.abs(current.z - m.z) > 1e-9 ||
+        Math.abs(Math.atan2(Math.sin(current.rotationY - m.rotationY), Math.cos(current.rotationY - m.rotationY))) > 1e-9 ||
+        current.name !== m.name;
+    });
+  if (c.type === "ArrangeObjects") return true;
   if (c.type === "ConfigureTable" && o.entity) return JSON.stringify(tableConfiguration(o.entity)) !== JSON.stringify(c.configuration);
   return (
     c.type !== "TransformObject" ||
@@ -141,6 +151,31 @@ export function projectEdit(
   c: ObjectCommand,
 ): readonly RoomObject[] {
   if (c.type === "CreateObject") return [...state.objects, c.object];
+  if (c.type === "BatchTransformObject") {
+    const moves = new Map(c.moves.map(m => [m.entityId, m]));
+    return state.objects.map(o => {
+      const m = moves.get(o.entityId);
+      return !m || !o.entity ? o : bounded(o.entityId, { ...o.entity, x: m.x, z: m.z, rotationY: m.rotationY, name: m.name });
+    });
+  }
+  if (c.type === "ArrangeObjects") {
+    const original = state.objects.find(o => o.entityId === c.entityId);
+    if (!original?.entity) return state.objects;
+    const source = original.entity, count = c.rows * c.columns;
+    const result = state.objects.map(o => o === original
+      ? bounded(o.entityId, { ...source, x: c.x, z: c.z }) : o);
+    let nextId = 0;
+    for (let row = 0; row < c.rows; row++) for (let column = 0; column < c.columns; column++) {
+      if (!row && !column) continue;
+      const id = c.newIds[nextId++];
+      result.push(bounded(id, {
+        ...source, name: `${source.name.slice(0, 68)} R${row + 1}C${column + 1}`,
+        x: c.x + column * c.spacingX, z: c.z + row * c.spacingZ, locked: false,
+        seats: source.seats.map(s => ({ ...s, seatId: `${id}:${s.anchorId}`, locked: false })),
+      }));
+    }
+    return result;
+  }
   const original = state.objects.find((o) => o.entityId === c.entityId);
   if (!original?.entity) return state.objects;
   if (c.type === "TransformObject")

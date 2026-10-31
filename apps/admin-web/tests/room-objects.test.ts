@@ -154,6 +154,85 @@ test("copy creates fresh entity and seat identities and carries no people or sea
     ),
   ).toThrow("身份");
 });
+test("batch array is one atomic checkpoint, creates stable identities and is undoable", () => {
+  const s = add(room(), "source"),
+    before = JSON.stringify(s),
+    command = {
+      type: "ArrangeObjects",
+      baseRevision: s.revision,
+      entityId: "source",
+      x: 2,
+      z: 2,
+      rows: 2,
+      columns: 3,
+      spacingX: 3,
+      spacingZ: 3,
+      newIds: ["a", "b", "c", "d", "e"],
+    } satisfies ObjectCommand;
+  const projection = previewObject(s, command);
+  expect(projection.revision).toBe(s.revision);
+  expect(projection.objects).toHaveLength(6);
+  expect(JSON.stringify(s)).toBe(before);
+  const next = commitObject(s, command, true);
+  expect(next.objects.map((o) => o.entityId)).toEqual([
+    "source", "a", "b", "c", "d", "e",
+  ]);
+  expect(next.objects.map((o) => o.entity!.x)).toEqual([2, 5, 8, 2, 5, 8]);
+  expect(next.objects.map((o) => o.entity!.z)).toEqual([2, 2, 2, 5, 5, 5]);
+  expect(
+    new Set(next.objects.flatMap((o) => o.entity!.seats.map((s) => s.seatId)))
+      .size,
+  ).toBe(60);
+  const undone = undoRoom(next, true);
+  expect(undone.objects.map((o) => o.entityId)).toEqual(["source"]);
+  expect(undone.objects[0].entity).toMatchObject({ x: 5, z: 5 });
+  expect(() =>
+    commitObject(undone, { ...command, baseRevision: undone.revision }, true),
+  ).toThrow("身份");
+});
+test("batch transforms move all selected objects atomically and reject any locked or missing item", () => {
+  let s = add(room(), "one");
+  s = commitObject(s, {
+    type: "CreateObject",
+    baseRevision: s.revision,
+    object: createObject("长桌", "two", 10, 8),
+  }, true);
+  const before = JSON.stringify(s),
+    moves = s.objects.map((o) => ({
+      entityId: o.entityId,
+      name: o.entity!.name,
+      x: o.entity!.x + 1,
+      z: o.entity!.z + 1,
+      rotationY: o.entity!.rotationY,
+    }));
+  const next = commitObject(s, {
+    type: "BatchTransformObject",
+    baseRevision: s.revision,
+    moves,
+  }, true);
+  expect(next.objects.map((o) => o.entity!.x)).toEqual([6, 11]);
+  expect(undoRoom(next, true).objects.map((o) => o.entity!.x)).toEqual([5, 10]);
+  const locked = cloneState(s);
+  locked.objects[1].entity!.locked = true;
+  expect(() =>
+    commitObject(locked, {
+      type: "BatchTransformObject",
+      baseRevision: locked.revision,
+      moves,
+    }, true),
+  ).toThrow("锁定");
+  expect(() =>
+    commitObject(s, {
+      type: "BatchTransformObject",
+      baseRevision: s.revision,
+      moves: [...moves.slice(0, 1), { ...moves[1], entityId: "missing" }],
+    }, true),
+  ).toThrow("不存在");
+  expect(JSON.stringify(s)).toBe(before);
+});
+function cloneState(s: RoomState) {
+  return structuredClone(s);
+}
 test("deleting occupied, assignment-locked, empty-seat-locked or geometry-locked objects rejects atomically", () => {
   for (const protect of ["occupied", "assignment", "seat", "entity"]) {
     const s = add(),

@@ -356,6 +356,36 @@ describe("venue pointer sequences", () => {
       },
     );
   }
+  it("moves a multi-selection as one batch command with one undo checkpoint", () => {
+    const w = fixture(),
+      state = activeActivity(w).scene,
+      g = beginGesture(
+        { mode: "move-many", objects: state.objects },
+        pointer(5, 7),
+        matrix,
+        fitViewport(18, 12.5),
+        {
+          activityId: w.activeId,
+          workspaceRevision: w.revision,
+          revision: state.revision,
+        },
+      ),
+      moving = updateGesture(g, pointer(7, 8))!;
+    expect(moving.command?.type).toBe("BatchTransformObject");
+    const completed = finishGesture(moving.gesture, pointer(8, 9))!;
+    const next = commitVenueEdit(w, completed.edit!, true),
+      after = activeActivity(next).scene;
+    expect(after.objects.map((o) => o.entity)).toMatchObject([
+      { x: 8, z: 9 },
+      { x: 15, z: 9 },
+    ]);
+    expect(after.history).toHaveLength(state.history.length + 1);
+    const undone = undoRoom(after, true);
+    expect(undone.objects.map((o) => o.entity)).toMatchObject([
+      { x: 5, z: 7 },
+      { x: 12, z: 7 },
+    ]);
+  });
   it("uses the release point even without a final move, commits once and preserves assignments", () => {
     const w = allocated(),
       state = activeActivity(w).scene;
