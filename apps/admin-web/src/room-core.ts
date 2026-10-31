@@ -1,4 +1,6 @@
 /** R7/R8 local prototype. No renderer, framework, storage or service dependencies. */
+import { validateSpaceFeatures } from "./space-feature-rules";
+
 export type Room = {
   roomId: string;
   name: string;
@@ -271,6 +273,7 @@ export function previewRoom(state: RoomState, command: RoomCommand): Room {
     throw Error(
       "房间调整会使已有对象超出范围；请先处理对象，不会自动删除或移动",
     );
+  validateSpaceFeatures(r, state.features || []);
   if ((state.features || []).some((feature) => {
     const halfWidth = feature.width / 2,
       halfDepth = feature.depth / 2;

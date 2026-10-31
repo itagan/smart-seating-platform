@@ -5,8 +5,15 @@ import {
   type SpaceCheckIssue,
   type SpaceCheckReport,
   type SpaceFeature,
-  type SpaceFeatureKind,
 } from "./room-core";
+import {
+  featureBounds,
+  intersects,
+  spaceFeatureKinds,
+  validateSpaceFeatures,
+} from "./space-feature-rules";
+
+export { featureBounds, spaceFeatureKinds, validateSpaceFeatures };
 
 export type SpaceFeatureCommand = { baseRevision: number } & (
   | { type: "CreateSpaceFeature"; feature: SpaceFeature }
@@ -14,86 +21,9 @@ export type SpaceFeatureCommand = { baseRevision: number } & (
   | { type: "DeleteSpaceFeature"; featureId: string }
 );
 
-export const spaceFeatureKinds: {
-  kind: SpaceFeatureKind;
-  label: string;
-  blocked: boolean;
-}[] = [
-  { kind: "ZONE", label: "分区", blocked: false },
-  { kind: "ENTRANCE", label: "入口", blocked: false },
-  { kind: "COLUMN", label: "柱体", blocked: true },
-  { kind: "NO_PLACEMENT", label: "禁放区", blocked: true },
-  { kind: "CHANNEL", label: "主通道", blocked: false },
-];
-
-export function featureBounds(feature: SpaceFeature) {
-  return {
-    minX: feature.x - feature.width / 2,
-    maxX: feature.x + feature.width / 2,
-    minZ: feature.z - feature.depth / 2,
-    maxZ: feature.z + feature.depth / 2,
-  };
-}
-
-function intersects(
-  a: { minX: number; maxX: number; minZ: number; maxZ: number },
-  b: { minX: number; maxX: number; minZ: number; maxZ: number },
-) {
-  return a.minX < b.maxX - 0.001 && a.maxX > b.minX + 0.001 &&
-    a.minZ < b.maxZ - 0.001 && a.maxZ > b.minZ + 0.001;
-}
-
 function contains(feature: SpaceFeature, x: number, z: number) {
   const b = featureBounds(feature);
   return x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
-}
-
-export function validateSpaceFeatures(
-  room: NonNullable<RoomState["room"]>,
-  features: readonly SpaceFeature[],
-) {
-  if (features.length > 100) throw Error("本轮原型最多100个空间要素");
-  if (new Set(features.map((f) => f.featureId)).size !== features.length)
-    throw Error("空间要素身份重复");
-  const zones: SpaceFeature[] = [];
-  for (const f of features) {
-    if (!f.featureId.trim() || !f.name.trim() || f.name.length > 40)
-      throw Error("空间要素需有1–40字名称");
-    if (!spaceFeatureKinds.some((k) => k.kind === f.kind))
-      throw Error("不支持的空间要素类型");
-    if (
-      ![f.x, f.z, f.width, f.depth].every(Number.isFinite) ||
-      f.width < 0.2 ||
-      f.depth < 0.2
-    )
-      throw Error("空间要素位置和0.2米以上尺寸须为有限数字");
-    const b = featureBounds(f);
-    if (b.minX < -0.001 || b.minZ < -0.001 || b.maxX > room.width + 0.001 || b.maxZ > room.depth + 0.001)
-      throw Error("空间要素超出房间范围");
-    if (!["SYNTHETIC", "USER_UNVERIFIED"].includes(f.source))
-      throw Error("空间要素来源不受支持");
-    if (f.kind === "ZONE") {
-      if (zones.some((z) => intersects(featureBounds(z), b)))
-        throw Error("分区不能重叠；请调整边界或拆分编号区域");
-      zones.push(f);
-    }
-    if (f.kind === "ENTRANCE" && !(
-      Math.abs(b.minX) <= 0.05 || Math.abs(b.maxX - room.width) <= 0.05 ||
-      Math.abs(b.minZ) <= 0.05 || Math.abs(b.maxZ - room.depth) <= 0.05
-    ))
-      throw Error("入口须接触房间边界");
-    if (f.kind === "CHANNEL") {
-      if (
-        f.minimumWidth === undefined ||
-        !Number.isFinite(f.minimumWidth) ||
-        f.minimumWidth < 0.2 ||
-        f.minimumWidth > Math.min(f.width, f.depth)
-      )
-        throw Error("主通道须输入不小于0.2米且不超过通道短边的阈值");
-      if (!f.thresholdSource?.trim() || f.thresholdSource.length > 120)
-        throw Error("主通道阈值须有1–120字来源说明");
-    }
-  }
 }
 
 export function previewSpaceFeature(
@@ -257,19 +187,39 @@ export function runSpaceChecks(state: RoomState): SpaceCheckReport {
   } else {
     const channelIssues: SpaceCheckIssue[] = channels.flatMap((channel) => {
       const occupied = state.objects.filter((o) => intersects(featureBounds(channel), o)),
+        blockingFeatures = blockers.filter((f) =>
+          intersects(featureBounds(channel), featureBounds(f)),
+        ),
+        unsupportedFeatures = features.filter((f) =>
+          !spaceFeatureKinds.some((k) => k.kind === f.kind) &&
+          intersects(featureBounds(channel), featureBounds(f)),
+        ),
+        thresholdKnown = Number.isFinite(channel.minimumWidth) &&
+          channel.minimumWidth! >= 0.2 && !!channel.thresholdSource?.trim(),
         narrow = channel.minimumWidth! > Math.min(channel.width, channel.depth) + 0.001;
-      if (narrow || occupied.length)
+      if (!thresholdKnown || unsupportedFeatures.length)
+        return [issue("SP03", "UNKNOWN", `SP03 主通道无法判定：${channel.name}`, unsupportedFeatures.length
+          ? `通道区域存在未支持要素${unsupportedFeatures.map((f) => `${f.name}（${f.featureId}）`).join("、")}，不能判净空。`
+          : "通道阈值或来源输入不完整，不能判净空。", {
+          featureIds: [channel.featureId, ...unsupportedFeatures.map((f) => f.featureId)],
+          x: channel.x,
+          z: channel.z,
+        })];
+      if (narrow || occupied.length || blockingFeatures.length)
         return [issue("SP03", "FAIL", `SP03 主通道冲突：${channel.name}`, narrow
           ? `配置宽度短边${Math.min(channel.width, channel.depth).toFixed(2)}米小于阈值。`
-          : `通道区域被${occupied.map((o) => o.entity?.name || o.entityId).join("、")}占用。`, {
+          : `通道区域被${[
+            ...occupied.map((o) => o.entity?.name || o.entityId),
+            ...blockingFeatures.map((f) => `${f.name}（${f.featureId}）`),
+          ].join("、")}占用。`, {
           objectIds: occupied.map((o) => o.entityId),
-          featureIds: [channel.featureId],
-          measured: `${Math.min(channel.width, channel.depth).toFixed(2)}m`,
+          featureIds: [channel.featureId, ...blockingFeatures.map((f) => f.featureId)],
+          measured: "受阻（AABB代理）",
           expected: `${channel.minimumWidth?.toFixed(2)}m`,
           x: channel.x,
           z: channel.z,
         })];
-      return [issue("SP03", "PASS", `SP03 主通道区域净空：${channel.name}`, "仅检查本矩形区域无对象占用且配置短边达到录入阈值；不是连续最小净宽或消防认证。", {
+      return [issue("SP03", "PASS", `SP03 主通道区域净空：${channel.name}`, "仅检查本矩形区域无对象、柱体/禁放区占用且配置短边达到录入阈值；不是连续最小净宽或消防认证。", {
         featureIds: [channel.featureId],
         measured: `${Math.min(channel.width, channel.depth).toFixed(2)}m`,
         expected: `${channel.minimumWidth?.toFixed(2)}m`,

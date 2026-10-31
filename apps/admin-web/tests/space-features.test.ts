@@ -258,5 +258,64 @@ test("selected SP checks localize failures and stale after geometry changes", ()
     (i) => i.checkId === "SP03" && i.status === "FAIL",
   );
   expect(channel?.objectIds).toEqual(["channel-podium"]);
-  expect(channel?.featureIds).toEqual(["main-channel"]);
+  expect(channel?.featureIds).toEqual(["main-channel", "wall-gap"]);
+});
+
+test("SP03 treats supported columns and no-placement zones as channel blockers", () => {
+  let s = room();
+  for (const blocker of [
+    {
+      featureId: "main-channel",
+      kind: "CHANNEL",
+      name: "主通道",
+      x: 9,
+      z: 6,
+      width: 2,
+      depth: 10,
+      minimumWidth: 1.8,
+      thresholdSource: "合成场务要求",
+      source: "SYNTHETIC",
+    },
+    {
+      featureId: "east-column",
+      kind: "COLUMN",
+      name: "中柱",
+      x: 9,
+      z: 6,
+      width: 2,
+      depth: 2,
+      source: "SYNTHETIC",
+    },
+  ] as const satisfies (Omit<SpaceFeature, "source"> & Partial<SpaceFeature>)[])
+    s = feature(s, blocker);
+
+  const report = runSpaceChecks(s),
+    channel = report.issues.find(
+      (issue) => issue.checkId === "SP03" && issue.status === "FAIL",
+    );
+  expect(channel?.title).toContain("主通道冲突");
+  expect(channel?.detail).toContain("中柱");
+  expect(channel?.featureIds).toEqual(["main-channel", "east-column"]);
+  expect(channel?.objectIds).toEqual([]);
+
+  const noPlacement = runSpaceChecks({
+      ...s,
+      features: [
+        s.features![0],
+        { ...s.features![1], kind: "NO_PLACEMENT", featureId: "service-strip" },
+      ],
+    }).issues.find((issue) => issue.checkId === "SP03" && issue.status === "FAIL");
+  expect(noPlacement?.featureIds).toEqual(["main-channel", "service-strip"]);
+
+  const unsupported = {
+      ...s,
+      features: [
+        s.features![0],
+        { ...s.features![1], kind: "RAMP" as SpaceFeature["kind"] },
+      ] as SpaceFeature[],
+    },
+    unknown = runSpaceChecks(unsupported).issues.find(
+      (issue) => issue.checkId === "SP03" && issue.status === "UNKNOWN",
+    );
+  expect(unknown?.detail).toContain("未支持要素");
 });

@@ -9,6 +9,7 @@ import {
   roomCheckLabel,
   type RoomCommand,
 } from "../src/room-core";
+import { commitSpaceFeature } from "../src/space-features";
 const command = (baseRevision = 0): RoomCommand => ({
   type: "ConfigureRoom",
   baseRevision,
@@ -111,6 +112,62 @@ test("shrink checks object horizontal extent and height without deleting or movi
     true,
   );
   expect(expanded.objects).toEqual(state.objects);
+});
+
+test("room geometry changes recheck entrance boundary contracts on all four edges", () => {
+  const base = commitRoom(emptyRoomState(), command(), true);
+  const cases = [
+    {
+      edge: "west",
+      entrance: { x: 0.5, z: 6, width: 1, depth: 2 },
+      patch: { depth: 1.8 },
+    },
+    {
+      edge: "east",
+      entrance: { x: 17.5, z: 6, width: 1, depth: 2 },
+      patch: { width: 20 },
+    },
+    {
+      edge: "north",
+      entrance: { x: 9, z: 0.5, width: 2, depth: 1 },
+      patch: { width: 1.8 },
+    },
+    {
+      edge: "south",
+      entrance: { x: 9, z: 12, width: 2, depth: 1 },
+      patch: { depth: 14 },
+    },
+  ] as const;
+
+  for (const { edge, entrance, patch } of cases) {
+    let state = commitSpaceFeature(
+      base,
+      {
+        type: "CreateSpaceFeature",
+        baseRevision: base.revision,
+        feature: {
+          featureId: `${edge}-entrance`,
+          kind: "ENTRANCE",
+          name: `${edge}门`,
+          source: "SYNTHETIC",
+          ...entrance,
+        },
+      },
+      true,
+    );
+    const before = JSON.stringify(state);
+    expect(() =>
+      commitRoom(
+        state,
+        {
+          ...command(state.revision),
+          room: { ...state.room!, ...patch },
+        },
+        true,
+      ),
+    ).toThrow(new RegExp(`${edge}-entrance|${edge}门`));
+    expect(JSON.stringify(state)).toBe(before);
+  }
 });
 test("undo creates a new revision and cannot erase a populated room", () => {
   const first = commitRoom(emptyRoomState(), command(), true),
