@@ -1,8 +1,9 @@
 export type GateStatus='PASS'|'FAIL'|'BLOCKED'|'INCOMPLETE';
 export type GatePolicy={revision:string;integritySHA256?:string;measurement:{independentRuns:number;dprs:number[];frameDurationMs:number;actionSamples:number;checkSamples:number;longDurationMs:number;longViewPairs:number};thresholds:Record<string,number>;profiles:GateProfile[];qualificationEvidence:string[];qualificationRequirements?:Array<{id:string;detail:string}>};
-export type GateProfile={id:string;objects:number|null;seats:number|null;people:number|null;adapter:string|null;scope:string;requiredGates:string[];thresholdOverrides?:Record<string,number>};
-export function preflightGate(profile:GateProfile,objectLimit:number){
+export type GateProfile={experimental?:boolean;id:string;objects:number|null;seats:number|null;people:number|null;adapter:string|null;scope:string;requiredGates:string[];thresholdOverrides?:Record<string,number>};
+export function preflightGate(profile:GateProfile,objectLimit:number,allowExperimental=false){
   const reasons:string[]=[];
+  if(profile.experimental&&!allowExperimental)reasons.push('需显式--experimental独立空场会话，不自动提高普通容量');
   if(profile.adapter!=='prototype-ui')reasons.push('缺少此规模/业务的真实执行适配器与数据清单');
   if(profile.objects===null)reasons.push('物品实体数量尚未由实际数据清单确定');
   else if(profile.objects>objectLimit)reasons.push(`当前原型上限${objectLimit}物品，目标${profile.objects}；禁止旁路上限或以渲染假数据代测`);

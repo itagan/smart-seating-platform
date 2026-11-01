@@ -14,6 +14,7 @@ import { changedTransform, type Placement } from "./venue-editing";
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
   state: RoomState;
+  objectLimit:number;experimental:boolean;
   selected: string;
   selectedIds: readonly string[];
   busy: boolean;
@@ -338,7 +339,7 @@ function arrange() {
           </fieldset>
         </template>
         <h3>空间要素</h3><p>分区、入口、柱体、禁放区、主通道；不产生席位，独立身份。</p><button class="full" @click="emit('space')">编辑空间与检查</button>
-        <button class="full" @click="emit('templates')">我的模板 · 会话内</button>
+        <button class="full" :disabled="experimental" @click="emit('templates')">我的模板 · 会话内</button>
         <details><summary>保护样例（本地演示）</summary><p>只在空房间显式载入有锁定分配的合成圆桌。</p><button :disabled="busy || !canEdit || observing || !state.room || !!state.objects.length" @click="emit('example')">载入占用与锁定样例</button></details>
       </div>
     </Teleport>
@@ -446,9 +447,9 @@ function arrange() {
           <label>X间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
           <label>Z间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
         </div>
-        <p class="array-summary" v-if="arraySummary" aria-live="polite">共 {{ arraySummary.total }} 个（含来源1个），新增 {{ arraySummary.added }} 个；预计新增 {{ arraySummary.seats }} 业务席位。确认后全场 {{ arraySummary.sceneTotal }} 个物品。<span v-if="arraySummary.sceneTotal > 200">超过200对象上限，请减少行列。</span></p>
+        <p class="array-summary" v-if="arraySummary" aria-live="polite">共 {{ arraySummary.total }} 个（含来源1个），新增 {{ arraySummary.added }} 个；预计新增 {{ arraySummary.seats }} 业务席位。确认后全场 {{ arraySummary.sceneTotal }} 个物品。<span v-if="arraySummary.sceneTotal > objectLimit">超过{{objectLimit}}对象上限，请减少行列。</span></p>
         <p v-else role="alert">行列须为1–10的整数，间距须为不小于0.2米的有限数。</p>
-        <button class="primary full" :disabled="!arraySummary || arraySummary.sceneTotal > 200" @click="arrange">预览生成阵列</button>
+        <button class="primary full" :disabled="!arraySummary || arraySummary.sceneTotal > objectLimit" @click="arrange">预览生成阵列</button>
       </fieldset>
       <fieldset :disabled="busy || !canEdit || observing || selectedIds.length < 2">
         <legend class="sr-only">批量移动与排布</legend>

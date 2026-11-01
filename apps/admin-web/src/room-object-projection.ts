@@ -123,7 +123,7 @@ export class RoomObjectProjection {
     type Entry={entityId:string;seatId:string;code:string;local:T.Matrix4;chunk:string};let entries:Entry[]=[];
     if(this.standard){
       const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      const candidates=[...this.handles.entries()].sort(([a],[b])=>Number(b===this.status.selected)-Number(a===this.status.selected)||a.localeCompare(b));
+      const candidates=[...this.handles.entries()].sort(([a,ha],[b,hb])=>Number(b===this.status.selected)-Number(a===this.status.selected)||ha.object.entity!.z-hb.object.entity!.z||ha.object.entity!.x-hb.object.entity!.x||ha.object.entity!.kind.localeCompare(hb.object.entity!.kind)||a.localeCompare(b));
       for(const [id,h] of candidates){
         const e=h.object.entity!;
         if(this.labelMode==='adaptive'){

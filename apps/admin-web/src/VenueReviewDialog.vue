@@ -4,7 +4,7 @@ import { nextTick, watch } from 'vue';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import 'element-plus/es/components/dialog/style/css';
 
-const props = defineProps<{ open: boolean; title: string }>();
+const props = defineProps<{ open: boolean; title: string; returnFocusSelector?:string }>();
 const emit = defineEmits<{ cancel: [] }>();
 let trigger: HTMLElement | null = null;
 // Capture before the parent disables the preview trigger for the pending command.
@@ -30,9 +30,9 @@ async function restoreFocus() {
   await nextTick();
   if (props.open || !trigger?.isConnected) return;
   // Confirming a room/template may hide its original form; use the current view.
-  const target = trigger.getClientRects().length && !(trigger as HTMLButtonElement).disabled
+  const target = (props.returnFocusSelector ? document.querySelector<HTMLElement>(props.returnFocusSelector) : null) || (trigger.getClientRects().length && !(trigger as HTMLButtonElement).disabled
     ? trigger
-    : trigger.closest('.room-editor')?.querySelector<HTMLElement>('.view-switch button[aria-pressed="true"]');
+    : trigger.closest('.room-editor')?.querySelector<HTMLElement>('.view-switch button[aria-pressed="true"]'));
   target?.focus({ preventScroll: true });
 }
 </script>

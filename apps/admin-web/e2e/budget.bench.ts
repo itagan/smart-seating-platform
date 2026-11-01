@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {platform,release,cpus,totalmem} from 'node:os';
-import {budgetFixture,sceneManifest,fixtureVersion} from './fixtures';
+import {budgetFixture,largeFixture,sceneManifest,fixtureVersion} from './fixtures';
 import {objects,surface,selectObject,drag,undo,library,revision} from './helpers';
 
 type Probe={action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number;phases:Array<{name:string;startTime:number;duration:number;sequence:number;reason?:string}>;interruptions:any[]};
@@ -15,6 +15,9 @@ const requestedLabelMode=process.env.VENUE_GATE_LABELS||'full';
 const requestedBackend=process.env.VENUE_GATE_BACKEND||'software';
 const smoke=process.env.VENUE_BENCH_SMOKE==='1'||process.env.VENUE_GATE_SMOKE==='1';
 const policy=JSON.parse(readFileSync('../../docs/planning/venue-gates.json','utf8'));
+const gateProfile=process.env.VENUE_GATE_PROFILE||'PERF-GMIX-VENUE-200';
+const profile=policy.profiles.find((p:any)=>p.id===gateProfile);
+const experimental=process.env.VENUE_GATE_EXPERIMENT==='1';
 const gateRuns=smoke||quick?1:policy.measurement.independentRuns;
 const repeats=smoke?2:gate?policy.measurement.actionSamples:20, frameMs=smoke?500:quick?3000:gate?policy.measurement.frameDurationMs:30000;
 function hash(value:unknown){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
@@ -82,13 +85,14 @@ async function enter3D(page:Page){
 function environment(){
   return {os:`${platform()} ${release()}`,arch:process.arch,node:process.version,
     model:cpus()[0]?.model||'unknown',chip:cpus()[0]?.model||'unknown',cores:cpus().length,memoryBytes:totalmem(),memory:`${Math.round(totalmem()/1073741824)} GB`,
+    methodSHA256:hash(['e2e/budget.bench.ts','e2e/fixtures.ts','e2e/helpers.ts','playwright.benchmark.config.ts'].map(p=>[p,readFileSync(p,'utf8')])),
     dependencyLockSHA256:createHash('sha256').update(readFileSync('package-lock.json')).digest('hex'),
     sourceSHA256:hash(readdirSync('src').filter(n=>/\.(vue|ts|css)$/.test(n)).sort().map(n=>[n,readFileSync(`src/${n}`,'utf8')])),
     buildIndexSHA256:createHash('sha256').update(readFileSync('dist/client/index.html')).digest('hex'),baseCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()};
 }
 
 // Long test first: all six cases still use fresh contexts, and never reuse the user's 5173 page.
-const scenarios=gate?policy.measurement.dprs.flatMap((dpr:number)=>Array.from({length:gateRuns},(_,i)=>[200,dpr,i+1] as const)):[[200,1,1],[1,1,1],[50,1,1],[1,2,1],[50,2,1],[200,2,1]] as const;
+const scenarios=gate?policy.measurement.dprs.flatMap((dpr:number)=>Array.from({length:gateRuns},(_,i)=>[profile.objects as number,dpr,i+1] as const)):[[200,1,1],[1,1,1],[50,1,1],[1,2,1],[50,2,1],[200,2,1]] as const;
 for(const [count,dpr,independentRun] of scenarios){
   test(`budget ${count} objects DPR${dpr}${gate?` run${independentRun}`:''}${smoke?' smoke':' baseline'}`,async({browser},testInfo)=>{
     const activeBrowser=gate?await chromium.launch({headless:requestedBackend!=='native'}):browser;
@@ -98,7 +102,7 @@ for(const [count,dpr,independentRun] of scenarios){
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={schemaVersion:2,requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
+    const report:any={schemaVersion:2,requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap/DOM, not OS or GPU process memory',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
@@ -111,9 +115,9 @@ for(const [count,dpr,independentRun] of scenarios){
     try{
       if(gate)report.memory.push(await heap(cdp,report.browserPID));
       const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;
-      const seed=performance.now();await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;
+      const seed=performance.now();if(experimental)await largeFixture(page,gateProfile);else await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;
       const initial=await sceneManifest(page);report.manifest=initial;report.identityBefore=await seatIdentities(page);report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));
-      expect(initial.objects.length).toBe(count);expect(initial.features.length).toBe(4);
+      expect(initial.objects.length).toBe(count);expect(initial.features.length).toBe(experimental?24:4);
       report.confirmedInventory=await page.locator('.inventory-bar').innerText();
       await selectObject(page);await observe(page);report.memory.push(await heap(cdp,report.browserPID));
       for(let i=0;i<repeats;i++){
@@ -167,7 +171,7 @@ for(const [count,dpr,independentRun] of scenarios){
       report.lowAssetBudget=await page.locator('.room-three canvas').evaluate(c=>({... (c as HTMLCanvasElement).dataset}));
       if(gate)report.frame3DLow=await frameWork(page,'3d');
       await page.getByRole('button',{name:'2D',exact:true}).click();
-      const longMs=!smoke&&!quick&&count===200&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
+      const longMs=!smoke&&!quick&&(gate||count===200)&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
       const longStart=Date.now();let cycles=0,switches=0,lastLog=Date.now();
       report.longRun={requestedDurationMs:longMs,desiredSwitches,checkpoints:[]};
       await cdp.send('HeapProfiler.collectGarbage');report.heapBeforeCyclesAfterGC=await heap(cdp,report.browserPID);

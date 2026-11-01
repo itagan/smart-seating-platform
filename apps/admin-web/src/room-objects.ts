@@ -1,4 +1,4 @@
-import {ROOM_OBJECT_LIMIT} from "./room-object-budget";
+import {STANDARD_CAPACITY,capacityLimit,capacityMessage,type CapacityPolicy} from "./room-object-budget";
 import { configuredEntity, tableSlots, seatSlot } from "./table-configuration";
 import { makeDefinition, type Kind } from "./domain";
 import {
@@ -141,9 +141,10 @@ export function createObject(
 export function validateObjects(
   state: RoomState,
   objects: readonly RoomObject[],
+  policy:CapacityPolicy=STANDARD_CAPACITY,
 ) {
   if (!state.room) throw Error("请先确认创建房间");
-  if (objects.length > ROOM_OBJECT_LIMIT) throw Error("本轮原型最多200个对象");
+  if (objects.length > capacityLimit(policy)) throw Error(capacityMessage(policy));
   if (new Set(objects.map((o) => o.entityId)).size !== objects.length)
     throw Error("对象身份重复");
   for (const o of objects) {
@@ -205,7 +206,8 @@ export function validateObjects(
     { type: "ConfigureRoom", baseRevision: state.revision, room: state.room },
   );
 }
-export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
+export function previewObject(state: RoomState, c: ObjectCommand, policy:CapacityPolicy=STANDARD_CAPACITY): RoomState {
+  capacityLimit(policy);
   if (c.baseRevision !== state.revision)
     throw Error("对象输入修订已过期，请按当前修订重新预览");
   let objects = structuredClone(state.objects) as RoomObject[];
@@ -309,8 +311,8 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
       ]);
       if (c.newIds.some((id) => known.has(id)))
         throw Error("阵列对象身份已使用，不能复用");
-      if (state.objects.length + count - 1 > ROOM_OBJECT_LIMIT)
-        throw Error("本轮原型最多200个对象");
+      if (state.objects.length + count - 1 > capacityLimit(policy))
+        throw Error(capacityMessage(policy));
       const cells = Array.from({ length: count }, (_, i) => ({
         row: Math.floor(i / c.columns),
         column: i % c.columns,
@@ -366,16 +368,17 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
       );
     }
   }
-  validateObjects(state, objects);
+  validateObjects(state, objects,policy);
   return { ...state, objects };
 }
 export function commitObject(
   state: RoomState,
   c: ObjectCommand,
   canEdit: boolean,
+  policy:CapacityPolicy=STANDARD_CAPACITY,
 ): RoomState {
   if (!canEdit) throw Error("当前演示角色只读");
-  let next = previewObject(state, c);
+  let next = previewObject(state, c,policy);
   if (c.type === "CopyObject" || c.type === "ArrangeObjects") {
     const source = state.bindings.find(
       (b) =>

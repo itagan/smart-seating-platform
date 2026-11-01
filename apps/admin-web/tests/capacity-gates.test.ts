@@ -45,3 +45,8 @@ test('LOD configuration and GPU backend cannot be pooled into one diagnostic res
  const report=assessCapacityRecords(policy,profile,records);expect(report.measuredStatus).toBe('INCOMPLETE');
  expect(report.checks.filter(c=>['same-render-config','same-backend'].includes(c.id)).every(c=>c.status==='INCOMPLETE')).toBe(true);
 });
+
+test('explicit experimental preflight enables only declared adapters and their own limits',()=>{
+ for(const p of policy.profiles.filter(p=>p.experimental)){expect(preflightGate(p,p.objects!,true).status).toBe('READY');expect(preflightGate(p,p.objects!,false).status).toBe('BLOCKED');if(p.objects!>200)expect(preflightGate(p,200,true).status).toBe('BLOCKED');}
+ expect(preflightGate(policy.profiles.find(p=>p.id==='PERF-G10T')!,10000,true).status).toBe('BLOCKED');
+});

@@ -1,0 +1,639 @@
+{
+  "status": "INCOMPLETE",
+  "scope": "原生M4/24GB，每profile×DPR各1次3秒/20动作短测，非5次/30分钟正式门禁；已观察超标保留",
+  "unit": 177,
+  "UI": 32,
+  "records": [
+    {
+      "file": "perf-gmix-venue-500-native-adaptive-dpr1.json.gz",
+      "rawSHA256": "08fce452ed2965c37b0f36217e7521cd2a40f0eace32fbe7a8bead3ee8265cc4",
+      "profile": "PERF-GMIX-VENUE-500",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 500,
+      "seats": 4364,
+      "fixtureSHA256": "361c319417296e2b11eda867d739ee0752ac7d2057d33269b939a6e67e1c7ad6",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "110",
+        "drawCalls": "92",
+        "triangles": "72546",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.60000000000582,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 56.89999961853027,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 53.20000076293945,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 19.199999809265137,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 224.9942080000037,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 68123608
+    },
+    {
+      "file": "perf-gmix-venue-500-native-adaptive-dpr2.json.gz",
+      "rawSHA256": "bf31c14d7498be0e4fd34cb74d710cf7a80a9a565ea80f30844b32cd5ea8e6ac",
+      "profile": "PERF-GMIX-VENUE-500",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 500,
+      "seats": 4364,
+      "fixtureSHA256": "361c319417296e2b11eda867d739ee0752ac7d2057d33269b939a6e67e1c7ad6",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "110",
+        "drawCalls": "92",
+        "triangles": "72546",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.60000000000582,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 57.5,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 51.20000076293945,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 18.40000057220459,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 220.74662499999977,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 68086340
+    },
+    {
+      "file": "perf-g10r-native-adaptive-dpr1.json.gz",
+      "rawSHA256": "21b707862dad70399af16b5db84a9faba287adc3ed3cabe74249678eca063630",
+      "profile": "PERF-G10R",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 1000,
+      "seats": 10000,
+      "fixtureSHA256": "7e27b6169c9371493768ee148f448b62cfabb62ba5959425396a945e891404c6",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "100",
+        "drawCalls": "109",
+        "triangles": "248142",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 50,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 129.0999994277954,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 102.19999980926514,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 31.199999809265137,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 412.450874999995,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "selectionRAF",
+        "dragRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 120581188
+    },
+    {
+      "file": "perf-g10r-native-adaptive-dpr2.json.gz",
+      "rawSHA256": "cece810a41b9a26c1a4a1f2c8382a45e2470b261df00e33fe7f3f77328e48b89",
+      "profile": "PERF-G10R",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 1000,
+      "seats": 10000,
+      "fixtureSHA256": "7e27b6169c9371493768ee148f448b62cfabb62ba5959425396a945e891404c6",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "100",
+        "drawCalls": "109",
+        "triangles": "248142",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 50.09999999999127,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 127.60000038146973,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 102.30000019073486,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 31.5,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 417.97891700000037,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "selectionRAF",
+        "dragRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 120556708
+    },
+    {
+      "file": "perf-gmix-native-adaptive-dpr1.json.gz",
+      "rawSHA256": "798a0823a3c4bc4556c6aaf364cd5d01eaff0d273b5a7a9025eb99243f2dd29a",
+      "profile": "PERF-GMIX",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 1003,
+      "seats": 8800,
+      "fixtureSHA256": "cd8328ec7c1c90559a7bcbe9e69e29cec68e74b5e79317603d8fd887ff598352",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "106",
+        "drawCalls": "92",
+        "triangles": "145778",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 48.19999999999709,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 123.80000019073486,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 97.20000076293945,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 28.600000381469727,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 365.0509580000071,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "selectionRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 116540916
+    },
+    {
+      "file": "perf-gmix-native-adaptive-dpr2.json.gz",
+      "rawSHA256": "44822c30a949263defca2d5bd920b6807fb1ee52021a2515a49edce6297d44e1",
+      "profile": "PERF-GMIX",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 1003,
+      "seats": 8800,
+      "fixtureSHA256": "cd8328ec7c1c90559a7bcbe9e69e29cec68e74b5e79317603d8fd887ff598352",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "106",
+        "drawCalls": "92",
+        "triangles": "145778",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 50,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 132.9000005722046,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 95.80000019073486,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 37.09999942779541,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 399.5500830000092,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "selectionRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 116303884
+    },
+    {
+      "file": "perf-gmax-venue-200-native-full-dpr1.json.gz",
+      "rawSHA256": "8965a45d9cd4f85953c7d23af9f447cde8e60b40c58b80b67d7d97ed320c3e10",
+      "profile": "PERF-GMAX-VENUE-200",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 4800,
+      "fixtureSHA256": "f18e59e69c2ed042a75dd50a82ae2871f80921467d4407eefc5c3eca7926327b",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "4800",
+        "labelMode": "full",
+        "atlasBytes": "629145600",
+        "atlasCodes": "4800",
+        "commandSequence": "500",
+        "drawCalls": "308",
+        "triangles": "92922",
+        "geometries": "233",
+        "textures": "150",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.5,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.39999999999418,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 85.5,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 66.30000019073486,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 15.09999942779541,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 208.05849999998463,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 259175040
+    },
+    {
+      "file": "perf-gmax-venue-200-native-full-dpr2.json.gz",
+      "rawSHA256": "862d4759e85b1471045fc42b0fc5e48885863e8dbe16d49888ff922b2757d4f4",
+      "profile": "PERF-GMAX-VENUE-200",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 4800,
+      "fixtureSHA256": "f18e59e69c2ed042a75dd50a82ae2871f80921467d4407eefc5c3eca7926327b",
+      "sourceSHA256": "6afe779c249bad38363225a23e80c2b6e93fa61a2f21d8822b1266c28d7b7312",
+      "buildSHA256": "12eb02426c82b0b6e918e6bf9e5705133b7d2ad4c2cd7bcb8ee6b343f3ebece0",
+      "methodSHA256": "d646d7220a4855ee8bdeb035b3f37d2382d7cc1aa92e8eb698b71aff6fc8321b",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "completed": true,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "4800",
+        "labelMode": "full",
+        "atlasBytes": "629145600",
+        "atlasCodes": "4800",
+        "commandSequence": "500",
+        "drawCalls": "308",
+        "triangles": "92922",
+        "geometries": "233",
+        "textures": "150",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.5,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.599999999976717,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 86.89999961853027,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 63.80000019073486,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 16.200000762939453,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 194.62320799997542,
+          "limit": 300
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 259193632
+    }
+  ],
+  "limits": [
+    "千桌/1003的2D、反馈及批量预览已观察超标，仍仅实验",
+    "最大中文全席号150图集页/600MiB RGBA估算，非实测显存；全场字很小、密集字可重叠",
+    "主编辑16GB/兼容8GB、真实呈现/显存、冷数据及最终候选长测仍缺"
+  ]
+}

@@ -134,3 +134,5 @@ npm run test:e2e
 
 
 六轮大场迭代入口：`test:gate`支持`--backend native|software`和`--tier diagnostic|venue|business`。native开启独立有界面Chromium；实际后端仍写入报告。诊断默认software，venue/business默认native；不取得实际呈现/显存/两类实机等证据不能资格通过。`--evidence <manifest.json>`读取`proofs:[{path,SHA256}]`，artifact包含需求id、status、profile、buildSHA256、policySHA256及reviewedBy，SHA不匹配不计入；这不是生成证据或以人工标记替代实测的入口。证据需求与范围唯一见技术路线5.3。
+
+大场实验：空场或场景说明→打开大场实验入口→新标签页空场。`?venueLab=PERF-GMIX-VENUE-500|PERF-G10R|PERF-GMIX|PERF-GMAX-VENUE-200`只选注册容量，不预填物品，不保存会话；无效profile阻断。`npm run test:gate -- --profile PERF-G10R --experimental --backend native --labels adaptive --quick`为短测，不计5次/30分钟资格；去掉quick执行该profile完整流程。普通模式保持200；实验不接真实排座或生产持久化。

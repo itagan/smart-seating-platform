@@ -1,3 +1,4 @@
+import {STANDARD_CAPACITY,capacityLimit,capacityMessage,type CapacityPolicy} from "./room-object-budget";
 /** R7/R8 local prototype. No renderer, framework, storage or service dependencies. */
 import { validateSpaceFeatures } from "./space-feature-rules";
 
@@ -297,10 +298,11 @@ export function commitRoom(
     history: [...state.history, geometrySnapshot(state)],
   });
 }
-export function undoRoom(state: RoomState, canEdit: boolean): RoomState {
+export function undoRoom(state: RoomState, canEdit: boolean,policy:CapacityPolicy=STANDARD_CAPACITY): RoomState {
   if (!canEdit) throw Error("当前演示角色只读，不能撤销房间");
   if (!state.history.length) throw Error("没有可撤销的房间操作");
   const previous = structuredClone(state.history.at(-1)!);
+  if(previous.objects.length>capacityLimit(policy))throw Error(capacityMessage(policy));
   // Allocation is permanent within a binding, even when its version is undone.
   for (const binding of previous.bindings) {
     const current = state.bindings.find(

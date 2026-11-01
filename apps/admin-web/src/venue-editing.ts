@@ -1,3 +1,4 @@
+import {STANDARD_CAPACITY,type CapacityPolicy} from "./room-object-budget";
 import { configuredEntity, tableConfiguration, seatCode, seatSlot } from "./table-configuration";
 /** Venue editor math and fenced commands. No UI, DOM, renderer or persistence. */
 import {
@@ -250,10 +251,11 @@ export function isEditStale(w: TemplateWorkspace, c: VenueEdit) {
 export function previewVenueEdit(
   w: TemplateWorkspace,
   c: VenueEdit,
+  policy:CapacityPolicy=STANDARD_CAPACITY,
 ): RoomState {
   if (isEditStale(w, c)) throw Error("活动或场景修订已变化，请重新预览");
   const a = activeActivity(w),
-    next = previewObject(a.scene, c.command);
+    next = previewObject(a.scene, c.command,policy);
   guardActivityGeometry(a, { ...a, scene: next });
   return next;
 }
@@ -261,16 +263,17 @@ export function commitVenueEdit(
   w: TemplateWorkspace,
   c: VenueEdit,
   canEdit: boolean,
+  policy:CapacityPolicy=STANDARD_CAPACITY,
 ): TemplateWorkspace {
   if (!canEdit) throw Error("当前演示角色只读");
-  previewVenueEdit(w, c);
+  previewVenueEdit(w, c,policy);
   const s = activeActivity(w).scene;
   if (c.command.type === "TransformObject" || c.command.type === "ConfigureTable") {
     const id = c.command.entityId;
     const original = s.objects.find((o) => o.entityId === id);
     if (original && !changedTransform(original, c.command)) return w;
   }
-  return replaceActiveScene(w, commitObject(s, c.command, canEdit));
+  return replaceActiveScene(w, commitObject(s, c.command, canEdit,policy));
 }
 
 /** Impact inspection deliberately does not commit or project a blocked deletion. */

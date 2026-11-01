@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": "venue-gates-v3",
+  "revision": "venue-gates-v4",
   "thresholdSource": "技术迭代路线.md 第5节（既有候选指标，本文件不替代生产门禁）",
   "measurement": {
     "independentRuns": 5,
@@ -42,13 +42,15 @@
       ]
     },
     {
-      "id": "PERF-G10R",
-      "objects": 1000,
-      "seats": 10000,
+      "id": "PERF-GMAX-VENUE-200",
+      "objects": 200,
+      "seats": 4800,
       "people": 0,
+      "features": 24,
       "regions": 20,
-      "adapter": null,
-      "scope": "千张十人圆桌；物品、席位和区域独立计数",
+      "adapter": "prototype-ui",
+      "experimental": true,
+      "scope": "独立160×160×6米合成大厅实验；不改变普通200保护",
       "requiredGates": [
         "correctness",
         "render",
@@ -56,6 +58,42 @@
         "memory",
         "recovery"
       ]
+    },
+    {
+      "id": "PERF-GMIX-VENUE-500",
+      "objects": 500,
+      "seats": 4364,
+      "people": 0,
+      "features": 24,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "experimental": true,
+      "scope": "独立160×160×6米合成大厅实验；不改变普通200保护",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-G10R",
+      "objects": 1000,
+      "seats": 10000,
+      "people": 0,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "scope": "千张十人圆桌；物品、席位和区域独立计数",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ],
+      "experimental": true,
+      "features": 24
     },
     {
       "id": "PERF-G10T",
@@ -80,7 +118,7 @@
       "people": 0,
       "features": 24,
       "regions": 20,
-      "adapter": null,
+      "adapter": "prototype-ui",
       "scope": "五类桌型各200组加3设备；空间要素另列；需合法分区/通道样例",
       "requiredGates": [
         "correctness",
@@ -88,7 +126,8 @@
         "editing",
         "memory",
         "recovery"
-      ]
+      ],
+      "experimental": true
     },
     {
       "id": "PERF-B5",

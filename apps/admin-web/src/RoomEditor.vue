@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {STANDARD_CAPACITY,capacityLimit,capacityMessage,experimentalProfiles,type CapacityPolicy} from "./room-object-budget";
 import {measureVenuePhase} from "./venue-performance";
 import {
   computed,
@@ -382,7 +383,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
     const previewStart = performance.now(),
-      projection = measureVenuePhase("command",()=>previewVenueEdit(props.workspace, request));
+      projection = measureVenuePhase("command",()=>previewVenueEdit(props.workspace, request,capacity.value));
     const previewMs =
       Math.max(0, Math.round((performance.now() - previewStart) * 10) / 10);
     const original = props.state.objects.find(o => o.entityId === selectedObject.value);
@@ -490,7 +491,7 @@ async function confirmObject() {
       nextWorkspace = measureVenuePhase("command",()=>commitVenueEdit(
       props.workspace,
       objectFence.value!,
-      props.canEdit,
+      props.canEdit,capacity.value,
     ));
     const next = activeActivity(nextWorkspace).scene;
     const c = objectCommand.value;
@@ -556,6 +557,7 @@ function loadProtected() {
   }
 }
 const props = defineProps<{
+  capacityPolicy?:CapacityPolicy;
   state: RoomState;
   workspace: TemplateWorkspace;
   canEdit: boolean;
@@ -570,9 +572,16 @@ const emit = defineEmits<{
   focus: [boolean];
   busy: [boolean];
 }>();
-const draft = reactive(syntheticRoom("pending-room"));
+const capacity=computed(()=>props.capacityPolicy||STANDARD_CAPACITY);
+const experimental=computed(()=>capacity.value.mode==='experiment');
+function defaultRoom(){return experimental.value?{...syntheticRoom("pending-room"),name:"大场实验合成大厅",width:160,depth:160,height:6,sourceDetail:"性能实验合成160×160×6米大厅，非实际场地"}:syntheticRoom("pending-room");}
+const labOpen=ref(false),exitLabOpen=ref(false);
+let approvedExit=false;
+function requestExitLab(){if(operationBusy.value||interactiveBusy.value||inputDirty.value){error.value="请先处理输入或候选，再退出实验。";return;}infoOpen.value=false;exitLabOpen.value=true;}
+function exitLab(){if(operationBusy.value||interactiveBusy.value||inputDirty.value){exitLabOpen.value=false;error.value="请先处理输入或候选，再退出实验。";return;}approvedExit=true;window.location.assign("/");}
+const draft = reactive(defaultRoom());
 const roomDraftDirty = computed(() => {
-  const baseline = props.state.room || syntheticRoom('pending-room');
+  const baseline = props.state.room || defaultRoom();
   return ['name','width','depth','height','source','sourceDetail'].some(key => draft[key as keyof typeof draft] !== baseline[key as keyof typeof baseline]);
 });
 const inputDirty = computed(() => objectDraftDirty.value || roomDraftDirty.value || featureDraftDirty.value);
@@ -752,7 +761,7 @@ async function beginPlacement(p: Placement) {
 function directEdit(c: VenueEdit, placement?: Placement) {
   error.value = "";
   try {
-    const next = commitVenueEdit(props.workspace, c, props.canEdit);
+    const next = commitVenueEdit(props.workspace, c, props.canEdit,capacity.value);
     saveWorkspace(next);
     if (c.command.type === "BatchTransformObject")
       applySelection(c.command.moves.map((m) => m.entityId));
@@ -788,7 +797,7 @@ function repreviewDirect() {
       ...c.command,
       baseRevision: props.state.revision,
     });
-    objectProjection.value = previewVenueEdit(props.workspace, request);
+    objectProjection.value = previewVenueEdit(props.workspace, request,capacity.value);
     objectCommand.value = request.command;
     objectFence.value = request;
     conflictIntent.value = null;
@@ -837,7 +846,7 @@ watch(
   () => props.state.room,
   (r, previous) => {
     if (!pending.value) {
-      const next = r || syntheticRoom('pending-room'), before = previous || syntheticRoom('pending-room');
+      const next = r || defaultRoom(), before = previous || defaultRoom();
       for (const key of Object.keys(next) as (keyof typeof draft)[]) {
         if (!previous || draft[key] === before[key]) Object.assign(draft,{[key]:next[key]});
       }
@@ -882,7 +891,7 @@ function confirm() {
 }
 function cancel() {
   pending.value = null;
-  Object.assign(draft, props.state.room || syntheticRoom("pending-room"));
+  Object.assign(draft, props.state.room || defaultRoom());
   status.value = "已取消预览，确认状态未变。";
   error.value = "";
 }
@@ -903,7 +912,7 @@ function undo() {
     )
       throw Error("请先确认或取消预览");
     if (inputDirty.value) throw Error("请先处理未预览输入，再撤销");
-    saveScene(undoRoom(props.state, props.canEdit));
+    saveScene(undoRoom(props.state, props.canEdit,capacity.value));
     status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -933,12 +942,13 @@ function fail3D(message: string) {
   status.value = message;
 }
 function guard(e: BeforeUnloadEvent) {
+  if(approvedExit)return;
   if (
     pending.value ||
     objectCommand.value ||
     featureCommand.value ||
     templateCommand.value ||
-    interactiveBusy.value || inputDirty.value
+    interactiveBusy.value || inputDirty.value || (experimental.value&&props.state.objects.length>0)
   ) {
     e.preventDefault();
     e.returnValue = "";
@@ -959,16 +969,27 @@ onBeforeUnmount(() => {
   <section class="room-editor" :class="{ focused }" aria-label="参数化房间原型">
     <h2 class="sr-only">会场搭建</h2>
 
+    <VenueReviewDialog :open="labOpen" title="独立大场实验会话" @cancel="labOpen=false">
+      <p>在新标签页开启空场，复用相同编辑器与命令。当前会话保持；实验不代表扩容资格或真实场地安全。按500→1000→1003逐级验证，普通模式仍为200物品。</p>
+      <p v-for="profile in experimentalProfiles" :key="profile.id"><a :href="`/?venueLab=${profile.id}`" target="_blank" rel="noopener">{{profile.label}} · {{profile.id}}</a></p>
+      <template #footer><button @click="labOpen=false">关闭实验入口</button></template>
+    </VenueReviewDialog>
+    <VenueReviewDialog :open="exitLabOpen" title="退出大场实验并清空会话" return-focus-selector=".room-editor .room-layout-tools button[aria-label=场景说明]" @cancel="exitLabOpen=false">
+      <p>当前{{state.objects.length}}个物品及会话内房间、历史将清空。返回普通模式的新空场，不截取前200个物品；无法刷新恢复。</p>
+      <template #footer><button @click="exitLabOpen=false">取消退出实验</button><button @click="exitLab">确认清空并退出实验</button></template>
+    </VenueReviewDialog>
     <VenueReviewDialog :open="infoOpen" title="场景说明与演示控制" @cancel="infoOpen = false">
       <div id="room-information" class="room-information dialog-information">
         <p v-if="error" class="alert danger" role="alert">{{ error }}</p>
       <p>
         独立空房间样例 · 原会场
         {{ legacySeats.toLocaleString() }} 席保持未标定，不会自动迁入或删除。<a
-          href="/?service=1"
+          href="/?service=1" target="_blank" rel="noopener"
           >单桌组真实服务入口</a
         >
       </p>
+      <p v-if="experimental">大场实验仅支持当前布场会话，刷新清空；{{capacityMessage(capacity)}}，不代表性能或生产资格。退出会清空本会话，不截断物品。<button @click="requestExitLab()">退出大场实验</button></p>
+      <p v-else><button @click="infoOpen=false;labOpen=true">打开大场实验入口</button></p>
       <p v-if="shown">
         {{ shown.sourceDetail }}。两视图读取同一参数；3D
         线框含实际高度，非实景还原。
@@ -977,7 +998,7 @@ onBeforeUnmount(() => {
         空间检查需在空间要素页显式执行；未执行、输入不足或未实现的SP项保持未知。用户录入尺寸保持待核验，消防与结构认证不由平台给出。房间仅存在当前原型会话，不写入
         Java/MySQL 服务。
       </p>
-      <p>
+      <p v-if="!experimental">
         公共活动选择贯通当前活动的名单、规则、排座、版本及查座；旧示意样例保持独立。所有运营功能为会话内原型，刷新重置。
       </p>
       <details class="room-debug">
@@ -1041,7 +1062,7 @@ onBeforeUnmount(() => {
         <div class="room-stage">
           <div v-if="!shown" class="room-empty">
             <IconCube :size="38" />
-            <h3>从一个有尺寸的空房间开始</h3>
+            <h3>从一个有尺寸的空房间开始</h3><button v-if="!experimental" @click="labOpen=true">打开大场实验入口</button>
             <p>右侧已填入合成样板。先预览，再确认创建；无需名单即可建场。</p>
           </div>
           <template v-else>
@@ -1495,7 +1516,7 @@ onBeforeUnmount(() => {
           当前演示角色只读，可查看房间与切换视图。
         </p>
         <p v-if="roomDraftDirty && !pending">房间输入未预览；切换页签与视图保留输入。</p>
-        <button v-if="roomDraftDirty && !pending" type="button" class="full" @click="Object.assign(draft,state.room || syntheticRoom('pending-room'))">还原房间输入</button>
+        <button v-if="roomDraftDirty && !pending" type="button" class="full" @click="Object.assign(draft,state.room || defaultRoom())">还原房间输入</button>
         <button class="primary full" :disabled="!canEdit || !!pending || view === '3d'">
           {{ state.room ? "预览房间修改" : "预览创建房间" }}
         </button>
@@ -1536,6 +1557,7 @@ onBeforeUnmount(() => {
         v-show="parametersOpen && !focused && editingMode === 'objects'"
         ref="objectsPanel"
         :state="state"
+        :object-limit="capacityLimit(capacity)" :experimental="experimental"
         :selected="selectedObject"
         :selected-ids="selectedIds"
         :reset-draft="resetObjectDraft"
@@ -1544,7 +1566,7 @@ onBeforeUnmount(() => {
         :assignment-context="assignmentContext"
         :source-summary="selectedSource"
         @space="editingMode = 'space'; parametersOpen = true"
-        @templates="editingMode = 'templates'; parametersOpen = true"
+        @templates="!experimental && (editingMode = 'templates', parametersOpen = true)"
         @room="editingMode = 'room'; parametersOpen = true"
         @dirty="objectDraftDirty = $event"
         :busy="
@@ -1589,9 +1611,10 @@ onBeforeUnmount(() => {
         </button>
         <button
           :disabled="
-            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+            experimental || !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'templates'"
+          :title="experimental?'实验模式仅布场，模板操作在普通会话使用':''"
           @click="showContext('templates')"
         >
           模板库
