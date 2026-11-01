@@ -344,7 +344,7 @@ export function protectGeometry(
   for (const old of state.objects) {
     const next = nextObjects.find((o) => o.entityId === old.entityId);
     if (old.entity?.locked && JSON.stringify(old) !== JSON.stringify(next))
-      throw Error("对象已锁定，请先获得授权解锁");
+      throw Error(`对象已锁定：${old.entity.name}（${old.entityId}）；变更未提交。`);
     const removed = old.entity?.seats.filter(s => !next?.entity?.seats.some(n => n.seatId === s.seatId)) || [];
     const blocked = removed.flatMap(s => {
       const a = state.assignments.find(a => a.seatId === s.seatId);

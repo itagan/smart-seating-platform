@@ -233,6 +233,22 @@ const operationTiming = shallowRef<{
   frameMs?: number;
 } | null>(null);
 
+const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
+const arrangementMenu = ref<HTMLDetailsElement>(), objectCancelButton = ref<HTMLButtonElement>();
+const batchUnavailable = computed(() => !props.canEdit ? '当前只读，不能批量修改' : view.value === '3d' ? '3D多选仅观察，请返回2D' :
+  props.state.objects.some(o => selectedIds.value.includes(o.entityId) && o.entity?.locked) ? '所选包含布局锁定，请取消相关选择' :
+  inputDirty.value ? '输入未预览，请先预览或还原后排列' : '');
+async function openBatchMove() {
+  if (focused.value) toggleFocus();
+  showContext('objects');
+  await nextTick(); objectsPanel.value?.focusBatchMove();
+}
+async function arrangeSelection(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
+  if (batchUnavailable.value) { error.value = batchUnavailable.value; return; }
+  if (arrangementMenu.value) arrangementMenu.value.open = false;
+  if (focused.value) toggleFocus();
+  showContext('objects'); await nextTick(); objectsPanel.value?.quickArrange(action);
+}
 const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
 const selectedSource = computed(() => {
   const bindings = props.state.bindings.filter(b => b.keys.some(key => b.itemIds[key] === selectedObject.value));
@@ -376,6 +392,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     objectProjection.value = projection;
     objectFence.value = request;
     objectCommand.value = c;
+    await nextTick(); objectCancelButton.value?.focus({ preventScroll: true });
     const frameStart = performance.now();
     const frameMs = await frameDuration(frameStart);
     if (objectFence.value !== request || objectCommand.value !== c) return;
@@ -1087,7 +1104,14 @@ onBeforeUnmount(() => {
             <button :disabled="!canEdit || inputDirty" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
             <button :disabled="!canEdit || inputDirty" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button>
           </template>
-          <button v-if="selectedIds.length > 1" @click="editingMode = 'objects'; parametersOpen = true">批量属性</button>
+          <template v-if="selectedIds.length > 1">
+            <button :disabled="!canEdit || view === '3d'" @click="openBatchMove">整体移动</button>
+            <details v-if="view === '2d'" ref="arrangementMenu" class="quick-arrange"><summary>排列</summary><div class="arrange-options" aria-label="快捷排列">
+              <button v-for="item in [{key:'left',name:'左对齐'},{key:'right',name:'右对齐'},{key:'top',name:'上对齐'},{key:'bottom',name:'下对齐'},{key:'x',name:'横向分布'},{key:'z',name:'纵向分布'}] as const" :key="item.key" :disabled="!!batchUnavailable || (['x','z'].includes(item.key) && selectedIds.length < 3)" @click="arrangeSelection(item.key)">{{ item.name }}</button>
+              <small>{{ batchUnavailable || (selectedIds.length < 3 ? '分布至少需要3个物品；对齐可用。' : '全部操作先生成候选，不直接提交。') }}</small>
+            </div></details>
+            <button @click="showContext('objects')">批量属性</button>
+          </template>
           <small v-if="!parametersOpen || focused || editingMode !== 'objects'" class="shortcut-context">
             <span v-if="selectedIds.length === 1 && selectedSummary">X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ selectedSummary.seats.length ? `${selectedSummary.seats.length} 席` : '设备不产生席位' }}；</span>
             {{ !canEdit || (view === '3d' && !threeEditing) ? '只读；' : '' }}{{ selectionProtection }}
@@ -1179,6 +1203,9 @@ onBeforeUnmount(() => {
             · 对象 {{ state.objects.length }} →
             {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
           </p>
+          <p v-if="objectCommand.type === 'BatchTransformObject'">影响 {{ objectCommand.moves.length }} 个物品；整体失败不会提交其中一部分。</p>
+          <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；来源及既有物品身份保留。</p>
+          <details v-if="objectCommand.type === 'BatchTransformObject'" class="candidate-details"><summary>受影响物品与身份</summary><p v-for="move in objectCommand.moves" :key="move.entityId">{{ state.objects.find(o=>o.entityId === move.entityId)?.entity?.name }} · {{ move.entityId }} · X {{ move.x }} / Z {{ move.z }}</p></details>
           <details v-if="reviewObject?.entity" class="candidate-details"><summary>候选位置与尺寸详情</summary><p>
             {{ reviewObject.entity.name }} · X {{ reviewObject.entity.x }} / Z
             {{ reviewObject.entity.z }} 米 ·
@@ -1199,10 +1226,10 @@ onBeforeUnmount(() => {
             本机单次预览{{ operationTiming.previewMs }}ms / 画面{{ operationTiming.frameMs }}ms；仅记录该样例，不作为性能门禁。
           </p></details>
           <p v-if="objectStale" class="alert danger">
-            输入已过期，请按当前修订重新预览。
+            输入已过期（原修订 {{ objectCommand.baseRevision }} → 当前 {{ state.revision }}）；请核对受影响物品，按当前修订重新预览。
           </p>
           <div class="room-actions">
-            <button @click="cancelObject">取消对象预览</button
+            <button ref="objectCancelButton" @click="cancelObject">取消对象预览</button
             ><button
               v-if="objectStale"
               :disabled="!canEdit"
@@ -1492,6 +1519,7 @@ onBeforeUnmount(() => {
       </form>
       <RoomObjectsPanel
         v-show="parametersOpen && !focused && editingMode === 'objects'"
+        ref="objectsPanel"
         :state="state"
         :selected="selectedObject"
         :selected-ids="selectedIds"
@@ -2045,4 +2073,9 @@ onBeforeUnmount(() => {
   .canvas-layout { flex:0 0 340px; min-height:340px; }
   .canvas-layout > .selection-shortcuts { padding:6px; gap:4px; }
 }
+
+.quick-arrange { position:relative; }
+.quick-arrange > summary { cursor:pointer; padding:4px 7px; min-height:30px; }
+.arrange-options { position:absolute; top:100%; right:0; z-index:15; width:220px; padding:8px; display:grid; grid-template-columns:1fr 1fr; gap:4px; background:white; border:1px solid #dbe5f2; border-radius:6px; box-shadow:0 4px 16px #17325812; }
+.arrange-options small { grid-column:1 / -1; color:#56647a; }
 </style>

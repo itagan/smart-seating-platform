@@ -197,6 +197,8 @@ export function validateObjects(
       throw Error("席位锚点不合法");
   }
   protectGeometry(state, objects);
+  const outside = objects.filter(o => o.minX < 0 || o.minZ < 0 || o.maxX > state.room!.width || o.maxZ > state.room!.depth || o.topY > state.room!.height);
+  if (outside.length) throw Error(`物品超出范围：${outside.map(o => `${o.entity?.name || '物品'}（${o.entityId}）`).join('、')}；请在房间边界内调整，整批变更未提交。`);
   previewRoom(
     { ...state, objects },
     { type: "ConfigureRoom", baseRevision: state.revision, room: state.room },

@@ -390,3 +390,21 @@ test("empty room and protection fixture guardrails do not overwrite user work", 
   const s = protectedExample(room(), true);
   expect(() => undoRoom(s, true)).toThrow("分配");
 });
+
+test('batch bounds errors name the offending object and keep the whole confirmed scene unchanged', () => {
+  let s=add(room(),'first');
+  s=commitObject(s,{type:'CreateObject',baseRevision:s.revision,object:createObject('讲台','device',15,2)},true);
+  const before=JSON.stringify(s), c:ObjectCommand={type:'BatchTransformObject',baseRevision:s.revision,
+    moves:s.objects.map(o=>({entityId:o.entityId,name:o.entity!.name,x:o.entity!.x+3,z:o.entity!.z,rotationY:0}))};
+  expect(()=>commitObject(s,c,true)).toThrow(/讲台.*device/);
+  expect(JSON.stringify(s)).toBe(before);
+});
+test('locked batch errors expose the stable source identity without a partial move', () => {
+  let s=add(room(),'locked-table');
+  s=commitObject(s,{type:'CreateObject',baseRevision:s.revision,object:createObject('讲台','other',12,3)},true);
+  s.objects[0].entity!.locked=true;
+  const before=JSON.stringify(s), c:ObjectCommand={type:'BatchTransformObject',baseRevision:s.revision,
+    moves:s.objects.map(o=>({entityId:o.entityId,name:o.entity!.name,x:o.entity!.x+1,z:o.entity!.z,rotationY:0}))};
+  expect(()=>commitObject(s,c,true)).toThrow(/已锁定.*locked-table/);
+  expect(JSON.stringify(s)).toBe(before);
+});

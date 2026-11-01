@@ -62,7 +62,29 @@ const selectedObjects = computed(() =>
 const configuration = reactive<TableConfiguration>({ width: 1.8, depth: 1.8, seatsA: 10, seatsB: 0, numberPrefix: "", numberStart: 1 });
 const configurationDirty = computed(() => !!selectedObject.value?.entity && configurableTable(selectedObject.value.entity) && JSON.stringify(configuration) !== JSON.stringify(tableConfiguration(selectedObject.value.entity)));
 const batchBaseline = ref(JSON.stringify(batchMove));
-watch(selectedObjects, () => { batchBaseline.value = JSON.stringify(batchMove); });
+watch(() => JSON.stringify(props.selectedIds), () => { batchBaseline.value = JSON.stringify(batchMove); });
+watch(() => props.busy, (busy, previous) => {
+  if (!busy && previous) batchBaseline.value = JSON.stringify(batchMove);
+});
+const batchDetails = ref<HTMLDetailsElement>(), batchX = ref<HTMLInputElement>();
+const arraySummary = computed(() => {
+  const { rows, columns, spacingX, spacingZ } = array;
+  if (![rows, columns].every(n => Number.isInteger(n) && n >= 1 && n <= 10) ||
+      ![spacingX, spacingZ].every(n => Number.isFinite(n) && n >= 0.2)) return null;
+  const total = rows * columns, added = total - 1;
+  return { total, added, seats: added * (selectedObject.value?.entity?.seats.length || 0),
+    sceneTotal: props.state.objects.length + added };
+});
+function focusBatchMove() {
+  if (batchDetails.value) batchDetails.value.open = true;
+  batchX.value?.focus({ preventScroll: true });
+  batchX.value?.scrollIntoView({ block: 'nearest' });
+}
+function quickArrange(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
+  if (props.busy || !props.canEdit || props.observing || dirty.value) return;
+  if (action === 'x' || action === 'z') distribute(action); else align(action);
+}
+defineExpose({ focusBatchMove, quickArrange });
 const dirty = computed(() => (props.selectedIds.length > 1 ? JSON.stringify(batchMove) !== batchBaseline.value : configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
   type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
   ...pose, rotationY: pose.degrees * Math.PI / 180,
@@ -152,7 +174,7 @@ function movesFor(
   ) => { x: number; z: number },
 ): TransformMove[] {
   if (selectedObjects.value.some((o) => o.entity?.locked)) {
-    localError.value = "多选包含布局锁定对象；请先取消选择或获得授权解锁。";
+    localError.value = `多选包含布局锁定对象：${selectedObjects.value.filter(o => o.entity?.locked).map(o => `${o.entity?.name}（${o.entityId}）`).join('、')}；整批未提交。`;
     return [];
   }
   return selectedObjects.value.flatMap((o) => {
@@ -397,7 +419,7 @@ function arrange() {
         </button></template
       >
     </fieldset>
-    <details v-if="selectedIds.length" class="batch-tools" :open="selectedIds.length > 1">
+    <details v-if="selectedIds.length" ref="batchDetails" class="batch-tools" :open="selectedIds.length > 1">
       <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
       <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
       <p v-if="localError" role="alert">{{ localError }}</p>
@@ -409,22 +431,25 @@ function arrange() {
           <label>X间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
           <label>Z间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
         </div>
-        <button class="primary full" @click="arrange">预览生成阵列</button>
+        <p class="array-summary" v-if="arraySummary" aria-live="polite">共 {{ arraySummary.total }} 个（含来源1个），新增 {{ arraySummary.added }} 个；预计新增 {{ arraySummary.seats }} 业务席位。确认后全场 {{ arraySummary.sceneTotal }} 个物品。<span v-if="arraySummary.sceneTotal > 200">超过200对象上限，请减少行列。</span></p>
+        <p v-else role="alert">行列须为1–10的整数，间距须为不小于0.2米的有限数。</p>
+        <button class="primary full" :disabled="!arraySummary || arraySummary.sceneTotal > 200" @click="arrange">预览生成阵列</button>
       </fieldset>
       <fieldset :disabled="busy || !canEdit || observing || selectedIds.length < 2">
         <legend class="sr-only">批量移动与排布</legend>
         <div class="batch-grid">
-          <label>整体X位移（米）<input aria-label="批量X位移" type="number" step=".1" v-model.number="batchMove.dx" /></label>
+          <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" type="number" step=".1" v-model.number="batchMove.dx" /></label>
           <label>整体Z位移（米）<input aria-label="批量Z位移" type="number" step=".1" v-model.number="batchMove.dz" /></label>
         </div>
         <button class="full" @click="moveSelection">预览整体移动</button>
+        <p v-if="dirty" class="subtle">整体位移输入未预览；先预览或还原，再使用排列。</p>
         <div class="button-row">
-          <button type="button" @click="align('left')">左对齐</button>
-          <button type="button" @click="align('right')">右对齐</button>
-          <button type="button" @click="align('top')">上对齐</button>
-          <button type="button" @click="align('bottom')">下对齐</button>
-          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('x')">横向分布</button>
-          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('z')">纵向分布</button>
+          <button type="button" :disabled="dirty" @click="align('left')">左对齐</button>
+          <button type="button" :disabled="dirty" @click="align('right')">右对齐</button>
+          <button type="button" :disabled="dirty" @click="align('top')">上对齐</button>
+          <button type="button" :disabled="dirty" @click="align('bottom')">下对齐</button>
+          <button type="button" :disabled="dirty || selectedIds.length < 3" @click="distribute('x')">横向分布</button>
+          <button type="button" :disabled="dirty || selectedIds.length < 3" @click="distribute('z')">纵向分布</button>
         </div>
       </fieldset>
     </details>
