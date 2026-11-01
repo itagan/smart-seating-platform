@@ -1,6 +1,6 @@
 import {test,expect} from 'vitest';
 import * as T from 'three';
-import {atlasLayout,billboardRaycast,disposeRoomProjection,roomHitIdentity} from '../src/room-three-batches';
+import {atlasCell,billboardRaycast,disposeRoomProjection,roomHitIdentity} from '../src/room-three-batches';
 
 test('real instance picking resolves stable seats after reordering and a rotated group transform',()=>{
   const group=new T.Group();group.position.set(10,0,5);group.rotation.y=Math.PI/2;
@@ -28,14 +28,14 @@ test('batched billboard hit follows camera orientation while keeping entity and 
   disposeRoomProjection(mesh);
 });
 
-test('atlas packing shares duplicate codes, respects GPU page bounds and keeps every label addressable',()=>{
-  const codes=Array.from({length:19},(_,i)=>`礼宾-${i}`),layout=atlasLayout([...codes,codes[0]],512);
-  expect(layout.pages).toHaveLength(3);expect(layout.cells.size).toBe(19);
-  for(const code of codes){const cell=layout.cells.get(code)!,page=layout.pages[cell.page];
-    expect(page.width).toBeLessThanOrEqual(512);expect(page.height).toBeLessThanOrEqual(512);
-    expect(cell.rect[0]).toBeGreaterThanOrEqual(0);expect(cell.rect[1]).toBeGreaterThanOrEqual(0);
-    expect(cell.rect[0]+cell.rect[2]).toBeLessThanOrEqual(1);expect(cell.rect[1]+cell.rect[3]).toBeLessThanOrEqual(1);
-  }
+test('production atlas cells stay unique and within GPU page bounds',()=>{
+ const cells=Array.from({length:19},(_,i)=>atlasCell(i,512));
+ expect(new Set(cells.map(c=>c.page))).toHaveProperty('size',3);
+ expect(new Set(cells.map(c=>`${c.page}:${c.rect.join(',')}`)).size).toBe(19);
+ for(const cell of cells){expect(cell.width).toBeLessThanOrEqual(512);expect(cell.height).toBeLessThanOrEqual(512);
+   expect(cell.rect[0]).toBeGreaterThanOrEqual(0);expect(cell.rect[1]).toBeGreaterThanOrEqual(0);
+   expect(cell.rect[0]+cell.rect[2]).toBeLessThanOrEqual(1);expect(cell.rect[1]+cell.rect[3]).toBeLessThanOrEqual(1);
+ }
 });
 
 test('unmount releases shared geometry, material and atlas once plus every instance buffer',()=>{

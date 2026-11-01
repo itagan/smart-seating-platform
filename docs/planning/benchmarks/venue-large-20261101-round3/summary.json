@@ -1,0 +1,165 @@
+{
+  "status": "INCOMPLETE",
+  "scope": "3秒/每条件单次短测；不同后端及LOD不作混池比较；不是完整资格",
+  "records": [
+    {
+      "file": "native-adaptive-dpr1.json.gz",
+      "rawSHA256": "20dc8085eb6788c1a68011bfcd735fc62174838d801dacebff7f79abe62d16e4",
+      "mode": "short_not_baseline",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "configSHA256": "a0b2cc7a91611226660f505e14057739a73eb0e8855ba0659cbd37c21f1cd32d",
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "dpr": 1,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "48",
+        "drawCalls": "29",
+        "triangles": "28786",
+        "geometries": "14",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "frame3Dp95": 18.5
+    },
+    {
+      "file": "native-adaptive-dpr2.json.gz",
+      "rawSHA256": "2d2287e52c35d35795369e3ee2e551f41190b36a2866ab2b188eeb2d1c943576",
+      "mode": "short_not_baseline",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "configSHA256": "a0b2cc7a91611226660f505e14057739a73eb0e8855ba0659cbd37c21f1cd32d",
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "dpr": 2,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "commandSequence": "48",
+        "drawCalls": "29",
+        "triangles": "28786",
+        "geometries": "14",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "frame3Dp95": 18.599999999998545
+    },
+    {
+      "file": "software-full-dpr1.json.gz",
+      "rawSHA256": "ccec63fc18ede0edd59c29649f291b5973777a6f2c7a091cb3e9c3b3cbc78f71",
+      "mode": "short_not_baseline",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "configSHA256": "9fe93b7dabadb45a2eeffbc6ce78236942ded37756f0182269836a577e333d34",
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "dpr": 1,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "frame3Dp95": 33.400000000001455
+    },
+    {
+      "file": "software-full-dpr2.json.gz",
+      "rawSHA256": "56b3f4f20a6af8d5929d61a36f5e9a6195fd3f55fd687763075fc93086a169cc",
+      "mode": "short_not_baseline",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "configSHA256": "9fe93b7dabadb45a2eeffbc6ce78236942ded37756f0182269836a577e333d34",
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "dpr": 2,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "frame3Dp95": 50.099999999998545
+    }
+  ],
+  "unit": 172,
+  "UI": 26,
+  "limitations": [
+    "最大配置/唯一长中文浏览器仅单桌24席，非200桌4800席",
+    "密集长标签可能重叠，未实现文字避让",
+    "最终构建长测及真实呈现/显存/16GB8GB仍待验证"
+  ]
+}

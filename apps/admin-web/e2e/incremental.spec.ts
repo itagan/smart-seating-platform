@@ -11,7 +11,7 @@ test('3D selection and pose previews reuse GPU batches and cancel without busine
  await page.locator('.object-name').first().click();await page.getByRole('button',{name:'进入3D编辑',exact:true}).click();
  await page.getByRole('button',{name:'旋转+15°',exact:true}).click();await expect(page.getByRole('button',{name:'取消对象预览',exact:true})).toBeVisible();
  await expect(canvas).toHaveAttribute('data-topology-builds',before.topologyBuilds!);
- expect(Number(await canvas.getAttribute('data-matrix-updates'))).toBeGreaterThan(Number(before.matrixUpdates));
+ await expect.poll(async()=>Number(await canvas.getAttribute('data-matrix-updates'))).toBeGreaterThan(Number(before.matrixUpdates));
  await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
  await page.getByRole('button',{name:'2D',exact:true}).click();await expect(objects(page).first()).toHaveAttribute('data-entity-id',first!);await expect(objects(page).first()).toHaveAttribute('transform','translate(5,5) rotate(0)');
  await expect(page.locator('.revision-state')).toContainText('修订 3');

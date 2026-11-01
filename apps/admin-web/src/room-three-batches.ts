@@ -1,6 +1,4 @@
 import * as T from 'three';
-import {seatCode} from './table-configuration';
-import type {RoomEntity,RoomObject} from './room-core';
 
 /** A renderer-local, rebuilt lookup. Instance numbers never leave this adapter. */
 export function roomHitIdentity(hit:T.Intersection<T.Object3D>) {
@@ -17,19 +15,12 @@ export function roomHitIdentity(hit:T.Intersection<T.Object3D>) {
   return {entityId,seatId:hit.object.userData.seatId as string|undefined};
 }
 
-type AtlasCell={page:number;rect:[number,number,number,number]};
-export function atlasLayout(codes:readonly string[],maxTextureSize:number){
-  const unique=[...new Set(codes)],width=Math.min(2048,maxTextureSize);
-  if(width<512||maxTextureSize<64)throw Error('GPU不支持席号图集尺寸，请返回2D');
-  const columns=Math.floor(width/512),pageCapacity=columns*Math.floor(maxTextureSize/64);
-  const pages:Array<{width:number;height:number;codes:string[]}>=[];
-  const cells=new Map<string,AtlasCell>();
-  for(let from=0;from<unique.length;from+=pageCapacity){
-    const entries=unique.slice(from,from+pageCapacity),height=Math.ceil(entries.length/columns)*64,page=pages.length;
-    pages.push({width:columns*512,height,codes:entries});
-    entries.forEach((code,i)=>cells.set(code,{page,rect:[(i%columns)*512/(columns*512),1-(Math.floor(i/columns)+1)*64/height,512/(columns*512),64/height]}));
-  }
-  return {pages,cells};
+/** Production atlas cell layout, shared by allocation and GPU-bound tests. */
+export function atlasCell(index:number,maxTextureSize:number){
+  const columns=Math.floor(Math.min(2048,maxTextureSize)/512),rows=Math.floor(Math.min(512,maxTextureSize)/64);
+  if(!columns||!rows)throw Error('GPU不支持席号图集尺寸，请返回2D');
+  const capacity=columns*rows,page=Math.floor(index/capacity),slot=index%capacity,column=slot%columns,row=Math.floor(slot/columns);
+  return {columns,rows,page,slot,column,row,width:columns*512,height:rows*64,rect:[column/columns,1-(row+1)/rows,1/columns,1/rows]};
 }
 
 // Use Three's own billboard intersection math, matching the instanced label shader.
@@ -44,50 +35,6 @@ export function billboardRaycast(mesh:T.InstancedMesh,ray:T.Raycaster,hits:T.Int
     const found:T.Intersection<T.Object3D>[]=[];pickSprite.raycast(ray,found);
     for(const hit of found)hits.push({...hit,object:mesh,instanceId:i});
   }
-}
-
-export function createSeatBatches(objects:readonly RoomObject[],standard:boolean,maxTextureSize:number,
-  status:{selected?:string;selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[]}) {
-  const layout=atlasLayout(standard?objects.flatMap(o=>o.entity?.seats.map((s,i)=>seatCode(s,i))||[]):[],maxTextureSize);
-  const materials=layout.pages.map(page=>{
-    const canvas=document.createElement('canvas');canvas.width=page.width;canvas.height=page.height;
-    const ctx=canvas.getContext('2d');if(!ctx)throw Error('席号图集创建失败，请返回2D');
-    ctx.font='bold 32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#17233d';
-    const columns=page.width/512;
-    page.codes.forEach((code,i)=>ctx.fillText(code,(i%columns)*512+256,Math.floor(i/columns)*64+44,500));
-    const atlas=new T.CanvasTexture(canvas);atlas.generateMipmaps=false;atlas.minFilter=T.LinearFilter;
-    return new T.ShaderMaterial({uniforms:{atlas:{value:atlas}},transparent:true,depthTest:false,depthWrite:false,
-      vertexShader:`attribute vec4 atlasRect; varying vec2 labelUv;
-        void main(){ vec4 center=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
-          center.xy+=position.xy*vec2(1.6,.2);gl_Position=projectionMatrix*center;
-          labelUv=atlasRect.xy+uv*atlasRect.zw; }`,
-      fragmentShader:`uniform sampler2D atlas; varying vec2 labelUv;
-        void main(){gl_FragColor=texture2D(atlas,labelUv);\n#include <colorspace_fragment>\n}`});
-  });
-  const chairGeometry=new T.BoxGeometry(.4,.85,.4),chairMaterial=new T.MeshBasicMaterial({color:'#ffffff'});
-  const occupied=new Set(status.occupied),disabled=new Set(status.disabled),reserved=new Set(status.reserved);
-  const matrix=new T.Matrix4(),color=new T.Color();
-  return (group:T.Group,e:RoomEntity,entityId:string)=>{
-    if(!e.seats.length)return;
-    const chairs=new T.InstancedMesh(chairGeometry,chairMaterial,e.seats.length);
-    chairs.userData={entityId:entityId,seatIds:e.seats.map(s=>s.seatId)};
-    e.seats.forEach((s,i)=>{
-      chairs.setMatrixAt(i,matrix.makeTranslation(s.x,.425,s.z));
-      color.set(status.selectedSeat===s.seatId?'#1769ed':disabled.has(s.seatId)?'#6b7280':occupied.has(s.seatId)?'#d6a23f':reserved.has(s.seatId)?'#a3b7d6':status.selected===entityId?'#3579cf':'#9fb2cd');chairs.setColorAt(i,color);
-    });
-    chairs.instanceMatrix.needsUpdate=true;chairs.instanceColor!.needsUpdate=true;chairs.computeBoundingSphere();group.add(chairs);
-    if(!standard)return;
-    for(let page=0;page<materials.length;page++){
-      const seats=e.seats.map((s,i)=>({s,cell:layout.cells.get(seatCode(s,i))!})).filter(v=>v.cell.page===page);
-      if(!seats.length)continue;
-      const geometry=new T.PlaneGeometry(1,1),uvs=new Float32Array(seats.length*4);
-      const labels=new T.InstancedMesh(geometry,materials[page],seats.length);
-      labels.userData={entityId:entityId,seatIds:seats.map(v=>v.s.seatId)};labels.frustumCulled=false;
-      seats.forEach(({s,cell},i)=>{labels.setMatrixAt(i,matrix.makeTranslation(s.x,1.05,s.z));uvs.set(cell.rect,i*4);});
-      geometry.setAttribute('atlasRect',new T.InstancedBufferAttribute(uvs,4));labels.instanceMatrix.needsUpdate=true;
-      labels.raycast=(ray,hits)=>billboardRaycast(labels,ray,hits);group.add(labels);
-    }
-  };
 }
 
 /** Shared atlas/geometry resources are released exactly once per projection. */

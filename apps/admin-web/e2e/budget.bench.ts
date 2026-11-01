@@ -11,6 +11,7 @@ type Probe={action:string|null;samples:Record<string,number[]>;frames:number[];p
 declare global {interface Window {__venueBenchmark:Probe}}
 const gate=process.env.VENUE_GATE==='1';
 const quick=process.env.VENUE_GATE_QUICK==='1';
+const requestedLabelMode=process.env.VENUE_GATE_LABELS||'full';
 const requestedBackend=process.env.VENUE_GATE_BACKEND||'software';
 const smoke=process.env.VENUE_BENCH_SMOKE==='1'||process.env.VENUE_GATE_SMOKE==='1';
 const policy=JSON.parse(readFileSync('../../docs/planning/venue-gates.json','utf8'));
@@ -73,6 +74,9 @@ async function enter3D(page:Page){
   const t=performance.now();await page.getByRole('button',{name:'3D',exact:true}).click();
   await expect(page.locator('.room-three canvas')).toBeVisible({timeout:30000});
   await expect(page.locator('.room-three canvas')).toHaveAttribute('data-draw-calls',/\d+/);
+  const choice=page.getByLabel('3D标签显示',{exact:true});
+  if(await choice.inputValue()!==requestedLabelMode){await page.locator('.three-view-details summary').click();await choice.selectOption(requestedLabelMode);await page.locator('.three-view-details summary').click();}
+  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-label-mode',requestedLabelMode);
   return performance.now()-t;
 }
 function environment(){
@@ -94,7 +98,7 @@ for(const [count,dpr,independentRun] of scenarios){
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={schemaVersion:2,requestedBackend,presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
+    const report:any={schemaVersion:2,requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap/DOM, not OS or GPU process memory',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',

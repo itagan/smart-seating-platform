@@ -28,7 +28,7 @@ if(profileID==='all'||args.includes('--preflight')){
 const profile=policy.profiles.find(p=>p.id===profileID);if(!profile)throw Error(`Unknown profile: ${profileID}`);
 const preflight=preflightGate(profile,ROOM_OBJECT_LIMIT);
 if(preflight.status==='BLOCKED'){write({profile:profileID,...preflight});process.exit(2);}
-const env={...process.env,VENUE_GATE:'1',VENUE_GATE_BACKEND:backend,VENUE_BENCH_RUN:runId};delete env.VENUE_BENCH_SMOKE;delete env.VENUE_GATE_SMOKE;delete env.VENUE_GATE_QUICK;
+const env={...process.env,VENUE_GATE:'1',VENUE_GATE_BACKEND:backend,VENUE_GATE_LABELS:option('--labels','full'),VENUE_BENCH_RUN:runId};delete env.VENUE_BENCH_SMOKE;delete env.VENUE_GATE_SMOKE;delete env.VENUE_GATE_QUICK;
 if(smoke)env.VENUE_GATE_SMOKE='1';else if(args.includes('--quick'))env.VENUE_GATE_QUICK='1';
 const child=spawnSync(process.execPath,['node_modules/@playwright/test/cli.js','test','--config','playwright.benchmark.config.ts'],{stdio:'inherit',env});
 const records=[];

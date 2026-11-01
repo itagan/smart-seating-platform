@@ -38,3 +38,10 @@ test('venue qualification needs native backend and verified same-build evidence;
  proofs[0].verified=false;expect(assessCapacityRecords(policy,profile,records,{tier:'venue',proofs}).status).toBe('INCOMPLETE');
  proofs[0].verified=true;records[0].webgl.renderer='SwiftShader';expect(assessCapacityRecords(policy,profile,records,{tier:'venue',proofs}).status).toBe('BLOCKED');
 });
+
+test('LOD configuration and GPU backend cannot be pooled into one diagnostic result',()=>{
+ const records:any[]=evidence();for(const r of records){r.schemaVersion=2;r.renderConfigSHA256='full';r.webgl={renderer:'Apple M4'};}
+ records[1].renderConfigSHA256='adaptive';records[2].webgl.renderer='SwiftShader';
+ const report=assessCapacityRecords(policy,profile,records);expect(report.measuredStatus).toBe('INCOMPLETE');
+ expect(report.checks.filter(c=>['same-render-config','same-backend'].includes(c.id)).every(c=>c.status==='INCOMPLETE')).toBe(true);
+});

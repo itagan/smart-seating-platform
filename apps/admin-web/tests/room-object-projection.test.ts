@@ -33,3 +33,18 @@ test('shared resources survive individual removals and dispose exactly once on v
  for(const r of [layer.box,layer.cylinder,layer.material])r.addEventListener('dispose',()=>disposed++);
  layer.sync([a,b],{},false);layer.sync([b],{},false);expect(disposed).toBe(0);layer.dispose();layer.dispose();expect(disposed).toBe(3);expect(layer.batches.size).toBe(0);
 });
+
+test('adaptive labels prioritize selection, pressure mode stays distinct, and low mode releases label resources',async()=>{
+ const {vi}=await import('vitest');
+ vi.stubGlobal('document',{createElement:()=>({width:0,height:0,getContext:()=>({fillText(){}})})});
+ const layer=new RoomObjectProjection(512,32,30,60),objects=Array.from({length:100},(_,i)=>createObject('圆桌',String(i),5+i%10*3,5+Math.floor(i/10)*3));
+ const camera=new T.PerspectiveCamera(45,1,.01,1000);camera.position.set(20,90,70);camera.lookAt(20,0,20);camera.updateMatrixWorld(true);
+ try{
+  layer.sync(objects,{selected:'99'},true,'adaptive');layer.prepareLabels(camera,900);expect(layer.labelCount).toBeLessThanOrEqual(30);
+  const picked=[...layer.batches.values()].filter(b=>b.label).flatMap(b=>b.bindings);expect(picked.filter(b=>b.entityId==='99')).toHaveLength(10);
+  camera.position.set(20,10,25);camera.lookAt(20,0,20);camera.updateMatrixWorld(true);layer.sync(objects,{selected:'55'},true,'adaptive');layer.prepareLabels(camera,900);expect(layer.labelCount).toBe(30);
+  layer.sync(objects,{selected:'99'},true,'full');layer.prepareLabels(camera,900);expect(layer.labelCount).toBe(1000);expect(layer.atlas.cells.size).toBe(10);
+  layer.sync(objects,{},false,'adaptive');layer.prepareLabels(camera,900);expect(layer.labelCount).toBe(0);expect(layer.atlas.pages).toHaveLength(0);
+  expect([...layer.batches.values()].flatMap(b=>b.bindings).filter(b=>b.seatId)).toHaveLength(1000);
+ }finally{layer.dispose();vi.unstubAllGlobals();}
+});

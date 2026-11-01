@@ -33,6 +33,10 @@ export function assessCapacityRecords(policy:GatePolicy,profile:GateProfile,reco
   add('fresh-processes',eligible.length&&pids.size===eligible.length&&eligible.every(r=>Number.isInteger(r.browserPID)&&r.browserPID>0)?'PASS':'INCOMPLETE','每次全新浏览器进程，不能将同进程的5次操作当5次独立运行');
   const builds=new Set(eligible.map(r=>r.environment?.buildIndexSHA256)),hashes=new Set(eligible.map(r=>r.fixtureSHA256)),sources=new Set(eligible.map(r=>r.environment?.sourceSHA256));
   add('same-input-build',eligible.length&&builds.size===1&&hashes.size===1&&sources.size===1&&eligible.every(r=>r.fixtureSHA256&&r.environment?.buildIndexSHA256&&r.environment?.sourceSHA256&&r.gatePolicyRevision===policy.revision&&r.gatePolicySHA256===policy.integritySHA256)?'PASS':'INCOMPLETE','同一数据hash/源码/构建/门禁版本，禁止混入旧基准');
+  const configs=new Set(eligible.map(r=>r.renderConfigSHA256));
+  add('same-render-config',eligible.length&&configs.size===1&&eligible.every(r=>r.schemaVersion!==2||r.renderConfigSHA256)?'PASS':'INCOMPLETE','不同LOD/标签及资产预算不得混池');
+  const backends=new Set(eligible.map(r=>r.webgl?.renderer||'legacy-unknown'));
+  add('same-backend',backends.size===1?'PASS':'INCOMPLETE','原生与软件后端分别诊断');
   const m=policy.measurement,t={...policy.thresholds,...profile.thresholdOverrides};
   const stats=(values:unknown)=>{
     if(!Array.isArray(values)||!values.length||!values.every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0))return {n:0,p95:undefined};

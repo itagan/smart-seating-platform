@@ -4,6 +4,7 @@ import {disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import {renderBudget} from "../../../docs/planning/venue-gates.json";
 import {RoomObjectProjection} from "./room-object-projection";
 import type { ObjectCommand } from "./room-objects";
 import type { Room, RoomObject, SpaceFeature } from "./room-core";
@@ -55,6 +56,10 @@ const activeView = ref<ViewMode>("room"),
   objectEditMode = ref(false),
   editStatus = ref("");
 let walls: { key: string; mesh: T.Mesh }[] = [];
+const labelMode=ref<"adaptive"|"full">("adaptive");
+let frameRequest=0,frameDead=false,painting=false,projectionPending=false,fitPending=false;
+function render(){if(frameDead||painting||frameRequest||document.hidden||!renderer)return;frameRequest=requestAnimationFrame(()=>{frameRequest=0;paint();});}
+function scheduleDraw(reset=false){projectionPending=true;fitPending ||= reset;render();}
 let objectGroups = new Map<string, T.Group>();
 let objectProjection:RoomObjectProjection|undefined,environmentKey='',renderFailed=false;
 const featureRoot=new T.Group(),featureMeshes=new Map<string,{key:string;mesh:T.Mesh}>();
@@ -62,9 +67,11 @@ let drag: (ThreeDrag & { group: T.Group }) | undefined;
 const stageObject = computed(() =>
   props.objects?.find((o) => o.entity?.kind === "舞台"),
 );
-const render = () => {
+const paint = () => {
   if (renderer && scene && camera && !document.hidden && !renderFailed) {
+    painting=true;
     try {
+    if(projectionPending){const reset=fitPending;projectionPending=false;fitPending=false;draw(reset);}
     camera.updateMatrixWorld(true);
     const labelStart=performance.now();objectProjection?.prepareLabels(camera,renderer.domElement.clientHeight);recordVenuePhase('label-projection',labelStart);
     if(objectProjection)for(const [key,value] of Object.entries(objectProjection.stats()))renderer.domElement.dataset[key]=String(value);
@@ -75,9 +82,9 @@ const render = () => {
     // Read-only diagnostics for repeatable asset-budget measurements, never scene state.
     Object.assign(renderer.domElement.dataset, {
       drawCalls: String(renderer.info.render.calls), triangles: String(renderer.info.render.triangles),
-      geometries: String(renderer.info.memory.geometries), textures: String(renderer.info.memory.textures),
+      geometries: String(renderer.info.memory.geometries), textures: String(renderer.info.memory.textures), programs:String(renderer.info.programs?.length||0), renderPixelRatio:String(renderer.getPixelRatio()), bufferWidth:String(renderer.domElement.width),bufferHeight:String(renderer.domElement.height),
     });
-    }catch{renderFailed=true;emit("failed","3D绘制失败，已返回2D；候选、输入与确认态保留");}
+    }catch{renderFailed=true;emit("failed","3D绘制失败，已返回2D；候选、输入与确认态保留");}finally{painting=false;}
   }
 };
 function clear() {
@@ -236,7 +243,7 @@ function toggleWalls() {
 function toggleQuality() {
   quality.value = quality.value === "standard" ? "low" : "standard";
   renderer?.setPixelRatio(quality.value === "standard" ? Math.min(devicePixelRatio, 2) : 1);
-  draw(false);
+  scheduleDraw(false);
   viewTiming.value = quality.value === "standard"
     ? "画质：标准（至多2x像素，显示席位标签）"
     : "画质：低配（1x像素，隐藏席位标签）；仅渲染视图降级";
@@ -288,7 +295,7 @@ function draw(reset = true) {
   const axes = new T.AxesHelper(Math.min(w, d, h) * 0.65);
   shape.add(axes);
   }
-  objectProjection!.sync(props.objects||[],props,quality.value==='standard');
+  objectProjection!.sync(props.objects||[],props,quality.value==='standard',labelMode.value);
   objectGroups=objectProjection!.groups;
   syncFeatures();
   recordVenuePhase("projection",projectionStart);
@@ -462,7 +469,7 @@ function lost(e: Event) {
   emit("failed", "3D 上下文丢失，已返回 2D；房间预览保留");
 }
 function documentVisibility() {
-  if (document.hidden) cancelActiveDrag("hidden");
+  if (document.hidden){cancelActiveDrag("hidden");if(frameRequest)cancelAnimationFrame(frameRequest);frameRequest=0;}
   render();
 }
 function windowBlur() {
@@ -476,7 +483,7 @@ onMounted(() => {
     if (props.toolbarTarget) host.value!.append(renderer.domElement);
     else host.value!.prepend(renderer.domElement);
     scene = new T.Scene();
-    objectProjection=new RoomObjectProjection(renderer.capabilities.maxTextureSize);scene.add(objectProjection.root,featureRoot);
+    objectProjection=new RoomObjectProjection(renderer.capabilities.maxTextureSize,renderBudget.spatialCellSizeMeters,renderBudget.visibleTextLimit,renderBudget.cachedTextLimit,renderBudget.seatLabelMinProjectedWidthPx);scene.add(objectProjection.root,featureRoot);
     camera = new T.PerspectiveCamera(45, 1, 0.01, 10000);
     controls = new OrbitControls(camera, renderer.domElement);
     controls.maxPolarAngle = Math.PI / 2.05;
@@ -506,28 +513,29 @@ onMounted(() => {
     resize.observe(host.value!);
     const tools = host.value!.querySelector<HTMLElement>('.room-three-tools');
     if (props.toolbarTarget && tools) resize.observe(tools);
-    draw();
+    scheduleDraw(true);
   } catch {
     emit("failed", "3D 初始化失败，已返回 2D；房间预览保留");
   }
 });
+watch(labelMode,()=>{cancelActiveDrag("label-mode");scheduleDraw(false);});
 watch(
   () => [props.room.roomId, props.room.width, props.room.depth, props.room.height].join(":"),
   () => {
     cancelActiveDrag("room-changed");
-    draw(true);
+    scheduleDraw(true);
   },
 );
 watch(
   () => [props.objects, props.features, props.selected],
   () => {
     if (drag) cancelActiveDrag("scene-changed");
-    draw(false);
+    scheduleDraw(false);
   },
 );
 watch(
   () => [props.occupied, props.selectedSeat, props.disabled, props.reserved],
-  () => draw(false),
+  () => scheduleDraw(false),
 );
 watch(
   () =>
@@ -555,6 +563,7 @@ watch(
 document.addEventListener("visibilitychange", documentVisibility);
 window.addEventListener("blur", windowBlur);
 onBeforeUnmount(() => {
+  frameDead=true;if(frameRequest)cancelAnimationFrame(frameRequest);frameRequest=0;
   cancelActiveDrag("unmounted");
   resize?.disconnect();
   controls?.dispose();
@@ -611,7 +620,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
       </div>
       <span v-if="toolbarTarget" class="three-mode-summary" :title="objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品'">{{ objectEditMode ? '单对象编辑 · 相机暂停 · 0.1米步长' : '观察只读 · 拖动移动相机' }} · {{ objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品' }}</span>
       <span v-else>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
-      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，当前高亮主对象。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
+      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><label>标签显示<select aria-label="3D标签显示" v-model="labelMode"><option value="adaptive">自适应 · 最多{{ renderBudget.visibleTextLimit }}</option><option value="full">全席号压力对照</option></select></label><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，当前高亮主对象。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
       <p v-else class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
       <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>

@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {bodyParts} from './room-objects';
 import {seatCode} from './table-configuration';
-import {billboardRaycast} from './room-three-batches';
+import {atlasCell,billboardRaycast} from './room-three-batches';
 import type {RoomEntity,RoomObject} from './room-core';
 export type ProjectionStatus={selected?:string;selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[]};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};
@@ -20,11 +20,9 @@ class LabelPool {
   constructor(private maxTextureSize:number){}
   get(code:string){
     const cached=this.cells.get(code);if(cached)return cached;
-    const width=Math.min(2048,this.maxTextureSize),height=Math.min(512,this.maxTextureSize),columns=Math.floor(width/512),rows=Math.floor(height/64);
-    if(!columns||!rows)throw Error('GPU不支持席号图集，请返回2D');
-    const ordinal=this.cells.size,page=Math.floor(ordinal/(columns*rows)),slot=ordinal%(columns*rows);
+    const {page,column,row,width,height,rect}=atlasCell(this.cells.size,this.maxTextureSize);
     if(!this.pages[page]){
-      const canvas=document.createElement('canvas');canvas.width=columns*512;canvas.height=rows*64;
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d');if(!ctx)throw Error('席号图集创建失败，请返回2D');
       ctx.font='bold 32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#17233d';
       const texture=new T.CanvasTexture(canvas);texture.generateMipmaps=false;texture.minFilter=T.LinearFilter;
@@ -33,9 +31,9 @@ class LabelPool {
         fragmentShader:`uniform sampler2D atlas;varying vec2 labelUv;void main(){gl_FragColor=texture2D(atlas,labelUv);\n#include <colorspace_fragment>\n}`});
       this.pages.push({canvas,ctx,texture,material});
     }
-    const p=this.pages[page],column=slot%columns,row=Math.floor(slot/columns);
+    const p=this.pages[page];
     p.ctx.fillText(code,column*512+256,row*64+44,500);p.texture.needsUpdate=true;
-    const cell={page,rect:[column/columns,1-(row+1)/rows,1/columns,1/rows],material:p.material};this.cells.set(code,cell);return cell;
+    const cell={page,rect,material:p.material};this.cells.set(code,cell);return cell;
   }
   dispose(){for(const p of this.pages){p.texture.dispose();p.material.dispose();}this.pages=[];this.cells.clear();}
   get bytes(){return this.pages.reduce((n,p)=>n+p.canvas.width*p.canvas.height*4,0);}
@@ -51,7 +49,7 @@ export class RoomObjectProjection {
   topologyBuilds=0;matrixUpdates=0;colorUpdates=0;labelBuilds=0;labelCount=0;
   private status:ProjectionStatus={};private standard=true;private labelMode:'full'|'adaptive'='full';
   private labelVersion=0;private cameraKey='';private labelsKey='';private disposed=false;
-  constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024){this.atlas=new LabelPool(maxTextureSize);}
+  constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64){this.atlas=new LabelPool(maxTextureSize);}
   sync(objects:readonly RoomObject[],status:ProjectionStatus,standard=true,labelMode:'full'|'adaptive'='full'){
     const dirty=new Set<string>(),moved:string[]=[];const wanted=new Set(objects.map(o=>o.entityId));
     for(const [id,h] of this.handles)if(!wanted.has(id)){dirty.add(h.chunk);this.handles.delete(id);this.groups.delete(id);this.labelVersion++;}
@@ -132,7 +130,7 @@ export class RoomObjectProjection {
           const bounds=new T.Box3(new T.Vector3(h.object.minX,0,h.object.minZ),new T.Vector3(h.object.maxX,Math.max(e.height,1.2),h.object.maxZ));
           if(!frustum.intersectsBox(bounds))continue;
           const distance=Math.max(.01,camera.position.distanceTo(new T.Vector3(e.x,1,e.z))),size=e.width*pixelHeight/(2*distance*Math.tan(T.MathUtils.degToRad(camera.fov/2)));
-          if(id!==this.status.selected&&size<64)continue;
+          if(id!==this.status.selected&&size<this.minLabelPixels)continue;
         }
         e.seats.forEach((s,i)=>{if(this.labelMode==='adaptive'&&entries.length>=this.labelLimit)return;entries.push({entityId:id,seatId:s.seatId,code:seatCode(s,i),local:matrix(s.x,1.05,s.z),chunk:h.chunk});});
       }

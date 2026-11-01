@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": "venue-gates-v2",
+  "revision": "venue-gates-v3",
   "thresholdSource": "技术迭代路线.md 第5节（既有候选指标，本文件不替代生产门禁）",
   "measurement": {
     "independentRuns": 5,
@@ -218,5 +218,11 @@
       "id": "resource-recovery",
       "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
     }
-  ]
+  ],
+  "renderBudget": {
+    "spatialCellSizeMeters": 32,
+    "visibleTextLimit": 512,
+    "cachedTextLimit": 1024,
+    "seatLabelMinProjectedWidthPx": 64
+  }
 }
