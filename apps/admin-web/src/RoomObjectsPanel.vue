@@ -84,7 +84,12 @@ function quickArrange(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
   if (props.busy || !props.canEdit || props.observing || dirty.value) return;
   if (action === 'x' || action === 'z') distribute(action); else align(action);
 }
-defineExpose({ focusBatchMove, quickArrange });
+const contextHeading = ref<HTMLHeadingElement>();
+function focusContext() {
+  contextHeading.value?.focus({preventScroll:true});
+  contextHeading.value?.scrollIntoView({block:'nearest'});
+}
+defineExpose({ focusBatchMove, quickArrange, focusContext });
 const dirty = computed(() => (props.selectedIds.length > 1 ? JSON.stringify(batchMove) !== batchBaseline.value : configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
   type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
   ...pose, rotationY: pose.degrees * Math.PI / 180,
@@ -334,7 +339,7 @@ function arrange() {
       <p>从左侧添加，或在画布/场景对象中选择物品查看属性。无需导入人员。</p>
       <button class="full" @click="emit('room')">配置房间</button>
     </template>
-    <h3 v-else class="context-title">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedObject?.entity?.name }}</h3>
+    <h3 v-else ref="contextHeading" tabindex="-1" class="context-title">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedObject?.entity?.name }}</h3>
     <p v-if="localError" role="alert">{{ localError }}</p>
     <p v-if="observing" class="context-notice">3D观察 · 属性只读；显式进入3D编辑，或返回2D修改。</p>
     <p v-if="selectedIds.length > 1">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。</p>

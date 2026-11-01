@@ -653,6 +653,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
     ref="host"
     class="room-three"
     :class="{ 'compact-tools': !!toolbarTarget }"
+    :data-selected-entity-id="selected || undefined"
     role="group"
     :aria-label="`房间三维线框：${room.width} × ${room.depth} × ${room.height} 米`"
   >
@@ -665,7 +666,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
         <button :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">入口人眼</button>
       </div>
       </Teleport>
-      <button :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>
+      <button title="仅改变墙体显示；不删除空间要素或检查事实" :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>
       <button @click="toggleQuality">{{ quality === "standard" ? "切换低配" : "切换标准画质" }}</button>
       <button
         v-if="canEdit"
@@ -679,9 +680,9 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
         <button :disabled="busy" @click="previewRotation(-15)">旋转−15°</button>
         <button :disabled="busy" @click="previewRotation(15)">旋转+15°</button>
       </div>
-      <span v-if="toolbarTarget">{{ objectEditMode ? "单对象编辑 · 相机暂停 · 0.1米步长" : "观察只读 · 拖动移动相机" }}</span>
+      <span v-if="toolbarTarget" class="three-mode-summary" :title="objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品'">{{ objectEditMode ? '单对象编辑 · 相机暂停 · 0.1米步长' : '观察只读 · 拖动移动相机' }} · {{ objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品' }}</span>
       <span v-else>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
-      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
+      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，当前高亮主对象。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
       <p v-else class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
       <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>

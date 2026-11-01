@@ -8,6 +8,8 @@ import {
   type SpaceFeatureCommand,
 } from "./space-features";
 
+import { presentSpaceIssue } from "./venue-presentation";
+
 const props = defineProps<{
   state: RoomState;
   busy: boolean;
@@ -32,6 +34,12 @@ const draft = reactive({
   thresholdSource: "场务书面要求（待核验）",
 });
 const baseline = ref(JSON.stringify(draft));
+const contextHeading = ref<HTMLHeadingElement>();
+function focusContext() {
+  contextHeading.value?.focus({preventScroll:true});
+  contextHeading.value?.scrollIntoView({block:'nearest'});
+}
+defineExpose({ focusContext });
 const dirty = computed(() => JSON.stringify(draft) !== baseline.value);
 watch(dirty, value => emit('dirty',value));
 function selectFeature(id: string) {
@@ -115,7 +123,7 @@ function membership(f: SpaceFeature) {
 </script>
 <template>
   <aside id="space-features" class="space-panel" aria-label="空间要素与基础检查">
-    <h3>空间要素 · {{ (state.features || []).length }}</h3>
+    <h3 ref="contextHeading" tabindex="-1">空间要素 · {{ (state.features || []).length }}</h3>
     <p>平层矩形表达；ID稳定，移动/改名不改变席位身份。检查只覆盖下方列出的SP01—04子集。</p>
     <fieldset :disabled="busy || !canEdit || !state.room">
       <div class="feature-grid">
@@ -167,15 +175,21 @@ function membership(f: SpaceFeature) {
         {{ spaceReportStale(state) ? "结果已过期，只保留记录，不授权当前布局。" : "报告与当前几何修订一致。" }}
       </p>
       <p>{{ state.spaceReport.sourceStatus }} · 网格 {{ state.spaceReport.gridResolutionMeters }}米 · {{ state.spaceReport.checkVersion }}</p>
-      <div v-for="item in state.spaceReport.issues" :key="`${item.checkId}-${item.title}`" class="check-result" :class="item.status.toLowerCase()">
-        <strong>{{ item.checkId }} · {{ item.title }}</strong>
-        <span>{{ item.detail }}</span>
-        <small v-if="item.measured || item.expected">实测 {{ item.measured || "—" }} / 期望 {{ item.expected || "—" }}</small>
-        <small v-if="item.x !== undefined && item.z !== undefined">定位 X {{ item.x.toFixed(2) }} / Z {{ item.z.toFixed(2) }}米</small>
-        <button v-if="item.objectIds.length || item.featureIds.length" :disabled="busy || dirty" @click="emit('locate',item)">定位问题</button>
-        <small v-if="item.objectIds.length">对象 {{ item.objectIds.map(id => id.slice(0, 6)).join("、") }}</small>
-        <small v-if="item.featureIds.length">要素 {{ item.featureIds.map(id => id.slice(0, 6)).join("、") }}</small>
-      </div>
+      <article v-for="item in state.spaceReport.issues" :key="`${item.checkId}-${item.title}`" class="check-result" :class="[item.status.toLowerCase(), {'report-stale':spaceReportStale(state)}]" :data-check-id="item.checkId" :data-check-status="item.status" :aria-label="`${item.checkId} ${presentSpaceIssue(state,item).status}`">
+        <header><strong>{{ item.title }}</strong><span>{{ spaceReportStale(state) ? '上次结果 · 已过期' : presentSpaceIssue(state,item).status }}</span></header>
+        <p class="issue-targets">涉及：{{ presentSpaceIssue(state,item).targets.join('、') }}</p>
+        <p>原因：{{ item.detail }}</p>
+        <small v-if="item.measured || item.expected">实测 {{ item.measured || '—' }} / 期望 {{ item.expected || '—' }}</small>
+        <details><summary>输入来源与完整身份</summary>
+          <p>报告总体来源：{{ state.spaceReport.sourceStatus }}</p>
+          <p>当前录入来源（过期时不代表上次输入）：{{ presentSpaceIssue(state,item).sources.join('；') }}</p>
+          <p v-if="item.objectIds.length">对象身份：{{ item.objectIds.join('、') }}</p>
+          <p v-if="item.featureIds.length">要素身份：{{ item.featureIds.join('、') }}</p>
+          <p v-if="item.x !== undefined && item.z !== undefined">报告坐标 X {{ item.x.toFixed(2) }} / Z {{ item.z.toFixed(2) }}米</p>
+        </details>
+        <small>{{ presentSpaceIssue(state,item).next }}</small>
+        <button v-if="item.objectIds.length || item.featureIds.length" :disabled="busy" @click="emit('locate',item)">{{ spaceReportStale(state) ? '定位上次问题并查看属性' : '定位并查看属性' }}</button>
+      </article>
     </template>
     <p v-else class="subtle">尚未执行检查；不能因页面可见或对象生成成功显示合格。</p>
     <button class="full" :disabled="busy || !canEdit || !state.history.length" @click="emit('undo')">撤销上次场景操作</button>
@@ -203,4 +217,11 @@ function membership(f: SpaceFeature) {
 .check-result.unknown { border-color: #dfc38a; background: #fffaeb; }
 .check-result small { color: #526275; }
 .stale { color: #a4162a; font-weight: 600; }
+
+.check-result header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+.check-result header span { flex-shrink:0; font-size:11px; }
+.check-result .issue-targets { color:#17233d; font-weight:600; }
+.check-result details p { overflow-wrap:anywhere; font-size:11px; }
+.check-result details summary { cursor:pointer; }
+.check-result.report-stale { background:#fffaeb; border-color:#dfc38a; }
 </style>

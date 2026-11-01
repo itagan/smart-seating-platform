@@ -48,3 +48,19 @@ describe('venue desktop business presentation', () => {
     expect(reconcileObjectInput(next,second,synced.pose,synced.configuration).configuration.seatsA).toBe(tableConfiguration(second.entity!).seatsA);
   });
 });
+
+import { presentSpaceIssue } from '../src/venue-presentation';
+import type { SpaceCheckIssue } from '../src/room-core';
+it('space issue labels expose current names and threshold provenance without changing frozen outcome',()=>{
+  const s=room();s.objects=[createObject('讲台','device',5,5)];
+  s.features=[{featureId:'channel',kind:'CHANNEL',name:'演讲通道',x:5,z:5,width:8,depth:2,source:'USER_UNVERIFIED',minimumWidth:1,thresholdSource:'场务录入测试阈值'}];
+  const issue:SpaceCheckIssue={checkId:'SP03',status:'FAIL',title:'通道受阻',detail:'受阻',objectIds:['device'],featureIds:['channel']};
+  const before=JSON.stringify(issue),view=presentSpaceIssue(s,issue);
+  expect(view.targets).toContain('演讲通道');expect(view.targets.some(n=>n.includes('讲台'))).toBe(true);
+  expect(view.sources.join('；')).toContain('场务录入测试阈值');expect(JSON.stringify(issue)).toBe(before);
+});
+it('old report targets are explicitly removed and unknown is never presented as pass',()=>{
+  const view=presentSpaceIssue(room(),{checkId:'SP04',status:'UNKNOWN',title:'资料不足',detail:'未知',objectIds:['retired-object'],featureIds:['retired-feature']});
+  expect(view.targets.every(n=>n.startsWith('已移除'))).toBe(true);
+  expect(view.status).toBe('未知 / 未执行');expect(view.next).toContain('保持未知');
+});

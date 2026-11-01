@@ -1,0 +1,59 @@
+import {test,expect,type Page} from '@playwright/test';
+import {createRoom,addObject,revision} from './helpers';
+async function problem(page:Page){
+  await createRoom(page);await addObject(page,'舞台',9,2);
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await page.getByLabel('空间要素类型',{exact:true}).selectOption('CHANNEL');
+  await page.getByLabel('空间要素名称',{exact:true}).fill('测试主通道');
+  for(const [name,value] of [['要素中心X','9'],['要素中心Z','2'],['要素宽X','14'],['要素深Z','1'],['通道最小净宽','0.8'],['通道阈值来源','场务录入测试阈值 · 非认证']] as const)
+    await page.getByLabel(name,{exact:true}).fill(value);
+  await page.getByRole('button',{name:'预览新增要素',exact:true}).click();
+  await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
+  await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
+  await expect(page.locator('[data-check-id="SP03"]')).toHaveAttribute('data-check-status','FAIL');
+}
+test('space report locates names, protects draft, repairs and explicitly rechecks',async({page})=>{
+  await problem(page);const issue=page.locator('[data-check-id="SP03"]');
+  await expect(issue.locator('.issue-targets')).toContainText('舞台');
+  await issue.getByText('输入来源与完整身份',{exact:true}).click();
+  await expect(issue).toContainText('场务录入测试阈值');
+  await issue.getByRole('button',{name:'定位并查看属性',exact:true}).click();
+  await expect(page.locator('.objects-panel .context-title')).toBeFocused();
+  await page.getByLabel('对象名称',{exact:true}).fill('未预览舞台名称');
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await issue.getByRole('button',{name:'定位并查看属性',exact:true}).click();
+  await expect(page.locator('.editor-error')).toContainText('先处理输入');
+  await page.getByRole('button',{name:'对象编排',exact:true}).click();
+  await expect(page.getByLabel('对象名称',{exact:true})).toHaveValue('未预览舞台名称');
+  await page.getByRole('button',{name:'还原已确认属性',exact:true}).click();
+  await page.getByLabel('对象 Z',{exact:true}).fill('5');
+  await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await expect(issue).toContainText('上次结果 · 已过期');
+  await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
+  await expect(issue).toHaveAttribute('data-check-status','PASS');
+  await expect(page.locator('[data-check-id="SP05"]')).toHaveAttribute('data-check-status','UNKNOWN');
+});
+test('3D review keeps revision, selection and offers 2D feature property fallback',async({page})=>{
+  await problem(page);
+  await page.locator('[data-check-id="SP03"]').getByRole('button',{name:'定位并查看属性',exact:true}).click();
+  const rev=await revision(page),id=await page.locator('.venue-object-selected').getAttribute('data-entity-id');
+  await page.getByRole('button',{name:'3D',exact:true}).click();
+  await expect(page.locator('.room-three canvas')).toBeVisible();
+  await expect(page.locator('.room-three')).toHaveAttribute('data-selected-entity-id',id!);
+  await expect(page.locator('.three-mode-summary')).toContainText('观察只读');
+  await expect(page.getByLabel('对象 X',{exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'隐藏近侧墙',exact:true}).click();
+  await page.getByRole('button',{name:'切换低配',exact:true}).click();expect(await revision(page)).toBe(rev);
+  // Fix the stage, leaving SP03 with a feature-only target.
+  await page.getByRole('button',{name:'2D',exact:true}).click();
+  await page.getByLabel('对象 Z',{exact:true}).fill('5');await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
+  await page.getByRole('button',{name:'3D',exact:true}).click();
+  await page.locator('[data-check-id="SP03"]').getByRole('button',{name:'定位并查看属性',exact:true}).click();
+  await expect(page.getByRole('button',{name:'2D',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.space-panel > h3').first()).toBeFocused();
+  await expect(page.locator('.status-message')).toContainText('已返回2D定位');
+});

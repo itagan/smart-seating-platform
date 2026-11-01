@@ -234,6 +234,7 @@ const operationTiming = shallowRef<{
 } | null>(null);
 
 const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
+const spacePanel = ref<InstanceType<typeof SpaceFeaturesPanel>>();
 const arrangementMenu = ref<HTMLDetailsElement>(), objectCancelButton = ref<HTMLButtonElement>();
 const batchUnavailable = computed(() => !props.canEdit ? '当前只读，不能批量修改' : view.value === '3d' ? '3D多选仅观察，请返回2D' :
   props.state.objects.some(o => selectedIds.value.includes(o.entityId) && o.entity?.locked) ? '所选包含布局锁定，请取消相关选择' :
@@ -584,14 +585,19 @@ function quickRotate(degrees: number) {
 async function locateIssue(target: { objectIds: string[]; featureIds: string[]; x?: number; z?: number }) {
   if (operationBusy.value || inputDirty.value) { error.value = '请先处理输入或预览，再定位问题。'; return; }
   if (target.objectIds.length) {
-    selectMany(target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id)));
-    await nextTick(); locateSelection();
+    const ids = target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id));
+    if (!ids.length) { error.value = '旧报告中的物品已不存在，请重新检查。'; return; }
+    selectMany(ids); showContext('objects');
+    await nextTick(); locateSelection(); objectsPanel.value?.focusContext();
   } else if (target.featureIds.length) {
-    selectedFeature.value = target.featureIds[0]; showContext('space');
+    const id = target.featureIds.find(id => props.state.features?.some(f => f.featureId === id));
+    if (!id) { error.value = '旧报告中的空间要素已不存在，请重新检查。'; return; }
+    selectedFeature.value = id; showContext('space');
     if (view.value === '3d') {
       view.value = '2d'; loadAttempt++; await nextTick();
       status.value = '空间要素问题已返回2D定位；3D当前仅支持对象定位。';
     }
+    await nextTick(); spacePanel.value?.focusContext();
     if (target.x !== undefined && target.z !== undefined) plan.value?.locatePoint(target.x,target.z);
   }
 }
@@ -1584,7 +1590,7 @@ onBeforeUnmount(() => {
         </template>
       </RoomObjectsPanel>
 
-      <SpaceFeaturesPanel
+      <SpaceFeaturesPanel ref="spacePanel"
         v-show="parametersOpen && !focused && editingMode === 'space'"
         v-model:selected="selectedFeature"
         :state="state"
