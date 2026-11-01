@@ -1,0 +1,124 @@
+{
+  "status": "INCOMPLETE",
+  "scope": "每条件仅1次3秒短测，非正式门禁；资源保持原全席号/同面数配置，不是删席/LOD减负",
+  "records": [
+    {
+      "file": "native-dpr1.json.gz",
+      "rawSHA256": "c4d4afefbf1713bf01f9e90337123723a15cd27fa1bd1a335ee2bbf4566dcfb5",
+      "mode": "short_not_baseline",
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "dpr": 1,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1"
+      },
+      "frame3Dp95": 18.5,
+      "inputRAFp95": 16,
+      "sourceSHA256": "5fefdefcc51a3105521989387058a30127841df1ebcee1155ebeb0d30c5cb39b",
+      "buildIndexSHA256": "6c5a8a27ee20edd90c004eeab7c1e9514ef903d34939ad405eb5c68a334247c9"
+    },
+    {
+      "file": "native-dpr2.json.gz",
+      "rawSHA256": "f6199cf63d228289e6e8143b6b6bf1a49118eb387758e6754c16272adc2ff5df",
+      "mode": "short_not_baseline",
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "dpr": 2,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1"
+      },
+      "frame3Dp95": 18.5,
+      "inputRAFp95": 19.5,
+      "sourceSHA256": "5fefdefcc51a3105521989387058a30127841df1ebcee1155ebeb0d30c5cb39b",
+      "buildIndexSHA256": "6c5a8a27ee20edd90c004eeab7c1e9514ef903d34939ad405eb5c68a334247c9"
+    },
+    {
+      "file": "software-dpr1.json.gz",
+      "rawSHA256": "03edb767a43a0dc9711bc7d8a4e1b825bc8e3a6dc9e5c9fcb3e40da5578c333c",
+      "mode": "short_not_baseline",
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "dpr": 1,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1"
+      },
+      "frame3Dp95": 33.400000000001455,
+      "inputRAFp95": 13.90000057220459,
+      "sourceSHA256": "5fefdefcc51a3105521989387058a30127841df1ebcee1155ebeb0d30c5cb39b",
+      "buildIndexSHA256": "6c5a8a27ee20edd90c004eeab7c1e9514ef903d34939ad405eb5c68a334247c9"
+    },
+    {
+      "file": "software-dpr2.json.gz",
+      "rawSHA256": "da709001d1ad5dc5a45d8d0953b97c239c5d87235b2cd2fb2e904b2fdbc470c7",
+      "mode": "short_not_baseline",
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "dpr": 2,
+      "resources": {
+        "engine": "three.js r186",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1"
+      },
+      "frame3Dp95": 50,
+      "inputRAFp95": 15,
+      "sourceSHA256": "5fefdefcc51a3105521989387058a30127841df1ebcee1155ebeb0d30c5cb39b",
+      "buildIndexSHA256": "6c5a8a27ee20edd90c004eeab7c1e9514ef903d34939ad405eb5c68a334247c9"
+    }
+  ],
+  "checks": {
+    "unit": 170,
+    "UI": 24,
+    "sites": 4
+  },
+  "missing": [
+    "5次独立正式测量/30分钟候选长测",
+    "16GB/8GB设备矩阵",
+    "真实GPU呈现/显存/冷数据资格"
+  ]
+}

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {recordVenuePhase,venueCommandSequence} from "./venue-performance";
-import {createSeatBatches,disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
+import {disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { bodyParts } from "./room-objects";
+import {RoomObjectProjection} from "./room-object-projection";
 import type { ObjectCommand } from "./room-objects";
 import type { Room, RoomObject, SpaceFeature } from "./room-core";
 import type { VenueEdit } from "./venue-editing";
@@ -55,13 +55,19 @@ const activeView = ref<ViewMode>("room"),
   objectEditMode = ref(false),
   editStatus = ref("");
 let walls: { key: string; mesh: T.Mesh }[] = [];
-const objectGroups = new Map<string, T.Group>();
+let objectGroups = new Map<string, T.Group>();
+let objectProjection:RoomObjectProjection|undefined,environmentKey='',renderFailed=false;
+const featureRoot=new T.Group(),featureMeshes=new Map<string,{key:string;mesh:T.Mesh}>();
 let drag: (ThreeDrag & { group: T.Group }) | undefined;
 const stageObject = computed(() =>
   props.objects?.find((o) => o.entity?.kind === "舞台"),
 );
 const render = () => {
-  if (renderer && scene && camera && !document.hidden) {
+  if (renderer && scene && camera && !document.hidden && !renderFailed) {
+    try {
+    camera.updateMatrixWorld(true);
+    const labelStart=performance.now();objectProjection?.prepareLabels(camera,renderer.domElement.clientHeight);recordVenuePhase('label-projection',labelStart);
+    if(objectProjection)for(const [key,value] of Object.entries(objectProjection.stats()))renderer.domElement.dataset[key]=String(value);
     const submitStart=performance.now();
     renderer.render(scene, camera);
     recordVenuePhase("draw-submit",submitStart);
@@ -71,6 +77,7 @@ const render = () => {
       drawCalls: String(renderer.info.render.calls), triangles: String(renderer.info.render.triangles),
       geometries: String(renderer.info.memory.geometries), textures: String(renderer.info.memory.textures),
     });
+    }catch{renderFailed=true;emit("failed","3D绘制失败，已返回2D；候选、输入与确认态保留");}
   }
 };
 function clear() {
@@ -237,11 +244,13 @@ function toggleQuality() {
 function draw(reset = true) {
   if (!renderer) return;
   const projectionStart=performance.now();
+  const nextEnvironmentKey=[props.room.roomId,props.room.width,props.room.depth,props.room.height].join(':');
+  if(nextEnvironmentKey!==environmentKey){
+    environmentKey=nextEnvironmentKey;
   clear();
   shape = new T.Group();
   scene.add(shape);
   walls = [];
-  objectGroups.clear();
   const { width: w, depth: d, height: h } = props.room;
   const floor = new T.Mesh(
     new T.PlaneGeometry(w, d),
@@ -278,55 +287,17 @@ function draw(reset = true) {
   // Actual world axes and a small origin marker, with no perspective-derived business facts.
   const axes = new T.AxesHelper(Math.min(w, d, h) * 0.65);
   shape.add(axes);
-  const addSeats=createSeatBatches(props.objects||[],quality.value==='standard',renderer.capabilities.maxTextureSize,props);
-  for (const o of props.objects || []) {
-    const e = o.entity;
-    if (!e) continue;
-    const group = new T.Group();
-    group.position.set(e.x, 0, e.z);
-    group.rotation.y = e.rotationY;
-    group.userData.entityId = o.entityId;
-    shape.add(group);
-    objectGroups.set(o.entityId, group);
-    const add = (
-      geometry: T.BufferGeometry,
-      x: number,
-      y: number,
-      z: number,
-      color: string,
-    ) => {
-      const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ color }));
-      mesh.position.set(x, y, z);
-      mesh.userData.entityId = o.entityId;
-      group.add(mesh);
-      return mesh;
-    };
-    const color =
-      props.selected === o.entityId
-        ? "#8fbdf5"
-        : e.kind === "舞台"
-          ? "#a6b7ce"
-          : e.kind === "大屏"
-            ? "#365271"
-            : "#c9d6e8";
-    if (e.kind === "圆桌")
-      add(
-        new T.CylinderGeometry(e.width / 2, e.width / 2, e.height, 32),
-        0,
-        e.height / 2,
-        0,
-        color,
-      );
-    for (const p of bodyParts(e))
-      add(
-        new T.BoxGeometry(p.width, e.height, p.depth),
-        p.x,
-        e.height / 2,
-        p.z,
-        color,
-      );
-    addSeats(group,e,o.entityId);
   }
+  objectProjection!.sync(props.objects||[],props,quality.value==='standard');
+  objectGroups=objectProjection!.groups;
+  syncFeatures();
+  recordVenuePhase("projection",projectionStart);
+  if (reset) fit();
+  else {updateWallVisibility();render();}
+}
+function syncFeatures(){
+  const wanted=new Set((props.features||[]).map(f=>f.featureId));
+  for(const [id,value] of featureMeshes)if(!wanted.has(id)){featureRoot.remove(value.mesh);disposeRoomProjection(value.mesh);featureMeshes.delete(id);}
   const featureStyle: Record<SpaceFeature["kind"], { color: string; opacity: number }> = {
     ZONE: { color: "#8bbdf0", opacity: 0.18 },
     ENTRANCE: { color: "#3fa97c", opacity: 0.24 },
@@ -335,6 +306,9 @@ function draw(reset = true) {
     CHANNEL: { color: "#e0b552", opacity: 0.2 },
   };
   for (const feature of props.features || []) {
+    const key=[feature.kind,feature.x,feature.z,feature.width,feature.depth,feature.kind==='COLUMN'?props.room.height:0].join(':');
+    const previous=featureMeshes.get(feature.featureId);if(previous?.key===key)continue;
+    if(previous){featureRoot.remove(previous.mesh);disposeRoomProjection(previous.mesh);}
     const style = featureStyle[feature.kind];
     if (feature.kind === "COLUMN") {
       const column = new T.Mesh(
@@ -342,7 +316,7 @@ function draw(reset = true) {
         new T.MeshBasicMaterial({ color: style.color, transparent: true, opacity: style.opacity }),
       );
       column.position.set(feature.x, props.room.height / 2, feature.z);
-      shape.add(column);
+      featureRoot.add(column);featureMeshes.set(feature.featureId,{key,mesh:column});
       continue;
     }
     const plane = new T.Mesh(
@@ -351,13 +325,7 @@ function draw(reset = true) {
     );
     plane.rotation.x = -Math.PI / 2;
     plane.position.set(feature.x, feature.kind === "CHANNEL" ? 0.025 : 0.015, feature.z);
-    shape.add(plane);
-  }
-  recordVenuePhase("projection",projectionStart);
-  if (reset) fit();
-  else {
-    updateWallVisibility();
-    render();
+    featureRoot.add(plane);featureMeshes.set(feature.featureId,{key,mesh:plane});
   }
 }
 let pointerStart = { x: 0, y: 0 };
@@ -411,7 +379,7 @@ function pickAt(x: number, y: number) {
   const ray = new T.Raycaster();
   ray.setFromCamera(pointerPositionAt(x, y), camera);
   return ray
-    .intersectObjects(shape?.children || [], true)
+    .intersectObjects(objectProjection?.root.children || [], true)
     .map(roomHitIdentity).find(hit=>!!hit);
 }
 function move(e: PointerEvent) {
@@ -423,6 +391,7 @@ function move(e: PointerEvent) {
   drag = { ...projection.drag, group: drag.group };
   drag.group.position.x = drag.currentX;
   drag.group.position.z = drag.currentZ;
+  objectProjection?.previewPose(drag.entityId,drag.currentX,drag.currentZ,drag.group.rotation.y);
   editStatus.value = `3D编辑预览：X ${drag.currentX.toFixed(1)} / Z ${drag.currentZ.toFixed(1)} 米 · 0.1米吸附；松手生成业务预览`;
   render();
 }
@@ -435,6 +404,7 @@ function endDrag(e: PointerEvent) {
   emit("busy", false);
   current.group.position.x = current.startX;
   current.group.position.z = current.startZ;
+  objectProjection?.previewPose(current.entityId,current.startX,current.startZ,current.group.rotation.y);
   const object = props.objects?.find((o) => o.entityId === current.entityId),
     result = finishThreeDrag(
       current,
@@ -469,6 +439,7 @@ function cancelActiveDrag(reason = "interrupted") {
     renderer.domElement.releasePointerCapture(current.pointerId);
   current.group.position.x = current.startX;
   current.group.position.z = current.startZ;
+  objectProjection?.previewPose(current.entityId,current.startX,current.startZ,current.group.rotation.y);
   editStatus.value = `3D编辑手势已取消（${reason}），确认几何未变化`;
   emit("busy", false);
   render();
@@ -505,6 +476,7 @@ onMounted(() => {
     if (props.toolbarTarget) host.value!.append(renderer.domElement);
     else host.value!.prepend(renderer.domElement);
     scene = new T.Scene();
+    objectProjection=new RoomObjectProjection(renderer.capabilities.maxTextureSize);scene.add(objectProjection.root,featureRoot);
     camera = new T.PerspectiveCamera(45, 1, 0.01, 10000);
     controls = new OrbitControls(camera, renderer.domElement);
     controls.maxPolarAngle = Math.PI / 2.05;
@@ -587,6 +559,7 @@ onBeforeUnmount(() => {
   resize?.disconnect();
   controls?.dispose();
   clear();
+  objectProjection?.dispose();disposeRoomProjection(featureRoot);featureRoot.clear();featureMeshes.clear();
   document.removeEventListener("visibilitychange", documentVisibility);
   window.removeEventListener("blur", windowBlur);
   if (renderer) {

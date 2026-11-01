@@ -4,6 +4,8 @@ import type {RoomEntity,RoomObject} from './room-core';
 
 /** A renderer-local, rebuilt lookup. Instance numbers never leave this adapter. */
 export function roomHitIdentity(hit:T.Intersection<T.Object3D>) {
+  const identities=hit.object.userData.identities as Array<{entityId:string;seatId?:string}>|undefined;
+  if(identities){const i=hit.instanceId;if(i===undefined||!Number.isInteger(i)||i<0||i>=identities.length)return undefined;return identities[i];}
   const entityId=hit.object.userData.entityId;
   if(typeof entityId!=='string')return undefined;
   const ids=hit.object.userData.seatIds as readonly string[]|undefined;
