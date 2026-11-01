@@ -17,6 +17,9 @@ import {
   IconLayoutSidebarLeftExpand,
   IconMaximize,
   IconMinimize,
+  IconInfoCircle,
+  IconLayoutSidebarRightCollapse,
+  IconLayoutSidebarRightExpand,
 } from "@tabler/icons-vue";
 import {
   syntheticRoom,
@@ -27,9 +30,11 @@ import {
   type RoomState,
   type RoomCommand,
 } from "./room-core";
+import { confirmedInventory } from "./venue-presentation";
 import { configurationLabel } from "./table-configuration";
 import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
+import VenueReviewDialog from "./VenueReviewDialog.vue";
 import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
 import VenuePlan from "./VenuePlan.vue";
 import {
@@ -49,6 +54,8 @@ import {
   commitTemplate,
   switchActivity,
   activeActivity,
+  bindingSummary,
+  describeOverrides,
   protectTemplateInstance,
   type TemplateWorkspace,
   type TemplateCommand,
@@ -71,7 +78,7 @@ function prepareTemplate(intent: TemplateIntent) {
       pending.value ||
       objectCommand.value ||
       featureCommand.value ||
-      interactiveBusy.value ||
+      interactiveBusy.value || inputDirty.value ||
       !props.canEdit
     )
       throw Error("请先处理已有预览或检查只读状态");
@@ -115,6 +122,7 @@ function protectSource(id: string) {
       interactiveBusy.value
     )
       throw Error("请先处理预览");
+    if (inputDirty.value) throw Error("请先处理未预览输入");
     const next = protectTemplateInstance(props.workspace, id, props.canEdit);
     saveWorkspace(next);
     status.value = "已载入1个本地合成人员与锁定；仅供模板保护验证。";
@@ -160,6 +168,7 @@ function changeActivity(id: string) {
       interactiveBusy.value
     )
       throw Error("请先确认或取消预览");
+    if (inputDirty.value) throw Error("请先处理未预览输入");
     saveWorkspace(switchActivity(props.workspace, id));
     selectMany([]);
     status.value = "已切换本地活动，原活动草稿保留。";
@@ -175,6 +184,16 @@ import {
   spaceReportStale,
   type SpaceFeatureCommand,
 } from "./space-features";
+const newId = () => crypto.randomUUID();
+const libraryOpen = ref(window.innerWidth > 1100), threeEditing = ref(false), featureDraftDirty = ref(false);
+const inventory = computed(() => confirmedInventory(props.state));
+const inventoryDelta = computed(() => {
+  const projected = objectProjection.value || templateProjection.value?.scene;
+  if (!projected) return '';
+  const after = confirmedInventory(projected), before = inventory.value;
+  return `候选预计：物品 ${after.items - before.items >= 0 ? '+' : ''}${after.items - before.items} / 席位 ${after.seats - before.seats >= 0 ? '+' : ''}${after.seats - before.seats}`;
+});
+const assignmentContext = computed(() => !!activeActivity(props.workspace).operations || props.state.assignments.length > 0);
 const editingMode = ref("room"),
   selectedObject = ref(""),
   selectedIds = ref<string[]>([]);
@@ -185,7 +204,7 @@ const plan = ref<InstanceType<typeof VenuePlan>>(),
   conflictIntent = shallowRef<VenueEdit | null>(null),
   objectFence = shallowRef<VenueEdit | null>(null);
 const planViewport = shallowRef<Viewport|null>(null);
-const room3D = shallowRef<{ cancelDrag?: () => void } | null>(null);
+const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void } | null>(null);
 const operationBusy = computed(
   () =>
     !!pending.value ||
@@ -215,7 +234,25 @@ const operationTiming = shallowRef<{
 } | null>(null);
 
 const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
+const selectedSource = computed(() => {
+  const bindings = props.state.bindings.filter(b => b.keys.some(key => b.itemIds[key] === selectedObject.value));
+  return bindings.map(b => `${props.workspace.templates.find(v => v.versionId === b.versionId)?.name || '固定模板'} · ${bindingSummary(b)}；${describeOverrides(b, props.state).join('；')}`).join(' / ') || '工程合成预设 · 非实测';
+});
+function showContext(mode: string) {
+  editingMode.value = mode; parametersOpen.value = true;
+  if (window.innerWidth <= 1100) libraryOpen.value = false;
+}
+function toggleLibrary() {
+  libraryOpen.value = !libraryOpen.value;
+  if (libraryOpen.value && window.innerWidth <= 1100) parametersOpen.value = false;
+}
 const selectedSummary = computed(() => visibleObjects.value.find(o => o.entityId === selectedObject.value)?.entity);
+const selectionProtection = computed(() => {
+  const objects = props.state.objects.filter(o => selectedIds.value.includes(o.entityId));
+  const seats = objects.flatMap(o => o.entity?.seats || []);
+  const assigned = props.state.assignments.filter(a => seats.some(s => s.seatId === a.seatId)).length;
+  return `${assignmentContext.value ? `所选已分配 ${assigned} 人` : '分配上下文未加载'}；${objects.some(o => o.entity?.locked) ? '包含布局锁定' : '布局未锁定'}；${seats.filter(s => s.locked).length} 个锁定席位`;
+});
 function describeDelete(id: string) {
   const o = props.state.objects.find((o) => o.entityId === id),
     seats = o?.entity?.seats || [],
@@ -254,26 +291,40 @@ const reviewObject = computed(() => {
     c.type === "DeleteObject" ? props.state.objects : visibleObjects.value
   ).find((o) => o.entityId === id);
 });
+function selectionAllowed(ids: readonly string[]) {
+  if (ids.join('|') === selectedIds.value.join('|')) return true;
+  if (objectDraftDirty.value) {
+    error.value = '所选属性输入未预览，请先预览并确认，或还原已确认属性后切换选择。';
+    return false;
+  }
+  return true;
+}
 function selectObject(id: string) {
+  if (!selectionAllowed(id ? [id] : [])) return;
   if (
     !pending.value &&
     !objectCommand.value &&
+    !featureCommand.value &&
     !templateCommand.value &&
     !interactiveBusy.value
   ) {
+    if (id) editingMode.value = "objects";
     selectedObject.value = id;
     selectedIds.value = id ? [id] : [];
   }
 }
 function selectMany(ids: string[]) {
+  if (!selectionAllowed(ids)) return;
   if (
     !pending.value &&
     !objectCommand.value &&
+    !featureCommand.value &&
     !templateCommand.value &&
     !interactiveBusy.value
-  ) applySelection(ids);
+  ) { applySelection(ids); if (ids.length) editingMode.value = "objects"; }
 }
 function applySelection(ids: string[]) {
+  if (ids.length) editingMode.value = "objects";
   selectedIds.value = ids;
   selectedObject.value = ids[0] || "";
 }
@@ -307,6 +358,8 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
       interactiveBusy.value
     )
       throw Error("请先处理房间预览或检查只读状态");
+    if (roomDraftDirty.value || featureDraftDirty.value) throw Error("请先预览或还原房间/空间要素输入，再修改物品");
+    if (objectDraftDirty.value && ["CreateObject", "ArrangeObjects", "DeleteObject"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列或删除物品");
     const request = edit ?? editFence(props.workspace, c);
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
@@ -325,6 +378,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     objectCommand.value = c;
     const frameStart = performance.now();
     const frameMs = await frameDuration(frameStart);
+    if (objectFence.value !== request || objectCommand.value !== c) return;
     operationTiming.value = {
       label: commandLabel(c),
       previewMs,
@@ -354,6 +408,7 @@ function prepareFeature(c: SpaceFeatureCommand) {
       interactiveBusy.value
     )
       throw Error("请先处理已有预览或检查只读状态");
+    if (roomDraftDirty.value || objectDraftDirty.value) throw Error("请先预览或还原房间/物品输入，再修改空间要素");
     featureProjection.value = previewSpaceFeature(props.state, c);
     featureCommand.value = c;
     if (c.type !== "DeleteSpaceFeature") selectedFeature.value = c.feature.featureId;
@@ -391,8 +446,8 @@ function repreviewFeature() {
 function checkSpace() {
   error.value = "";
   try {
-    if (pending.value || objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value)
-      throw Error("请先确认或取消预览，再执行检查");
+    if (pending.value || objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value || inputDirty.value)
+      throw Error("请先处理未预览输入或候选，再执行检查");
     const report = runSpaceChecks(props.state);
     const current = activeActivity(props.workspace);
     saveWorkspace({
@@ -439,12 +494,14 @@ async function confirmObject() {
         ? [nextSelection]
         : []);
     objectCommand.value = null;
+    objectFence.value = null;
     objectProjection.value = null;
     seatImpact.value = null;
     const commitMs =
       Math.max(0, Math.round((performance.now() - commitStart) * 10) / 10);
     const frameStart = performance.now();
     const frameMs = await frameDuration(frameStart);
+    if (props.state.revision !== next.revision || objectCommand.value) return;
     operationTiming.value = {
       ...operationTiming.value,
       label: commandLabel(c),
@@ -468,6 +525,7 @@ function cancelObject() {
 }
 function loadProtected() {
   try {
+    if (operationBusy.value || interactiveBusy.value || inputDirty.value) throw Error("请先处理已有输入或预览");
     const next = protectedExample(props.state, props.canEdit);
     saveScene(next);
     error.value = "";
@@ -494,6 +552,32 @@ const emit = defineEmits<{
   busy: [boolean];
 }>();
 const draft = reactive(syntheticRoom("pending-room"));
+const roomDraftDirty = computed(() => {
+  const baseline = props.state.room || syntheticRoom('pending-room');
+  return ['name','width','depth','height','source','sourceDetail'].some(key => draft[key as keyof typeof draft] !== baseline[key as keyof typeof baseline]);
+});
+const inputDirty = computed(() => objectDraftDirty.value || roomDraftDirty.value || featureDraftDirty.value);
+function locateSelection() {
+  if (view.value === '3d') room3D.value?.locate?.();
+  else plan.value?.locate();
+}
+function quickRotate(degrees: number) {
+  plan.value?.step(degrees);
+}
+async function locateIssue(target: { objectIds: string[]; featureIds: string[]; x?: number; z?: number }) {
+  if (operationBusy.value || inputDirty.value) { error.value = '请先处理输入或预览，再定位问题。'; return; }
+  if (target.objectIds.length) {
+    selectMany(target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id)));
+    await nextTick(); locateSelection();
+  } else if (target.featureIds.length) {
+    selectedFeature.value = target.featureIds[0]; showContext('space');
+    if (view.value === '3d') {
+      view.value = '2d'; loadAttempt++; await nextTick();
+      status.value = '空间要素问题已返回2D定位；3D当前仅支持对象定位。';
+    }
+    if (target.x !== undefined && target.z !== undefined) plan.value?.locatePoint(target.x,target.z);
+  }
+}
 const pending = shallowRef<RoomCommand | null>(null),
   view = ref("2d"),
   renderer = shallowRef<Component | null>(null),
@@ -514,11 +598,12 @@ watch(
     !!objectCommand.value ||
     !!featureCommand.value ||
     !!templateCommand.value ||
-    interactiveBusy.value,
+    interactiveBusy.value || inputDirty.value,
   (v) => emit("busy", v),
   { immediate: true },
 );
 const narrowViewport = window.matchMedia("(max-width: 760px)");
+const compactViewport = window.matchMedia("(max-width: 1100px)");
 const parametersOpen = ref(!narrowViewport.matches),
   infoOpen = ref(false),
   focused = ref(false);
@@ -534,8 +619,11 @@ function toggleParameters() {
     toggleFocus();
     parametersOpen.value = true;
   } else parametersOpen.value = !parametersOpen.value;
+  if (parametersOpen.value && window.innerWidth <= 1100) libraryOpen.value = false;
 }
 function escapeFocus(e: KeyboardEvent) {
+  // Dialog owns Escape, focus and shortcuts while a protected review is open.
+  if (pending.value || templateCommand.value || infoOpen.value || (e.target as Element)?.closest?.('.el-dialog')) return;
   if (
     (e.target as Element)?.closest?.(
       'input,textarea,select,[contenteditable="true"]',
@@ -575,10 +663,7 @@ function escapeFocus(e: KeyboardEvent) {
       return;
     }
     if (focused.value) toggleFocus();
-    else {
-      selectedObject.value = "";
-      selectedIds.value = [];
-    }
+    else selectMany([]);
     e.preventDefault();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
     e.preventDefault();
@@ -590,15 +675,15 @@ function escapeFocus(e: KeyboardEvent) {
     undo();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
     e.preventDefault();
-    if (selectedObject.value)
+    if (selectedObject.value && selectedIds.value.length === 1)
       beginPlacement({
         type: "copy",
         entityId: selectedObject.value,
         token: crypto.randomUUID(),
       });
   } else if (
-    e.key === "Delete" &&
-    selectedObject.value &&
+    e.key === "Delete" && !operationBusy.value && !inputDirty.value &&
+    selectedObject.value && selectedIds.value.length === 1 &&
     !interactiveBusy.value
   ) {
     e.preventDefault();
@@ -617,9 +702,9 @@ async function beginPlacement(p: Placement) {
     objectCommand.value ||
     featureCommand.value ||
     templateCommand.value ||
-    interactiveBusy.value
+    interactiveBusy.value || inputDirty.value
   ) {
-    error.value = "请先确认或取消已有预览，或检查只读状态";
+    error.value = "请先处理未预览输入、已有预览，或检查只读状态";
     return;
   }
   if (!props.state.room) {
@@ -697,9 +782,13 @@ watch(() => props.state.features, features => {
 function adaptParameters(e: MediaQueryListEvent) {
   if (e.matches) parametersOpen.value = false;
 }
+function adaptCompactViewport(e: MediaQueryListEvent) {
+  if (e.matches && parametersOpen.value) libraryOpen.value = false;
+}
 onMounted(() => {
   window.addEventListener("keydown", escapeFocus);
   narrowViewport.addEventListener("change", adaptParameters);
+  compactViewport.addEventListener("change", adaptCompactViewport);
 });
 let loadAttempt = 0;
 const shown = computed(
@@ -714,9 +803,13 @@ const stale = computed(
 );
 watch(
   () => props.state.room,
-  (r) => {
-    if (!pending.value)
-      Object.assign(draft, r || syntheticRoom("pending-room"));
+  (r, previous) => {
+    if (!pending.value) {
+      const next = r || syntheticRoom('pending-room'), before = previous || syntheticRoom('pending-room');
+      for (const key of Object.keys(next) as (keyof typeof draft)[]) {
+        if (!previous || draft[key] === before[key]) Object.assign(draft,{[key]:next[key]});
+      }
+    }
   },
   { immediate: true },
 );
@@ -726,6 +819,7 @@ function prepare() {
     if (objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value)
       throw Error("请先确认或取消已有预览");
     if (!props.canEdit) throw Error("当前演示角色只读");
+    if (objectDraftDirty.value || featureDraftDirty.value) throw Error("请先预览或还原物品/空间要素输入，再修改房间");
     const command: RoomCommand = {
       type: "ConfigureRoom",
       baseRevision: props.state.revision,
@@ -776,6 +870,7 @@ function undo() {
       interactiveBusy.value
     )
       throw Error("请先确认或取消预览");
+    if (inputDirty.value) throw Error("请先处理未预览输入，再撤销");
     saveScene(undoRoom(props.state, props.canEdit));
     status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
@@ -786,6 +881,7 @@ async function enable3D() {
   plan.value?.suspendInteraction();
   error.value = "";
   view.value = "3d";
+  threeEditing.value = false;
   loading.value = true;
   const attempt = ++loadAttempt;
   try {
@@ -810,7 +906,7 @@ function guard(e: BeforeUnloadEvent) {
     objectCommand.value ||
     featureCommand.value ||
     templateCommand.value ||
-    interactiveBusy.value
+    interactiveBusy.value || inputDirty.value
   ) {
     e.preventDefault();
     e.returnValue = "";
@@ -822,108 +918,18 @@ onBeforeUnmount(() => {
   emit("focus", false);
   emit("busy", false);
   narrowViewport.removeEventListener("change", adaptParameters);
+  compactViewport.removeEventListener("change", adaptCompactViewport);
   window.removeEventListener("keydown", escapeFocus);
   window.removeEventListener("beforeunload", guard);
 });
 </script>
 <template>
   <section class="room-editor" :class="{ focused }" aria-label="参数化房间原型">
-    <header class="room-heading">
-      <h2>房间与对象编排</h2>
-      <div class="room-modes" role="group" aria-label="场景编辑模式">
-        <button
-          :disabled="
-            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
-          "
-          :aria-pressed="editingMode === 'room'"
-          @click="editingMode = 'room'"
-        >
-          房间尺寸</button
-        ><button
-          :disabled="
-            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
-          "
-          :aria-pressed="editingMode === 'objects'"
-          @click="editingMode = 'objects'"
-        >
-          对象编排
-        </button>
-        <button
-          :disabled="
-            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
-          "
-          :aria-pressed="editingMode === 'space'"
-          @click="editingMode = 'space'"
-        >
-          空间要素
-        </button>
-        <button
-          :disabled="
-            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
-          "
-          :aria-pressed="editingMode === 'templates'"
-          @click="
-            editingMode = 'templates';
-            parametersOpen = true;
-          "
-        >
-          模板库
-        </button>
-      </div>
-      <label v-if="!hideActivityPicker" class="activity-picker"
-        >本地活动<select
-          aria-label="当前本地活动"
-          :value="workspace.activeId"
-          :disabled="
-            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
-          "
-          @change="changeActivity(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="a in workspace.activities" :key="a.id" :value="a.id">
-            {{ a.name }}
-          </option>
-        </select></label
-      >
-      <span class="badge warn">本地原型 · 刷新重置</span
-      ><span v-if="!canEdit" class="badge neutral">只读演示</span>
-      <div class="room-layout-tools">
-        <button
-          :aria-expanded="parametersOpen && !focused"
-          :aria-controls="
-            editingMode === 'room'
-              ? 'room-parameters'
-              : editingMode === 'objects'
-                ? 'room-objects'
-                : editingMode === 'space'
-                  ? 'space-features'
-                  : 'room-templates'
-          "
-          @click="toggleParameters"
-        >
-          <component
-            :is="
-              parametersOpen && !focused
-                ? IconLayoutSidebarLeftCollapse
-                : IconLayoutSidebarLeftExpand
-            "
-            :size="16"
-          />{{ parametersOpen && !focused ? "收起参数" : "展开参数" }}
-        </button>
-        <button
-          :aria-expanded="infoOpen"
-          aria-controls="room-information"
-          @click="infoOpen = !infoOpen"
-        >
-          {{ infoOpen ? "收起说明" : "场景说明" }}
-        </button>
-        <button :aria-pressed="focused" @click="toggleFocus">
-          <component :is="focused ? IconMinimize : IconMaximize" :size="16" />{{
-            focused ? "退出专注" : "专注画布"
-          }}
-        </button>
-      </div>
-    </header>
-    <div v-show="infoOpen" id="room-information" class="room-information">
+    <h2 class="sr-only">会场搭建</h2>
+
+    <VenueReviewDialog :open="infoOpen" title="场景说明与演示控制" @cancel="infoOpen = false">
+      <div id="room-information" class="room-information dialog-information">
+        <p v-if="error" class="alert danger" role="alert">{{ error }}</p>
       <p>
         独立空房间样例 · 原会场
         {{ legacySeats.toLocaleString() }} 席保持未标定，不会自动迁入或删除。<a
@@ -962,7 +968,145 @@ onBeforeUnmount(() => {
         </button>
       </details>
     </div>
-    <div v-if="error" class="alert danger" role="alert">{{ error }}</div>
+      <template #footer><button @click="infoOpen = false">关闭场景说明</button></template>
+    </VenueReviewDialog>
+
+
+
+    <div
+      class="room-grid"
+      :class="{ 'parameters-hidden': !parametersOpen || focused, 'library-hidden': !libraryOpen || focused }"
+    >
+      <aside v-show="libraryOpen && !focused" id="venue-library" class="venue-library" aria-label="物品库与场景对象"></aside>
+      <main class="room-workspace">
+        <div class="room-toolbar">
+          <div id="venue-plan-tools" class="plan-tools-slot"></div>
+          <div class="room-modes view-switch" role="group" aria-label="房间视图">
+            <button :aria-pressed="view === '2d'" :class="{active:view === '2d'}" @click="view = '2d'; loadAttempt++"><IconMap :size="16"/>2D</button>
+            <button :disabled="!shown" :aria-pressed="view === '3d'" :class="{active:view === '3d'}" @click="enable3D"><IconCube :size="16"/>3D</button>
+          </div>
+          <div class="room-layout-tools" aria-label="编辑器布局工具">
+            <button :aria-label="libraryOpen && !focused ? '收起资源' : '展开资源'" :title="libraryOpen && !focused ? '收起资源' : '展开资源'" :aria-expanded="libraryOpen && !focused" aria-controls="venue-library" @click="toggleLibrary"><component :is="libraryOpen && !focused ? IconLayoutSidebarLeftCollapse : IconLayoutSidebarLeftExpand" :size="17"/></button>
+            <button :aria-label="parametersOpen && !focused ? '收起属性' : '展开属性'" :title="parametersOpen && !focused ? '收起属性' : '展开属性'" :aria-expanded="parametersOpen && !focused" @click="toggleParameters"><component :is="parametersOpen && !focused ? IconLayoutSidebarRightCollapse : IconLayoutSidebarRightExpand" :size="17"/></button>
+            <button aria-label="场景说明" title="场景说明" :aria-expanded="infoOpen" aria-controls="room-information" @click="infoOpen = !infoOpen"><IconInfoCircle :size="17"/></button>
+            <button :aria-label="focused ? '退出专注' : '专注画布'" :title="focused ? '退出专注' : '专注画布'" :aria-pressed="focused" @click="toggleFocus"><component :is="focused ? IconMinimize : IconMaximize" :size="17"/></button>
+            <button aria-label="撤销上次场景操作" title="撤销上次场景操作" :disabled="!canEdit || operationBusy || inputDirty || !state.history.length" @click="undo"><IconArrowBackUp :size="17"/></button>
+          </div>
+        </div>
+        <div v-if="selectedSummary" class="room-selection sr-only" aria-label="当前对象状态">
+          <span>{{ objectCommand ? '预览未确认' : '选中' }}：{{ selectedSummary.name }}（{{ selectedObject.slice(0, 6) }}） · X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ (selectedSummary.rotationY * 180 / Math.PI).toFixed(1) }}° · {{ selectedSummary.seats.length ? `${selectedSummary.seats.length} 席` : "设备不产生席位" }} · {{ selectedSummary.locked ? '布局锁定' : canEdit ? '布局可编辑' : '只读' }}</span>
+          <span v-if="selectedIds.length > 1">共选 {{ selectedIds.length }} 个物品；{{ view === '2d' ? '可整体移动' : '3D多选仅观察，请单选后进入编辑' }}。</span>
+          <span v-if="objectDraftDirty && !objectCommand">属性输入未预览；先预览或还原再切换选择</span>
+          <button v-if="!parametersOpen || focused" @click="toggleParameters">编辑所选属性</button>
+        </div>
+        <div class="inventory-bar" aria-label="已确认场景统计">
+          <span class="revision-state">{{ operationBusy ? '待确认' : state.room ? '已确认' : '空场' }} · 修订 {{ state.revision }}</span>
+          <strong>{{ inventory.items }} 个物品 · {{ inventory.seats }} 业务席位</strong>
+          <span>{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
+          <button @click="editingMode = 'space'; parametersOpen = true">{{ !state.spaceReport ? '空间检查未执行' : spaceReportStale(state) ? '检查过期 · 需重检' : '查看空间检查' }}</button>
+        </div>
+        <div class="canvas-layout" :class="{ 'view-3d': view === '3d' }">
+        <div class="room-stage">
+          <div v-if="!shown" class="room-empty">
+            <IconCube :size="38" />
+            <h3>从一个有尺寸的空房间开始</h3>
+            <p>右侧已填入合成样板。先预览，再确认创建；无需名单即可建场。</p>
+          </div>
+          <template v-else>
+            <component
+              v-if="view === '3d' && renderer && !loading"
+              :is="renderer"
+              toolbar-target="#venue-plan-tools"
+              ref="room3D"
+              :room="shown"
+              :objects="visibleObjects"
+              :features="visibleFeatures"
+              :selected="selectedObject"
+              :base-revision="state.revision"
+              :activity-id="workspace.activeId"
+              :workspace-revision="workspace.revision"
+              :can-edit="canEdit && !inputDirty && selectedIds.length <= 1"
+              :busy="operationBusy"
+              :occupied="
+                (templateProjection?.scene || state).assignments.map(
+                  (a) => a.seatId,
+                )
+              "
+              @select="selectObject"
+              @edit-transform="prepareObject"
+              @gesture-edit="prepareThreeEdit"
+              @busy="threeGestureBusy = $event"
+              @edit-mode="threeEditing = $event"
+              @failed="fail3D"
+            />
+            <div v-else-if="view === '3d'" class="room-empty" role="status">
+              正在载入房间 3D 视图…
+            </div>
+            <VenuePlan
+              v-show="view === '2d'"
+              :visible="view === '2d'"
+              ref="plan"
+              :room="shown"
+              :state="state"
+              :objects="visibleObjects"
+              :features="visibleFeatures"
+              :report="state.spaceReport"
+              :selected="selectedObject"
+              :selected-ids="selectedIds"
+              :can-edit="canEdit && !inputDirty"
+              :busy="
+                !!pending ||
+                !!objectCommand ||
+                !!featureCommand ||
+                !!templateCommand ||
+                !!conflictIntent
+              "
+              :activity-id="workspace.activeId"
+              :workspace-revision="workspace.revision"
+              :placement="placementRequest"
+              :viewport="planViewport"
+              @viewport="planViewport=$event"
+              @select="selectObject"
+              @select-many="selectMany"
+              @commit="directEdit"
+              @busy="gestureBusy = $event"
+              @placement-end="placementRequest = null"
+              @message="status = $event"
+            />
+          </template>
+        </div>
+
+        <div v-if="selectedIds.length && !operationBusy && !seatImpact && !conflictIntent && !placementRequest" class="selection-shortcuts" aria-label="选中快捷操作">
+          <strong :title="selectedSummary?.name">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedSummary?.name }}</strong>
+          <span v-if="inputDirty" class="badge warn">输入未预览</span>
+          <button v-if="!parametersOpen || focused" @click="editingMode = 'objects'; toggleParameters()">编辑所选属性</button>
+          <button @click="locateSelection">定位所选</button>
+          <template v-if="view === '2d' && selectedIds.length === 1">
+            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" @click="quickRotate(-15)">旋转 −15°</button>
+            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" @click="quickRotate(15)">旋转 +15°</button>
+            <button :disabled="!canEdit || inputDirty" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
+            <button :disabled="!canEdit || inputDirty" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button>
+          </template>
+          <button v-if="selectedIds.length > 1" @click="editingMode = 'objects'; parametersOpen = true">批量属性</button>
+          <small v-if="!parametersOpen || focused || editingMode !== 'objects'" class="shortcut-context">
+            <span v-if="selectedIds.length === 1 && selectedSummary">X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ selectedSummary.seats.length ? `${selectedSummary.seats.length} 席` : '设备不产生席位' }}；</span>
+            {{ !canEdit || (view === '3d' && !threeEditing) ? '只读；' : '' }}{{ selectionProtection }}
+          </small>
+        </div>
+        <template v-if="shown"
+          ><div class="room-summary sr-only">
+            <strong>{{ shown.name }}</strong
+            ><span
+              >{{ shown.width }} × {{ shown.depth }} ×
+              {{ shown.height }} 米</span
+            ><span>{{ roomCheckLabel(shown) }}</span>
+            <span v-if="assignmentContext">已加载分配上下文 · {{ state.assignments.length }} 人</span><span v-else>分配上下文未加载</span>
+          </div>
+        </template>
+        <div class="canvas-feedback">
+        <div v-if="placementRequest && view === '3d'" class="room-selection" role="status">
+          放置已暂停，意图保留；返回 2D 继续放置。<button @click="plan?.cancelInteraction()">取消放置</button>
+        </div>
     <div
       v-if="conflictIntent"
       class="room-review"
@@ -988,11 +1132,252 @@ onBeforeUnmount(() => {
         按当前修订重新预览
       </button>
     </div>
-    <div v-if="status" class="room-status" role="status">{{ status }}</div>
-    <div
-      class="room-grid"
-      :class="{ 'parameters-hidden': !parametersOpen || focused }"
-    >
+          <div v-if="error && !infoOpen && !pending && !templateCommand" class="alert danger editor-error" role="alert">{{ error }}</div>
+          <span v-if="inventoryDelta" class="badge warn preview-delta">{{ inventoryDelta }}</span>
+        <div v-if="featureCommand && featureProjection" class="room-review" aria-label="空间要素操作预览">
+          <h3>空间要素变更预览 · 未确认</h3>
+          <p>
+            {{ { CreateSpaceFeature: '新增', UpdateSpaceFeature: '修改', DeleteSpaceFeature: '删除' }[featureCommand.type] }}
+            · 要素 {{ (state.features || []).length }} → {{ (featureProjection.features || []).length }}；
+            对象/席位身份与人员分配保持。
+          </p>
+          <p v-if="featureCommand.type !== 'DeleteSpaceFeature'">
+            {{ featureCommand.feature.name }} · X {{ featureCommand.feature.x }} / Z {{ featureCommand.feature.z }}米 ·
+            {{ featureCommand.feature.width }}×{{ featureCommand.feature.depth }}米 ·
+            {{ featureCommand.feature.source === 'SYNTHETIC' ? '合成非实测' : '用户录入待核验' }}
+          </p>
+          <p v-else>将删除所选空间要素；已有对象和席位不被自动移动或删除。</p>
+          <p v-if="spaceReportStale(state)" class="alert warn">当前检查报告已因几何修订过期。</p>
+          <p v-if="featureStale" class="alert danger">输入已过期，请按当前修订重新预览。</p>
+          <div class="room-actions">
+            <button @click="cancelFeature">取消空间要素预览</button><button
+              v-if="featureStale"
+              :disabled="!canEdit"
+              @click="repreviewFeature"
+            >按当前要素修订重新预览</button><button
+              class="primary"
+              :disabled="!canEdit || featureStale"
+              @click="confirmFeature"
+            >确认空间要素操作</button>
+          </div>
+        </div>
+        <div v-if="objectCommand || seatImpact" class="room-review" aria-label="对象操作预览">
+          <template v-if="objectCommand">
+          <h3>对象变更预览 · 未确认</h3>
+          <p>
+            {{
+              {
+                CreateObject: "添加对象",
+                TransformObject: "修改对象",
+                ConfigureTable: "配置桌型与席位",
+                CopyObject: "复制对象",
+                DeleteObject: "删除对象",
+                ArrangeObjects: "生成对象阵列",
+                BatchTransformObject: "批量移动或排布",
+              }[objectCommand.type]
+            }}
+            · 对象 {{ state.objects.length }} →
+            {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
+          </p>
+          <details v-if="reviewObject?.entity" class="candidate-details"><summary>候选位置与尺寸详情</summary><p>
+            {{ reviewObject.entity.name }} · X {{ reviewObject.entity.x }} / Z
+            {{ reviewObject.entity.z }} 米 ·
+            {{
+              Number(
+                ((reviewObject.entity.rotationY * 180) / Math.PI).toFixed(1),
+              )
+            }}° · {{ reviewObject.entity.seats.length ? `${reviewObject.entity.seats.length} 席` : "不产生席位" }}。
+          </p></details>
+          <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
+          <p v-if="objectCommand.type === 'DeleteObject'">
+            {{ deleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
+          </p>
+          <p v-if="objectCommand.type === 'CopyObject'">
+            副本生成全新对象与席位身份，不复制人员分配或锁定。
+          </p>
+          <details v-if="operationTiming?.previewMs !== undefined" class="candidate-details"><summary>本机单次耗时 · 非性能门禁</summary><p>
+            本机单次预览{{ operationTiming.previewMs }}ms / 画面{{ operationTiming.frameMs }}ms；仅记录该样例，不作为性能门禁。
+          </p></details>
+          <p v-if="objectStale" class="alert danger">
+            输入已过期，请按当前修订重新预览。
+          </p>
+          <div class="room-actions">
+            <button @click="cancelObject">取消对象预览</button
+            ><button
+              v-if="objectStale"
+              :disabled="!canEdit"
+              @click="
+                prepareObject({
+                  ...objectCommand,
+                  baseRevision: state.revision,
+                })
+              "
+            >
+              按当前对象修订重新预览</button
+            ><button
+              class="primary"
+              :disabled="!canEdit || objectStale"
+              @click="confirmObject"
+            >
+              确认对象操作
+            </button>
+          </div>
+          </template>
+        <div v-if="seatImpact" class="seat-impact" aria-label="席位配置影响">
+          <h3>{{ seatImpact.name }} · 席位影响{{ objectCommand ? '预览未确认' : '检查未通过，确认布局不变' }}</h3>
+          <p>{{ configurationLabel(seatImpact.before) }} → {{ configurationLabel(seatImpact.after) }}</p>
+          <p>新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席。{{ seatImpact.layoutLocked ? '布局已锁定。' : '' }}{{ seatImpact.ruleReferenced ? 'VIP桌组规则引用保留，候选需重验。' : '' }}已发布快照不变。</p>
+          <details :open="!objectCommand">
+            <summary>查看具体席号、身份与保护影响</summary>
+            <p v-for="group in [{label:'移除', seats:seatImpact.removed}, {label:'新增', seats:seatImpact.added}, {label:'保留', seats:seatImpact.retained}]" :key="group.label">
+              {{ group.label }}：<span v-if="!group.seats.length">无</span>
+              <span v-for="s in group.seats" :key="s.seatId" class="seat-impact-line">{{ s.label }} · {{ s.slot }} · {{ s.seatId }}{{ s.reasons.length ? '：' + s.reasons.join('、') : '：无占用/锁定/席位配置引用' }}</span>
+            </p>
+          </details>
+          <button v-if="!objectCommand" @click="cancelObject">关闭影响并还原参数</button>
+        </div>
+        </div>
+
+        </div>
+        </div>
+        <VenueReviewDialog :open="!!(templateCommand && templateProjection)" :title="templateProjection?.impact.label || '模板操作预览'" @cancel="cancelTemplate">
+          <div v-if="templateCommand && templateProjection" class="room-review dialog-review" aria-label="模板操作预览">
+            <p v-if="!canEdit" class="alert warn">当前只读，确认停用；可以取消预览。</p>
+            <p v-if="error" class="alert danger" role="alert">{{ error }}</p>
+
+          <p>
+            新增 {{ templateProjection.impact.added.length }} / 删除
+            {{ templateProjection.impact.removed.length }} / 修改
+            {{ templateProjection.impact.changed.length }} 个对象；保留覆盖来源
+            {{ templateProjection.impact.retained.length }} 个；清除覆盖
+            {{ templateProjection.impact.cleared }} 项。
+          </p>
+          <p v-if="templateProjection.newActivity">
+            新活动使用全新房间、对象与席位身份；人员/分配/锁定为0。原活动完整保留。
+          </p>
+          <p v-if="templateProjection.impact.adopted.length">
+            接管本地对象
+            {{ templateProjection.impact.adopted.length }}
+            个：保留对象/席位身份及当前值，转为场馆来源覆盖；原独立桌型来源解除。
+          </p>
+          <p v-if="templateCommand.type === 'SaveTemplate'">
+            只保存已确认配置为不可变的会话快照，不包含人员、分配、锁定、权限或未确认预览。
+          </p>
+          <details>
+            <summary>查看配置与对象差异</summary>
+            <p v-if="templateProjection.version">
+              {{ templateProjection.version.name }} · 固定 v{{
+                templateProjection.version.version
+              }}
+              · {{ templateProjection.version.items.length }} 个对象
+            </p>
+            <p>
+              房间变化：{{
+                templateProjection.impact.roomChanges.join("、") || "无"
+              }}
+            </p>
+            <p>
+              新增：{{ templateProjection.impact.added.join("、") || "无" }}
+            </p>
+            <p>
+              删除：{{ templateProjection.impact.removed.join("、") || "无" }}
+            </p>
+            <p>
+              修改：{{ templateProjection.impact.changed.join("、") || "无" }}
+            </p>
+            <p v-if="templateProjection.impact.adopted.length">
+              接管：{{ templateProjection.impact.adopted.join("、") }}
+            </p>
+            <p v-for="line in templateProjection.impact.seatChanges" :key="line">席位变化：{{ line }}</p>
+            <p v-for="line in templateProjection.impact.retained" :key="line">
+              保留 {{ line }}
+            </p>
+          </details>
+          <p v-if="templateStale" class="alert danger">
+            活动或模板修订已变化，确认已阻断；保留意图后重新预览。
+          </p>
+
+          </div>
+          <template #footer>
+          <div class="room-actions">
+            <button @click="cancelTemplate">取消模板预览</button
+            ><button
+              v-if="templateStale"
+              :disabled="!canEdit"
+              @click="repreviewTemplate"
+            >
+              按当前模板修订重新预览</button
+            ><button
+              class="primary"
+              :disabled="!canEdit || !!templateStale"
+              @click="confirmTemplate"
+            >
+              确认模板操作
+            </button>
+          </div>
+          </template>
+        </VenueReviewDialog>
+        <VenueReviewDialog :open="!!(pending)" :title="state.room ? '确认房间尺寸与来源的变化' : '确认创建空房间'" @cancel="cancel">
+          <div v-if="pending" class="room-review dialog-review" aria-label="房间修改预览">
+            <p v-if="!canEdit" class="alert warn">当前只读，确认停用；可以取消预览。</p>
+            <p v-if="error" class="alert danger" role="alert">{{ error }}</p>
+
+          <p>
+            {{
+              state.room
+                ? `${state.room.width} × ${state.room.depth} × ${state.room.height}`
+                : "未创建"
+            }}
+            → {{ pending.room.width }} × {{ pending.room.depth }} ×
+            {{ pending.room.height }} 米；来源：{{
+              pending.room.source === "SYNTHETIC"
+                ? "合成尺寸"
+                : "用户录入待核验"
+            }}。
+          </p>
+          <details class="room-change-details">
+            <summary>名称、来源说明与保留对象</summary>
+            <p>
+              名称：{{ state.room?.name || "未创建" }} →
+              {{ pending.room.name }}；原来源：{{
+                state.room
+                  ? state.room.source === "SYNTHETIC"
+                    ? "合成尺寸"
+                    : "用户录入待核验"
+                  : "无"
+              }}。
+            </p>
+            <p>
+              来源说明：{{ state.room?.sourceDetail || "无" }} →
+              {{ pending.room.sourceDetail }}
+            </p>
+            <p>
+              已有房间对象
+              {{ state.objects.length }}
+              个，均保留；原会场人员、分配、锁定和历史版本不变。
+            </p>
+          </details>
+          <p v-if="stale" class="alert danger">
+            房间修订已变化。参数已保留，请重新预览。
+          </p>
+
+          </div>
+          <template #footer>
+          <div class="room-actions">
+            <button @click="cancel">取消房间预览</button
+            ><button v-if="stale" :disabled="!canEdit" @click="prepare">
+              按当前房间修订重新预览</button
+            ><button
+              class="primary"
+              :disabled="!canEdit || !!stale"
+              @click="confirm"
+            >
+              确认房间{{ state.room ? "修改" : "创建" }}
+            </button>
+          </div>
+          </template>
+        </VenueReviewDialog>
+      </main>
       <form
         v-show="parametersOpen && !focused && editingMode === 'room'"
         id="room-parameters"
@@ -1001,10 +1386,11 @@ onBeforeUnmount(() => {
         @submit.prevent="prepare"
       >
         <h3>{{ state.room ? "房间参数" : "从合成样板建场" }}</h3>
+        <p v-if="view === '3d'">3D观察 · 房间属性只读，返回2D修改。</p>
         <p class="subtle">
           固定样板 synthetic-room-v1。以下范围用于原型体验，不是场地标准。
         </p>
-        <fieldset :disabled="!canEdit || !!pending">
+        <fieldset :disabled="!canEdit || !!pending || view === '3d'">
           <legend class="sr-only">房间尺寸与来源</legend>
           <label
             >房间名称<input
@@ -1066,7 +1452,9 @@ onBeforeUnmount(() => {
         <p v-if="!canEdit" class="alert warn">
           当前演示角色只读，可查看房间与切换视图。
         </p>
-        <button class="primary full" :disabled="!canEdit || !!pending">
+        <p v-if="roomDraftDirty && !pending">房间输入未预览；切换页签与视图保留输入。</p>
+        <button v-if="roomDraftDirty && !pending" type="button" class="full" @click="Object.assign(draft,state.room || syntheticRoom('pending-room'))">还原房间输入</button>
+        <button class="primary full" :disabled="!canEdit || !!pending || view === '3d'">
           {{ state.room ? "预览房间修改" : "预览创建房间" }}
         </button>
         <button
@@ -1108,6 +1496,13 @@ onBeforeUnmount(() => {
         :selected="selectedObject"
         :selected-ids="selectedIds"
         :reset-draft="resetObjectDraft"
+        :library-open="libraryOpen && !focused"
+        :observing="view === '3d'"
+        :assignment-context="assignmentContext"
+        :source-summary="selectedSource"
+        @space="editingMode = 'space'; parametersOpen = true"
+        @templates="editingMode = 'templates'; parametersOpen = true"
+        @room="editingMode = 'room'; parametersOpen = true"
         @dirty="objectDraftDirty = $event"
         :busy="
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
@@ -1119,7 +1514,48 @@ onBeforeUnmount(() => {
         @select-many="selectMany"
         @example="loadProtected"
         @undo="undo"
-      />
+      >
+        <template #context-nav>
+      <div class="room-modes" role="group" aria-label="场景编辑模式">
+        <button
+          :disabled="
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+          "
+          :aria-pressed="editingMode === 'room'"
+          @click="showContext('room')"
+        >
+          房间尺寸</button
+        ><button
+          :disabled="
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+          "
+          :aria-pressed="editingMode === 'objects'"
+          @click="showContext('objects')"
+        >
+          对象编排
+        </button>
+        <button
+          :disabled="
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+          "
+          :aria-pressed="editingMode === 'space'"
+          @click="showContext('space')"
+        >
+          空间要素
+        </button>
+        <button
+          :disabled="
+            !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
+          "
+          :aria-pressed="editingMode === 'templates'"
+          @click="showContext('templates')"
+        >
+          模板库
+        </button>
+      </div>
+        </template>
+      </RoomObjectsPanel>
+
       <SpaceFeaturesPanel
         v-show="parametersOpen && !focused && editingMode === 'space'"
         v-model:selected="selectedFeature"
@@ -1127,7 +1563,9 @@ onBeforeUnmount(() => {
         :busy="
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "
-        :can-edit="canEdit"
+        :can-edit="canEdit && view === '2d'"
+        @dirty="featureDraftDirty = $event"
+        @locate="locateIssue"
         @preview="prepareFeature"
         @run="checkSpace"
         @undo="undo"
@@ -1140,366 +1578,13 @@ onBeforeUnmount(() => {
         :busy="
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "
-        :can-edit="canEdit"
+        :can-edit="canEdit && view === '2d'"
         @preview="prepareTemplate"
         @protect="protectSource"
       />
-      <main class="room-workspace">
-        <div class="room-toolbar">
-          <div class="room-modes" role="group" aria-label="房间视图">
-            <button
-              :aria-pressed="view === '2d'"
-              :class="{ active: view === '2d' }"
-              @click="
-                view = '2d';
-                loadAttempt++;
-              "
-            >
-              <IconMap :size="16" />2D 房间</button
-            ><button
-              :disabled="!shown"
-              :aria-pressed="view === '3d'"
-              :class="{ active: view === '3d' }"
-              @click="enable3D"
-            >
-              <IconCube :size="16" />3D 房间
-            </button>
-          </div>
-          <span
-            >{{
-              pending || objectCommand || featureCommand || templateCommand
-                ? "预览 · 未确认"
-                : state.room
-                  ? "已确认 · 本地"
-                  : "尚未创建"
-            }}
-            · 场景修订 {{ state.revision }} ·
-            {{ shown ? roomCheckLabel(shown) : "空房间样例" }}</span
-          >
-        </div>
-        <div v-if="placementRequest && view === '3d'" class="room-selection" role="status">
-          放置已暂停，意图保留；返回 2D 继续放置。<button @click="plan?.cancelInteraction()">取消放置</button>
-        </div>
-        <div v-if="selectedSummary" class="room-selection" aria-label="当前对象状态">
-          <span>{{ objectCommand ? '预览未确认' : '选中' }}：{{ selectedSummary.name }}（{{ selectedObject.slice(0, 6) }}） · X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ (selectedSummary.rotationY * 180 / Math.PI).toFixed(1) }}° · {{ selectedSummary.seats.length }} 席 · {{ selectedSummary.locked ? '布局锁定' : canEdit ? '布局可编辑' : '只读' }}</span>
-          <span v-if="selectedIds.length > 1">共选 {{ selectedIds.length }} 个对象；拖动任一选中对象整体移动。</span>
-          <span v-if="objectDraftDirty && !objectCommand">属性输入未预览</span>
-          <button v-if="!parametersOpen || focused" @click="toggleParameters">编辑所选属性</button>
-        </div>
-        <div class="room-stage">
-          <div v-if="!shown" class="room-empty">
-            <IconCube :size="38" />
-            <h3>从一个有尺寸的空房间开始</h3>
-            <p>左侧已填入合成样板。先预览，再确认创建；不会改动原有排座。</p>
-          </div>
-          <template v-else>
-            <component
-              v-if="view === '3d' && renderer && !loading"
-              :is="renderer"
-              ref="room3D"
-              :room="shown"
-              :objects="visibleObjects"
-              :features="visibleFeatures"
-              :selected="selectedObject"
-              :base-revision="state.revision"
-              :activity-id="workspace.activeId"
-              :workspace-revision="workspace.revision"
-              :can-edit="canEdit"
-              :busy="operationBusy"
-              :occupied="
-                (templateProjection?.scene || state).assignments.map(
-                  (a) => a.seatId,
-                )
-              "
-              @select="selectObject"
-              @edit-transform="prepareObject"
-              @gesture-edit="prepareThreeEdit"
-              @busy="threeGestureBusy = $event"
-              @failed="fail3D"
-            />
-            <div v-else-if="view === '3d'" class="room-empty" role="status">
-              正在载入房间 3D 视图…
-            </div>
-            <VenuePlan
-              v-show="view === '2d'"
-              :visible="view === '2d'"
-              ref="plan"
-              :room="shown"
-              :state="state"
-              :objects="visibleObjects"
-              :features="visibleFeatures"
-              :report="state.spaceReport"
-              :selected="selectedObject"
-              :selected-ids="selectedIds"
-              :can-edit="canEdit"
-              :busy="
-                !!pending ||
-                !!objectCommand ||
-                !!featureCommand ||
-                !!templateCommand ||
-                !!conflictIntent
-              "
-              :activity-id="workspace.activeId"
-              :workspace-revision="workspace.revision"
-              :placement="placementRequest"
-              :viewport="planViewport"
-              @viewport="planViewport=$event"
-              @select="selectObject"
-              @select-many="selectMany"
-              @commit="directEdit"
-              @busy="gestureBusy = $event"
-              @placement-end="placementRequest = null"
-              @message="status = $event"
-            />
-          </template>
-        </div>
-        <template v-if="shown"
-          ><div class="room-summary">
-            <strong>{{ shown.name }}</strong
-            ><span
-              >{{ shown.width }} × {{ shown.depth }} ×
-              {{ shown.height }} 米</span
-            ><span>{{ roomCheckLabel(shown) }}</span>
-            <span>对象 {{ state.objects.length }} · 空间要素 {{ (state.features || []).length }} · 已确认席位 {{ state.objects.reduce((n,o) => n + (o.entity?.seats.length || 0), 0) }} · 已分配 {{ state.assignments.length }} 人</span>
-          </div>
-        </template>
-        <div
-          v-if="templateCommand && templateProjection"
-          class="room-review"
-          aria-label="模板操作预览"
-        >
-          <h3>{{ templateProjection.impact.label }} · 未确认</h3>
-          <p>
-            新增 {{ templateProjection.impact.added.length }} / 删除
-            {{ templateProjection.impact.removed.length }} / 修改
-            {{ templateProjection.impact.changed.length }} 个对象；保留覆盖来源
-            {{ templateProjection.impact.retained.length }} 个；清除覆盖
-            {{ templateProjection.impact.cleared }} 项。
-          </p>
-          <p v-if="templateProjection.newActivity">
-            新活动使用全新房间、对象与席位身份；人员/分配/锁定为0。原活动完整保留。
-          </p>
-          <p v-if="templateProjection.impact.adopted.length">
-            接管本地对象
-            {{ templateProjection.impact.adopted.length }}
-            个：保留对象/席位身份及当前值，转为场馆来源覆盖；原独立桌型来源解除。
-          </p>
-          <p v-if="templateCommand.type === 'SaveTemplate'">
-            只保存已确认配置为不可变的会话快照，不包含人员、分配、锁定、权限或未确认预览。
-          </p>
-          <details>
-            <summary>查看配置与对象差异</summary>
-            <p v-if="templateProjection.version">
-              {{ templateProjection.version.name }} · 固定 v{{
-                templateProjection.version.version
-              }}
-              · {{ templateProjection.version.items.length }} 个对象
-            </p>
-            <p>
-              房间变化：{{
-                templateProjection.impact.roomChanges.join("、") || "无"
-              }}
-            </p>
-            <p>
-              新增：{{ templateProjection.impact.added.join("、") || "无" }}
-            </p>
-            <p>
-              删除：{{ templateProjection.impact.removed.join("、") || "无" }}
-            </p>
-            <p>
-              修改：{{ templateProjection.impact.changed.join("、") || "无" }}
-            </p>
-            <p v-if="templateProjection.impact.adopted.length">
-              接管：{{ templateProjection.impact.adopted.join("、") }}
-            </p>
-            <p v-for="line in templateProjection.impact.seatChanges" :key="line">席位变化：{{ line }}</p>
-            <p v-for="line in templateProjection.impact.retained" :key="line">
-              保留 {{ line }}
-            </p>
-          </details>
-          <p v-if="templateStale" class="alert danger">
-            活动或模板修订已变化，确认已阻断；保留意图后重新预览。
-          </p>
-          <div class="room-actions">
-            <button @click="cancelTemplate">取消模板预览</button
-            ><button
-              v-if="templateStale"
-              :disabled="!canEdit"
-              @click="repreviewTemplate"
-            >
-              按当前模板修订重新预览</button
-            ><button
-              class="primary"
-              :disabled="!canEdit || !!templateStale"
-              @click="confirmTemplate"
-            >
-              确认模板操作
-            </button>
-          </div>
-        </div>
-        <div v-if="featureCommand && featureProjection" class="room-review" aria-label="空间要素操作预览">
-          <h3>空间要素变更预览 · 未确认</h3>
-          <p>
-            {{ { CreateSpaceFeature: '新增', UpdateSpaceFeature: '修改', DeleteSpaceFeature: '删除' }[featureCommand.type] }}
-            · 要素 {{ (state.features || []).length }} → {{ (featureProjection.features || []).length }}；
-            对象/席位身份与人员分配保持。
-          </p>
-          <p v-if="featureCommand.type !== 'DeleteSpaceFeature'">
-            {{ featureCommand.feature.name }} · X {{ featureCommand.feature.x }} / Z {{ featureCommand.feature.z }}米 ·
-            {{ featureCommand.feature.width }}×{{ featureCommand.feature.depth }}米 ·
-            {{ featureCommand.feature.source === 'SYNTHETIC' ? '合成非实测' : '用户录入待核验' }}
-          </p>
-          <p v-else>将删除所选空间要素；已有对象和席位不被自动移动或删除。</p>
-          <p v-if="spaceReportStale(state)" class="alert warn">当前检查报告已因几何修订过期。</p>
-          <p v-if="featureStale" class="alert danger">输入已过期，请按当前修订重新预览。</p>
-          <div class="room-actions">
-            <button @click="cancelFeature">取消空间要素预览</button><button
-              v-if="featureStale"
-              :disabled="!canEdit"
-              @click="repreviewFeature"
-            >按当前要素修订重新预览</button><button
-              class="primary"
-              :disabled="!canEdit || featureStale"
-              @click="confirmFeature"
-            >确认空间要素操作</button>
-          </div>
-        </div>
-        <div v-if="objectCommand || seatImpact" class="room-review" aria-label="对象操作预览">
-          <template v-if="objectCommand">
-          <h3>对象变更预览 · 未确认</h3>
-          <p>
-            {{
-              {
-                CreateObject: "添加对象",
-                TransformObject: "修改对象",
-                ConfigureTable: "配置桌型与席位",
-                CopyObject: "复制对象",
-                DeleteObject: "删除对象",
-                ArrangeObjects: "生成对象阵列",
-                BatchTransformObject: "批量移动或排布",
-              }[objectCommand.type]
-            }}
-            · 对象 {{ state.objects.length }} →
-            {{ objectProjection?.objects.length }}；{{
-              state.assignments.length
-            }}
-            个人员分配保持。
-          </p>
-          <p v-if="reviewObject?.entity">
-            {{ reviewObject.entity.name }} · X {{ reviewObject.entity.x }} / Z
-            {{ reviewObject.entity.z }} 米 ·
-            {{
-              Number(
-                ((reviewObject.entity.rotationY * 180) / Math.PI).toFixed(1),
-              )
-            }}° · {{ reviewObject.entity.seats.length }} 席。
-          </p>
-          <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
-          <p v-if="objectCommand.type === 'DeleteObject'">
-            {{ deleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
-          </p>
-          <p v-if="objectCommand.type === 'CopyObject'">
-            副本生成全新对象与席位身份，不复制人员分配或锁定。
-          </p>
-          <p v-if="operationTiming?.previewMs !== undefined">
-            本机单次预览{{ operationTiming.previewMs }}ms / 画面{{ operationTiming.frameMs }}ms；仅记录该样例，不作为性能门禁。
-          </p>
-          <p v-if="objectStale" class="alert danger">
-            输入已过期，请按当前修订重新预览。
-          </p>
-          <div class="room-actions">
-            <button @click="cancelObject">取消对象预览</button
-            ><button
-              v-if="objectStale"
-              :disabled="!canEdit"
-              @click="
-                prepareObject({
-                  ...objectCommand,
-                  baseRevision: state.revision,
-                })
-              "
-            >
-              按当前对象修订重新预览</button
-            ><button
-              class="primary"
-              :disabled="!canEdit || objectStale"
-              @click="confirmObject"
-            >
-              确认对象操作
-            </button>
-          </div>
-          </template>
-        <div v-if="seatImpact" class="seat-impact" aria-label="席位配置影响">
-          <h3>{{ seatImpact.name }} · 席位影响{{ objectCommand ? '预览未确认' : '检查未通过，确认布局不变' }}</h3>
-          <p>{{ configurationLabel(seatImpact.before) }} → {{ configurationLabel(seatImpact.after) }}</p>
-          <p>新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席。{{ seatImpact.layoutLocked ? '布局已锁定。' : '' }}{{ seatImpact.ruleReferenced ? 'VIP桌组规则引用保留，候选需重验。' : '' }}已发布快照不变。</p>
-          <details :open="!objectCommand">
-            <summary>查看具体席号、身份与保护影响</summary>
-            <p v-for="group in [{label:'移除', seats:seatImpact.removed}, {label:'新增', seats:seatImpact.added}, {label:'保留', seats:seatImpact.retained}]" :key="group.label">
-              {{ group.label }}：<span v-if="!group.seats.length">无</span>
-              <span v-for="s in group.seats" :key="s.seatId" class="seat-impact-line">{{ s.label }} · {{ s.slot }} · {{ s.seatId }}{{ s.reasons.length ? '：' + s.reasons.join('、') : '：无占用/锁定/席位配置引用' }}</span>
-            </p>
-          </details>
-          <button v-if="!objectCommand" @click="cancelObject">关闭影响并还原参数</button>
-        </div>
-        </div>
-        <div v-if="pending" class="room-review" aria-label="房间修改预览">
-          <h3>
-            {{ state.room ? "确认房间尺寸与来源的变化" : "确认创建空房间" }}
-          </h3>
-          <p>
-            {{
-              state.room
-                ? `${state.room.width} × ${state.room.depth} × ${state.room.height}`
-                : "未创建"
-            }}
-            → {{ pending.room.width }} × {{ pending.room.depth }} ×
-            {{ pending.room.height }} 米；来源：{{
-              pending.room.source === "SYNTHETIC"
-                ? "合成尺寸"
-                : "用户录入待核验"
-            }}。
-          </p>
-          <details class="room-change-details">
-            <summary>名称、来源说明与保留对象</summary>
-            <p>
-              名称：{{ state.room?.name || "未创建" }} →
-              {{ pending.room.name }}；原来源：{{
-                state.room
-                  ? state.room.source === "SYNTHETIC"
-                    ? "合成尺寸"
-                    : "用户录入待核验"
-                  : "无"
-              }}。
-            </p>
-            <p>
-              来源说明：{{ state.room?.sourceDetail || "无" }} →
-              {{ pending.room.sourceDetail }}
-            </p>
-            <p>
-              已有房间对象
-              {{ state.objects.length }}
-              个，均保留；原会场人员、分配、锁定和历史版本不变。
-            </p>
-          </details>
-          <p v-if="stale" class="alert danger">
-            房间修订已变化。参数已保留，请重新预览。
-          </p>
-          <div class="room-actions">
-            <button @click="cancel">取消房间预览</button
-            ><button v-if="stale" :disabled="!canEdit" @click="prepare">
-              按当前房间修订重新预览</button
-            ><button
-              class="primary"
-              :disabled="!canEdit || !!stale"
-              @click="confirm"
-            >
-              确认房间{{ state.room ? "修改" : "创建" }}
-            </button>
-          </div>
-        </div>
-      </main>
+
     </div>
+    <footer class="editor-status"><span>会话内演示 · 刷新清空</span><span v-if="shown">{{ shown.source === 'SYNTHETIC' ? '合成尺寸 · 非实测' : '用户录入 · 待核验' }} · {{ shown.width }}×{{ shown.depth }}m</span><span v-if="!canEdit">只读演示</span><span v-if="inputDirty && !operationBusy">未预览输入已保留</span><span v-if="view === '3d'">{{ threeEditing ? '3D单对象编辑 · 相机暂停' : '3D观察 · 属性只读' }}</span><span class="status-message" role="status">{{ status || '先配置房间，再布置物品与检查空间。' }}</span></footer>
   </section>
 </template>
 <style scoped>
@@ -1566,18 +1651,45 @@ onBeforeUnmount(() => {
 }
 .room-grid {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
-  height: calc(100dvh - 204px);
-  min-height: 440px;
+  grid-template-columns: 224px minmax(0, 1fr) 288px;
+  grid-template-areas: "library canvas inspector";
+  height: calc(100dvh - 182px);
+  min-height: 400px;
   border: 1px solid #dde5ef;
   border-radius: 8px;
   overflow: hidden;
   background: white;
 }
-.room-grid.parameters-hidden {
-  grid-template-columns: minmax(0, 1fr);
+.room-grid.parameters-hidden { grid-template-columns:224px minmax(0,1fr); grid-template-areas:"library canvas"; }
+.room-grid.library-hidden { grid-template-columns:minmax(0,1fr) 288px; grid-template-areas:"canvas inspector"; }
+.room-grid.parameters-hidden.library-hidden { grid-template-columns:minmax(0,1fr); grid-template-areas:"canvas"; }
+.venue-library { grid-area:library; overflow:auto; min-height:0; border-right:1px solid #dde5ef; }
+.room-grid > :deep(.objects-panel), .room-grid > :deep(.space-panel), .room-grid > :deep(.template-panel) { grid-area:inspector; border-left:1px solid #dde5ef; border-right:0; min-width:0; }
+.inventory-bar { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; font-size:12px; margin-top:8px; }
+.inventory-bar button { margin-left:auto; font-size:12px; min-height:30px; }
+.selection-shortcuts { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px; padding:8px; border-top:1px solid #dde5ef; font-size:12px; }
+.selection-shortcuts strong { max-width:180px; overflow-wrap:anywhere; }
+.selection-shortcuts button { font-size:12px; min-height:32px; }
+.editor-status { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:#56647a; font-size:11px; padding-top:8px; }
+.status-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; min-width:160px; }
+.editor-error { max-height:84px; overflow:auto; overflow-wrap:anywhere; flex-shrink:0; margin:4px 0; padding:8px; font-size:12px; }
+.room-review { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
+.room-review > * { grid-column:1; }
+.room-review > .room-actions { grid-column:2; grid-row:1 / span 4; align-self:start; margin:0; padding:0; position:sticky; top:0; background:#eef5ff; }
+.room-review > .seat-impact { grid-column:1 / -1; }
+.candidate-details { font-size:12px; color:#365271; }
+.candidate-details summary { cursor:pointer; }
+@media (max-width:1100px) { .room-review { display:block; } .room-review > .room-actions { position:sticky; bottom:-10px; padding:8px 0; } }
+.room-editor :focus-visible { outline:2px solid #1769ed; outline-offset:2px; }
+.room-editor input { caret-color:#1769ed; }
+@media (min-width:761px) and (max-width:1100px) {
+  .room-grid { grid-template-columns:190px minmax(0,1fr) 260px; }
+  .room-grid.parameters-hidden { grid-template-columns:190px minmax(0,1fr); }
+  .room-grid.library-hidden { grid-template-columns:minmax(0,1fr) 260px; }
 }
+
 .room-properties {
+  grid-area:inspector;
   padding: 12px;
   border-right: 1px solid #dde5ef;
   overflow: auto;
@@ -1650,6 +1762,7 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 .room-workspace {
+  grid-area:canvas;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -1681,8 +1794,8 @@ onBeforeUnmount(() => {
 .room-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
 .room-selection button { min-height: 30px; font-size: 12px; }
 .room-stage {
-  flex: 1 0 240px;
-  min-height: 240px;
+  flex: 1 1 240px;
+  min-height: 160px;
   margin: 8px 0;
   background: #fafcff;
   border: 1px solid #dde5ef;
@@ -1737,7 +1850,7 @@ onBeforeUnmount(() => {
   background: #eef5ff;
   border: 1px solid #c6dcff;
   border-radius: 6px;
-  max-height: 230px;
+  max-height: 190px;
   overflow: auto;
 }
 .seat-impact { margin-top: 8px; border-top: 1px solid #c6dcff; padding-top: 8px; }
@@ -1813,6 +1926,7 @@ onBeforeUnmount(() => {
     flex: 0 0 340px;
   }
   .room-properties {
+  grid-area:inspector;
     max-height: 400px;
     border-right: 0;
     border-top: 1px solid #dde5ef;
@@ -1854,5 +1968,81 @@ onBeforeUnmount(() => {
       clip-path: inset(0);
     }
   }
+}
+
+/* Desktop layout follows concepts 12–15: library / canvas / inspector, one toolbar. */
+.plan-tools-slot { min-width:0; }
+.view-switch { flex-shrink:0; }
+.room-layout-tools { flex-wrap:nowrap; margin-left:auto; gap:3px; }
+.room-layout-tools button { width:30px; height:32px; padding:0; flex-shrink:0; }
+.room-selection.selection-in-inspector { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+.room-selection:not(.selection-in-inspector) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-height:48px; }
+.revision-state { color:#56647a; white-space:nowrap; }
+@media (min-width:761px) {
+  .room-editor { display:flex; flex:1; flex-direction:column; min-height:0; padding:0; }
+  .room-grid { height:auto; min-height:0; flex:1; border-radius:0; border-width:1px 0 0; grid-template-columns:208px minmax(0,1fr) 272px; }
+  .room-grid.parameters-hidden { grid-template-columns:208px minmax(0,1fr); }
+  .room-grid.library-hidden { grid-template-columns:minmax(0,1fr) 272px; }
+  .room-grid.parameters-hidden.library-hidden { grid-template-columns:minmax(0,1fr); }
+  .room-workspace { padding:10px 12px 8px; overflow:hidden; background:#f7faff; }
+  .room-toolbar { flex-wrap:nowrap; gap:6px; min-height:36px; justify-content:flex-start; }
+  .room-toolbar .view-switch { margin-left:auto; gap:0; }
+  .view-switch button { padding:5px 8px; border-radius:0; min-width:40px; }
+  .view-switch button:first-child { border-radius:6px 0 0 6px; }
+  .view-switch button:last-child { border-radius:0 6px 6px 0; }
+  .room-layout-tools { margin-left:4px; }
+  .inventory-bar { gap:6px 12px; min-height:32px; margin-top:6px; font-size:11px; }
+  .inventory-bar strong { font-size:13px; margin-left:auto; }
+  .inventory-bar button { padding:4px 6px; font-size:11px; min-height:28px; }
+  .inventory-bar > span:not(.revision-state):not(.badge) { font-size:11px; }
+  .room-stage { flex:1 1 0; min-height:120px; margin:6px 0 0; border:0; border-radius:0; background:#f7faff; }
+  .selection-shortcuts { margin:6px auto 0; flex-shrink:0; border:1px solid #dbe5f2; border-radius:8px; background:white; box-shadow:0 4px 12px #1732580b; padding:5px 8px; gap:4px; flex-wrap:nowrap; max-width:100%; }
+  .selection-shortcuts strong { font-size:12px; max-width:125px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .selection-shortcuts button { padding:4px 7px; min-height:30px; border:0; background:transparent; }
+  .editor-status { height:28px; min-height:28px; flex-shrink:0; padding:3px 12px; border-top:1px solid #dde5ef; background:white; gap:12px; flex-wrap:nowrap; }
+  .room-review { margin-top:6px; max-height:170px; }
+  .room-review h3 { margin-bottom:2px; }
+  .room-review p { margin:3px 0; line-height:1.45; }
+  .room-properties { border-left:1px solid #dde5ef; border-right:0; padding:16px; }
+  .room-properties label { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; gap:8px; margin-bottom:10px; }
+  .room-properties .room-dimensions { display:block; }
+  .room-editor.focused { height:auto; padding:0; }
+  .focused .room-stage { min-height:120px; }
+}
+@media (min-width:1600px) {
+  .room-grid { grid-template-columns:232px minmax(0,1fr) 304px; }
+  .room-grid.parameters-hidden { grid-template-columns:232px minmax(0,1fr); }
+  .room-grid.library-hidden { grid-template-columns:minmax(0,1fr) 304px; }
+  .room-grid.parameters-hidden.library-hidden { grid-template-columns:minmax(0,1fr); }
+}
+@media (min-width:761px) and (max-width:1100px) {
+  .room-grid { grid-template-columns:190px minmax(0,1fr) 256px; }
+  .room-grid.parameters-hidden { grid-template-columns:190px minmax(0,1fr); }
+  .room-grid.library-hidden { grid-template-columns:minmax(0,1fr) 256px; }
+  .room-grid.parameters-hidden.library-hidden { grid-template-columns:minmax(0,1fr); }
+  .room-toolbar { flex-wrap:wrap; }
+  .inventory-bar { gap:4px 8px; }
+}
+
+/* Selection and feedback never participate in the renderer's size calculation. */
+.canvas-layout { position:relative; flex:1 1 0; min-height:0; margin-top:6px; }
+.canvas-layout > .room-stage { width:100%; height:100%; min-height:0; margin:0; }
+.canvas-layout > .selection-shortcuts { position:absolute; z-index:12; top:12px; right:12px; margin:0; max-width:calc(100% - 24px); justify-content:flex-start; flex-wrap:wrap; }
+.canvas-layout.view-3d > .selection-shortcuts { top:60px; }
+.shortcut-context { flex-basis:100%; max-width:100%; overflow-wrap:anywhere; color:#56647a; }
+.canvas-feedback { position:absolute; z-index:13; bottom:12px; left:12px; right:12px; display:flex; flex-direction:column; gap:6px; max-height:48%; pointer-events:none; }
+.canvas-feedback > * { pointer-events:auto; min-height:0; }
+.canvas-feedback > .room-review { margin:0; flex-shrink:1; max-height:none; box-shadow:0 4px 16px #17325812; }
+.canvas-feedback .editor-error { margin:0; flex-shrink:1; background:#fff0f0; }
+.preview-delta { align-self:flex-start; flex-shrink:0; }
+.dialog-review.room-review { display:block; background:transparent; border:0; border-radius:0; max-height:none; padding:0; margin:0; overflow:visible; }
+.dialog-information.room-information { max-height:none; background:transparent; padding:0; margin:0; }
+@media (min-width:761px) {
+  .inventory-bar { height:36px; min-height:36px; flex-shrink:0; flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
+  .inventory-bar > * { flex-shrink:0; }
+}
+@media (max-width:760px) {
+  .canvas-layout { flex:0 0 340px; min-height:340px; }
+  .canvas-layout > .selection-shortcuts { padding:6px; gap:4px; }
 }
 </style>

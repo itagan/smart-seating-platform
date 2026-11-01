@@ -49,7 +49,7 @@ export function screenPoint(
   };
 }
 export function fitViewport(width: number, depth: number): Viewport {
-  const pad = Math.max(width, depth) * 0.12;
+  const pad = Math.max(width, depth) * 0.04;
   return { x: -pad, z: -pad, width: width + 2 * pad, depth: depth + 2 * pad };
 }
 export function zoomViewport(
@@ -69,7 +69,7 @@ export function zoomViewport(
   };
 }
 export function panViewport(start: Viewport, from: Point, to: Point): Viewport {
-  return { ...start, x: start.x + from.x - to.x, z: start.z + from.z - to.z };
+  return { ...start, x: start.x + (from.x - to.x), z: start.z + (from.z - to.z) };
 }
 export function focusViewport(fit: Viewport, o: RoomObject): Viewport {
   const zoom = Math.max(

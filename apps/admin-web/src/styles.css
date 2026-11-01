@@ -2222,3 +2222,21 @@ tbody tr:hover {
 
 .activity-inspector fieldset label { flex-direction: row; align-items: center; gap: 8px; }
 .activity-inspector fieldset input[type="checkbox"] { width: 16px; flex: none; }
+
+.deferred-seating { color:#56647a; font-size:12px; padding:8px; white-space:nowrap; }
+.venue-editing .app-header nav { flex-wrap:wrap; }
+
+@media (min-width:761px) {
+  .venue-editing .app-header { flex-wrap:wrap; }
+}
+
+/* Venue layout owns the complete remaining desktop viewport. */
+@media (min-width:761px) {
+  .app.venue-building { height:100dvh; min-height:0; overflow:hidden; background:#fff; }
+  .venue-building > .app-header { min-height:54px; height:54px; padding:0 16px; flex-shrink:0; flex-wrap:nowrap; }
+  .venue-building > .app-header nav { justify-content:center; flex-wrap:nowrap; }
+  .venue-building > .app-header nav button { flex:0 0 auto; }
+  .venue-building > .app-footer { display:none; }
+  .venue-building > .demo-bar, .venue-building > .alert { flex-shrink:0; }
+  .venue-building .room-editor .room-modes button { flex:0 0 auto; }
+}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import type { RoomState, SpaceFeature, SpaceFeatureKind } from "./room-core";
 import {
   featureBounds,
@@ -17,6 +17,8 @@ const emit = defineEmits<{
   preview: [SpaceFeatureCommand];
   run: [];
   undo: [];
+  dirty: [boolean];
+  locate: [{objectIds:string[];featureIds:string[];x?:number;z?:number}];
 }>();
 const draft = reactive({
   kind: "ZONE" as SpaceFeatureKind,
@@ -29,6 +31,13 @@ const draft = reactive({
   minimumWidth: 1.8,
   thresholdSource: "场务书面要求（待核验）",
 });
+const baseline = ref(JSON.stringify(draft));
+const dirty = computed(() => JSON.stringify(draft) !== baseline.value);
+watch(dirty, value => emit('dirty',value));
+function selectFeature(id: string) {
+  if (props.busy || dirty.value) return;
+  selectedId.value = id;
+}
 const selectedId = defineModel<string | undefined>("selected", { default: undefined });
 const selected = computed(() =>
   (props.state.features || []).find((f) => f.featureId === selectedId.value),
@@ -40,12 +49,6 @@ watch(
       selectedId.value = features?.[0]?.featureId;
   },
   { immediate: true },
-);
-watch(
-  () => draft.kind,
-  (kind) => {
-    draft.name = spaceFeatureKinds.find((k) => k.kind === kind)?.label || "空间要素";
-  },
 );
 watch(selected, (feature) => {
   if (!feature) return;
@@ -60,6 +63,7 @@ watch(selected, (feature) => {
     minimumWidth: feature.minimumWidth ?? 1.8,
     thresholdSource: feature.thresholdSource || "场务书面要求（待核验）",
   });
+  baseline.value = JSON.stringify(draft);
 }, { immediate: true });
 function command(type: "create" | "update"): SpaceFeatureCommand {
   const feature: SpaceFeature = {
@@ -115,7 +119,7 @@ function membership(f: SpaceFeature) {
     <p>平层矩形表达；ID稳定，移动/改名不改变席位身份。检查只覆盖下方列出的SP01—04子集。</p>
     <fieldset :disabled="busy || !canEdit || !state.room">
       <div class="feature-grid">
-        <label>类型<select aria-label="空间要素类型" v-model="draft.kind">
+        <label>类型<select aria-label="空间要素类型" v-model="draft.kind" @change="draft.name = spaceFeatureKinds.find(k => k.kind === draft.kind)?.label || '空间要素'">
           <option v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind">{{ k.label }}</option>
         </select></label>
         <label>名称<input aria-label="空间要素名称" v-model="draft.name" maxlength="40" /></label>
@@ -137,6 +141,8 @@ function membership(f: SpaceFeature) {
       <button class="full" :disabled="!selected" @click="preview('update')">预览修改所选要素</button>
       <button class="full danger" :disabled="!selected" @click="remove">预览删除所选要素</button>
     </fieldset>
+    <p v-if="dirty" role="status">要素输入未预览；切换页签保留输入。请预览或还原后切换要素。</p>
+    <button v-if="dirty && !busy" class="full" @click="Object.assign(draft, JSON.parse(baseline))">还原要素输入</button>
     <h3>要素列表</h3>
     <div class="feature-list" role="listbox" aria-label="空间要素选择">
       <button
@@ -146,7 +152,7 @@ function membership(f: SpaceFeature) {
         role="option"
         :aria-selected="selectedId === f.featureId"
         :class="{ active: selectedId === f.featureId }"
-        @click="selectedId = f.featureId"
+        :disabled="busy || dirty" @click="selectFeature(f.featureId)"
       >
         <strong>{{ f.name }}</strong>
         <small>{{ spaceFeatureKinds.find(k => k.kind === f.kind)?.label }} · {{ f.width }}×{{ f.depth }}m · {{ f.featureId.slice(0, 6) }}<template v-if="f.kind === 'ZONE'"><br>对象 {{ membership(f)!.objects }} / 席位 {{ membership(f)!.seats }}</template></small>
@@ -166,6 +172,7 @@ function membership(f: SpaceFeature) {
         <span>{{ item.detail }}</span>
         <small v-if="item.measured || item.expected">实测 {{ item.measured || "—" }} / 期望 {{ item.expected || "—" }}</small>
         <small v-if="item.x !== undefined && item.z !== undefined">定位 X {{ item.x.toFixed(2) }} / Z {{ item.z.toFixed(2) }}米</small>
+        <button v-if="item.objectIds.length || item.featureIds.length" :disabled="busy || dirty" @click="emit('locate',item)">定位问题</button>
         <small v-if="item.objectIds.length">对象 {{ item.objectIds.map(id => id.slice(0, 6)).join("、") }}</small>
         <small v-if="item.featureIds.length">要素 {{ item.featureIds.map(id => id.slice(0, 6)).join("、") }}</small>
       </div>

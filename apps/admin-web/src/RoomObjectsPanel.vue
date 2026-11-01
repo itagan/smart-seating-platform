@@ -7,6 +7,7 @@ import {
   type TransformMove,
 } from "./room-objects";
 import { configurableTable, tableConfiguration, tableSlots } from "./table-configuration";
+import { reconcileObjectInput } from "./venue-presentation";
 import { changedTransform, type Placement } from "./venue-editing";
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
@@ -16,6 +17,10 @@ const props = defineProps<{
   busy: boolean;
   canEdit: boolean;
   resetDraft: number;
+  libraryOpen: boolean;
+  observing: boolean;
+  assignmentContext: boolean;
+  sourceSummary: string;
 }>();
 const emit = defineEmits<{
   preview: [ObjectCommand];
@@ -25,9 +30,24 @@ const emit = defineEmits<{
   example: [];
   undo: [];
   dirty: [boolean];
+  room: [];
+  space: [];
+  templates: [];
 }>();
 const newId = () => crypto.randomUUID();
-const repeat = ref(false);
+const repeat = ref(false), resourceTab = ref('library'), search = ref('');
+const presets = objectKinds.map(kind => createObject(kind, `catalog-${kind}`, 0, 0).entity!);
+const filteredObjects = computed(() => props.state.objects.filter(o => (o.entity?.name || o.entityId).toLowerCase().includes(search.value.toLowerCase())));
+const common = computed(() => {
+  const entities = selectedObjects.value.map(o => o.entity!);
+  const same = (key: 'width'|'depth'|'height'|'kind') => entities.every(e => e[key] === entities[0]?.[key]) ? entities[0]?.[key] : '不同值';
+  return { width: same('width'), depth: same('depth'), height: same('height'), kind: same('kind') };
+});
+function choosePreset(selectedKind: ObjectKind) {
+  kind.value = selectedKind;
+  if (props.state.room && props.canEdit && !props.busy && !props.observing)
+    emit('place',{type:'create',kind:selectedKind,token:newId(),repeat:repeat.value});
+}
 const addPosition = reactive({ x: 5, z: 5 });
 const batchMove = reactive({ dx: 1, dz: 0 });
 const array = reactive({ rows: 2, columns: 3, spacingX: 3, spacingZ: 3 });
@@ -41,12 +61,15 @@ const selectedObjects = computed(() =>
 );
 const configuration = reactive<TableConfiguration>({ width: 1.8, depth: 1.8, seatsA: 10, seatsB: 0, numberPrefix: "", numberStart: 1 });
 const configurationDirty = computed(() => !!selectedObject.value?.entity && configurableTable(selectedObject.value.entity) && JSON.stringify(configuration) !== JSON.stringify(tableConfiguration(selectedObject.value.entity)));
-const dirty = computed(() => configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
+const batchBaseline = ref(JSON.stringify(batchMove));
+watch(selectedObjects, () => { batchBaseline.value = JSON.stringify(batchMove); });
+const dirty = computed(() => (props.selectedIds.length > 1 ? JSON.stringify(batchMove) !== batchBaseline.value : configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
   type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
   ...pose, rotationY: pose.degrees * Math.PI / 180,
-})));
+}))));
 watch(dirty, value => emit("dirty", value), { immediate: true });
 function restore() {
+  Object.assign(batchMove, JSON.parse(batchBaseline.value));
   const e = selectedObject.value?.entity;
   if (e && configurableTable(e)) Object.assign(configuration, tableConfiguration(e));
   if (e) Object.assign(pose, { x: e.x, z: e.z, degrees: Number((e.rotationY * 180 / Math.PI).toPrecision(12)), name: e.name });
@@ -61,13 +84,9 @@ watch(
       return;
     }
     if (o.entity && o !== syncedObject) {
-      Object.assign(pose, {
-        x: o.entity.x,
-        z: o.entity.z,
-        degrees: Number(((o.entity.rotationY * 180) / Math.PI).toPrecision(12)),
-        name: o.entity.name,
-      });
-      if (configurableTable(o.entity)) Object.assign(configuration, tableConfiguration(o.entity));
+      const synced = reconcileObjectInput(syncedObject, o, pose, configuration);
+      Object.assign(pose, synced.pose);
+      Object.assign(configuration, synced.configuration);
       syncedObject = o;
     }
   },
@@ -93,6 +112,11 @@ function create() {
   });
 }
 function copy() {
+  const current = selectedObject.value?.entity;
+  if (configurationDirty.value || (current && (pose.name !== current.name || pose.degrees !== Number((current.rotationY * 180 / Math.PI).toPrecision(12))))) {
+    localError.value = '请先预览或还原名称、朝向及席位输入；坐标复制只使用填写的X/Z。';
+    return;
+  }
   emit("preview", {
     type: "CopyObject",
     baseRevision: props.state.revision,
@@ -232,111 +256,97 @@ function arrange() {
 </script>
 <template>
   <aside id="room-objects" class="objects-panel" aria-label="房间对象编排">
-    <h3>添加桌组与物品</h3>
-    <p>合成参数预设 · 非实测。圆桌/长桌可配置；其他类型保持固定。对象命令不自动给出空间合格结论。</p>
-    <fieldset :disabled="busy || !canEdit">
-      <label
-        >对象类型<select aria-label="添加对象类型" v-model="kind">
-          <option v-for="k in objectKinds" :key="k">{{ k }}</option>
-        </select></label
-      ><button
-        class="primary full"
-        :disabled="!state.room"
-        @click="emit('place', { type: 'create', kind, token: newId(), repeat })"
-      >
-        在画布放置</button
-      >
-      <label class="repeat-option"><input type="checkbox" v-model="repeat" />连续放置同类对象</label>
-      <details>
-        <summary>按坐标添加 {{ kind }}</summary>
-        <label>添加 X（米）<input aria-label="添加 X" type="number" step=".1" v-model.number="addPosition.x" /></label>
-        <label>添加 Z（米）<input aria-label="添加 Z" type="number" step=".1" v-model.number="addPosition.z" /></label>
-        <button class="full" :disabled="!state.room" @click="create">按坐标预览添加</button>
-      </details>
-    </fieldset>
-    <h3>对象列表 · {{ state.objects.length }}</h3>
-    <label
-      >选择对象<select
-        aria-label="房间对象选择"
-        :value="selected"
-        :disabled="busy"
-        @change="emit('select', ($event.target as HTMLSelectElement).value)"
-      >
-        <option value="">请选择对象</option>
-        <option
-          v-for="o in state.objects"
-          :key="o.entityId"
-          :value="o.entityId"
-        >
-          {{ o.entity?.name || o.entityId }} · 实例 {{ o.entityId.slice(0, 6) }}
-        </option>
-      </select></label
-    >
-    <p v-if="!state.objects.length">尚无对象。先确认房间，再预览添加。</p>
-    <div class="selection-tools" role="group" aria-label="多选与批量布场">
-      <button type="button" :disabled="busy || !state.objects.length" @click="setSelection(state.objects.map(o => o.entityId))">全选</button>
-      <button type="button" :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button>
-    </div>
-    <fieldset class="selection-list" :disabled="busy">
-      <legend class="sr-only">对象多选</legend>
-      <label v-for="o in state.objects" :key="o.entityId" class="repeat-option">
-        <input type="checkbox" :checked="selectedIds.includes(o.entityId)" @change="toggleSelection(o.entityId, ($event.target as HTMLInputElement).checked)" />
-        <span>{{ o.entity?.name || o.entityId }}<small>{{ o.entity?.kind }} · {{ o.entity?.seats.length || 0 }}席</small></span>
-      </label>
-    </fieldset>
-    <details class="batch-tools" open>
-      <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
-      <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
-      <p v-if="localError" role="alert">{{ localError }}</p>
-      <fieldset :disabled="busy || !canEdit || !selectedObject">
-        <legend class="sr-only">阵列生成</legend>
-        <div class="batch-grid">
-          <label>行<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
-          <label>列<input aria-label="阵列列数" type="number" min="1" max="10" step="1" v-model.number="array.columns" /></label>
-          <label>X间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
-          <label>Z间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
+    <Teleport defer to="#venue-library">
+      <div v-show="libraryOpen" class="resource-content">
+        <div class="resource-tabs" role="group" aria-label="资源页签">
+          <button :aria-pressed="resourceTab === 'library'" @click="resourceTab = 'library'">物品库</button>
+          <button :aria-pressed="resourceTab === 'objects'" @click="resourceTab = 'objects'">场景对象</button>
         </div>
-        <button class="primary full" @click="arrange">预览生成阵列</button>
-      </fieldset>
-      <fieldset :disabled="busy || !canEdit || selectedIds.length < 2">
-        <legend class="sr-only">批量移动与排布</legend>
-        <div class="batch-grid">
-          <label>整体X位移（米）<input aria-label="批量X位移" type="number" step=".1" v-model.number="batchMove.dx" /></label>
-          <label>整体Z位移（米）<input aria-label="批量Z位移" type="number" step=".1" v-model.number="batchMove.dz" /></label>
-        </div>
-        <button class="full" @click="moveSelection">预览整体移动</button>
-        <div class="button-row">
-          <button type="button" @click="align('left')">左对齐</button>
-          <button type="button" @click="align('right')">右对齐</button>
-          <button type="button" @click="align('top')">上对齐</button>
-          <button type="button" @click="align('bottom')">下对齐</button>
-          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('x')">横向分布</button>
-          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('z')">纵向分布</button>
-        </div>
-      </fieldset>
-    </details>
-    <h3 v-if="selectedObject?.entity">所选属性 · {{ selectedObject.entity.name }}</h3>
+        <label>名称搜索<input aria-label="搜索物品或对象" v-model="search" placeholder="搜索名称" /></label>
+        <div class="venue-context-nav"><slot name="context-nav" /></div>
+        <template v-if="resourceTab === 'library'">
+          <p class="catalog-source">合成预设 · 非实测</p>
+          <template v-for="category in ['桌椅', '舞台设备']" :key="category">
+            <h3>{{ category }}</h3>
+            <div class="catalog-grid">
+              <button v-for="e in presets.filter(e => (category === '桌椅' ? e.seats.length > 0 : !e.seats.length) && e.kind.includes(search))" :key="e.kind" :aria-pressed="kind === e.kind" class="catalog-item" @click="choosePreset(e.kind)" :title="state.room ? '选用后在画布单击放置' : '请先确认房间'">
+                <svg viewBox="0 0 90 52" aria-hidden="true"><ellipse v-if="e.kind === '圆桌'" cx="45" cy="26" rx="20" ry="20"/><path v-else-if="e.kind === 'U 型'" d="M20 8H30V35H60V8H70V44H20Z"/><rect v-else :x="e.kind === '讲台' ? 32 : 12" :y="e.kind === '大屏' ? 22 : 12" :width="e.kind === '讲台' ? 26 : 66" :height="e.kind === '大屏' ? 8 : 28" rx="2"/></svg>
+                <strong>{{ e.kind }}</strong><small>{{ e.width }}×{{ e.depth }}×{{ e.height }}m</small>
+                <small>{{ e.seats.length ? `${e.seats.length} 业务席位` : '不产生席位' }}</small>
+              </button>
+            </div>
+          </template>
+          <p v-if="!presets.some(e => e.kind.includes(search))">没有匹配的物品</p>
+          <fieldset :disabled="busy || !canEdit || observing">
+            <label>对象类型<select aria-label="添加对象类型" v-model="kind"><option v-for="k in objectKinds" :key="k">{{ k }}</option></select></label>
+            <button class="primary full" :disabled="!state.room" @click="emit('place', {type:'create',kind,token:newId(),repeat})">在画布放置</button>
+            <label class="repeat-option"><input type="checkbox" v-model="repeat" />连续放置同类对象</label>
+            <details><summary>按坐标添加 {{ kind }}</summary>
+              <label>添加 X（米）<input aria-label="添加 X" type="number" step=".1" v-model.number="addPosition.x" /></label>
+              <label>添加 Z（米）<input aria-label="添加 Z" type="number" step=".1" v-model.number="addPosition.z" /></label>
+              <button class="full" :disabled="!state.room" @click="create">按坐标预览添加</button>
+            </details>
+          </fieldset>
+        </template>
+        <template v-else>
+          <h3>对象列表 · {{ state.objects.length }}</h3>
+          <div class="selection-tools"><button :disabled="busy || !state.objects.length" @click="setSelection(filteredObjects.map(o=>o.entityId))">全选搜索结果</button><button :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button></div>
+          <p v-if="!filteredObjects.length">没有匹配的场景对象</p>
+          <fieldset class="selection-list" :disabled="busy">
+            <legend class="sr-only">对象多选</legend>
+            <label v-for="o in filteredObjects" :key="o.entityId" class="repeat-option" :class="{ chosen: selectedIds.includes(o.entityId) }">
+              <input :aria-label="`选择 ${o.entity?.name} ${o.entityId.slice(0,6)}`" type="checkbox" :checked="selectedIds.includes(o.entityId)" @change="toggleSelection(o.entityId, ($event.target as HTMLInputElement).checked)" />
+              <span><button class="object-name" :disabled="busy" @click="emit('select',o.entityId)">{{ o.entity?.name || o.entityId }}</button><small>{{ o.entity?.kind }} · {{ o.entity?.seats.length ? `${o.entity.seats.length} 席` : '不产生席位' }} · {{ o.entityId.slice(0,6) }}</small></span>
+            </label>
+          </fieldset>
+        </template>
+        <h3>空间要素</h3><p>分区、入口、柱体、禁放区、主通道；不产生席位，独立身份。</p><button class="full" @click="emit('space')">编辑空间与检查</button>
+        <button class="full" @click="emit('templates')">我的模板 · 会话内</button>
+        <details><summary>保护样例（本地演示）</summary><p>只在空房间显式载入有锁定分配的合成圆桌。</p><button :disabled="busy || !canEdit || observing || !state.room || !!state.objects.length" @click="emit('example')">载入占用与锁定样例</button></details>
+      </div>
+    </Teleport>
+    <template v-if="!selectedIds.length">
+      <h3>{{ state.room?.name || '房间与来源' }}</h3>
+      <p v-if="state.room">{{ state.room.width }} × {{ state.room.depth }} × {{ state.room.height }} 米</p>
+      <p>{{ state.room?.sourceDetail || '请先预览并确认创建房间，再添加物品。' }}</p>
+      <p>从左侧添加，或在画布/场景对象中选择物品查看属性。无需导入人员。</p>
+      <button class="full" @click="emit('room')">配置房间</button>
+    </template>
+    <h3 v-else class="context-title">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedObject?.entity?.name }}</h3>
+    <p v-if="localError" role="alert">{{ localError }}</p>
+    <p v-if="observing" class="context-notice">3D观察 · 属性只读；显式进入3D编辑，或返回2D修改。</p>
+    <p v-if="selectedIds.length > 1">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。</p>
+    <p v-if="selectedIds.length" class="context-notice">
+      <template v-if="assignmentContext">所选已分配 {{ state.assignments.filter(a => selectedObjects.some(o => o.entity?.seats.some(s => s.seatId === a.seatId))).length }} 人；</template><template v-else>分配上下文未加载；</template>
+      {{ selectedObjects.some(o=>o.entity?.locked) ? '包含布局锁定' : '布局未锁定' }}；{{ selectedObjects.reduce((n,o)=>n+(o.entity?.seats.filter(s=>s.locked).length || 0),0) }} 个锁定席位
+    </p>
+    <p v-if="selectedObjects.some(o=>o.entity?.locked)" class="context-notice">所选包含布局锁定物品，修改将被阻断。</p>
     <p v-if="dirty && !busy" role="status">属性输入未预览；画布仍显示已确认布局。</p>
-    <fieldset v-if="selectedObject?.entity" :disabled="busy || !canEdit">
+    <button v-if="dirty && !busy" class="full" @click="restore">还原已确认属性</button>
+    <fieldset v-if="selectedObject?.entity && selectedIds.length === 1" :disabled="busy || !canEdit || observing">
+      <h4 class="property-section">基础信息</h4>
+      <label>名称<input aria-label="对象名称" v-model="pose.name" maxlength="80" /></label>
+        <p>
+          当前对象尺寸：{{ selectedObject.entity.width }} ×
+          {{ selectedObject.entity.depth }} ×
+          {{ selectedObject.entity.height }} 米；
+          {{ selectedObject.entity.seats.length ? `业务席位 ${selectedObject.entity.seats.length} 个` : "设备不产生席位 · 固定尺寸只读" }}
+        </p>
+      <h4 class="property-section">位置与朝向</h4>
       <label
-        >位置 X（米）<input
+        >X（米）<input
           aria-label="对象 X"
           type="number"
           step=".1"
           v-model.number="pose.x" /></label
       ><label
-        >位置 Z（米）<input
+        >Z（米）<input
           aria-label="对象 Z"
           type="number"
           step=".1"
           v-model.number="pose.z"
       /></label>
       <template v-if="selectedObject?.entity"
-        ><label
-          >对象名称<input
-            aria-label="对象名称"
-            v-model="pose.name"
-            maxlength="80" /></label
         ><label
           >朝向（度）<input
             aria-label="对象角度"
@@ -345,12 +355,6 @@ function arrange() {
             max="180"
             v-model.number="pose.degrees"
         /></label>
-        <p>
-          当前对象尺寸：{{ selectedObject.entity.width }} ×
-          {{ selectedObject.entity.depth }} ×
-          {{ selectedObject.entity.height }} 米；
-          业务席位 {{ selectedObject.entity.seats.length }} 个
-        </p>
         <button class="primary full" @click="transform">预览对象修改</button>
         <details v-if="configurableTable(selectedObject.entity)" open>
           <summary>桌型、席位与编号</summary>
@@ -365,23 +369,13 @@ function arrange() {
           <button class="primary full" @click="configure">预览桌型与席位配置</button>
           <p v-if="configurationDirty">此预览只应用桌型/席位/编号；位置和名称使用上方对象修改入口。</p>
         </details>
-        <p v-else>本类型尺寸与席位仍使用固定预设。</p>
-        <p>
+        <p v-else>{{ selectedObject.entity.seats.length ? "本桌型保持固定预设。" : "设备固定尺寸只读，不提供席位配置。" }}</p>
+        <details><summary>模板来源与身份详情</summary><p>{{ sourceSummary }}<br />
           {{ selectedObject.entity.templateVersionId }}<br />{{
             selectedObject.entityId
           }}
-        </p>
-        <p>
-          已分配
-          {{
-            state.assignments.filter((a) =>
-              selectedObject!.entity!.seats.some((s) => s.seatId === a.seatId),
-            ).length
-          }}
-          人；布局{{ selectedObject.entity.locked ? "已锁定" : "未锁定" }}
-        </p>
-        <button v-if="dirty" class="full" @click="restore">还原已确认属性</button
-        ><button
+        </p></details>
+        <button
           class="full"
           @click="
             emit('place', { type: 'copy', entityId: selected, token: newId(), repeat })
@@ -403,30 +397,52 @@ function arrange() {
         </button></template
       >
     </fieldset>
+    <details v-if="selectedIds.length" class="batch-tools" :open="selectedIds.length > 1">
+      <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
+      <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
+      <p v-if="localError" role="alert">{{ localError }}</p>
+      <fieldset v-if="selectedIds.length === 1" :disabled="busy || !canEdit || observing || !selectedObject">
+        <legend class="sr-only">阵列生成</legend>
+        <div class="batch-grid">
+          <label>行<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
+          <label>列<input aria-label="阵列列数" type="number" min="1" max="10" step="1" v-model.number="array.columns" /></label>
+          <label>X间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
+          <label>Z间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
+        </div>
+        <button class="primary full" @click="arrange">预览生成阵列</button>
+      </fieldset>
+      <fieldset :disabled="busy || !canEdit || observing || selectedIds.length < 2">
+        <legend class="sr-only">批量移动与排布</legend>
+        <div class="batch-grid">
+          <label>整体X位移（米）<input aria-label="批量X位移" type="number" step=".1" v-model.number="batchMove.dx" /></label>
+          <label>整体Z位移（米）<input aria-label="批量Z位移" type="number" step=".1" v-model.number="batchMove.dz" /></label>
+        </div>
+        <button class="full" @click="moveSelection">预览整体移动</button>
+        <div class="button-row">
+          <button type="button" @click="align('left')">左对齐</button>
+          <button type="button" @click="align('right')">右对齐</button>
+          <button type="button" @click="align('top')">上对齐</button>
+          <button type="button" @click="align('bottom')">下对齐</button>
+          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('x')">横向分布</button>
+          <button type="button" :disabled="selectedIds.length < 3" @click="distribute('z')">纵向分布</button>
+        </div>
+      </fieldset>
+    </details>
+
     <p v-if="!canEdit">当前角色只读，可选择/查看，不可提交。</p>
     <button
       class="full"
-      :disabled="busy || !canEdit || !state.history.length"
+      :disabled="busy || !canEdit || observing || !state.history.length"
       @click="emit('undo')"
     >
       撤销上次场景操作
     </button>
-    <details>
-      <summary>保护样例（本地演示）</summary>
-      <p>
-        只在空房间载入一个有锁定分配的圆桌，不修改原会场人员。样例创建后不可直接撤销建桌或删除。
-      </p>
-      <button
-        :disabled="busy || !canEdit || !state.room || !!state.objects.length"
-        @click="emit('example')"
-      >
-        载入占用与锁定样例
-      </button>
-    </details>
+
   </aside>
 </template>
 <style scoped>
 .objects-panel {
+  grid-area: inspector;
   padding: 12px;
   overflow: auto;
   border-right: 1px solid #dde5ef;
@@ -481,7 +497,7 @@ function arrange() {
   min-width: 76px;
 }
 .objects-panel .selection-list {
-  max-height: 180px;
+  max-height: none;
   overflow: auto;
   border: 1px solid #dde5ef;
   border-radius: 6px;
@@ -521,9 +537,59 @@ function arrange() {
 }
 @media (max-width: 760px) {
   .objects-panel {
+  grid-area: inspector;
     max-height: 520px;
     border-right: 0;
     border-bottom: 1px solid #dde5ef;
   }
+}
+
+.resource-content { padding: 12px; font-size: 12px; }
+.resource-content label { display: grid; gap: 6px; margin-block: 8px; }
+.resource-content input:not([type=checkbox]), .resource-content select { width:100%; min-width:0; min-height:34px; padding:6px; }
+.resource-content fieldset { border:0; padding:0; margin:12px 0; }
+.resource-content p, .resource-content small { color:#56647a; line-height:1.6; }
+.resource-content h3 { font-size:14px; margin:20px 0 8px; }
+.resource-content button { font-size:12px; min-height:32px; }
+.resource-tabs { display:flex; gap:4px; border-bottom:1px solid #dde5ef; padding-bottom:8px; }
+.resource-tabs button { flex:1; }
+[aria-pressed=true] { background:#eef5ff; border-color:#1769ed; color:#115bc9; }
+.catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.catalog-item { text-align:left; display:grid; padding:8px; gap:3px; min-width:0; }
+.catalog-item svg { width:100%; height:44px; fill:#edf2f8; stroke:#4d6386; stroke-width:1.5; }
+.catalog-item strong { font-size:13px; }
+.catalog-item small { font-size:11px; overflow-wrap:anywhere; }
+.resource-content .repeat-option { display:flex; flex-direction:row; align-items:center; gap:6px; }
+.resource-content .selection-tools { display:flex; flex-wrap:wrap; gap:6px; }
+.resource-content .selection-list label { padding:8px 4px; border-bottom:1px solid #e7edf5; }
+.resource-content .selection-list span { min-width:0; display:grid; }
+.object-name { border:0; background:transparent; text-align:left; padding:0; overflow-wrap:anywhere; }
+.chosen { background:#eef5ff; }
+.context-title { overflow-wrap:anywhere; }
+.context-notice { background:#eef5ff; padding:8px; }
+
+.venue-context-nav { margin:8px 0 4px; }
+.venue-context-nav :deep(.room-modes) { display:flex; flex-wrap:wrap; gap:4px; }
+.venue-context-nav :deep(button) { min-height:28px; padding:4px 7px; font-size:11px; }
+.resource-tabs { gap:0; padding-bottom:0; }
+.resource-tabs button { border:0; border-radius:0; background:white; padding:8px 0; border-bottom:2px solid transparent; font-size:13px; }
+.resource-tabs button[aria-pressed=true] { border-bottom-color:#1769ed; color:#1769ed; }
+.catalog-grid { gap:8px; }
+.catalog-item { border:1px solid #dde5ef; border-radius:6px; padding:8px; justify-content:stretch; min-height:112px; }
+.catalog-item svg { height:38px; }
+.catalog-item[aria-pressed=true] { border-color:#1769ed; background:#f1f6ff; }
+.catalog-source { font-size:10px; margin:6px 0; }
+.objects-panel .property-section { margin:14px 0 10px; font-size:13px; color:#17233d; }
+@media (min-width:761px) {
+  .objects-panel { padding:16px; background:#fff; }
+  .objects-panel h3 { margin:0 0 10px; font-size:16px; }
+  .objects-panel > .context-notice { font-size:11px; padding:6px 8px; margin-bottom:14px; }
+  .objects-panel fieldset > label, .objects-panel details > label { display:grid; grid-template-columns:78px minmax(0,1fr); align-items:center; gap:8px; margin-bottom:10px; }
+  .objects-panel input, .objects-panel select { min-height:34px; }
+  .objects-panel details > label:first-of-type { margin-top:10px; }
+  .objects-panel summary { font-weight:600; }
+  .objects-panel .batch-grid label { display:grid; grid-template-columns:1fr; }
+  .resource-content { padding:12px; }
+  .resource-content h3 { margin:16px 0 8px; }
 }
 </style>

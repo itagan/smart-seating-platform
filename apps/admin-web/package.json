@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tabler/icons-vue": "^3.35.0",
+    "element-plus": "^2.14.7",
     "pixi.js": "^8.14.0",
     "three": "^0.186.1",
     "vite": "6.4.2",

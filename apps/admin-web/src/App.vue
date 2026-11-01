@@ -36,6 +36,7 @@ import { emptyTemplateWorkspace,activeActivity,replaceActiveScene,switchActivity
 const roomWorkspace = shallowRef(emptyTemplateWorkspace());
 const roomState = computed(()=>activeActivity(roomWorkspace.value).scene);
 const roomResetKey = ref(0);
+const operationsNavOpen=ref(false);
 const localMode=ref(true), roomBusy=ref(false), operationsBusy=ref(false), operationsFocus=ref(false);
 const roomFocus = ref(false), venueCatalogOpen = ref(true), venueInspectorOpen = ref(true);
 const workPeopleOpen = ref(!window.matchMedia('(max-width: 650px)').matches), workInspectorOpen = ref(true);
@@ -802,14 +803,15 @@ const isMobile = computed(
 </script>
 
 <template>
-  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'arrangement-editing': ['workbench','rules','tasks'].includes(page), 'canvas-focus': (page === 'venue' && venueMode === 'room' && roomFocus) || operationsFocus }">
+  <div class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'venue-building': localMode && page === 'venue', 'arrangement-editing': ['workbench','rules','tasks'].includes(page), 'canvas-focus': (page === 'venue' && venueMode === 'room' && roomFocus) || operationsFocus }">
     <header class="app-header">
       <a class="brand" href="#workbench" @click.prevent="navigate('workbench')"
         ><IconArmchair :size="25" /><strong>智能排座</strong></a
       ><label class="global-activity">活动<select aria-label="当前活动" :value="localMode?roomWorkspace.activeId:'legacy-r6'" :disabled="roomBusy||operationsBusy" @change="chooseActivity"><option v-for="a in roomWorkspace.activities" :key="a.id" :value="a.id">{{a.name}}</option><option value="legacy-r6">原示意样例（未标定）</option></select></label><span class="badge neutral">交互原型 · 演示数据</span>
       <nav aria-label="主导航">
+        <template v-if="localMode"><button :class="{active:page === 'venue'}" @click="navigate('venue')">会场搭建</button><span class="deferred-seating">排座 · 暂缓开发</span><button :aria-expanded="operationsNavOpen" @click="operationsNavOpen = !operationsNavOpen">已有运营演示</button></template>
         <button
-          v-for="item in nav.filter(i=>!localMode||i.id!=='exports')"
+          v-for="item in nav.filter(i=>!localMode || (operationsNavOpen && i.id!=='exports' && i.id!=='venue'))"
           :key="item.id"
           :class="{ active: page === item.id }"
           @click="navigate(item.id)"

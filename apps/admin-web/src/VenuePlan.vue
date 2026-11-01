@@ -2,6 +2,7 @@
 import { seatCode } from "./table-configuration";
 import {
   ref,
+  useId,
   computed,
   shallowRef,
   watch,
@@ -46,6 +47,7 @@ import {
   finishGesture,
   type VenueGesture,
 } from "./venue-gesture";
+const gridId = `venue-grid-${useId()}`;
 const props = defineProps<{
   room: Room;
   state: RoomState;
@@ -209,7 +211,7 @@ function suspendInteraction() {
   placementPoint.value = null;
   space.value = false;
 }
-defineExpose({ cancelInteraction, suspendInteraction });
+defineExpose({ cancelInteraction, suspendInteraction, step, locate, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
 function focusCanvas() {
   svg.value?.focus({ preventScroll: true });
 }
@@ -481,7 +483,8 @@ onBeforeUnmount(() => {
     :style="{ '--venue-label-size': `${labelSize}px` }"
     aria-label="会场二维编辑器"
   >
-    <div class="venue-plan-tools">
+    <Teleport defer to="#venue-plan-tools">
+    <div v-show="visible" class="venue-plan-tools">
       <div class="room-modes" role="group" aria-label="画布工具">
         <button :aria-pressed="tool === 'select'" @click="chooseTool('select')">
           <IconPointer :size="16" />选择</button
@@ -510,22 +513,8 @@ onBeforeUnmount(() => {
       ><button :disabled="!selected" @click="locate">
         <IconFocusCentered :size="16" />定位选中
       </button>
-      <button
-        :disabled="
-          !selected || !canEdit || busy || active || selected.entity?.locked
-        "
-        @click="step(-15)"
-      >
-        <IconRotate2 :size="16" />旋转 −15°</button
-      ><button
-        :disabled="
-          !selected || !canEdit || busy || active || selected.entity?.locked
-        "
-        @click="step(15)"
-      >
-        <IconRotateClockwise :size="16" />旋转 +15°
-      </button>
     </div>
+    </Teleport>
     <div
       v-if="placement || (drag && drag.mode !== 'pan')"
       class="venue-gesture-state"
@@ -567,12 +556,13 @@ onBeforeUnmount(() => {
         @lostpointercapture="(drag || marquee) && cancelInteraction()"
         @contextmenu.prevent
       >
+        <defs><pattern :id="gridId" patternUnits="userSpaceOnUse" width=".5" height=".5"><rect width=".5" height=".5" fill="#fbfdff"/><path d="M .5 0 H 0 V .5" fill="none" stroke="#dfe9f5" stroke-width=".012"/></pattern></defs>
         <rect
           x="0"
           y="0"
           :width="room.width"
           :height="room.depth"
-          fill="#edf3fb"
+          :fill="`url(#${gridId})`"
           stroke="#6b85a5"
           stroke-width=".045"
         />
@@ -720,7 +710,7 @@ onBeforeUnmount(() => {
         />
         <g
           v-if="
-            handle &&
+            handle && selectedIds.length === 1 &&
             selected?.entity &&
             !busy &&
             !placement &&
@@ -754,10 +744,10 @@ onBeforeUnmount(() => {
         </g>
       </svg>
     </div>
-    <div class="venue-plan-help">
+    <details class="venue-plan-help"><summary>操作帮助</summary><p>
       拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
       Z撤销。布局几何与人员分配分离；空间问题以检查报告为准，未执行不显示合格。
-    </div>
+    </p></details>
   </section>
 </template>
 <style scoped>
@@ -868,6 +858,15 @@ onBeforeUnmount(() => {
     line-height: 1.6;
   }
 }
+
+.venue-plan-tools { border:0; border-radius:6px; padding:0; background:transparent; gap:3px; flex-wrap:nowrap; }
+.venue-plan-tools button { padding:4px 7px; }
+.venue-plan-tools .room-modes { display:flex; gap:0; }
+.venue-zoom { font-size:11px; min-width:32px; }
+.venue-plan-help { position:absolute; bottom:4px; left:6px; padding:0; border:0; z-index:2; max-width:min(440px,90%); background:#ffffffed; border-radius:4px; }
+.venue-plan-help summary { font-size:11px; padding:3px 6px; cursor:pointer; color:#64748b; }
+.venue-plan-help p { padding:4px 8px; margin:0; line-height:1.6; }
+.venue-gesture-state { bottom:28px; }
 </style>
 
 <style scoped>

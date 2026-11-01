@@ -15,6 +15,7 @@ import {
 } from "./three-drag";
 const props = defineProps<{
   room: Room;
+  toolbarTarget?: string;
   objects?: readonly RoomObject[];
   features?: readonly SpaceFeature[];
   selected?: string;
@@ -35,6 +36,7 @@ const emit = defineEmits<{
   "edit-transform": [ObjectCommand];
   "gesture-edit": [VenueEdit];
   busy: [boolean];
+  "edit-mode": [boolean];
 }>();
 const host = ref<HTMLElement>();
 let renderer: T.WebGLRenderer | undefined,
@@ -91,6 +93,7 @@ function focusSelected() {
 function setEditMode(enabled: boolean) {
   if (!enabled) cancelActiveDrag("edit-mode-exited");
   objectEditMode.value = enabled;
+  emit("edit-mode", enabled);
   controls && (controls.enabled = !enabled);
   editStatus.value = enabled
     ? "3D编辑：拖动所选对象在地面移动，0.1米吸附；±15°按钮生成预览；自由相机暂停"
@@ -543,7 +546,8 @@ onMounted(() => {
     renderer = new T.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setClearColor("#fafcff");
-    host.value!.prepend(renderer.domElement);
+    if (props.toolbarTarget) host.value!.append(renderer.domElement);
+    else host.value!.prepend(renderer.domElement);
     scene = new T.Scene();
     camera = new T.PerspectiveCamera(45, 1, 0.01, 10000);
     controls = new OrbitControls(camera, renderer.domElement);
@@ -572,6 +576,8 @@ onMounted(() => {
       else render();
     });
     resize.observe(host.value!);
+    const tools = host.value!.querySelector<HTMLElement>('.room-three-tools');
+    if (props.toolbarTarget && tools) resize.observe(tools);
     draw();
   } catch {
     emit("failed", "3D 初始化失败，已返回 2D；房间预览保留");
@@ -640,22 +646,25 @@ onBeforeUnmount(() => {
     renderer.domElement.remove();
   }
 });
-defineExpose({ cancelDrag: cancelActiveDrag });
+defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对象", focusSelected) });
 </script>
 <template>
   <div
     ref="host"
     class="room-three"
+    :class="{ 'compact-tools': !!toolbarTarget }"
     role="group"
     :aria-label="`房间三维线框：${room.width} × ${room.depth} × ${room.height} 米`"
   >
     <div class="room-three-tools">
+      <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget" defer>
       <div class="view-actions" role="group" aria-label="3D观察定位">
         <button :aria-pressed="activeView === 'room'" @click="() => timedView('全场', fit)">全场</button>
         <button :aria-pressed="activeView === 'stage'" :disabled="!stageObject" @click="() => timedView('舞台', focusStage)">舞台</button>
         <button :aria-pressed="activeView === 'selected'" :disabled="!objects?.some(o => o.entityId === selected)" @click="() => timedView('所选对象', focusSelected)">所选对象</button>
         <button :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">入口人眼</button>
       </div>
+      </Teleport>
       <button :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>
       <button @click="toggleQuality">{{ quality === "standard" ? "切换低配" : "切换标准画质" }}</button>
       <button
@@ -670,8 +679,10 @@ defineExpose({ cancelDrag: cancelActiveDrag });
         <button :disabled="busy" @click="previewRotation(-15)">旋转−15°</button>
         <button :disabled="busy" @click="previewRotation(15)">旋转+15°</button>
       </div>
-      <span>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
-      <p class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
+      <span v-if="toolbarTarget">{{ objectEditMode ? "单对象编辑 · 相机暂停 · 0.1米步长" : "观察只读 · 拖动移动相机" }}</span>
+      <span v-else>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
+      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
+      <p v-else class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
       <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>
   </div>
@@ -699,4 +710,20 @@ defineExpose({ cancelDrag: cancelActiveDrag });
 .view-status { flex-basis: 100%; margin: 0; color: #526275; }
 .room-three :deep(canvas) { min-height: 0; flex-shrink: 1; }
 
+
+.view-actions button { min-height:32px; padding:4px 8px; font-size:12px; }
+.compact-tools .room-three-tools { padding:4px 2px 8px; gap:6px; }
+.compact-tools .room-three-tools > span { font-size:11px; color:#526275; }
+.three-view-details { position:relative; font-size:11px; color:#526275; }
+.three-view-details summary { cursor:pointer; }
+.three-view-details[open] { padding:8px; background:white; max-width:420px; }
+.three-view-details p { margin:4px 0; }
+
+/* Mode, selection and help may change overlays, never the canvas height. */
+.compact-tools .room-three-tools { height:48px; box-sizing:border-box; flex-wrap:nowrap; position:relative; }
+.compact-tools .room-three-tools > button, .compact-tools .three-view-details { flex-shrink:0; }
+.compact-tools .room-three-tools > span { min-width:0; flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.compact-tools .edit-actions { position:absolute; z-index:12; top:54px; left:8px; }
+.compact-tools .room-three-tools > .view-status { position:absolute; z-index:11; top:94px; left:8px; max-width:calc(100% - 16px); padding:4px 6px; background:#f7faff; font-size:11px; }
+.compact-tools .three-view-details[open] { position:absolute; z-index:14; top:48px; left:8px; max-width:calc(100% - 16px); max-height:180px; overflow:auto; box-shadow:0 4px 16px #17325812; }
 </style>
