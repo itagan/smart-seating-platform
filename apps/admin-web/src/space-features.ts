@@ -1,3 +1,4 @@
+import {BoundsIndex,gridRange} from "./room-spatial-index";
 import {
   geometrySnapshot,
   trackOverrides,
@@ -107,42 +108,31 @@ function reachable(
     ...features.filter((f) => f.kind === "COLUMN" || f.kind === "NO_PLACEMENT").map(featureBounds),
     ...objects.map((o) => ({ minX: o.minX, maxX: o.maxX, minZ: o.minZ, maxZ: o.maxZ })),
   ];
-  const walkable = Array.from({ length: rows }, (_, row) =>
-    Array.from({ length: columnsX }, (_, column) => {
-      const x = Math.min(room.width - 0.01, (column + 0.5) * step),
-        z = Math.min(room.depth - 0.01, (row + 0.5) * step);
-      return !blockers.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
-    }),
-  );
-  const cells = (feature: SpaceFeature) => {
-    const result: [number, number][] = [];
-    for (let row = 0; row < rows; row++) for (let column = 0; column < columnsX; column++) {
-      const x = Math.min(room.width - 0.01, (column + 0.5) * step),
-        z = Math.min(room.depth - 0.01, (row + 0.5) * step);
-      if (contains(feature, x, z) && walkable[row][column]) result.push([row, column]);
+  const walkable=new Uint8Array(rows*columnsX);walkable.fill(1);
+  for(const b of blockers){
+    const range=gridRange(b,columnsX,rows,step);
+    for(let row=range.z0;row<=range.z1;row++)for(let column=range.x0;column<=range.x1;column++){
+      const x=Math.min(room.width-.01,(column+.5)*step),z=Math.min(room.depth-.01,(row+.5)*step);
+      if(x>=b.minX&&x<=b.maxX&&z>=b.minZ&&z<=b.maxZ)walkable[row*columnsX+column]=0;
     }
-    return result;
+  }
+  const cells=(feature:SpaceFeature)=>{
+    const result:number[]=[],range=gridRange(featureBounds(feature),columnsX,rows,step);
+    for(let row=range.z0;row<=range.z1;row++)for(let column=range.x0;column<=range.x1;column++){
+      const x=Math.min(room.width-.01,(column+.5)*step),z=Math.min(room.depth-.01,(row+.5)*step),index=row*columnsX+column;
+      if(contains(feature,x,z)&&walkable[index])result.push(index);
+    }return result;
   };
   const entrances = features.filter((f) => f.kind === "ENTRANCE"),
     zones = features.filter((f) => f.kind === "ZONE");
-  const starts = entrances.flatMap(cells),
-    queue = [...starts],
-    seen = new Set(starts.map(([r, c]) => `${r}:${c}`));
-  for (let index = 0; index < queue.length; index++) {
-    const [row, column] = queue[index];
-    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      const next = [row + dr, column + dc] as [number, number];
-      if (next[0] < 0 || next[1] < 0 || next[0] >= rows || next[1] >= columnsX) continue;
-      const key = `${next[0]}:${next[1]}`;
-      if (!walkable[next[0]][next[1]] || seen.has(key)) continue;
-      seen.add(key);
-      queue.push(next);
-    }
+  const queue=new Int32Array(rows*columnsX),seen=new Uint8Array(rows*columnsX);let tail=0;
+  const visit=(index:number)=>{if(walkable[index]&&!seen[index]){seen[index]=1;queue[tail++]=index;}};
+  for(const index of entrances.flatMap(cells))visit(index);
+  for(let head=0;head<tail;head++){
+    const index=queue[head],row=Math.floor(index/columnsX),column=index%columnsX;
+    if(row>0)visit(index-columnsX);if(row+1<rows)visit(index+columnsX);if(column>0)visit(index-1);if(column+1<columnsX)visit(index+1);
   }
-  return zones.map((zone) => ({
-    zone,
-    reachable: cells(zone).some(([row, column]) => seen.has(`${row}:${column}`)),
-  }));
+  return zones.map(zone=>({zone,reachable:cells(zone).some(index=>!!seen[index])}));
 }
 
 export function runSpaceChecks(state: RoomState): SpaceCheckReport {
@@ -150,6 +140,7 @@ export function runSpaceChecks(state: RoomState): SpaceCheckReport {
   const features = state.features || [],
     blockers = features.filter((f) => f.kind === "COLUMN" || f.kind === "NO_PLACEMENT"),
     issues: SpaceCheckIssue[] = [];
+  const objectIndex=new BoundsIndex(state.objects,o=>o),blockerIndex=new BoundsIndex(blockers,featureBounds);
   const outsideObjects = state.objects.filter((o) =>
     o.minX < -0.001 || o.minZ < -0.001 || o.maxX > state.room!.width + 0.001 ||
     o.maxZ > state.room!.depth + 0.001 || o.topY > state.room!.height + 0.001,
@@ -170,7 +161,7 @@ export function runSpaceChecks(state: RoomState): SpaceCheckReport {
     issues.push(issue("SP02", "UNKNOWN", "SP02 未检查固定障碍/禁放", "尚无柱体或禁放区输入；空集合不能判合格。"));
   } else {
     const collisions = state.objects.flatMap((o) =>
-      blockers.filter((f) => intersects(featureBounds(f), o)).map((f) => ({ o, f })),
+      blockerIndex.query(o).filter((f) => intersects(featureBounds(f), o)).map((f) => ({ o, f })),
     );
     issues.push(collisions.length
       ? issue("SP02", "FAIL", "SP02 固定障碍/禁放冲突", collisions.map(({ o, f }) => `${o.entity?.name || o.entityId} 与 ${f.name} 重叠`).join("；"), {
@@ -186,8 +177,8 @@ export function runSpaceChecks(state: RoomState): SpaceCheckReport {
     issues.push(issue("SP03", "UNKNOWN", "SP03 未检查主通道", "尚无主通道区域、阈值和来源输入。"));
   } else {
     const channelIssues: SpaceCheckIssue[] = channels.flatMap((channel) => {
-      const occupied = state.objects.filter((o) => intersects(featureBounds(channel), o)),
-        blockingFeatures = blockers.filter((f) =>
+      const occupied = objectIndex.query(featureBounds(channel)).filter((o) => intersects(featureBounds(channel), o)),
+        blockingFeatures = blockerIndex.query(featureBounds(channel)).filter((f) =>
           intersects(featureBounds(channel), featureBounds(f)),
         ),
         unsupportedFeatures = features.filter((f) =>

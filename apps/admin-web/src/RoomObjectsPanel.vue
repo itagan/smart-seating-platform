@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import VirtualRoomObjectList from "./VirtualRoomObjectList.vue";
+import {featureBounds,intersects} from "./space-feature-rules";
 import { computed, reactive, ref, watch } from "vue";
 import {
   objectKinds,
@@ -27,6 +29,7 @@ const emit = defineEmits<{
   place: [Placement];
   select: [string];
   "select-many": [string[]];
+  "locate-zone":[string];
   example: [];
   undo: [];
   dirty: [boolean];
@@ -37,7 +40,14 @@ const emit = defineEmits<{
 const newId = () => crypto.randomUUID();
 const repeat = ref(false), resourceTab = ref('library'), search = ref('');
 const presets = objectKinds.map(kind => createObject(kind, `catalog-${kind}`, 0, 0).entity!);
-const filteredObjects = computed(() => props.state.objects.filter(o => (o.entity?.name || o.entityId).toLowerCase().includes(search.value.toLowerCase())));
+const zoneId=ref('');
+const zones=computed(()=>(props.state.features||[]).filter(f=>f.kind==='ZONE'));
+const selectedZone=computed(()=>zones.value.find(f=>f.featureId===zoneId.value));
+const selectedSet=computed(()=>new Set(props.selectedIds));
+const filteredObjects = computed(() => props.state.objects.filter(o => (o.entity?.name || o.entityId).toLowerCase().includes(search.value.toLowerCase())&&(!selectedZone.value||intersects(featureBounds(selectedZone.value),o))));
+const filteredIds=computed(()=>new Set(filteredObjects.value.map(o=>o.entityId)));
+const outsideSelection=computed(()=>props.selectedIds.filter(id=>!filteredIds.value.has(id)).length);
+watch(zones,()=>{if(zoneId.value&&!zones.value.some(f=>f.featureId===zoneId.value))zoneId.value='';});
 const common = computed(() => {
   const entities = selectedObjects.value.map(o => o.entity!);
   const same = (key: 'width'|'depth'|'height'|'kind') => entities.every(e => e[key] === entities[0]?.[key]) ? entities[0]?.[key] : '不同值';
@@ -57,7 +67,7 @@ const selectedObject = computed(() =>
   props.state.objects.find((o) => o.entityId === props.selected),
 );
 const selectedObjects = computed(() =>
-  props.state.objects.filter((o) => props.selectedIds.includes(o.entityId)),
+  props.state.objects.filter((o) => selectedSet.value.has(o.entityId)),
 );
 const configuration = reactive<TableConfiguration>({ width: 1.8, depth: 1.8, seatsA: 10, seatsB: 0, numberPrefix: "", numberStart: 1 });
 const configurationDirty = computed(() => !!selectedObject.value?.entity && configurableTable(selectedObject.value.entity) && JSON.stringify(configuration) !== JSON.stringify(tableConfiguration(selectedObject.value.entity)));
@@ -317,14 +327,14 @@ function arrange() {
         </template>
         <template v-else>
           <h3>对象列表 · {{ state.objects.length }}</h3>
+          <label>分区筛选<select aria-label="对象分区筛选" v-model="zoneId"><option value="">全部分区</option><option v-for="zone in zones" :key="zone.featureId" :value="zone.featureId">{{zone.name}}</option></select></label>
+          <button class="full" :disabled="busy||!selectedZone" @click="emit('locate-zone',zoneId)">定位所选分区</button>
+          <p class="filter-note">{{filteredObjects.length}} 个匹配；按已确认占地相交筛选，不改变分区归属或画布内容。<template v-if="outsideSelection">另有 {{outsideSelection}} 个已选物品在当前筛选外。</template></p>
           <div class="selection-tools"><button :disabled="busy || !state.objects.length" @click="setSelection(filteredObjects.map(o=>o.entityId))">全选搜索结果</button><button :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button></div>
           <p v-if="!filteredObjects.length">没有匹配的场景对象</p>
           <fieldset class="selection-list" :disabled="busy">
             <legend class="sr-only">对象多选</legend>
-            <label v-for="o in filteredObjects" :key="o.entityId" class="repeat-option" :class="{ chosen: selectedIds.includes(o.entityId) }">
-              <input :aria-label="`选择 ${o.entity?.name} ${o.entityId.slice(0,6)}`" type="checkbox" :checked="selectedIds.includes(o.entityId)" @change="toggleSelection(o.entityId, ($event.target as HTMLInputElement).checked)" />
-              <span><button class="object-name" :disabled="busy" @click="emit('select',o.entityId)">{{ o.entity?.name || o.entityId }}</button><small>{{ o.entity?.kind }} · {{ o.entity?.seats.length ? `${o.entity.seats.length} 席` : '不产生席位' }} · {{ o.entityId.slice(0,6) }}</small></span>
-            </label>
+            <VirtualRoomObjectList :items="filteredObjects" :selected-ids="selectedIds" :busy="busy" @select="emit('select',$event)" @toggle="toggleSelection" />
           </fieldset>
         </template>
         <h3>空间要素</h3><p>分区、入口、柱体、禁放区、主通道；不产生席位，独立身份。</p><button class="full" @click="emit('space')">编辑空间与检查</button>

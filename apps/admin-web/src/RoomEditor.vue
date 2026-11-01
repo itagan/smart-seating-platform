@@ -583,17 +583,25 @@ function locateSelection() {
 function quickRotate(degrees: number) {
   plan.value?.step(degrees);
 }
+async function locateZone(id:string){
+  if(operationBusy.value||inputDirty.value||interactiveBusy.value){error.value='请先处理输入或预览，再定位分区。';return;}
+  const zone=props.state.features?.find(f=>f.featureId===id&&f.kind==='ZONE');if(!zone){error.value='分区已不存在，请重新选择。';return;}
+  error.value='';
+  if(view.value==='3d'){view.value='2d';loadAttempt++;await nextTick();}
+  plan.value?.locateBounds({minX:zone.x-zone.width/2,maxX:zone.x+zone.width/2,minZ:zone.z-zone.depth/2,maxZ:zone.z+zone.depth/2});
+  status.value=`已在2D定位分区“${zone.name}”；选择、几何和检查事实不变。`;
+}
 async function locateIssue(target: { objectIds: string[]; featureIds: string[]; x?: number; z?: number }) {
   if (operationBusy.value || inputDirty.value) { error.value = '请先处理输入或预览，再定位问题。'; return; }
   if (target.objectIds.length) {
     const ids = target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id));
     if (!ids.length) { error.value = '旧报告中的物品已不存在，请重新检查。'; return; }
-    selectMany(ids); showContext('objects');
+    error.value='';selectMany(ids); showContext('objects');
     await nextTick(); locateSelection(); objectsPanel.value?.focusContext();
   } else if (target.featureIds.length) {
     const id = target.featureIds.find(id => props.state.features?.some(f => f.featureId === id));
     if (!id) { error.value = '旧报告中的空间要素已不存在，请重新检查。'; return; }
-    selectedFeature.value = id; showContext('space');
+    error.value='';selectedFeature.value = id; showContext('space');
     if (view.value === '3d') {
       view.value = '2d'; loadAttempt++; await nextTick();
       status.value = '空间要素问题已返回2D定位；3D当前仅支持对象定位。';
@@ -1547,6 +1555,7 @@ onBeforeUnmount(() => {
         @place="beginPlacement"
         @select="selectObject"
         @select-many="selectMany"
+        @locate-zone="locateZone"
         @example="loadProtected"
         @undo="undo"
       >

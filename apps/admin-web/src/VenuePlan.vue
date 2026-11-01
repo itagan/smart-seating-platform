@@ -213,7 +213,7 @@ function suspendInteraction() {
   placementPoint.value = null;
   space.value = false;
 }
-defineExpose({ cancelInteraction, suspendInteraction, step, locate, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
+defineExpose({ cancelInteraction, suspendInteraction, step, locate, locateBounds:(bounds:Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">)=>{suspendInteraction();view.value=focusViewport(fit.value,bounds);focusCanvas();}, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
 function focusCanvas() {
   svg.value?.focus({ preventScroll: true });
 }

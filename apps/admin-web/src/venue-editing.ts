@@ -71,7 +71,7 @@ export function zoomViewport(
 export function panViewport(start: Viewport, from: Point, to: Point): Viewport {
   return { ...start, x: start.x + (from.x - to.x), z: start.z + (from.z - to.z) };
 }
-export function focusViewport(fit: Viewport, o: RoomObject): Viewport {
+export function focusViewport(fit: Viewport, o: Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">): Viewport {
   const zoom = Math.max(
     0.25,
     Math.min(
