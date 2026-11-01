@@ -48,3 +48,12 @@ test('adaptive labels prioritize selection, pressure mode stays distinct, and lo
   expect([...layer.batches.values()].flatMap(b=>b.bindings).filter(b=>b.seatId)).toHaveLength(1000);
  }finally{layer.dispose();vi.unstubAllGlobals();}
 });
+
+test('secondary selections update body colors without rebuilding or overriding occupied seats',()=>{
+ const a=createObject('圆桌','a',5,5),b=createObject('长桌','b',15,5),layer=new RoomObjectProjection(4096);layer.sync([a,b],{selected:'a'},false);const builds=layer.topologyBuilds;
+ layer.sync([a,b],{selected:'a',selectedIds:['a','b'],occupied:[b.entity!.seats[0].seatId]},false);
+ expect(layer.topologyBuilds).toBe(builds);expect(layer.stats().selectedCount).toBe(2);
+ const color=new T.Color();let body=false,occupied=false;
+ for(const batch of layer.batches.values())batch.bindings.forEach((binding,i)=>{if(binding.entityId!=='b')return;batch.mesh.getColorAt(i,color);if(!binding.seatId){expect(color.getHex()).toBe(new T.Color('#8fbdf5').getHex());body=true;}if(binding.seatId===b.entity!.seats[0].seatId){expect(color.getHex()).toBe(new T.Color('#d6a23f').getHex());occupied=true;}});
+ expect(body&&occupied).toBe(true);layer.dispose();
+});

@@ -1,0 +1,64 @@
+{
+  "records": [
+    {
+      "path": "perf-gmix-venue-200-native-full-200-dpr1-run1.json.gz",
+      "SHA256": "6d9700f05e9493492af56d764adf7cdc433a9b61a2d089b3be41168c3fc9e6c6",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-200-native-full-200-dpr2-run1.json.gz",
+      "SHA256": "4dc5ce47c527c9b8e75849a1b984ffbda3a1218ac640456058001d7d23da116b",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-200-native-adaptive-200-dpr1-run1.json.gz",
+      "SHA256": "7a9f774ad5789941ad4020e31f49a19840a8ffc9e19f78a65182a5785d983e28",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-200-native-adaptive-200-dpr2-run1.json.gz",
+      "SHA256": "1f8d1c55dc602a6355da8dfc3839dc00afd98b2a1e0a76b22ba5dce887129f75",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-200-software-full-200-dpr1-run1.json.gz",
+      "SHA256": "82b9eb505e3a0bc7d820ea758f1ca9975fe8204528ffe35cd79f72166518d7fc",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-200-software-full-200-dpr2-run1.json.gz",
+      "SHA256": "3ed2052625b361a0a60866449d1cf70c75455ae34a9cd510909e6a28290fb805",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-500-native-adaptive-500-dpr1-run1.json.gz",
+      "SHA256": "2382b59ebf708cf4bae7c3799697cf0222594f931705eb57e9a12f1b2581b30c",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-venue-500-native-adaptive-500-dpr2-run1.json.gz",
+      "SHA256": "db5e9b41e3f474a30184aa20d9500ec14117be51e9ed8d120c22dab8e161dae9",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-g10r-native-adaptive-1000-dpr1-run1.json.gz",
+      "SHA256": "6ae77dfe7adf2064e935723be39fe872d490dc7bf2b3ef3c3fc858543419aad2",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-g10r-native-adaptive-1000-dpr2-run1.json.gz",
+      "SHA256": "9c13d977ff7aff2154e7fe1274388dfb1fbbba001c9c32fb6162eb23937197fa",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-native-adaptive-1003-dpr1-run1.json.gz",
+      "SHA256": "cd86449ad83b4d52fc94a094a5685ae2bc62dfd452f0e8f277941151e18a50c0",
+      "compression": "gzip"
+    },
+    {
+      "path": "perf-gmix-native-adaptive-1003-dpr2-run1.json.gz",
+      "SHA256": "323c9ec4f1b420b616b9e380f6db1996c9d2c6e8ddf72736c484ec02e5db2505",
+      "compression": "gzip"
+    }
+  ]
+}

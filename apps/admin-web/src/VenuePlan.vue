@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {recordVenuePhase} from "./venue-performance";
-import { seatCode } from "./table-configuration";
+import RoomObjectGlyph from "./RoomObjectGlyph.vue";
 import {
   ref,
   useId,
@@ -20,7 +20,7 @@ import {
   IconRotateClockwise,
   IconRotate2,
 } from "@tabler/icons-vue";
-import { worldPoint, bodyParts, type ObjectCommand } from "./room-objects";
+import { worldPoint, type ObjectCommand } from "./room-objects";
 import type {
   Room,
   RoomState,
@@ -99,8 +99,10 @@ const zoom = computed(() =>
 const selected = computed(() =>
   props.objects.find((o) => o.entityId === props.selected),
 );
+const selectedSet=computed(()=>new Set(props.selectedIds));
+const occupiedSet=computed(()=>new Set(props.state.assignments.map(a=>a.seatId)));
 const selectedObjects = computed(() =>
-  props.objects.filter((o) => props.selectedIds.includes(o.entityId)),
+  props.objects.filter((o) => selectedSet.value.has(o.entityId)),
 );
 const previewIds = computed(() => {
   const c = temporary.value;
@@ -270,13 +272,13 @@ function start(e: PointerEvent, id?: string, rotate = false) {
   const o = id ? props.objects.find((o) => o.entityId === id) : undefined;
   if (!pan && !props.placement && o) {
     if (e.shiftKey || e.metaKey || e.ctrlKey) {
-      const next = props.selectedIds.includes(o.entityId)
+      const next = selectedSet.value.has(o.entityId)
         ? props.selectedIds.filter((n) => n !== o.entityId)
         : [...props.selectedIds, o.entityId];
       emit("select-many", next);
       return;
     }
-    if (!(props.selectedIds.length > 1 && props.selectedIds.includes(o.entityId)))
+    if (!(props.selectedIds.length > 1 && selectedSet.value.has(o.entityId)))
       emit("select", o.entityId);
   }
   if (!pan && !props.placement && !o) {
@@ -552,6 +554,7 @@ onBeforeUnmount(() => {
         :aria-label="`房间二维平面：${room.width} × ${room.depth} 米；高度 ${room.height} 米`"
         :viewBox="`${view.x} ${view.z} ${view.width} ${view.depth}`"
         class="venue-interactive-svg"
+        :data-room-meta="JSON.stringify(room)"
         :class="{
           'pan-tool': tool === 'pan' || space,
           'is-panning': drag?.mode === 'pan',
@@ -603,7 +606,7 @@ onBeforeUnmount(() => {
           v-for="feature in features || []"
           :key="feature.featureId"
           :data-feature-id="feature.featureId"
-          :data-feature-kind="feature.kind"
+          :data-feature-kind="feature.kind" :data-feature-meta="JSON.stringify(feature)"
           pointer-events="none"
         >
           <rect
@@ -642,8 +645,10 @@ onBeforeUnmount(() => {
         </g>
         <g
           v-for="o in live"
+          v-memo="[o,selectedSet.has(o.entityId),previewIds.has(o.entityId),occupiedSet,boundsError]"
           :key="o.entityId"
           :data-entity-id="o.entityId"
+          :data-object-meta="o.entity?JSON.stringify({kind:o.entity.kind,name:o.entity.name,width:o.entity.width,depth:o.entity.depth,height:o.entity.height,source:o.entity.source,templateVersionId:o.entity.templateVersionId,configuration:o.entity.tableConfiguration,locked:o.entity.locked}):undefined"
           role="button"
           tabindex="0"
           :aria-label="`选择${o.entity?.name || o.entityId}（实例${o.entityId.slice(0, 6)}）`"
@@ -653,64 +658,13 @@ onBeforeUnmount(() => {
               : ''
           "
           :class="{
-            'venue-object-selected': props.selectedIds.includes(o.entityId),
+            'venue-object-selected': selectedSet.has(o.entityId),
             'venue-object-preview': previewIds.has(o.entityId),
           }"
           @pointerdown.stop="start($event, o.entityId)"
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
         >
-          <template v-if="o.entity">
-            <ellipse
-              v-if="o.entity.kind === '圆桌'"
-              :rx="o.entity.width / 2"
-              :ry="o.entity.depth / 2"
-              :fill="props.selectedIds.includes(o.entityId) ? '#b4d3ff' : '#dce5f1'"
-              stroke="#5276a2"
-              stroke-width=".045"
-            />
-            <rect
-              v-for="(part, i) in bodyParts(o.entity)"
-              :key="i"
-              :x="part.x - part.width / 2"
-              :y="part.z - part.depth / 2"
-              :width="part.width"
-              :height="part.depth"
-              :fill="props.selectedIds.includes(o.entityId) ? '#b4d3ff' : '#dce5f1'"
-              stroke="#5276a2"
-              stroke-width=".045"
-            />
-            <circle
-              v-for="seat in o.entity.seats"
-              :key="seat.seatId"
-              :data-seat-id="seat.seatId" :data-anchor-id="seat.anchorId"
-              :cx="seat.x"
-              :cy="seat.z"
-              r=".2"
-              :fill="
-                state.assignments.some((a) => a.seatId === seat.seatId)
-                  ? '#d6a23f'
-                  : '#fff'
-              "
-              stroke="#1769ed"
-              stroke-width=".035"
-            />
-            <text v-for="(seat, i) in o.entity.seats" :key="'code-' + seat.seatId" :x="seat.x" :y="seat.z + .06" text-anchor="middle" style="font-size:.16px;pointer-events:none;fill:#17233d">{{ seatCode(seat, i) }}</text>
-            <rect
-              v-if="props.selectedIds.includes(o.entityId)"
-              :x="-o.entity.width / 2 - 0.35"
-              :y="-o.entity.depth / 2 - 0.35"
-              :width="o.entity.width + 0.7"
-              :height="o.entity.depth + 0.7"
-              fill="none"
-              :stroke="boundsError ? '#c83242' : '#1769ed'"
-              stroke-width=".055"
-              stroke-dasharray=".16 .1"
-              pointer-events="none"
-            />
-            <text y=".08" text-anchor="middle" class="venue-object-label">
-              {{ o.entity.kind }}
-            </text>
-          </template>
+          <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :selected="selectedSet.has(o.entityId)" :occupied="occupiedSet" :bounds-error="boundsError" />
         </g>
         <rect
           v-if="marqueeRect"
@@ -827,11 +781,6 @@ onBeforeUnmount(() => {
   stroke: #1769ed;
   stroke-width: 0.045;
   stroke-dasharray: 0.14 0.1;
-}
-.venue-object-label {
-  font-size: var(--venue-label-size);
-  pointer-events: none;
-  fill: #17233d;
 }
 .venue-coordinate-label {
   font-size: var(--venue-label-size);

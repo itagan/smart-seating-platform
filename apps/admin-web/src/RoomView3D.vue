@@ -17,6 +17,7 @@ import {
 } from "./three-drag";
 const props = defineProps<{
   room: Room;
+  renderToken?:string;selectedIds?:readonly string[];
   toolbarTarget?: string;
   objects?: readonly RoomObject[];
   features?: readonly SpaceFeature[];
@@ -73,11 +74,13 @@ const paint = () => {
     try {
     if(projectionPending){const reset=fitPending;projectionPending=false;fitPending=false;draw(reset);}
     camera.updateMatrixWorld(true);
-    const labelStart=performance.now();objectProjection?.prepareLabels(camera,renderer.domElement.clientHeight);recordVenuePhase('label-projection',labelStart);
+    const labelStart=performance.now();objectProjection?.prepareLabels(camera,renderer.domElement.clientHeight);recordVenuePhase('label-projection',labelStart,{renderToken:props.renderToken});
     if(objectProjection)for(const [key,value] of Object.entries(objectProjection.stats()))renderer.domElement.dataset[key]=String(value);
     const submitStart=performance.now();
     renderer.render(scene, camera);
-    recordVenuePhase("draw-submit",submitStart);
+    const renderToken=drag?`gesture:${props.renderToken}:${drag.entityId}:${drag.currentX},${drag.currentZ}`:props.renderToken;
+    recordVenuePhase("draw-submit",submitStart,{renderToken});
+    renderer.domElement.dataset.renderToken=renderToken||"unidentified";
     renderer.domElement.dataset.commandSequence=String(venueCommandSequence());
     // Read-only diagnostics for repeatable asset-budget measurements, never scene state.
     Object.assign(renderer.domElement.dataset, {
@@ -298,7 +301,7 @@ function draw(reset = true) {
   objectProjection!.sync(props.objects||[],props,quality.value==='standard',labelMode.value);
   objectGroups=objectProjection!.groups;
   syncFeatures();
-  recordVenuePhase("projection",projectionStart);
+  recordVenuePhase("projection",projectionStart,{renderToken:props.renderToken});
   if (reset) fit();
   else {updateWallVisibility();render();}
 }
@@ -527,7 +530,7 @@ watch(
   },
 );
 watch(
-  () => [props.objects, props.features, props.selected],
+  () => [props.objects, props.features, props.selected,props.selectedIds,props.renderToken],
   () => {
     if (drag) cancelActiveDrag("scene-changed");
     scheduleDraw(false);

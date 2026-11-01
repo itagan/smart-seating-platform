@@ -1,0 +1,171 @@
+{
+  "scope": "原生Chrome125%功能抽样，非性能资格",
+  "zoomPercent": 125,
+  "zoomAX": "按钮 缩放比例：125%",
+  "browser": "Google Chrome; running version not obtained: chrome://version protocol denied by browser security policy; no workaround attempted",
+  "initial100Viewport": [
+    1584,
+    822
+  ],
+  "expanded100Viewport": [
+    1680,
+    823
+  ],
+  "restored100Viewport": [
+    1584,
+    822
+  ],
+  "review": {
+    "actions": [
+      {
+        "rect": {
+          "bottom": 541.7000007629395,
+          "height": 36.20000076293945,
+          "left": 830,
+          "right": 929.5999984741212,
+          "top": 505.5,
+          "width": 99.5999984741211,
+          "x": 830,
+          "y": 505.5
+        },
+        "text": "取消对象预览"
+      },
+      {
+        "rect": {
+          "bottom": 541.7000007629395,
+          "height": 36.20000076293945,
+          "left": 937.6000366210938,
+          "right": 1037.2000350952148,
+          "top": 505.5,
+          "width": 99.5999984741211,
+          "x": 937.6000366210938,
+          "y": 505.5
+        },
+        "text": "确认对象操作"
+      }
+    ],
+    "canvas": {
+      "atlasBytes": "4194304",
+      "atlasCodes": "10",
+      "bufferHeight": "852",
+      "bufferWidth": "1680",
+      "colorUpdates": "0",
+      "commandSequence": "4",
+      "drawCalls": "14",
+      "engine": "three.js r186",
+      "geometries": "10",
+      "labelBuilds": "1",
+      "labelCount": "10",
+      "labelMode": "adaptive",
+      "matrixUpdates": "0",
+      "programs": "7",
+      "renderPixelRatio": "2",
+      "renderToken": "candidate:initial-activity:2:1:selection-2",
+      "selectedCount": "1",
+      "textures": "1",
+      "topologyBuilds": "2",
+      "triangles": "286"
+    },
+    "revision": "待确认 · 修订 2",
+    "stage": 473.6000061035156,
+    "viewport": [
+      1344,
+      658
+    ]
+  },
+  "final": {
+    "controls": [
+      {
+        "rect": {
+          "bottom": 196.6000061035156,
+          "height": 30,
+          "left": 721.7750244140625,
+          "right": 783.7750244140625,
+          "top": 166.60000610351562,
+          "width": 62,
+          "x": 721.7750244140625,
+          "y": 166.60000610351562
+        },
+        "text": "定位所选"
+      },
+      {
+        "rect": {
+          "bottom": 196.6000061035156,
+          "height": 30,
+          "left": 787.7750244140625,
+          "right": 857.4875259399414,
+          "top": 166.60000610351562,
+          "width": 69.7125015258789,
+          "x": 787.7750244140625,
+          "y": 166.60000610351562
+        },
+        "text": "旋转 −15°"
+      },
+      {
+        "rect": {
+          "bottom": 196.6000061035156,
+          "height": 30,
+          "left": 861.4874877929688,
+          "right": 931.1999893188477,
+          "top": 166.60000610351562,
+          "width": 69.7125015258789,
+          "x": 861.4874877929688,
+          "y": 166.60000610351562
+        },
+        "text": "旋转 +15°"
+      },
+      {
+        "rect": {
+          "bottom": 196.6000061035156,
+          "height": 30,
+          "left": 935.2000122070312,
+          "right": 973.2000122070312,
+          "top": 166.60000610351562,
+          "width": 38,
+          "x": 935.2000122070312,
+          "y": 166.60000610351562
+        },
+        "text": "复制"
+      },
+      {
+        "rect": {
+          "bottom": 196.6000061035156,
+          "height": 30,
+          "left": 977.2000122070312,
+          "right": 1039.2000122070312,
+          "top": 166.60000610351562,
+          "width": 62,
+          "x": 977.2000122070312,
+          "y": 166.60000610351562
+        },
+        "text": "删除预览"
+      }
+    ],
+    "items": 2,
+    "revision": "已确认 · 修订 4",
+    "seatSymbols": 10,
+    "stage": {
+      "bottom": 622.4000091552734,
+      "height": 473.6000061035156,
+      "left": 220,
+      "right": 1060,
+      "top": 148.8000030517578,
+      "width": 840,
+      "x": 220,
+      "y": 148.8000030517578
+    },
+    "viewport": [
+      1344,
+      658
+    ]
+  },
+  "canvasHeightStable": true,
+  "actionsWithinViewport": true,
+  "logs": [],
+  "buildIndexSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+  "limitations": [
+    "Cua操作系统事件注入不是物理鼠标/触控板测试",
+    "用户Chrome扩展保持启用，右侧翻译浮标可见；不与干净Chromium性能池混合",
+    "实际浏览器DPR未从此DOM工具取得；renderPixelRatio=2仅表示WebGL实际渲染比例"
+  ]
+}

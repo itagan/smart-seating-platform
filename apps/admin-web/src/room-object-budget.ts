@@ -6,6 +6,7 @@ export const experimentalProfiles=Object.freeze([
  {id:'PERF-GMIX-VENUE-500',limit:500,label:'500物品混排'},
  {id:'PERF-G10R',limit:1000,label:'1000圆桌 / 10000席'},
  {id:'PERF-GMIX',limit:1003,label:'1003物品 / 五类混排'},
+ {id:'PERF-GEQUIP-VENUE-200',limit:200,label:'200设备 / 不产生席位'},
  {id:'PERF-GMAX-VENUE-200',limit:200,label:'200圆桌最大配置 / 唯一长中文'},
 ]);
 export function experimentalCapacity(profileId:string):CapacityPolicy{

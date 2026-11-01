@@ -1,0 +1,30 @@
+{
+  "status": "FAIL",
+  "scope": "短测观察超标，不是正式5次/30分钟；后续仅补软件后端字符串识别和采集器落盘",
+  "records": [
+    {
+      "file": "g10r-native-adaptive-before-final-tooling-dpr1.json.gz",
+      "rawSHA256": "35b42f2a4b62c8a5e16887f19d65601748ed31a3b082ce50e0916832400253cf",
+      "sourceSHA256": "fba9cbeb131cdaca151bf68e4e768c003fa3e5717badfccd4afaa1b427ebb51e",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "mode": "short_not_baseline",
+      "completed": true,
+      "dpr": 1,
+      "frame2Dp95": 33.80000000000291,
+      "batchUIp95": 359.52525000000605,
+      "legacyGeometrySHA256": "7e27b6169c9371493768ee148f448b62cfabb62ba5959425396a945e891404c6"
+    },
+    {
+      "file": "g10r-native-adaptive-before-final-tooling-dpr2.json.gz",
+      "rawSHA256": "5808571076def92ee230438edfc17efedbc522ba8f32ef067429a7b54223a118",
+      "sourceSHA256": "fba9cbeb131cdaca151bf68e4e768c003fa3e5717badfccd4afaa1b427ebb51e",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "mode": "short_not_baseline",
+      "completed": true,
+      "dpr": 2,
+      "frame2Dp95": 35.19999999999709,
+      "batchUIp95": 366.48454099998344,
+      "legacyGeometrySHA256": "7e27b6169c9371493768ee148f448b62cfabb62ba5959425396a945e891404c6"
+    }
+  ]
+}

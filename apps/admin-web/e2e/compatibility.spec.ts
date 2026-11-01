@@ -16,14 +16,14 @@ test('explicit protected sample preserves assignment through move/copy/undo and 
   await expect(objects(page).first()).toHaveAttribute('data-entity-id',source!);
   await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('1 个锁定席位');
   await undo(page);
-  await expect(objects(page).first()).toHaveAttribute('transform',initial!);
+  await expect(objects(page).first()).toHaveAttribute('transform',initial!);await expect(objects(page).first().locator('circle[fill="#d6a23f"]')).toHaveCount(1);
   await page.locator('.selection-shortcuts').getByRole('button',{name:'复制',exact:true}).click();
   const point=await world(page,12,5);await page.mouse.click(point.x,point.y);
   await expect(objects(page)).toHaveCount(2);
   await selectObject(page,1);
   await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('所选已分配 0 人');
   await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('0 个锁定席位');
-  expect(await objects(page).nth(1).getAttribute('data-entity-id')).not.toBe(source);
+  expect(await objects(page).nth(1).getAttribute('data-entity-id')).not.toBe(source);await expect(objects(page).nth(1).locator('circle[fill="#d6a23f"]')).toHaveCount(0);
   await undo(page);await selectObject(page);
   const before=await revision(page);
   await page.locator('.selection-shortcuts').getByRole('button',{name:'删除预览',exact:true}).click();

@@ -3,7 +3,7 @@ import {bodyParts} from './room-objects';
 import {seatCode} from './table-configuration';
 import {atlasCell,billboardRaycast} from './room-three-batches';
 import type {RoomEntity,RoomObject} from './room-core';
-export type ProjectionStatus={selected?:string;selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[]};
+export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[]};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};
 type Handle={object:RoomObject;group:T.Group;shape:string;codes:string;chunk:string;slots:Slot[]};
 type Binding={entityId:string;seatId?:string;local:T.Matrix4};
@@ -47,6 +47,7 @@ export class RoomObjectProjection {
   readonly material=new T.MeshBasicMaterial({color:'#ffffff'});
   readonly atlas:LabelPool;
   topologyBuilds=0;matrixUpdates=0;colorUpdates=0;labelBuilds=0;labelCount=0;
+  private selected=new Set<string>();private selectionKey="";private selectionVersion=0;
   private status:ProjectionStatus={};private standard=true;private labelMode:'full'|'adaptive'='full';
   private labelVersion=0;private cameraKey='';private labelsKey='';private disposed=false;
   constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64){this.atlas=new LabelPool(maxTextureSize);}
@@ -68,6 +69,8 @@ export class RoomObjectProjection {
     if(this.standard!==standard||this.labelMode!==labelMode)this.labelVersion++;
     this.standard=standard;this.labelMode=labelMode;
     this.status=status;
+    const selection=new Set([...(status.selectedIds||[]),...(status.selected?[status.selected]:[])]),key=[...selection].sort().join("|");
+    if(key!==this.selectionKey){this.selectionKey=key;this.selectionVersion++;}this.selected=selection;
     for(const chunk of dirty){this.rebuildBodies(chunk,'box');this.rebuildBodies(chunk,'cylinder');}
     const changed=new Set<string>();for(const id of moved)this.updatePose(id,changed);
     this.finishMatrices(changed);this.updateColors();
@@ -98,8 +101,8 @@ export class RoomObjectProjection {
   }
   private color(b:Pick<Binding,'entityId'|'seatId'>){
     const s=this.status;
-    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return s.selected===b.entityId?'#8fbdf5':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
-    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':s.selected===b.entityId?'#3579cf':'#9fb2cd';
+    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.selected.has(b.entityId)?'#8fbdf5':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
+    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.selected.has(b.entityId)?'#3579cf':'#9fb2cd';
   }
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
   private updateColors(){
@@ -118,19 +121,19 @@ export class RoomObjectProjection {
   private finishMatrices(dirty:Set<string>){for(const key of dirty){const mesh=this.batches.get(key)?.mesh;if(mesh){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}}}
   previewPose(id:string,x:number,z:number,rotationY:number){const h=this.handles.get(id);if(!h)return;h.group.position.set(x,0,z);h.group.rotation.y=rotationY;const changed=new Set<string>();this.updatePose(id,changed);this.finishMatrices(changed);}
   prepareLabels(camera:T.PerspectiveCamera,pixelHeight:number){
-    const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/${this.labelMode==='adaptive'?this.status.selected+'|'+camera.matrixWorld.elements.join(',')+'|'+camera.projectionMatrix.elements.join(',')+'|'+pixelHeight:''}`;
+    const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/${this.labelMode==='adaptive'?this.selectionVersion+'|'+camera.matrixWorld.elements.join(',')+'|'+camera.projectionMatrix.elements.join(',')+'|'+pixelHeight:''}`;
     if(cameraKey===this.cameraKey)return;this.cameraKey=cameraKey;
     type Entry={entityId:string;seatId:string;code:string;local:T.Matrix4;chunk:string};let entries:Entry[]=[];
     if(this.standard){
       const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-      const candidates=[...this.handles.entries()].sort(([a,ha],[b,hb])=>Number(b===this.status.selected)-Number(a===this.status.selected)||ha.object.entity!.z-hb.object.entity!.z||ha.object.entity!.x-hb.object.entity!.x||ha.object.entity!.kind.localeCompare(hb.object.entity!.kind)||a.localeCompare(b));
+      const candidates=[...this.handles.entries()].sort(([a,ha],[b,hb])=>Number(b===this.status.selected)-Number(a===this.status.selected)||Number(this.selected.has(b))-Number(this.selected.has(a))||ha.object.entity!.z-hb.object.entity!.z||ha.object.entity!.x-hb.object.entity!.x||ha.object.entity!.kind.localeCompare(hb.object.entity!.kind)||a.localeCompare(b));
       for(const [id,h] of candidates){
         const e=h.object.entity!;
         if(this.labelMode==='adaptive'){
           const bounds=new T.Box3(new T.Vector3(h.object.minX,0,h.object.minZ),new T.Vector3(h.object.maxX,Math.max(e.height,1.2),h.object.maxZ));
           if(!frustum.intersectsBox(bounds))continue;
           const distance=Math.max(.01,camera.position.distanceTo(new T.Vector3(e.x,1,e.z))),size=e.width*pixelHeight/(2*distance*Math.tan(T.MathUtils.degToRad(camera.fov/2)));
-          if(id!==this.status.selected&&size<this.minLabelPixels)continue;
+          if(!this.selected.has(id)&&size<this.minLabelPixels)continue;
         }
         e.seats.forEach((s,i)=>{if(this.labelMode==='adaptive'&&entries.length>=this.labelLimit)return;entries.push({entityId:id,seatId:s.seatId,code:seatCode(s,i),local:matrix(s.x,1.05,s.z),chunk:h.chunk});});
       }
@@ -153,6 +156,6 @@ export class RoomObjectProjection {
     }
     this.labelCount=entries.length;this.labelBuilds++;
   }
-  stats(){return {topologyBuilds:this.topologyBuilds,matrixUpdates:this.matrixUpdates,colorUpdates:this.colorUpdates,labelBuilds:this.labelBuilds,labelCount:this.labelCount,labelMode:this.labelMode,atlasBytes:this.atlas.bytes,atlasCodes:this.atlas.cells.size};}
+  stats(){return {selectedCount:this.selected.size,topologyBuilds:this.topologyBuilds,matrixUpdates:this.matrixUpdates,colorUpdates:this.colorUpdates,labelBuilds:this.labelBuilds,labelCount:this.labelCount,labelMode:this.labelMode,atlasBytes:this.atlas.bytes,atlasCodes:this.atlas.cells.size};}
   dispose(){if(this.disposed)return;this.disposed=true;for(const key of [...this.batches.keys()])this.drop(key);this.box.dispose();this.cylinder.dispose();this.material.dispose();this.atlas.dispose();this.handles.clear();this.groups.clear();this.root.removeFromParent();}
 }

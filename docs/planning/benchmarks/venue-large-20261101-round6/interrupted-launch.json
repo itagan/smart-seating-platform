@@ -1,0 +1,6 @@
+{
+  "status": "INCOMPLETE",
+  "scope": "执行器中断，仅保留启动日志，无完整测量样本；原因未确定",
+  "profile": "PERF-G10R",
+  "mode": "short_not_baseline"
+}

@@ -1,0 +1,7 @@
+{
+  "status": "FAIL",
+  "cause": "Benchmark clicked SVG group bounding box center, expanded by noninteractive text; for thin screen the target was blank ground",
+  "fix": "Click actual rect/ellipse body; no force click or injected business state",
+  "methodChanged": true,
+  "rerunRequired": true
+}

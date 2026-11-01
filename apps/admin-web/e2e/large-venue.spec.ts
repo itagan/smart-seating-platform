@@ -15,9 +15,9 @@ test('experimental entry is independent, unknown profiles block and exit protect
  await lab.getByRole('button',{name:'场景说明',exact:true}).click();await lab.getByRole('button',{name:'退出大场实验',exact:true}).click();await lab.getByRole('button',{name:'确认清空并退出实验',exact:true}).click();await expect(lab).toHaveURL('http://127.0.0.1:4173/');
  await lab.close();await page.goto('/?venueLab=PERF-G10T');await expect(page.getByRole('alert')).toContainText('未支持');await expect(page.locator('.room-editor')).toHaveCount(0);
 });
-for(const [profile,count,seats] of [['PERF-GMIX-VENUE-500',500,4364],['PERF-G10R',1000,10000],['PERF-GMIX',1003,8800]] as const){
+for(const [profile,count,seats] of [['PERF-GMIX-VENUE-500',500,4364],['PERF-G10R',1000,10000],['PERF-GMIX',1003,8800],['PERF-GEQUIP-VENUE-200',200,0]] as const){
  test(`${profile} shared UI full capacity refuses N+1 and preserves candidate/identity`,async({page})=>{
-  test.setTimeout(360000);await largeFixture(page,profile);await expect(page.locator('.inventory-bar')).toContainText(`${seats} 业务席位`);
+  test.setTimeout(360000);await largeFixture(page,profile);if(seats===0){for(const index of [0,10,20]){await objects(page).nth(index).locator('rect,ellipse').first().click();await expect(objects(page).nth(index)).toHaveClass(/venue-object-selected/);}await selectObject(page);await expect(page.getByLabel('桌型长度或直径',{exact:true})).toHaveCount(0);await expect(objects(page).locator('circle')).toHaveCount(0);await expect(page.locator('.inventory-bar')).toContainText('0 桌组 · 200 设备');}await expect(page.locator('.inventory-bar')).toContainText(`${seats} 业务席位`);
   const ids=await objects(page).evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-entity-id')));const rev=await revision(page);const canvasHeight=await page.locator('.room-stage').evaluate(el=>el.clientHeight);
   await selectObject(page);await page.getByRole('button',{name:'复制',exact:true}).click();await page.keyboard.press('Escape');expect(await revision(page)).toBe(rev);
   await page.getByRole('button',{name:'物品库',exact:true}).click();await page.getByLabel('添加对象类型',{exact:true}).selectOption({label:'讲台'});if(!await page.getByLabel('添加 X',{exact:true}).isVisible())await page.getByText('按坐标添加 讲台',{exact:true}).click();

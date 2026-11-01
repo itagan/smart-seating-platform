@@ -1,0 +1,1252 @@
+{
+  "status": "FAIL",
+  "scope": "每配置/DPR各1次3秒20动作短测，超标可拒绝，未超标不作正式通过；各backend/profile/LOD独立评估，不混池",
+  "checks": {
+    "unit": 186,
+    "UI": 35,
+    "sites": 4
+  },
+  "assessments": [
+    {
+      "file": "perf-gmix-venue-200-native-full-assessment.json",
+      "run": "venue-r6c-perf-gmix-venue-200-native-full",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "file": "perf-gmix-venue-200-native-adaptive-assessment.json",
+      "run": "venue-r6c-perf-gmix-venue-200-native-adaptive",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "file": "perf-gmix-venue-200-software-full-assessment.json",
+      "run": "venue-r6c-perf-gmix-venue-200-software-full",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "file": "perf-gmix-venue-500-native-adaptive-assessment.json",
+      "run": "venue-r6c-perf-gmix-venue-500-native-adaptive",
+      "exitCode": 3,
+      "functionalComplete": true
+    },
+    {
+      "file": "perf-g10r-native-adaptive-assessment.json",
+      "run": "venue-r6c-perf-g10r-native-adaptive",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "file": "perf-gmix-native-adaptive-assessment.json",
+      "run": "venue-r6c-perf-gmix-native-adaptive",
+      "exitCode": 1,
+      "functionalComplete": true
+    }
+  ],
+  "records": [
+    {
+      "file": "perf-gmix-venue-200-native-full-200-dpr1-run1.json.gz",
+      "rawSHA256": "a3f2032489c62bc0c27900ddc5b5fdc83fa08c31789a6f5f686d05318ee88913",
+      "compressedSHA256": "6d9700f05e9493492af56d764adf7cdc433a9b61a2d089b3be41168c3fc9e6c6",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 1724,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "d8153c850402e0fc8f3b0bf693170fb5c64aea7c0c0a6e78ec96091268d7c100",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.5,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 23,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 20.899999618530273,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 13.90000057220459,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 143.22387500000332,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 15.5,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 25158892,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-200-native-full-200-dpr2-run1.json.gz",
+      "rawSHA256": "e222395e29cdcfbfafeec079d64395d5d4bc03d8bc5cc8e6e8193afa57203cef",
+      "compressedSHA256": "4dc5ce47c527c9b8e75849a1b984ffbda3a1218ac640456058001d7d23da116b",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 1724,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "563e381240f7f01855a51058714ef72c3764c05f60f52f1794f8696b69a81938",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 34.20000000000073,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 34.20000000000073,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 34.200000000004366,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 23,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 20.600000381469727,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 26.5,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 223.09212500001013,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 28.199999809265137,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "frame3D",
+        "frame3DLow"
+      ],
+      "heapAfterGCBytes": 25289124,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-200-native-adaptive-200-dpr1-run1.json.gz",
+      "rawSHA256": "1439e6a4514ef501edffc6dd771bf0d3dde74f109fc63000791067786b12e1a6",
+      "compressedSHA256": "7a9f774ad5789941ad4020e31f49a19840a8ffc9e19f78a65182a5785d983e28",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 1724,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "8869152d91bd57763002007e15cb2f67fccd30d9d3cd21ea823656936ca71cb4",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "29",
+        "triangles": "28786",
+        "geometries": "14",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 34.19999999999709,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 34.30000000000291,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 34.299999999995634,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 31.300000190734863,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 19.700000762939453,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 27.200000762939453,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 183.69162499999948,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 28.600000381469727,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "frame3D",
+        "frame3DLow"
+      ],
+      "heapAfterGCBytes": 25181120,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-200-native-adaptive-200-dpr2-run1.json.gz",
+      "rawSHA256": "d3b5046ed480be87ac63e5204dc792d966e7c3b3768dcc1b6c42d34d4c928b12",
+      "compressedSHA256": "1f8d1c55dc602a6355da8dfc3839dc00afd98b2a1e0a76b22ba5dce887129f75",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 1724,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "ccc170b9fe5798d9553ea3acde6e86cbd3688d24f579fb086072a4c98dbce4d5",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "29",
+        "triangles": "28786",
+        "geometries": "14",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 34.30000000000291,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 34.19999999999709,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 34.299999999995634,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 31.799999237060547,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 20,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 26.299999237060547,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 176.01504099999147,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 27.799999237060547,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "frame3D",
+        "frame3DLow"
+      ],
+      "heapAfterGCBytes": 25227000,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-200-software-full-200-dpr1-run1.json.gz",
+      "rawSHA256": "99815bbc0753614a1eb3b86722e6cbb8e26f45e799c825fecf3b6bb5b65f7783",
+      "compressedSHA256": "82b9eb505e3a0bc7d820ea758f1ca9975fe8204528ffe35cd79f72166518d7fc",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 1724,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1440,
+        "outerHeight": 900
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "d8153c850402e0fc8f3b0bf693170fb5c64aea7c0c0a6e78ec96091268d7c100",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 16.799999999999272,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 33.400000000001455,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 16.700000000004366,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 19.299999237060547,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 19.40000057220459,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 12.399999618530273,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 100.59037499999977,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 14.5,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame3D"
+      ],
+      "heapAfterGCBytes": 25428252,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-200-software-full-200-dpr2-run1.json.gz",
+      "rawSHA256": "fd2af10cadaad033265adcd7771308d64fb461cc2905774d2f961e6cf84f17bc",
+      "compressedSHA256": "3ed2052625b361a0a60866449d1cf70c75455ae34a9cd510909e6a28290fb805",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 200,
+      "seats": 1724,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1440,
+        "outerHeight": 900
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "563e381240f7f01855a51058714ef72c3764c05f60f52f1794f8696b69a81938",
+      "config": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 16.799999999999272,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 50,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 16.799999999995634,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 19.899999618530273,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 19,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 12.300000190734863,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 105.49987500000134,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 14.199999809265137,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame3D"
+      ],
+      "heapAfterGCBytes": 25339980,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-500-native-adaptive-500-dpr1-run1.json.gz",
+      "rawSHA256": "01046c751b58a6f8805cb19c7422a011b769ff655fba893bd4fe43e15709d0d7",
+      "compressedSHA256": "2382b59ebf708cf4bae7c3799697cf0222594f931705eb57e9a12f1b2581b30c",
+      "profile": "PERF-GMIX-VENUE-500",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 500,
+      "seats": 4364,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "1690ec817bfebf0312184786cdc79e10b8e7c2df878d0abb5f7eddd559e30375",
+      "legacyGeometrySHA256": "361c319417296e2b11eda867d739ee0752ac7d2057d33269b939a6e67e1c7ad6",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "ed6cd7c81db9787236d17aada8f2fd9b2feee280e4a41281c645d3a79d21a357",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:110:1:selection-2",
+        "commandSequence": "110",
+        "drawCalls": "92",
+        "triangles": "72546",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.69999999999709,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 56.5,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 48.30000019073486,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 15.199999809265137,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 238.1743329999881,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 19.100000381469727,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 70125824,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-venue-500-native-adaptive-500-dpr2-run1.json.gz",
+      "rawSHA256": "6f076851a7da9325e5a3a38e51d44921216d0a64caad097dfa6535ba41a1649a",
+      "compressedSHA256": "db5e9b41e3f474a30184aa20d9500ec14117be51e9ed8d120c22dab8e161dae9",
+      "profile": "PERF-GMIX-VENUE-500",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 500,
+      "seats": 4364,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "1690ec817bfebf0312184786cdc79e10b8e7c2df878d0abb5f7eddd559e30375",
+      "legacyGeometrySHA256": "361c319417296e2b11eda867d739ee0752ac7d2057d33269b939a6e67e1c7ad6",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "706aafa212861db38ff031938bb6865eb269531788bc087e5be0d179abf16362",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:110:1:selection-2",
+        "commandSequence": "110",
+        "drawCalls": "92",
+        "triangles": "72546",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 18.59999999999127,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 46.30000019073486,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 47.5,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 15.100000381469727,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 232.20470900001237,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 18.800000190734863,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [],
+      "heapAfterGCBytes": 70360724,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-g10r-native-adaptive-1000-dpr1-run1.json.gz",
+      "rawSHA256": "d9f3b0017b3a6732b8484c4d0055d3affb2e88c808d6048478b1278c4e9f9ab5",
+      "compressedSHA256": "6ae77dfe7adf2064e935723be39fe872d490dc7bf2b3ef3c3fc858543419aad2",
+      "profile": "PERF-G10R",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 1000,
+      "seats": 10000,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "99b74df2e8bba9081dcead67b5054bfbedda96cfd08f7032f948189b4f2dfc6a",
+      "legacyGeometrySHA256": "7e27b6169c9371493768ee148f448b62cfabb62ba5959425396a945e891404c6",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "ea3595a64df9106b47848e92359ec249136fc3e4ca5878875d8e2db103234c27",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:105:1:selection-2",
+        "commandSequence": "100",
+        "drawCalls": "109",
+        "triangles": "248142",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 34.69999999999709,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 104.30000019073486,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 120.10000038146973,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 29.100000381469727,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 344.97420900000725,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 36.5,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "selectionRAF",
+        "dragRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 124929692,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-g10r-native-adaptive-1000-dpr2-run1.json.gz",
+      "rawSHA256": "1c90089887a924433c219fc53bbd93d26d3634930b542048c34cf6250a546e07",
+      "compressedSHA256": "9c13d977ff7aff2154e7fe1274388dfb1fbbba001c9c32fb6162eb23937197fa",
+      "profile": "PERF-G10R",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 1000,
+      "seats": 10000,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "99b74df2e8bba9081dcead67b5054bfbedda96cfd08f7032f948189b4f2dfc6a",
+      "legacyGeometrySHA256": "7e27b6169c9371493768ee148f448b62cfabb62ba5959425396a945e891404c6",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "2ebf45cb468e22525c4c63942a2d86cd6b88647399383bcaae45c6ea8f77e9a3",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:105:1:selection-2",
+        "commandSequence": "100",
+        "drawCalls": "109",
+        "triangles": "248142",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 35.09999999999127,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.60000000000582,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 103.60000038146973,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 112.59999942779541,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 27,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 351.62724999999045,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 32.59999942779541,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "selectionRAF",
+        "dragRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 125277020,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-native-adaptive-1003-dpr1-run1.json.gz",
+      "rawSHA256": "27de3f6961492f99c333c3efeace4ed8caed767493fe810c3627b2f5329dc9ea",
+      "compressedSHA256": "cd86449ad83b4d52fc94a094a5685ae2bc62dfd452f0e8f277941151e18a50c0",
+      "profile": "PERF-GMIX",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "objects": 1003,
+      "seats": 8800,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "4fe5116fbfee0ff02bdf10df65788266cba03a536bea9d3252800db947a5251a",
+      "legacyGeometrySHA256": "cd8328ec7c1c90559a7bcbe9e69e29cec68e74b5e79317603d8fd887ff598352",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "403c26545ecd7160dcbf896ff3d4a32ebb0c426a56f3ba1cc9711c0f58fa3003",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:108:1:selection-2",
+        "commandSequence": "106",
+        "drawCalls": "92",
+        "triangles": "145778",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 34.80000000000291,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 18.59999999999127,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 18.5,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 91.90000057220459,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 101.10000038146973,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 25.399999618530273,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 336.5509170000005,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 30.299999237060547,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "dragRAF",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 120248888,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    },
+    {
+      "file": "perf-gmix-native-adaptive-1003-dpr2-run1.json.gz",
+      "rawSHA256": "2d5b57529c455a611d5716d69d9a543ea8cde162c54d6326584eed45cc92ce1e",
+      "compressedSHA256": "323c9ec4f1b420b616b9e380f6db1996c9d2c6e8ddf72736c484ec02e5db2505",
+      "profile": "PERF-GMIX",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "objects": 1003,
+      "seats": 8800,
+      "completed": true,
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "4fe5116fbfee0ff02bdf10df65788266cba03a536bea9d3252800db947a5251a",
+      "legacyGeometrySHA256": "cd8328ec7c1c90559a7bcbe9e69e29cec68e74b5e79317603d8fd887ff598352",
+      "sourceSHA256": "b8c128c6668897839a4e9c1e6fc645965390eafc93d0facb0f3a0775350a4ba3",
+      "buildSHA256": "c46dc44bd55b1918c6825e25419504d65c2df43d1d5e268cda8e0df26f4887ea",
+      "methodSHA256": "107261667e899e9da3d2031d9c41844eeb9ca403ed441e91eab3d03f318c7d09",
+      "assetSHA256": "60d2e35f3ca432336da560ee79942d21fe3586f8c3a544bdc8fa827742274706",
+      "config": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "33",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:108:1:selection-2",
+        "commandSequence": "106",
+        "drawCalls": "92",
+        "triangles": "145778",
+        "geometries": "34",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": {
+          "p95": 33.69999999999709,
+          "limit": 25
+        },
+        "frame3D": {
+          "p95": 17.60000000000582,
+          "limit": 33
+        },
+        "frame3DLow": {
+          "p95": 17.59999999999127,
+          "limit": 33
+        },
+        "selectionRAF": {
+          "p95": 89.60000038146973,
+          "limit": 100
+        },
+        "dragRAF": {
+          "p95": 98.80000019073486,
+          "limit": 100
+        },
+        "sharedRAF": {
+          "p95": 25.5,
+          "limit": 50
+        },
+        "batchUI": {
+          "p95": 337.66070800001035,
+          "limit": 300
+        },
+        "sharedCPUsubmit": {
+          "p95": 31.0,
+          "limit": 50
+        }
+      },
+      "referenceExceeded": [
+        "frame2D",
+        "batchUI"
+      ],
+      "heapAfterGCBytes": 120435616,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      }
+    }
+  ],
+  "limits": [
+    "M4/24GB不是计划16GB/8GB实机",
+    "CPU提交与rAF不是GPU实际呈现；VRAM未测",
+    "约34ms节奏原因未知，60Hz桌面快照不证明浏览器实际呈现",
+    "各原始文件与最终工具冻结前记录分开保留；旧报告只读"
+  ]
+}

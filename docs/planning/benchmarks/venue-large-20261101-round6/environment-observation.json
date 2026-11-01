@@ -1,0 +1,11 @@
+{
+  "observedAtUTC": "2026-11-01T15:50:26.580848+00:00",
+  "chipset": "Apple M4",
+  "displayModel": "U27N3R",
+  "displayPixels": "3840 x 2160",
+  "logicalDesktopAndRefresh": "1920 x 1080 @ 60.00Hz",
+  "source": "system_profiler SPDisplaysDataType; serial and unique display identifiers omitted",
+  "notBrowserViewport": true,
+  "observation": "部分短测三档rAF均约34ms，原因尚未确定；此快照不是开始/结束全程环境监控，不归因为显示器30Hz。",
+  "actualPresentation": "UNMEASURED"
+}

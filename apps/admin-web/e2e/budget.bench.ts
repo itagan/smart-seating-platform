@@ -7,7 +7,7 @@ import {platform,release,cpus,totalmem} from 'node:os';
 import {budgetFixture,largeFixture,sceneManifest,fixtureVersion} from './fixtures';
 import {objects,surface,selectObject,drag,undo,library,revision} from './helpers';
 
-type Probe={action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number;phases:Array<{name:string;startTime:number;duration:number;sequence:number;reason?:string}>;interruptions:any[]};
+type Probe={inputs:Array<{at:number;action:string;trusted:boolean;tokenBefore?:string}>;action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number;phases:Array<{name:string;startTime:number;duration:number;sequence:number;reason?:string;renderToken?:string}>;interruptions:any[]};
 declare global {interface Window {__venueBenchmark:Probe}}
 const gate=process.env.VENUE_GATE==='1';
 const quick=process.env.VENUE_GATE_QUICK==='1';
@@ -21,17 +21,21 @@ const experimental=process.env.VENUE_GATE_EXPERIMENT==='1';
 const gateRuns=smoke||quick?1:policy.measurement.independentRuns;
 const repeats=smoke?2:gate?policy.measurement.actionSamples:20, frameMs=smoke?500:quick?3000:gate?policy.measurement.frameDurationMs:30000;
 function hash(value:unknown){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
-function semantic(manifest:Awaited<ReturnType<typeof sceneManifest>>){return {...manifest,objects:manifest.objects.map(({id,...rest})=>rest)};}
+function semantic(manifest:Awaited<ReturnType<typeof sceneManifest>>){
+ const {roomId,...room}=manifest.room||{};
+ return {...manifest,room,objects:manifest.objects.map(({id,...rest})=>({...rest,meta:rest.meta?{...rest.meta,name:rest.meta.name.replace(/^(圆桌|长桌|U 型|课桌式|剧院式|舞台|大屏|讲台) [a-f0-9]{6}/,'$1 {generated-id}')}:null})),features:manifest.features.map(({id,meta,...rest})=>{const {featureId,...detail}=meta||{};return {...rest,meta:detail};})};
+}
+function legacyGeometry(manifest:Awaited<ReturnType<typeof sceneManifest>>){return {objects:manifest.objects.map(o=>({kind:o.kind,transform:o.transform,seats:o.seats,shapes:o.shapes.filter(s=>s.tag!=='ellipse').map(s=>({tag:s.tag,geometry:s.geometry.slice(0,7)})),labels:o.labels})),features:manifest.features.map(f=>({kind:f.kind,name:f.name,rect:f.rect}))};}
 function summary(xs:number[]){const s=[...xs].sort((a,b)=>a-b);return {n:s.length,min:s[0]??null,p50:s[Math.ceil(s.length*.5)-1]??null,p95:s[Math.ceil(s.length*.95)-1]??null,max:s.at(-1)??null};}
 async function seatIdentities(page:Page){return surface(page).locator('[data-seat-id]').evaluateAll(nodes=>nodes.map(n=>({entityId:n.closest('[data-entity-id]')?.getAttribute('data-entity-id'),seatId:n.getAttribute('data-seat-id'),anchorId:n.getAttribute('data-anchor-id')})));}
 async function observe(page:Page){
   await page.evaluate(()=>{
-    const p:Probe=window.__venueBenchmark={action:null,samples:{},frames:[],phase:false,raf:0,phases:[],interruptions:[]};
+    const p:Probe=window.__venueBenchmark={action:null,samples:{},frames:[],phase:false,raf:0,phases:[],interruptions:[],inputs:[]};
     for(const event of ['blur','resize','pointercancel','lostpointercapture','visibilitychange'])window.addEventListener(event,()=>p.interruptions.push({event,at:performance.now(),focused:document.hasFocus(),visibility:document.visibilityState}));
-    new PerformanceObserver(list=>{for(const entry of list.getEntries()){if(entry.name.startsWith('venue:'))p.phases.push({name:entry.name,startTime:entry.startTime,duration:entry.duration,sequence:(entry as PerformanceMeasure).detail?.sequence,reason:(entry as PerformanceMeasure).detail?.reason});}}).observe({entryTypes:['measure']});
+    new PerformanceObserver(list=>{for(const entry of list.getEntries()){if(entry.name.startsWith('venue:'))p.phases.push({name:entry.name,startTime:entry.startTime,duration:entry.duration,sequence:(entry as PerformanceMeasure).detail?.sequence,reason:(entry as PerformanceMeasure).detail?.reason,renderToken:(entry as PerformanceMeasure).detail?.renderToken});}}).observe({entryTypes:['measure']});
     document.addEventListener('pointerdown',e=>{
       if(!p.action || p.action==='drag') return;
-      const kind=p.action;p.action=null;const start=performance.now();
+      const kind=p.action;p.action=null;const start=performance.now();p.inputs.push({at:start,action:kind,trusted:e.isTrusted,tokenBefore:document.querySelector<HTMLCanvasElement>('.room-three canvas')?.dataset.renderToken});
       requestAnimationFrame(()=>{(p.samples[kind]??=[]).push(performance.now()-start);});
     },true);
     document.addEventListener('pointerup',()=>{
@@ -45,18 +49,19 @@ async function observe(page:Page){
 }
 async function arm(page:Page,kind:string){await page.evaluate(k=>window.__venueBenchmark.action=k,kind);}
 function processSnapshot(root?:number){
-  if(!root)return undefined;
-  const rows=execFileSync('ps',['-axo','pid=,ppid=,rss=,command='],{encoding:'utf8'}).trim().split('\n').flatMap(line=>{
+  if(!root)return {status:'UNMEASURED',reason:'Browser PID unavailable',rows:undefined};
+  if(platform()==='win32')return {status:'UNMEASURED',reason:'Windows process RSS collector is not implemented',rows:undefined};
+  try{const rows=execFileSync('ps',['-axo','pid=,ppid=,rss=,command='],{encoding:'utf8'}).trim().split('\n').flatMap(line=>{
     const m=line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);return m?[{pid:+m[1],ppid:+m[2],rssKiB:+m[3],command:m[4]}]:[];
   });
   const ids=new Set([root]);let previous=0;while(ids.size!==previous){previous=ids.size;for(const r of rows)if(ids.has(r.ppid))ids.add(r.pid);}
-  return rows.filter(r=>ids.has(r.pid)).map(r=>({pid:r.pid,ppid:r.ppid,rssKiB:r.rssKiB,role:r.pid===root?'browser':r.command.includes('--type=gpu-process')?'gpu-process':r.command.includes('--type=renderer')?'renderer':'utility'}));
+  return {status:'MEASURED',method:'Unix ps RSS (KiB); ancestry from actual browser PID',rows:rows.filter(r=>ids.has(r.pid)).map(r=>({pid:r.pid,ppid:r.ppid,rssKiB:r.rssKiB,role:r.pid===root?'browser':r.command.includes('--type=gpu-process')?'gpu-process':r.command.includes('--type=renderer')?'renderer':'utility'}))};}
+  catch{return {status:'UNMEASURED',reason:'Unix ps unavailable; resource qualification remains incomplete',rows:undefined};}
 }
-function childBrowsers(){return execFileSync('ps',['-axo','pid=,ppid=,command='],{encoding:'utf8'}).split('\n').flatMap(line=>{const m=line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);return m&&+m[2]===process.pid&&m[3].includes('chrome-headless-shell')?[+m[1]]:[];});}
 async function heap(cdp:CDPSession,browserPID?:number){
   const {metrics}=await cdp.send('Performance.getMetrics');
   const values=Object.fromEntries(metrics.map((m:{name:string;value:number})=>[m.name,m.value]));
-  return {at:new Date().toISOString(),heap:values.JSHeapUsedSize,nodes:values.Nodes,listeners:values.JSEventListeners,processRSS:processSnapshot(browserPID)};
+  const rss=processSnapshot(browserPID);return {at:new Date().toISOString(),heap:values.JSHeapUsedSize,nodes:values.Nodes,listeners:values.JSEventListeners,processRSS:rss.rows,processRSSObservation:{status:rss.status,reason:rss.reason,method:rss.method}};
 }
 async function frameWork(page:Page,mode:'2d'|'3d'){
   if(mode==='2d') await page.getByRole('button',{name:'平移',exact:true}).click();
@@ -64,14 +69,15 @@ async function frameWork(page:Page,mode:'2d'|'3d'){
   const r=(await area.boundingBox())!;
   await page.evaluate(()=>{window.__venueBenchmark.frames=[];window.__venueBenchmark.phase=true;});
   await page.mouse.move(r.x+r.width*.48,r.y+r.height*.6);await page.mouse.down();
-  const start=Date.now();let i=0;
-  while(Date.now()-start<frameMs){
-    await page.mouse.move(r.x+r.width*.48+Math.sin(i/8)*24,r.y+r.height*.6+Math.cos(i/8)*16);i++;
+  const start=performance.now(),trajectory:Array<{elapsedMs:number;x:number;y:number}>=[];let i=0;
+  while(performance.now()-start<frameMs){
+    const elapsedMs=performance.now()-start,x=r.x+r.width*.48+Math.sin(elapsedMs*Math.PI/1000)*24,y=r.y+r.height*.6+Math.cos(elapsedMs*Math.PI/1000)*16;trajectory.push({elapsedMs,x,y});
+    await page.mouse.move(x,y);i++;
     await page.waitForTimeout(16);
   }
   await page.mouse.up();
   const frames=await page.evaluate(()=>{window.__venueBenchmark.phase=false;return [...window.__venueBenchmark.frames];});
-  return {durationMs:Date.now()-start,moves:i,rawFrameIntervalsMs:frames,summary:summary(frames)};
+  return {durationMs:performance.now()-start,moves:i,trajectoryMethod:"2-second monotonic-time ellipse; 24×16 CSS px; Playwright pointer stream, not physical hardware",trajectory,rawFrameIntervalsMs:frames,summary:summary(frames)};
 }
 async function enter3D(page:Page){
   const t=performance.now();await page.getByRole('button',{name:'3D',exact:true}).click();
@@ -83,7 +89,7 @@ async function enter3D(page:Page){
   return performance.now()-t;
 }
 function environment(){
-  return {os:`${platform()} ${release()}`,arch:process.arch,node:process.version,
+  return {deviceID:process.env.VENUE_GATE_DEVICE_ID||'local-unqualified',os:`${platform()} ${release()}`,arch:process.arch,node:process.version,
     model:cpus()[0]?.model||'unknown',chip:cpus()[0]?.model||'unknown',cores:cpus().length,memoryBytes:totalmem(),memory:`${Math.round(totalmem()/1073741824)} GB`,
     methodSHA256:hash(['e2e/budget.bench.ts','e2e/fixtures.ts','e2e/helpers.ts','playwright.benchmark.config.ts'].map(p=>[p,readFileSync(p,'utf8')])),
     dependencyLockSHA256:createHash('sha256').update(readFileSync('package-lock.json')).digest('hex'),
@@ -102,26 +108,27 @@ for(const [count,dpr,independentRun] of scenarios){
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={schemaVersion:2,requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
+    const report:any={schemaVersion:3,completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
-      memoryDefinition:'CDP JS heap/DOM, not OS or GPU process memory',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
+      memoryDefinition:'CDP JS heap and DOM; processRSSObservation declares RSS measurement (KiB); GPU process RSS is not VRAM; actual VRAM unmeasured',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
       errors:[],warnings:[],memory:[],uiRoundTrips:{selection:[],dragUndo:[],batchPreview:[],spaceCheck:[],viewSwitch:[]}};
     page.on('pageerror',e=>report.errors.push(String(e)));
     page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());if(m.type()==='warning'&&report.warnings.length<40)report.warnings.push(m.text());});
     mkdirSync('benchmark-results',{recursive:true});
     const out=`benchmark-results/${report.runId}-${count}-dpr${dpr}${gate?`-run${independentRun}`:''}.json`;
     const checkpoint=()=>writeFileSync(out,JSON.stringify(report,null,2)+'\n');
+    report.stage='starting';checkpoint();
     try{
       if(gate)report.memory.push(await heap(cdp,report.browserPID));
-      const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;
-      const seed=performance.now();if(experimental)await largeFixture(page,gateProfile);else await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;
-      const initial=await sceneManifest(page);report.manifest=initial;report.identityBefore=await seatIdentities(page);report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));
+      const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;report.actualViewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport?.scale,outerWidth,outerHeight}));
+      const seed=performance.now();if(experimental)await largeFixture(page,gateProfile);else await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;report.stage='fixture-built';checkpoint();
+      const initial=await sceneManifest(page);report.manifest=initial;report.identityBefore=await seatIdentities(page);report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));report.legacyGeometrySHA256=hash(legacyGeometry(initial));
       expect(initial.objects.length).toBe(count);expect(initial.features.length).toBe(experimental?24:4);
       report.confirmedInventory=await page.locator('.inventory-bar').innerText();
       await selectObject(page);await observe(page);report.memory.push(await heap(cdp,report.browserPID));
       for(let i=0;i<repeats;i++){
-        await arm(page,'selection');const t=performance.now();await objects(page).nth(i%count).click();report.uiRoundTrips.selection.push(performance.now()-t);
+        await arm(page,'selection');const t=performance.now();await objects(page).nth(i%count).locator('rect,ellipse').first().click();report.uiRoundTrips.selection.push(performance.now()-t);
       }
       await objects(page).first().press('Enter');
       const transform=(await objects(page).first().getAttribute('transform'))!;
@@ -147,7 +154,7 @@ for(const [count,dpr,independentRun] of scenarios){
         await arm(page,'spaceCheck');const t=performance.now();await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
         await expect(page.locator('[data-check-id="SP01"]')).toBeVisible();report.uiRoundTrips.spaceCheck.push(performance.now()-t);
       }
-      report.frame2D=await frameWork(page,'2d');await page.getByRole('button',{name:'选择',exact:true}).click();
+      report.frame2D=await frameWork(page,'2d');report.stage='2d-measured';checkpoint();await page.getByRole('button',{name:'选择',exact:true}).click();
       await page.getByRole('button',{name:'适应全场',exact:true}).click();
       if(gate)await objects(page).first().press('Enter');
       report.first3DMountMs=await enter3D(page);
@@ -155,27 +162,33 @@ for(const [count,dpr,independentRun] of scenarios){
         const gl=(canvas as HTMLCanvasElement).getContext('webgl2')!,ext=gl.getExtension('WEBGL_debug_renderer_info');
         return {vendor:ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),version:gl.getParameter(gl.VERSION),assetBudget:{...(canvas as HTMLCanvasElement).dataset}};
       });
-      report.frame3D=await frameWork(page,'3d');
+      report.assetSHA256=hash({geometryCatalog:initial.objects.map(o=>[o.kind,o.meta?.width,o.meta?.depth,o.meta?.height,o.shapes,o.labels]),budget:report.renderConfig,resources:Object.fromEntries(Object.entries(report.webgl.assetBudget).filter(([k])=>['engine','labelCount','atlasBytes','atlasCodes','drawCalls','triangles','geometries','textures','programs','renderPixelRatio','bufferWidth','bufferHeight'].includes(k)))});
+      report.frame3D=await frameWork(page,'3d');report.stage='3d-standard-measured';checkpoint();
       if(gate){
         await page.screenshot({path:out.replace('.json','-3d-standard.png')});
         await page.getByRole('button',{name:'进入3D编辑',exact:true}).click();
         for(let i=0;i<repeats;i++){
+          const canvas=page.locator('.room-three canvas');await expect(canvas).toHaveAttribute('data-render-token',/^confirmed:/);const before=await canvas.getAttribute('data-render-token');
           await arm(page,'threePreview');await page.getByRole('button',{name:'旋转+15°',exact:true}).click();
+          await expect(canvas).toHaveAttribute('data-render-token',/^candidate:/);const token=await canvas.getAttribute('data-render-token');expect(token).not.toBe(before);
+          await expect.poll(()=>page.evaluate(t=>window.__venueBenchmark.phases.some(p=>p.name==='venue:draw-submit'&&p.renderToken===t),token)).toBe(true);
+          report.completionMarkers.push(await page.evaluate(t=>{const p=window.__venueBenchmark,phase=p.phases.find(e=>e.name==='venue:draw-submit'&&e.renderToken===t)!,input=p.inputs.filter(e=>e.action==='threePreview').at(-1)!;return {token:t,submittedToken:phase.renderToken,inputAtMs:input.at,submittedAtMs:phase.startTime+phase.duration,trustedInput:input.trusted,tokenBefore:input.tokenBefore,stage:'CPU-draw-submit-only',presentation:'UNMEASURED'};},token));
           await expect(page.getByRole('button',{name:'取消对象预览',exact:true})).toBeVisible();
           await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
         }
         await page.getByRole('button',{name:'退出3D编辑',exact:true}).click();
       }
+      report.stage='shared-markers-measured';checkpoint();
       report.standard3DHeight=await page.locator('.room-three canvas').evaluate(c=>c.getBoundingClientRect().height);
       await page.getByRole('button',{name:'切换低配',exact:true}).click();
       report.lowAssetBudget=await page.locator('.room-three canvas').evaluate(c=>({... (c as HTMLCanvasElement).dataset}));
       if(gate)report.frame3DLow=await frameWork(page,'3d');
       await page.getByRole('button',{name:'2D',exact:true}).click();
       const longMs=!smoke&&!quick&&(gate||count===200)&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
-      const longStart=Date.now();let cycles=0,switches=0,lastLog=Date.now();
+      const longStart=performance.now();let cycles=0,switches=0,lastLog=performance.now();
       report.longRun={requestedDurationMs:longMs,desiredSwitches,checkpoints:[]};
       await cdp.send('HeapProfiler.collectGarbage');report.heapBeforeCyclesAfterGC=await heap(cdp,report.browserPID);
-      while(Date.now()-longStart<longMs||switches<desiredSwitches){
+      while(performance.now()-longStart<longMs||switches<desiredSwitches){
         await objects(page).nth(cycles%count).press('Enter');
         const x=await page.getByLabel('对象 X',{exact:true}).inputValue();
         await page.getByLabel('对象 X',{exact:true}).fill(String(Number(x)+.1));
@@ -185,13 +198,13 @@ for(const [count,dpr,independentRun] of scenarios){
         else {await page.getByRole('button',{name:cycles%2?'放大画布':'缩小画布',exact:true}).click();}
         cycles++;
         if(cycles%5===0)report.memory.push(await heap(cdp,report.browserPID));
-        if(Date.now()-lastLog>=60000){
-          const point={elapsedMs:Date.now()-longStart,cycles,switches,memory:await heap(cdp,report.browserPID)};report.longRun.checkpoints.push(point);
-          console.log('VENUE-BENCH',count,dpr,JSON.stringify(point));checkpoint();lastLog=Date.now();
+        if(performance.now()-lastLog>=60000){
+          const point={elapsedMs:performance.now()-longStart,cycles,switches,memory:await heap(cdp,report.browserPID)};report.longRun.checkpoints.push(point);
+          console.log('VENUE-BENCH',count,dpr,JSON.stringify(point));checkpoint();lastLog=performance.now();
         }
         if(longMs)await page.waitForTimeout(1000);
       }
-      report.longRun.elapsedMs=Date.now()-longStart;report.longRun.cycles=cycles;report.longRun.switches=switches;
+      report.longRun.elapsedMs=performance.now()-longStart;report.longRun.cycles=cycles;report.longRun.switches=switches;
       report.phaseTimings=await page.evaluate(()=>window.__venueBenchmark.phases);
       report.feedback=await page.evaluate(()=>window.__venueBenchmark.samples);
       report.feedbackSummary=Object.fromEntries(Object.entries(report.feedback as Record<string,number[]>).map(([k,v])=>[k,summary(v)]));
@@ -199,7 +212,9 @@ for(const [count,dpr,independentRun] of scenarios){
       await cdp.send('HeapProfiler.collectGarbage');report.heapAfterCyclesAfterGC=await heap(cdp,report.browserPID);
       const final=await sceneManifest(page);report.finalFixtureSHA256=hash(semantic(final));expect(report.finalFixtureSHA256).toBe(report.fixtureSHA256);
       expect(final.objects.map(o=>o.id)).toEqual(initial.objects.map(o=>o.id));expect(report.errors).toEqual([]);
-      report.finalRevision=await revision(page);report.completed=true;
+      report.finalRevision=await revision(page);report.completed=true;report.stage='complete';
+      report.entityIdsAfter=final.objects.map(o=>o.id);report.featureIdsAfter=final.features.map(o=>o.id);
+      expect(report.featureIdsAfter).toEqual(initial.features.map(o=>o.id));
       report.identityAfter=await seatIdentities(page);expect(report.identityAfter).toEqual(report.identityBefore);
       await page.getByRole('button',{name:'适应全场',exact:true}).click();await page.screenshot({path:`benchmark-results/${report.runId}-${count}-dpr${dpr}${gate?`-run${independentRun}`:''}.png`});
     }catch(e){report.completed=false;report.failure=String(e);throw e;}

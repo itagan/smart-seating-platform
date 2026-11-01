@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": "venue-gates-v4",
+  "revision": "venue-gates-v5",
   "thresholdSource": "技术迭代路线.md 第5节（既有候选指标，本文件不替代生产门禁）",
   "measurement": {
     "independentRuns": 5,
@@ -51,6 +51,24 @@
       "adapter": "prototype-ui",
       "experimental": true,
       "scope": "独立160×160×6米合成大厅实验；不改变普通200保护",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-GEQUIP-VENUE-200",
+      "objects": 200,
+      "seats": 0,
+      "people": 0,
+      "features": 24,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "experimental": true,
+      "scope": "200设备/0席独立合成大厅实验；舞台70/大屏70/讲台60",
       "requiredGates": [
         "correctness",
         "render",
@@ -263,5 +281,6 @@
     "visibleTextLimit": 512,
     "cachedTextLimit": 1024,
     "seatLabelMinProjectedWidthPx": 64
-  }
+  },
+  "qualificationArtifactSchemaVersion": 1
 }

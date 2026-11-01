@@ -128,11 +128,15 @@ npm run test:e2e
 
 使用当前Node22.22.1运行：`npm run test:gate -- --preflight`仅查能力；先build，再`npm run test:gate -- --profile PERF-GMIX-VENUE-200`正式运行。每DPR1/2各5个新浏览器进程，2D/标准3D/低配各30秒，以及20次局部/批量/共享命令反馈；一次30分钟及100次双视图往返。预留约一小时，严格独占4173，不干扰5173，不在测量中重建dist或改源码/配置。
 
-`--smoke`只验路径，不进入正式证据。1退出码表示FAIL；2表示预检（含BLOCKED或READY待实测）；3表示INCOMPLETE（包括诊断指标通过但真实设备/生产资格缺失），均不得作为CI绿色结果。当前完整资格评审器未接入，不能从本机代理测量得到生产通过。此入口当前手动运行，未新增默认CI长测或生产资格评审任务。报告同时保留measuredStatus和status及每项原因；逐进程RSS随阶段采样，不等于显存，rAF不等于GPU呈现。不要忽略退出码或把冒烟/旧构建/重复进程混入正式独立样本。
+`--smoke`只验路径，不进入正式证据。1退出码表示FAIL；2表示预检（含BLOCKED或READY待实测）；3表示INCOMPLETE（包括诊断指标通过但真实设备/生产资格缺失），均不得作为CI绿色结果。当前资格评审器要求结构化原始证据，不能从本机代理测量得到生产通过。此入口当前手动运行，未新增默认CI长测或生产资格评审任务。报告同时保留measuredStatus和status及每项原因；逐进程RSS随阶段采样，不等于显存，rAF不等于GPU呈现。不要忽略退出码或把冒烟/旧构建/重复进程混入正式独立样本。
 
-当前基准采集器调用macOS的system_profiler/sw_vers及进程命令，仅在上述Mac宿主验证；Windows/Linux采集适配未实现。跨平台环境采集与实际设备资格须后续补齐，不能把本机诊断当作跨平台性能通过。
+基础环境由Node OS信息采集，实际GPU由WebGL识别；Unix进程RSS使用ps并按浏览器进程树记录，Windows RSS明确UNMEASURED。仅当前Mac宿主实际验证，不能把可执行的跨平台分支当作Windows/Linux设备资格通过。RSS与图集RGBA估算均不是实际显存。
 
 
-六轮大场迭代入口：`test:gate`支持`--backend native|software`和`--tier diagnostic|venue|business`。native开启独立有界面Chromium；实际后端仍写入报告。诊断默认software，venue/business默认native；不取得实际呈现/显存/两类实机等证据不能资格通过。`--evidence <manifest.json>`读取`proofs:[{path,SHA256}]`，artifact包含需求id、status、profile、buildSHA256、policySHA256及reviewedBy，SHA不匹配不计入；这不是生成证据或以人工标记替代实测的入口。证据需求与范围唯一见技术路线5.3。
+六轮大场迭代入口：`test:gate`支持`--backend native|software`和`--tier diagnostic|venue|business`。native开启独立有界面Chromium；实际后端仍写入报告。诊断默认software，venue/business默认native；不取得实际呈现/显存/两类实机等证据不能资格通过。`--evidence <manifest.json>`读取`proofs:[{path,SHA256,compression?}]`；artifact包含需求id、status、profile、buildSHA256、policySHA256、reviewedBy与`evidence:{schemaVersion:1,references:[{role,path,SHA256,compression?,format?}]}`。所有path相对所属manifest/artifact，SHA覆盖文件字节（gzip时覆盖压缩字节），format为bytes可链接原始二进制轨迹。工具重新加载并校验子引用，不信任内联verified标记。各类原始运行、身份快照/轨迹、实际呈现流、冷数据及资源恢复须满足对应内容约束；孤立PASS/审核人标记不计资格，这不是生成实测证据的入口。证据需求与范围唯一见技术路线5.3。
 
-大场实验：空场或场景说明→打开大场实验入口→新标签页空场。`?venueLab=PERF-GMIX-VENUE-500|PERF-G10R|PERF-GMIX|PERF-GMAX-VENUE-200`只选注册容量，不预填物品，不保存会话；无效profile阻断。`npm run test:gate -- --profile PERF-G10R --experimental --backend native --labels adaptive --quick`为短测，不计5次/30分钟资格；去掉quick执行该profile完整流程。普通模式保持200；实验不接真实排座或生产持久化。
+大场实验：空场或场景说明→打开大场实验入口→新标签页空场。`?venueLab=PERF-GMIX-VENUE-500|PERF-G10R|PERF-GMIX|PERF-GMAX-VENUE-200|PERF-GEQUIP-VENUE-200`只选注册容量，不预填物品，不保存会话；无效profile阻断。`npm run test:gate -- --profile PERF-G10R --experimental --backend native --labels adaptive --quick`为短测，不计5次/30分钟资格；去掉quick执行该profile完整流程。普通模式保持200；实验不接真实排座或生产持久化。
+
+记录schema3冻结实际内容视口、场景/资产/方法/源码/构建指纹，完整entity/anchor/seat/feature身份，以及输入→同一候选token的CPU draw-submit标记。该标记和rAF均不是GPU实际呈现。`--device-id <id>`仅标识实测设备，不授予资格。启动与各阶段写INCOMPLETE检查点，异常结束保留已取得内容。短测超参考值可判FAIL，短测未超标仍INCOMPLETE，不能代替正式矩阵。
+
+离线重算示例：`npm run test:gate -- --profile PERF-GMIX-VENUE-200 --records /absolute/records.json --tier venue --evidence /absolute/proofs.json`。records manifest为`{records:[{path,SHA256,compression?:"gzip"}]}`，SHA覆盖实际文件字节；此模式不启动浏览器，不更新旧原始记录，只生成新的评估报告。选择实验profile还须`--experimental`；预检及B5/B10业务阻断不旁路。

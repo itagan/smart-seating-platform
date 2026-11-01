@@ -287,6 +287,13 @@ const visibleObjects = computed(
     objectProjection.value?.objects ||
     props.state.objects,
 );
+// Ephemeral observation keys identify exactly which projection is submitted, never business IDs.
+const renderKeys=new WeakMap<object,number>();let nextRenderKey=0;
+function renderKey(value:object){if(!renderKeys.has(value))renderKeys.set(value,++nextRenderKey);return renderKeys.get(value);}
+const renderToken=computed(()=>{
+ const candidate=templateProjection.value?.scene||objectProjection.value||featureProjection.value||pending.value;
+ return `${candidate?'candidate':'confirmed'}:${props.workspace.activeId}:${props.state.revision}:${renderKey(candidate||props.state)}:selection-${renderKey(selectedIds.value)}`;
+});
 const visibleFeatures = computed(
   () =>
     featureProjection.value?.features ||
@@ -1073,6 +1080,7 @@ onBeforeUnmount(() => {
               ref="room3D"
               :room="shown"
               :objects="visibleObjects"
+              :render-token="renderToken" :selected-ids="selectedIds"
               :features="visibleFeatures"
               :selected="selectedObject"
               :base-revision="state.revision"
