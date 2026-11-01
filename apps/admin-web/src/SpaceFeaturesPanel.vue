@@ -199,10 +199,10 @@ function membership(f: SpaceFeature) {
 .space-panel { padding: 12px; overflow-y: auto; border-right: 1px solid #dde5ef; background: #fff; }
 .space-panel h3 { margin: 14px 0 7px; font-size: 14px; }
 .space-panel p { margin: 6px 0; font-size: 12px; color: #526275; }
-.space-panel fieldset, .feature-grid { display: grid; gap: 7px; }
+.space-panel fieldset, .feature-grid { display: grid; gap: 7px; min-width: 0; }
 .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.space-panel label { display: grid; gap: 3px; font-size: 11px; color: #334156; }
-.space-panel input, .space-panel select { min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
+.space-panel label { min-width: 0; display: grid; gap: 3px; font-size: 11px; color: #334156; }
+.space-panel input, .space-panel select { min-width: 0; width: 100%; min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
 .space-panel button { min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; }
 .space-panel .primary { background: #1769ed; border-color: #1769ed; color: #fff; }
 .space-panel .danger { color: #a4162a; border-color: #d69aa5; }

@@ -110,3 +110,13 @@ npm run test:e2e
 `check`同时检查应用与浏览器测试类型；Vitest只发现`tests/*.test.ts`，浏览器回归位于`e2e/*.spec.ts`。Playwright使用独立Chromium上下文，通过真实UI建场，不读写Vue内部状态；4173端口由生产预览独占，先build再运行，端口被占用时失败，不接管已有进程。5173开发会话不被复用或清空。
 
 失败截图、trace和HTML报告保留在忽略的`test-results/`、`playwright-report/`中；正式证据另存到设计状态索引引用的路径。合成的visibilitychange/blur/pointercancel只证明事件处理，不冒充真实鼠标/触控板、GPU或硬件故障验证。原生125%缩放另做实际浏览器检查。
+
+### 当前1/50/200对象基准
+
+先`npm run build`，再`npm run test:bench`。仍独占4173，真实UI构造固定合成房间，单worker依次运行DPR1/2；默认200对象DPR1包含**30分钟主动编辑与100次2D/3D往返**，整套约需40分钟（实际依设备而变）。`VENUE_BENCH_RUN`可指定本地报告前缀；`VENUE_BENCH_SMOKE=1 npm run test:bench`只用于验证脚本路径，不是性能证据。原始JSON与截图写入被Git忽略的`benchmark-results/`；仅经复核的证据复制到文档。可用`node scripts/summarize-venue-bench.mjs benchmark-results/<运行前缀>-*.json`生成汇总，未完成/冒烟记录仍明确标记且返回非零退出码。
+
+每种规模使用独立空会话，初次导航、UI造场与操作分开计时；20次选择/拖动/批量预览、5次检查，以及2D/3D各30秒平移/环视。记录设备、实际浏览器/WebGL后端、DPR/内容视口、锁文件/构建/源文件指纹及数据hash。指针事件→下一rAF不包含GPU呈现，Playwright动作往返另列；CDP内存为JS堆/DOM，不能冒充GPU或进程总内存。WebGL资源诊断只读自Three renderer.info，不写业务修订。具体方法、原始数据和未通过门禁见[技术路线第5节](../../docs/planning/技术迭代路线.md)和[运行证据](../../docs/design/3D产品设计状态索引.md)。
+
+自动化Chromium可能使用SwiftShader软件渲染；记录实际后端，不能将宿主机GPU名称当作实际加速结果。一次独立运行不满足既定5次独立运行门禁；200对象限制、5k/10k和完整第6轮门禁保持不变。不要在测量时重建dist、占用4173或运行重负载任务。
+
+可选进程内存伴随采样：确认本次独占基准的headless browser PID后，使用`node scripts/collect-venue-processes.mjs <本次浏览器PID> <输出JSON>`。每50秒采集此进程及子进程的RSS，根进程结束时停止；只存PID、角色和RSS，不存命令行/用户目录。记录实际采样起止，晚启动不能补称覆盖全程；GPU进程RSS不等于VRAM，共享页可能重复计数。

@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createRoom,addObject,revision} from './helpers';
+import {createRoom,addObject,revision,library} from './helpers';
 async function problem(page:Page){
   await createRoom(page);await addObject(page,'舞台',9,2);
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
@@ -57,3 +57,19 @@ test('3D review keeps revision, selection and offers 2D feature property fallbac
   await expect(page.locator('.space-panel > h3').first()).toBeFocused();
   await expect(page.locator('.status-message')).toContainText('已返回2D定位');
 });
+
+
+for(const width of [1280,1024]) {
+  test(`space form controls stay inside property column at ${width}`,async({page})=>{
+    await page.setViewportSize({width,height:720});await createRoom(page);await library(page);
+    await page.getByRole('button',{name:'空间要素',exact:true}).click();
+    await page.getByLabel('空间要素名称',{exact:true}).fill('北侧主入口与较长名称');
+    const panel=(await page.locator('.space-panel').boundingBox())!;
+    for(const label of ['空间要素类型','空间要素名称','要素中心X','要素中心Z','要素宽X','要素深Z']){
+      const control=page.getByLabel(label,{exact:true}),rect=(await control.boundingBox())!;
+      await expect(control).toBeInViewport({ratio:1});
+      expect(rect.x).toBeGreaterThanOrEqual(panel.x);
+      expect(rect.x+rect.width).toBeLessThanOrEqual(panel.x+panel.width-8);
+    }
+  });
+}

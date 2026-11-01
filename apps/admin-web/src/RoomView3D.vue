@@ -60,8 +60,14 @@ const stageObject = computed(() =>
   props.objects?.find((o) => o.entity?.kind === "舞台"),
 );
 const render = () => {
-  if (renderer && scene && camera && !document.hidden)
+  if (renderer && scene && camera && !document.hidden) {
     renderer.render(scene, camera);
+    // Read-only diagnostics for repeatable asset-budget measurements, never scene state.
+    Object.assign(renderer.domElement.dataset, {
+      drawCalls: String(renderer.info.render.calls), triangles: String(renderer.info.render.triangles),
+      geometries: String(renderer.info.memory.geometries), textures: String(renderer.info.memory.textures),
+    });
+  }
 };
 function clear() {
   if (!shape) return;

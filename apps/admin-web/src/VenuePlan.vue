@@ -600,6 +600,8 @@ onBeforeUnmount(() => {
         <g
           v-for="feature in features || []"
           :key="feature.featureId"
+          :data-feature-id="feature.featureId"
+          :data-feature-kind="feature.kind"
           pointer-events="none"
         >
           <rect

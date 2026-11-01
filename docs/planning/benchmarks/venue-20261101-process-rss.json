@@ -1,0 +1,963 @@
+{
+  "rootPID": 66458,
+  "definition": "macOS ps per-process RSS KiB; shared pages may be counted more than once. GPU process RSS is not GPU/VRAM allocation. Collection starts when this companion is launched, not necessarily at benchmark start.",
+  "samples": [
+    {
+      "atUTC": "2026-11-01T05:28:50.281Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89808,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 128960,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40832,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 753088,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:29:40.318Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89984,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 130896,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40832,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 759328,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:30:30.354Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89984,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 130640,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40832,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 762800,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:31:20.388Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89984,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 128144,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40832,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 761440,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:32:10.410Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89984,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 128336,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40832,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 764736,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:33:00.437Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89984,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 127312,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40848,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 765536,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:33:50.467Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89984,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 125392,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40848,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 771504,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:34:40.503Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 90000,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 124608,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 746464,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:35:30.539Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89600,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 118832,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 748896,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:36:20.573Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89600,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 119024,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 752400,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:37:10.609Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89680,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 120192,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 757376,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:38:00.642Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89760,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 120400,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 761776,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:38:50.669Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89648,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 118256,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 767984,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:39:40.704Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89728,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 122320,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 770368,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:40:30.732Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89648,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 119504,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 769152,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:41:20.725Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89648,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 119504,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 771728,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:42:10.752Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89648,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 119408,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 773888,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:43:00.784Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 91088,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 125440,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 783424,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:43:50.821Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 90976,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 123088,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 784464,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:44:40.856Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 91088,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 125168,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 786976,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:45:30.878Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 91104,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 119104,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41248,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 781120,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:46:20.904Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 90912,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 119280,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 41232,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 782576,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:47:10.927Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 89440,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 111424,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40816,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 767744,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:48:00.951Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 93712,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 96944,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40816,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 561616,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:48:50.975Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 93712,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 96944,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 40816,
+          "role": "utility"
+        },
+        {
+          "pid": 66465,
+          "ppid": 66458,
+          "rssKiB": 557776,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:49:40.999Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 104784,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 189296,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45376,
+          "role": "utility"
+        },
+        {
+          "pid": 68339,
+          "ppid": 66458,
+          "rssKiB": 458112,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:50:31.024Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 106432,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 166976,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45424,
+          "role": "utility"
+        },
+        {
+          "pid": 68462,
+          "ppid": 66458,
+          "rssKiB": 504384,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:51:21.050Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 106656,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 219392,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45744,
+          "role": "utility"
+        },
+        {
+          "pid": 68462,
+          "ppid": 66458,
+          "rssKiB": 605936,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:52:11.072Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 107872,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 334672,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45760,
+          "role": "utility"
+        },
+        {
+          "pid": 68619,
+          "ppid": 66458,
+          "rssKiB": 499728,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:53:01.096Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 108480,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 224384,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45760,
+          "role": "utility"
+        },
+        {
+          "pid": 68735,
+          "ppid": 66458,
+          "rssKiB": 521472,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:53:51.131Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 108480,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 448784,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45760,
+          "role": "utility"
+        },
+        {
+          "pid": 68735,
+          "ppid": 66458,
+          "rssKiB": 752544,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:54:41.154Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 108448,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 237312,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 45760,
+          "role": "utility"
+        },
+        {
+          "pid": 68856,
+          "ppid": 66458,
+          "rssKiB": 633376,
+          "role": "renderer"
+        }
+      ]
+    },
+    {
+      "atUTC": "2026-11-01T05:55:31.184Z",
+      "processes": [
+        {
+          "pid": 66458,
+          "ppid": 66446,
+          "rssKiB": 103072,
+          "role": "browser"
+        },
+        {
+          "pid": 66462,
+          "ppid": 66458,
+          "rssKiB": 723968,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 66463,
+          "ppid": 66458,
+          "rssKiB": 44992,
+          "role": "utility"
+        },
+        {
+          "pid": 68856,
+          "ppid": 66458,
+          "rssKiB": 1111024,
+          "role": "renderer"
+        }
+      ]
+    }
+  ]
+}

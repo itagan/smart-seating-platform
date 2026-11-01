@@ -12,6 +12,7 @@
   },
   "include": [
     "e2e/**/*.ts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "playwright.benchmark.config.ts"
   ]
 }

@@ -1,0 +1,85 @@
+import { test, expect } from '@playwright/test';
+import { budgetFixture } from './fixtures';
+import { createRoom, objects, selectObject, revision, library, world, undo, surface } from './helpers';
+
+test('explicit protected sample preserves assignment through move/copy/undo and blocks delete', async ({page}) => {
+  await createRoom(page);
+  await page.getByText('保护样例（本地演示）',{exact:true}).click();
+  await page.getByRole('button',{name:'载入占用与锁定样例',exact:true}).click();
+  await selectObject(page);
+  const source=await objects(page).first().getAttribute('data-entity-id');
+  const initial=await objects(page).first().getAttribute('transform');
+  await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('所选已分配 1 人');
+  await page.getByLabel('对象 X',{exact:true}).fill('6');
+  await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await expect(objects(page).first()).toHaveAttribute('data-entity-id',source!);
+  await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('1 个锁定席位');
+  await undo(page);
+  await expect(objects(page).first()).toHaveAttribute('transform',initial!);
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'复制',exact:true}).click();
+  const point=await world(page,12,5);await page.mouse.click(point.x,point.y);
+  await expect(objects(page)).toHaveCount(2);
+  await selectObject(page,1);
+  await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('所选已分配 0 人');
+  await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('0 个锁定席位');
+  expect(await objects(page).nth(1).getAttribute('data-entity-id')).not.toBe(source);
+  await undo(page);await selectObject(page);
+  const before=await revision(page);
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'删除预览',exact:true}).click();
+  await expect(page.locator('.editor-error')).toContainText('r8-demo-person');
+  await expect(page.locator('.editor-error')).toContainText('anchor-1');
+  await expect(objects(page)).toHaveCount(1);expect(await revision(page)).toBe(before);
+  await expect(page.getByRole('button',{name:'确认对象操作',exact:true})).toHaveCount(0);
+});
+
+test('200-object budget rejects object 201 and oversized array without partial changes', async ({page},testInfo) => {
+  test.setTimeout(90000);
+  await budgetFixture(page,200);
+  const ids=await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('data-entity-id'))),before=await revision(page);
+  await library(page);
+  await page.getByLabel('添加对象类型',{exact:true}).selectOption({label:'讲台'});
+  if(!await page.getByLabel('添加 X',{exact:true}).isVisible()) await page.getByText('按坐标添加 讲台',{exact:true}).click();
+  await page.getByLabel('添加 X',{exact:true}).fill('85');await page.getByLabel('添加 Z',{exact:true}).fill('65');
+  await page.getByRole('button',{name:'按坐标预览添加',exact:true}).click();
+  await expect(page.locator('.editor-error')).toContainText('200');
+  await page.screenshot({path:testInfo.outputPath('budget-201-rejected.png')});
+  await selectObject(page);
+  await page.getByText(/批量布场与编辑 · 已选/).click();
+  await page.getByLabel('阵列行数',{exact:true}).fill('1');await page.getByLabel('阵列列数',{exact:true}).fill('2');
+  await expect(page.locator('.array-summary')).toContainText('超过200对象上限');
+  await expect(page.getByRole('button',{name:'预览生成阵列',exact:true})).toBeDisabled();
+  expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('data-entity-id')))).toEqual(ids);
+  expect(await revision(page)).toBe(before);
+  // A rejected create must leave the normal edit/review path recoverable.
+  await page.getByLabel('对象 X',{exact:true}).fill('5.1');
+  await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
+  await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
+  await page.getByRole('button',{name:'3D',exact:true}).click();
+  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-draw-calls',/\d+/);
+  await page.screenshot({path:testInfo.outputPath('budget-200-3d.png')});
+  await page.getByRole('button',{name:'2D',exact:true}).click();
+  expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('data-entity-id')))).toEqual(ids);
+  expect(await revision(page)).toBe(before);
+});
+
+test('compact window keeps long-name candidate and keyboard cancellation reachable', async ({page},testInfo) => {
+  await createRoom(page);
+  await page.getByText('保护样例（本地演示）',{exact:true}).click();
+  await page.getByRole('button',{name:'载入占用与锁定样例',exact:true}).click();await selectObject(page);
+  await page.getByLabel('对象名称',{exact:true}).fill('主会场右侧圆桌 · 长名称与锁定分配的紧凑窗口候选验证');
+  await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
+  const before=await revision(page);
+  await page.setViewportSize({width:1024,height:640});
+  await expect(page.getByRole('button',{name:'确认对象操作',exact:true})).toBeInViewport({ratio:1});
+  await expect(page.getByRole('button',{name:'取消对象预览',exact:true})).toBeInViewport({ratio:1});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const canvas=await surface(page).boundingBox();
+  await page.screenshot({path:testInfo.outputPath('compact-protected-preview.png')});
+  await page.getByRole('button',{name:'取消对象预览',exact:true}).focus();await page.keyboard.press('Enter');
+  expect(await revision(page)).toBe(before);
+  await expect(page.getByRole('button',{name:'确认对象操作',exact:true})).toHaveCount(0);
+  expect(await surface(page).boundingBox()).toEqual(canvas);
+  const expand=page.getByRole('button',{name:'展开属性',exact:true});if(await expand.isVisible())await expand.click();
+  await expect(page.locator('.context-notice').filter({hasText:'所选已分配'})).toContainText('1 个锁定席位');
+});
