@@ -1,0 +1,54 @@
+{
+  "records": [
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr1-run1.json.gz",
+      "SHA256": "169e597ab287eedc26c29dddcfe71cc57ff2f681a878ac7ea9f8913121584786",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr1-run2.json.gz",
+      "SHA256": "483480c126d204e0fac8bf333f2596259624a5ddbba7693d8f1bd40599291d70",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr1-run3.json.gz",
+      "SHA256": "c44179c7c48199bbdab2c456827dfb4c6437b7173883aa3ba0d13ab561308b86",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr1-run4.json.gz",
+      "SHA256": "8e22f08afd9ed66d3cf92da001ea022327e41e4e31bcf87e1006fe1c812377cd",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr1-run5.json.gz",
+      "SHA256": "355fa8524c09546bdd480be745b686aed2a0e424ea6b8c5661e28a4f93d6652d",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr2-run1.json.gz",
+      "SHA256": "e24edd26028ae1425b73fca97b345505cc95d482ffbe7cb5c147497e083db782",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr2-run2.json.gz",
+      "SHA256": "08e4ca32223723a2943c9bfb5176274e3bb0252b63f0ce3cc181946a8b8a6c08",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr2-run3.json.gz",
+      "SHA256": "8f9c6ca610a892fbb48f7666808e79cf2020a9fa85b9fb152015be654d285672",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr2-run4.json.gz",
+      "SHA256": "3b8d8de06c5a175bc9441e28a1881b84d1b1da8e9943673df6a4c0319bdc69b4",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-r6-final-200-native-full-200-dpr2-run5.json.gz",
+      "SHA256": "44c229a3bb980b4e6741c71eb732de801402c97847919662819ce1ecd88d1111",
+      "compression": "gzip"
+    }
+  ]
+}

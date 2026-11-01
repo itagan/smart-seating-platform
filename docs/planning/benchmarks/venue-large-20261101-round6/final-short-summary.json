@@ -1,0 +1,509 @@
+{
+  "status": "FAIL",
+  "scope": "最终源码与修正点击方法，4配置×DPR各一次短测；不与旧方法混池，不作正式通过",
+  "sourceCommit": "733fa3ba4aaaf10923a28775f8304da4eb2eab16",
+  "runs": [
+    {
+      "run": "venue-r6e-perf-gmix-venue-200-native-full",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "run": "venue-r6e-perf-gmix-venue-200-software-full",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "run": "venue-r6e-perf-gequip-venue-200-native-adaptive",
+      "exitCode": 1,
+      "functionalComplete": true
+    },
+    {
+      "run": "venue-r6e-perf-gmax-venue-200-native-full",
+      "exitCode": 3,
+      "functionalComplete": true
+    }
+  ],
+  "records": [
+    {
+      "file": "venue-r6e-perf-gmix-venue-200-native-full-200-dpr1-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gmix-venue-200-native-full-200-dpr1-run1.json.gz",
+        "SHA256": "c4d3795e1f32eb43c1f1ffb4df4da2fd7b6d6c2dd1be7382d7ac6b580286e7b3",
+        "compression": "gzip",
+        "rawSHA256": "0eab805027201054a8491501d6fe6985dad53072c59f32da35808116bf46e31d"
+      },
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 1,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 17.599999999998545,
+        "frame3D": 17.599999999998545,
+        "frame3DLow": 17.599999999998545,
+        "selectionRAF": 22.700000762939453,
+        "dragRAF": 20.199999809265137,
+        "threePreviewRAF": 13.699999809265137,
+        "batchUI": 138.6894579999971,
+        "sharedCPUsubmit": 15.699999809265137,
+        "first3DMountMs": 334.9870410000003,
+        "heapPeakBytes": 54377080
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gmix-venue-200-native-full-200-dpr2-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gmix-venue-200-native-full-200-dpr2-run1.json.gz",
+        "SHA256": "2b17b931afe837af6adb655ff3047d245b32cd0860fff8be70e493ca9ed6591b",
+        "compression": "gzip",
+        "rawSHA256": "d6376179e073b35cc5ddac4225531c62138548240ae142bd80121dcc795c2d39"
+      },
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 2,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 17.599999999998545,
+        "frame3D": 17.599999999998545,
+        "frame3DLow": 17.599999999998545,
+        "selectionRAF": 22.799999237060547,
+        "dragRAF": 20.399999618530273,
+        "threePreviewRAF": 14.09999942779541,
+        "batchUI": 388.55954199998814,
+        "sharedCPUsubmit": 15.59999942779541,
+        "first3DMountMs": 302.1214159999945,
+        "heapPeakBytes": 42775036
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gmix-venue-200-software-full-200-dpr1-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gmix-venue-200-software-full-200-dpr1-run1.json.gz",
+        "SHA256": "c0f98c1be69bb763ba6088e313dd84cc3c16fe27c5c63bf409e0b50129b791ea",
+        "compression": "gzip",
+        "rawSHA256": "e6d88f4ff16d20709e34c4bb33587f1aec3e9a829e3dd82a369b67739cb3ce1d"
+      },
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 1,
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 16.700000000000728,
+        "frame3D": 33.30000000000291,
+        "frame3DLow": 16.799999999995634,
+        "selectionRAF": 19.199999809265137,
+        "dragRAF": 19,
+        "threePreviewRAF": 12.59999942779541,
+        "batchUI": 100.98354200000176,
+        "sharedCPUsubmit": 14.5,
+        "first3DMountMs": 842.3290419999976,
+        "heapPeakBytes": 59728584
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gmix-venue-200-software-full-200-dpr2-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gmix-venue-200-software-full-200-dpr2-run1.json.gz",
+        "SHA256": "af17d7d4c44579d6030260e30225652200cdf5ce3494a909c2d35862f6bbf5c7",
+        "compression": "gzip",
+        "rawSHA256": "d9df3b81ada85c44bbe21593f608a5702f2619ac1939431c4cbea8363e88ae2b"
+      },
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 2,
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 16.799999999999272,
+        "frame3D": 50,
+        "frame3DLow": 16.700000000004366,
+        "selectionRAF": 19.699999809265137,
+        "dragRAF": 18.899999618530273,
+        "threePreviewRAF": 12.800000190734863,
+        "batchUI": 100.90574999999808,
+        "sharedCPUsubmit": 14.800000190734863,
+        "first3DMountMs": 876.4747920000082,
+        "heapPeakBytes": 43352408
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "1724",
+        "labelMode": "full",
+        "atlasBytes": "4194304",
+        "atlasCodes": "12",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "36",
+        "triangles": "32214",
+        "geometries": "21",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gequip-venue-200-native-adaptive-200-dpr1-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gequip-venue-200-native-adaptive-200-dpr1-run1.json.gz",
+        "SHA256": "a41d74560d9df8f4399fac2150cf6903bea795d80cd4ed767abb155943e36476",
+        "compression": "gzip",
+        "rawSHA256": "0f3ed2bc9e0687588e633a5475c4340016234507d5fce5a74cbdfe3afdeb3a7e"
+      },
+      "profile": "PERF-GEQUIP-VENUE-200",
+      "dpr": 1,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "e97963f591b0e5d0b0ff42b46aad1d1e451c09f84a5a4e609853dfe146d43c2c",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 17.5,
+        "frame3D": 17.5,
+        "frame3DLow": 17.599999999998545,
+        "selectionRAF": 14.699999809265137,
+        "dragRAF": 11.5,
+        "threePreviewRAF": 12.899999618530273,
+        "batchUI": 454.9901250000039,
+        "sharedCPUsubmit": 13.800000190734863,
+        "first3DMountMs": 130.2141249999986,
+        "heapPeakBytes": 47812992
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "25",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "0",
+        "labelCount": "0",
+        "labelMode": "adaptive",
+        "atlasBytes": "0",
+        "atlasCodes": "0",
+        "renderToken": "confirmed:initial-activity:105:1:selection-2",
+        "commandSequence": "100",
+        "drawCalls": "83",
+        "triangles": "2522",
+        "geometries": "32",
+        "textures": "0",
+        "programs": "6",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gequip-venue-200-native-adaptive-200-dpr2-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gequip-venue-200-native-adaptive-200-dpr2-run1.json.gz",
+        "SHA256": "152a547aa63b183df0966d2f93508410b8a2b6a4baacfb1e23074f6f666f0cf3",
+        "compression": "gzip",
+        "rawSHA256": "6606fee215ea8440ab507261bb16d7e8787d814d7be6b13c20efd040d05bbbc0"
+      },
+      "profile": "PERF-GEQUIP-VENUE-200",
+      "dpr": 2,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "e97963f591b0e5d0b0ff42b46aad1d1e451c09f84a5a4e609853dfe146d43c2c",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 18.5,
+        "frame3D": 18.5,
+        "frame3DLow": 18.400000000001455,
+        "selectionRAF": 15.100000381469727,
+        "dragRAF": 11.90000057220459,
+        "threePreviewRAF": 13.5,
+        "batchUI": 451.20708300000115,
+        "sharedCPUsubmit": 14.399999618530273,
+        "first3DMountMs": 139.40408300000126,
+        "heapPeakBytes": 47193900
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "25",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "0",
+        "labelCount": "0",
+        "labelMode": "adaptive",
+        "atlasBytes": "0",
+        "atlasCodes": "0",
+        "renderToken": "confirmed:initial-activity:105:1:selection-2",
+        "commandSequence": "100",
+        "drawCalls": "83",
+        "triangles": "2522",
+        "geometries": "32",
+        "textures": "0",
+        "programs": "6",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gmax-venue-200-native-full-200-dpr1-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gmax-venue-200-native-full-200-dpr1-run1.json.gz",
+        "SHA256": "799e461cc69d0bf563d7adef1ef7b9fd68528f0990fcf81e260f098827ebd7e7",
+        "compression": "gzip",
+        "rawSHA256": "9495a5ff031e9fefa3c1606920ff92c3451458635f0e4b6ad6532251aacf2981"
+      },
+      "profile": "PERF-GMAX-VENUE-200",
+      "dpr": 1,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "f5bb79bd2216920d0aeb440613fe7726d94fbaed6fb914e0c6f0e67ede65f521",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 18.60000000000582,
+        "frame3D": 18.5,
+        "frame3DLow": 18.5,
+        "selectionRAF": 74.69999980926514,
+        "dragRAF": 61.80000019073486,
+        "threePreviewRAF": 13.90000057220459,
+        "batchUI": 239.2944579999894,
+        "sharedCPUsubmit": 19.40000057220459,
+        "first3DMountMs": 732.8300419999869,
+        "heapPeakBytes": 305874424
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "4800",
+        "labelMode": "full",
+        "atlasBytes": "629145600",
+        "atlasCodes": "4800",
+        "renderToken": "confirmed:initial-activity:305:1:selection-2",
+        "commandSequence": "500",
+        "drawCalls": "308",
+        "triangles": "92922",
+        "geometries": "233",
+        "textures": "150",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "completed": true
+    },
+    {
+      "file": "venue-r6e-perf-gmax-venue-200-native-full-200-dpr2-run1.json.gz",
+      "reference": {
+        "path": "venue-r6e-perf-gmax-venue-200-native-full-200-dpr2-run1.json.gz",
+        "SHA256": "cf36970327a235a9ab554b97be242c8d5daa4475e2aa3571af2b5f7cab252912",
+        "compression": "gzip",
+        "rawSHA256": "ad7de1d0076b137594ddb19d2a649f92de1836dde3d21bbd0d092ecb21358bcf"
+      },
+      "profile": "PERF-GMAX-VENUE-200",
+      "dpr": 2,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "renderConfig": {
+        "labelMode": "full",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        }
+      },
+      "fixtureSHA256": "f5bb79bd2216920d0aeb440613fe7726d94fbaed6fb914e0c6f0e67ede65f521",
+      "methodSHA256": "87b629170f84baa19f7059c721b93b8f738ff7a1b70e873a26cfe34ea1b3580c",
+      "sourceSHA256": "8df73738b83983339529f41e453112aa6ba5d54fceebc979d498fe8b9191cd1a",
+      "metrics": {
+        "frame2D": 18.60000000000582,
+        "frame3D": 18.60000000000582,
+        "frame3DLow": 18.5,
+        "selectionRAF": 74.5,
+        "dragRAF": 62.90000057220459,
+        "threePreviewRAF": 19.5,
+        "batchUI": 222.83974999998463,
+        "sharedCPUsubmit": 25.09999942779541,
+        "first3DMountMs": 714.8507499999832,
+        "heapPeakBytes": 308134252
+      },
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "50",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "2",
+        "labelCount": "4800",
+        "labelMode": "full",
+        "atlasBytes": "629145600",
+        "atlasCodes": "4800",
+        "renderToken": "confirmed:initial-activity:305:1:selection-2",
+        "commandSequence": "500",
+        "drawCalls": "308",
+        "triangles": "92922",
+        "geometries": "233",
+        "textures": "150",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "completed": true
+    }
+  ]
+}

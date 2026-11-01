@@ -1,0 +1,179 @@
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "policyRevision": "venue-gates-v5",
+  "tier": "diagnostic",
+  "scope": "本次实测环境的诊断子门禁；rAF不等于GPU呈现",
+  "measuredStatus": "FAIL",
+  "status": "FAIL",
+  "checks": [
+    {
+      "id": "independent-runs",
+      "status": "INCOMPLETE",
+      "detail": "0/10；冒烟及其他数据集不计入"
+    },
+    {
+      "id": "DPR1-independence",
+      "status": "INCOMPLETE",
+      "detail": "0份，独立编号0个"
+    },
+    {
+      "id": "DPR2-independence",
+      "status": "INCOMPLETE",
+      "detail": "0份，独立编号0个"
+    },
+    {
+      "id": "fresh-contexts",
+      "status": "INCOMPLETE",
+      "detail": "每个编号使用独立新浏览器上下文"
+    },
+    {
+      "id": "fresh-processes",
+      "status": "INCOMPLETE",
+      "detail": "每次全新浏览器进程，不能将同进程的5次操作当5次独立运行"
+    },
+    {
+      "id": "same-input-build",
+      "status": "INCOMPLETE",
+      "detail": "同一数据hash/源码/构建/门禁版本，禁止混入旧基准"
+    },
+    {
+      "id": "same-render-config",
+      "status": "INCOMPLETE",
+      "detail": "不同LOD/标签及资产预算不得混池"
+    },
+    {
+      "id": "same-backend",
+      "status": "INCOMPLETE",
+      "detail": "原生与软件后端分别诊断"
+    },
+    {
+      "id": "long-edit-and-switch",
+      "status": "INCOMPLETE",
+      "detail": "0份达到30分钟/100次往返，不能引用其他构建的旧长测"
+    },
+    {
+      "id": "short/DPR1/frame2D",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.599999999998545 / 上限25；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/frame3D",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.599999999998545 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/frame3DLow",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.599999999998545 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/selection",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 22.700000762939453 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/drag",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 20.199999809265137 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/batch-preview-UI",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 138.6894579999971 / 上限300；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/shared-change-rAF",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 13.699999809265137 / 上限50；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/JS-heap",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 54377080 / 上限400000000；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/shared-change-CPU-submit",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 15.699999809265137 / 上限50；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/frame2D",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.599999999998545 / 上限25；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/frame3D",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.599999999998545 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/frame3DLow",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.599999999998545 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/selection",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 22.799999237060547 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/drag",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 20.399999618530273 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "短测p95 388.55954199998814 / 上限300；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/shared-change-rAF",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 14.09999942779541 / 上限50；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/JS-heap",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 42775036 / 上限400000000；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/shared-change-CPU-submit",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 15.59999942779541 / 上限50；未超标不等于正式通过"
+    }
+  ],
+  "qualification": [
+    {
+      "id": "primary-device",
+      "status": "INCOMPLETE",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "status": "INCOMPLETE",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "status": "INCOMPLETE",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "status": "INCOMPLETE",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "status": "INCOMPLETE",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "status": "INCOMPLETE",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ],
+  "runId": "venue-r6e-perf-gmix-venue-200-native-full",
+  "atUTC": "2026-11-01T16:08:00.370Z"
+}
