@@ -1,0 +1,9 @@
+{
+  "status": "INCOMPLETE",
+  "reason": "主动停止：资格审查补冷启动超时/重复样本阻断；新源码指纹另起测量，不混池",
+  "files": [
+    "interrupted-validator-review-venue-r6d-perf-gmix-venue-200-native-full-200-dpr1-run1.json.gz",
+    "interrupted-validator-review-venue-r6d-perf-gmix-venue-200-native-full-200-dpr2-run1.json.gz",
+    "interrupted-validator-review-venue-r6d-perf-gmix-venue-200-native-full-gate.json.gz"
+  ]
+}

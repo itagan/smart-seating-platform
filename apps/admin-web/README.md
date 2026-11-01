@@ -140,3 +140,5 @@ npm run test:e2e
 记录schema3冻结实际内容视口、场景/资产/方法/源码/构建指纹，完整entity/anchor/seat/feature身份，以及输入→同一候选token的CPU draw-submit标记。该标记和rAF均不是GPU实际呈现。`--device-id <id>`仅标识实测设备，不授予资格。启动与各阶段写INCOMPLETE检查点，异常结束保留已取得内容。短测超参考值可判FAIL，短测未超标仍INCOMPLETE，不能代替正式矩阵。
 
 离线重算示例：`npm run test:gate -- --profile PERF-GMIX-VENUE-200 --records /absolute/records.json --tier venue --evidence /absolute/proofs.json`。records manifest为`{records:[{path,SHA256,compression?:"gzip"}]}`，SHA覆盖实际文件字节；此模式不启动浏览器，不更新旧原始记录，只生成新的评估报告。选择实验profile还须`--experimental`；预检及B5/B10业务阻断不旁路。
+
+冷数据证据每DPR须5个独立browserPID/contextID，sceneSHA256匹配同一场景，geometryReadyAtMs-requestAtMs遵守既有首屏预算；无人员空场不能替代含锁定安排的移动身份保护证据。

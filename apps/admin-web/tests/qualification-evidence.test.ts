@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
 import {qualificationEvidenceValid} from '../src/qualification-evidence';
-const SHA='a'.repeat(64),context={profile:'PERF-GMIX-VENUE-200',seats:10,objects:1,build:'build',source:'source',method:'method',scene:'scene',policy:'policy',config:'adaptive',heapLimit:400000000,feedbackLimit:50,sampleCount:20};
+const SHA='a'.repeat(64),context={profile:'PERF-GMIX-VENUE-200',seats:10,objects:1,build:'build',source:'source',method:'method',scene:'scene',policy:'policy',config:'adaptive',heapLimit:400000000,feedbackLimit:50,firstReadyLimit:8000,sampleCount:20};
 const tag={profile:context.profile,buildSHA256:'build',policySHA256:'policy',renderConfigSHA256:'adaptive'};
 const link=(role:string,data:any)=>({role,data,SHA256:SHA,verified:true});
 function presentation(){const samples=Array.from({length:20},(_,i)=>({flowID:`flow-${i}`,frameID:`frame-${i}`,token:`candidate:${i}`,submittedToken:`candidate:${i}`,presentedToken:`candidate:${i}`,trustedInput:true,inputAtMs:i*100,submittedAtMs:i*100+3,presentedAtMs:i*100+5,traceSHA256:SHA}));return {id:'presented-feedback',status:'PASS',evidence:{schemaVersion:1,links:[link('trace',{adapter:'gpu-present-flow-v1',frames:structuredClone(samples)}),link('presentation',{...tag,source:'gpu-present-trace',correlationMethod:'test fixture explicit input to submitted/presented frame flow linkage',samples})]}};}
@@ -26,5 +26,16 @@ test('identity qualification recomputes protection from full snapshots rather th
  const cases:any[]=[{name:'move-allocation',before,after:moved},{name:'copy-fresh-unlocked',before,after:copied},{name:'historical-isolation',before,after:moved},...['dangerous-delete','dangerous-seat-reduction','template-upgrade','stale-candidate','atomic-batch-failure'].map(name=>({name,before,after:structuredClone(before),outcome:'blocked',error:'protected fixture',targetSeatIds:['a:1'],targetEntityIds:['a','b'],intentRevision:0,newInputBefore:{x:8},newInputAfter:{x:8}}))].map(c=>({...c,status:'PASS',rawTraceSHA256:SHA}));
  const p={id:'identity-protection',status:'PASS',evidence:{schemaVersion:1,links:[link('trace',{fixture:true}),link('identity',{...tag,cases})]}};
  expect(qualificationEvidenceValid(p,context,()=>true)).toBe(true);
+ const empty=structuredClone(p);const move=empty.evidence.links[1].data.cases.find((c:any)=>c.name==='move-allocation');move.before.assignments=[];move.after.assignments=[];expect(qualificationEvidenceValid(empty,context,()=>true)).toBe(false);
  cases.find(c=>c.name==='dangerous-delete').after.entities.pop();expect(qualificationEvidenceValid(p,context,()=>true)).toBe(false);
+});
+
+test('cold readiness rejects slow geometry, duplicate processes and a different scene',()=>{
+ const cases=Array.from({length:10},(_,i)=>({dpr:i<5?1:2,browserPID:100+i,contextID:`cold-${i}`,cachePolicy:'cleared-process-and-data',backend:'native',sceneObjects:1,sceneSeats:10,sceneSHA256:'scene',requestAtMs:100,geometryReadyAtMs:1000,interactiveAtMs:1100,editedAndUndone:true}));
+ const p={id:'cold-ready',status:'PASS',evidence:{schemaVersion:1,links:[link('cold',{...tag,cases})]}};
+ expect(qualificationEvidenceValid(p,context,()=>true)).toBe(true);
+ cases[0].geometryReadyAtMs=8200;cases[0].interactiveAtMs=8300;expect(qualificationEvidenceValid(p,context,()=>true)).toBe(false);cases[0].geometryReadyAtMs=1000;cases[0].interactiveAtMs=1100;
+ cases[0].browserPID=101;expect(qualificationEvidenceValid(p,context,()=>true)).toBe(false);cases[0].browserPID=100;
+ cases[5].browserPID=100;expect(qualificationEvidenceValid(p,context,()=>true)).toBe(false);cases[5].browserPID=105;
+ cases[0].sceneSHA256='other';expect(qualificationEvidenceValid(p,context,()=>true)).toBe(false);
 });
