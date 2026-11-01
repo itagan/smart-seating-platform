@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {measureVenuePhase} from "./venue-performance";
 import {
   computed,
   reactive,
@@ -381,7 +382,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
     const previewStart = performance.now(),
-      projection = previewVenueEdit(props.workspace, request);
+      projection = measureVenuePhase("command",()=>previewVenueEdit(props.workspace, request));
     const previewMs =
       Math.max(0, Math.round((performance.now() - previewStart) * 10) / 10);
     const original = props.state.objects.find(o => o.entityId === selectedObject.value);
@@ -486,11 +487,11 @@ async function confirmObject() {
   try {
     if (!objectCommand.value) return;
     const commitStart = performance.now(),
-      nextWorkspace = commitVenueEdit(
+      nextWorkspace = measureVenuePhase("command",()=>commitVenueEdit(
       props.workspace,
       objectFence.value!,
       props.canEdit,
-    );
+    ));
     const next = activeActivity(nextWorkspace).scene;
     const c = objectCommand.value;
     const nextSelection =

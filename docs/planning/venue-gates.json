@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "revision": "venue-gates-v1",
+  "schemaVersion": 2,
+  "revision": "venue-gates-v2",
   "thresholdSource": "技术迭代路线.md 第5节（既有候选指标，本文件不替代生产门禁）",
   "measurement": {
     "independentRuns": 5,
@@ -192,5 +192,31 @@
       "网络/Worker/DB/缓存/发布故障无半批写入",
       "主力/低配设备及真实输入中断，模拟不冒充硬件"
     ]
-  }
+  },
+  "qualificationRequirements": [
+    {
+      "id": "primary-device",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ]
 }

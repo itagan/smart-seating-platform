@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {recordVenuePhase} from "./venue-performance";
 import { seatCode } from "./table-configuration";
 import {
   ref,
@@ -198,11 +199,12 @@ function release() {
     if (id !== undefined && svg.value?.hasPointerCapture(id))
       svg.value.releasePointerCapture(id);
 }
-function cancelInteraction(message = true) {
+function cancelInteraction(message = true, reason = "external") {
   const has = !!drag.value || !!props.placement || !!marquee.value;
   release();
   placementPoint.value = null;
   if (props.placement) emit("placement-end");
+  if(has)recordVenuePhase("gesture-cancel",performance.now(),{reason});
   if (has && message) emit("message", "已结束本次手势；已确认对象保留，未提交影像已丢弃。");
   return has;
 }
@@ -418,7 +420,7 @@ function up(e: KeyboardEvent) {
 }
 function blur() {
   space.value = false;
-  cancelInteraction();
+  cancelInteraction(true,"blur");
 }
 function documentVisibility() {
   if (document.visibilityState === "hidden") blur();
@@ -436,7 +438,7 @@ onMounted(() => {
   resize = new ResizeObserver((entries) => {
     const r = entries[0]?.contentRect;
     if (r) pixels.value = { width: r.width || 1, height: r.height || 1 };
-    if (drag.value) cancelInteraction();
+    if (drag.value) cancelInteraction(true,"resize");
   });
   if (host.value) resize.observe(host.value);
 });
@@ -560,8 +562,8 @@ onBeforeUnmount(() => {
         @pointermove="move"
         @pointerleave="leave"
         @pointerup="end"
-        @pointercancel="cancelInteraction()"
-        @lostpointercapture="(drag || marquee) && cancelInteraction()"
+        @pointercancel="cancelInteraction(true,'pointercancel')"
+        @lostpointercapture="(drag || marquee) && cancelInteraction(true,'lostpointercapture')"
         @contextmenu.prevent
       >
         <defs><pattern :id="gridId" patternUnits="userSpaceOnUse" width=".5" height=".5"><rect width=".5" height=".5" fill="#fbfdff"/><path d="M .5 0 H 0 V .5" fill="none" stroke="#dfe9f5" stroke-width=".012"/></pattern></defs>
@@ -680,6 +682,7 @@ onBeforeUnmount(() => {
             <circle
               v-for="seat in o.entity.seats"
               :key="seat.seatId"
+              :data-seat-id="seat.seatId" :data-anchor-id="seat.anchorId"
               :cx="seat.x"
               :cy="seat.z"
               r=".2"

@@ -131,3 +131,6 @@ npm run test:e2e
 `--smoke`只验路径，不进入正式证据。1退出码表示FAIL；2表示预检（含BLOCKED或READY待实测）；3表示INCOMPLETE（包括诊断指标通过但真实设备/生产资格缺失），均不得作为CI绿色结果。当前完整资格评审器未接入，不能从本机代理测量得到生产通过。此入口当前手动运行，未新增默认CI长测或生产资格评审任务。报告同时保留measuredStatus和status及每项原因；逐进程RSS随阶段采样，不等于显存，rAF不等于GPU呈现。不要忽略退出码或把冒烟/旧构建/重复进程混入正式独立样本。
 
 当前基准采集器调用macOS的system_profiler/sw_vers及进程命令，仅在上述Mac宿主验证；Windows/Linux采集适配未实现。跨平台环境采集与实际设备资格须后续补齐，不能把本机诊断当作跨平台性能通过。
+
+
+六轮大场迭代入口：`test:gate`支持`--backend native|software`和`--tier diagnostic|venue|business`。native开启独立有界面Chromium；实际后端仍写入报告。诊断默认software，venue/business默认native；不取得实际呈现/显存/两类实机等证据不能资格通过。`--evidence <manifest.json>`读取`proofs:[{path,SHA256}]`，artifact包含需求id、status、profile、buildSHA256、policySHA256及reviewedBy，SHA不匹配不计入；这不是生成证据或以人工标记替代实测的入口。证据需求与范围唯一见技术路线5.3。

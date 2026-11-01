@@ -1,5 +1,5 @@
 export type GateStatus='PASS'|'FAIL'|'BLOCKED'|'INCOMPLETE';
-export type GatePolicy={revision:string;integritySHA256?:string;measurement:{independentRuns:number;dprs:number[];frameDurationMs:number;actionSamples:number;checkSamples:number;longDurationMs:number;longViewPairs:number};thresholds:Record<string,number>;profiles:GateProfile[];qualificationEvidence:string[]};
+export type GatePolicy={revision:string;integritySHA256?:string;measurement:{independentRuns:number;dprs:number[];frameDurationMs:number;actionSamples:number;checkSamples:number;longDurationMs:number;longViewPairs:number};thresholds:Record<string,number>;profiles:GateProfile[];qualificationEvidence:string[];qualificationRequirements?:Array<{id:string;detail:string}>};
 export type GateProfile={id:string;objects:number|null;seats:number|null;people:number|null;adapter:string|null;scope:string;requiredGates:string[];thresholdOverrides?:Record<string,number>};
 export function preflightGate(profile:GateProfile,objectLimit:number){
   const reasons:string[]=[];
@@ -10,7 +10,15 @@ export function preflightGate(profile:GateProfile,objectLimit:number){
   return {status:reasons.length?'BLOCKED' as const:'READY' as const,reasons};
 }
 export type GateCheck={id:string;status:GateStatus;detail:string};
-export function assessCapacityRecords(policy:GatePolicy,profile:GateProfile,records:any[]){
+export type GateTier='diagnostic'|'venue'|'business';
+export type QualificationProof={id:string;status:GateStatus;profile:string;buildSHA256:string;policySHA256:string;artifactSHA256:string;verified:boolean;reviewedBy:string};
+export type GateOptions={tier?:GateTier;proofs?:QualificationProof[]};
+export function classifyWebGL(renderer:unknown):'native'|'software'|'unknown'{
+  if(typeof renderer!=='string'||!renderer.trim())return 'unknown';
+  if(/swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer))return 'software';
+  return /Apple|NVIDIA|AMD|Radeon|Intel|Adreno|Mali/i.test(renderer)?'native':'unknown';
+}
+export function assessCapacityRecords(policy:GatePolicy,profile:GateProfile,records:any[],options:GateOptions={}){
   const checks:GateCheck[]=[],add=(id:string,status:GateStatus,detail:string)=>checks.push({id,status,detail});
   const expected=policy.measurement.independentRuns*policy.measurement.dprs.length;
   const eligible=records.filter(r=>r.mode==='gate_measurement'&&r.dataset===profile.id);
@@ -48,6 +56,18 @@ export function assessCapacityRecords(policy:GatePolicy,profile:GateProfile,reco
   add('long-edit-and-switch',long.length?'PASS':'INCOMPLETE',`${long.length}份达到30分钟/100次往返，不能引用其他构建的旧长测`);
   const measuredStatus:GateStatus=checks.some(c=>c.status==='FAIL')?'FAIL':checks.some(c=>c.status!=='PASS')?'INCOMPLETE':'PASS';
   // These are deliberately not inferred from frame cadence or a local role demo.
-  const qualification=policy.qualificationEvidence.map((detail,i)=>({id:`Q${i+1}`,status:'INCOMPLETE' as const,detail}));
-  return {profile:profile.id,policyRevision:policy.revision,scope:'本次实测环境的诊断子门禁；rAF不等于GPU呈现',measuredStatus,status:measuredStatus==='FAIL'?'FAIL' as const:'INCOMPLETE' as const,checks,qualification};
+  const tier=options.tier||'diagnostic';
+  const requirements=[['primary-device','主编辑设备/DPR1及2各5次原生GPU证据'],['compatibility-device','兼容设备/DPR1及2各5次原生GPU证据'],['identity-protection','完整身份/危险修改/锁定/旧候选/历史隔离'],['presented-feedback','真实共享变更反馈及呈现证据，非rAF代理'],['cold-ready','冷数据入口及可操作证据'],['resource-recovery','30分钟/100往返的资源趋势、显存及故障恢复']];
+  if(policy.qualificationRequirements)requirements.splice(0,requirements.length,...policy.qualificationRequirements.map(q=>[q.id,q.detail]));
+  if(tier==='business')requirements.push(['production-business','真实后端/独立Solver/发布/查座门禁']);
+  const qualification:GateCheck[]=requirements.map(([id,detail])=>{
+    const proof=options.proofs?.find(p=>p.id===id&&p.profile===profile.id&&p.buildSHA256===eligible[0]?.environment?.buildIndexSHA256&&p.policySHA256===policy.integritySHA256&&/^[a-f0-9]{64}$/.test(p.artifactSHA256)&&p.verified&&p.reviewedBy.trim());
+    return {id,status:proof?.status||'INCOMPLETE',detail};
+  });
+  if(tier!=='diagnostic'){
+    qualification.push({id:'native-backend',status:eligible.length&&eligible.every(r=>classifyWebGL(r.webgl?.renderer)==='native')?'PASS':'BLOCKED',detail:'布场资格要求实际原生后端，软件诊断不能替代'});
+    if(profile.people||tier==='business')qualification.push({id:'business-adapter',status:profile.adapter==='production-business'?'PASS':'BLOCKED',detail:'生产业务必须接真实执行适配器'});
+  }
+  const status:GateStatus=measuredStatus==='FAIL'||qualification.some(q=>q.status==='FAIL')?'FAIL':tier==='diagnostic'?'INCOMPLETE':qualification.some(q=>q.status==='BLOCKED')?'BLOCKED':measuredStatus==='PASS'&&qualification.every(q=>q.status==='PASS')?'PASS':'INCOMPLETE';
+  return {profile:profile.id,policyRevision:policy.revision,tier,scope:tier==='venue'?'布场性能资格，不代表生产上线或排座资格':tier==='business'?'生产业务资格':'本次实测环境的诊断子门禁；rAF不等于GPU呈现',measuredStatus,status,checks,qualification};
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {recordVenuePhase,venueCommandSequence} from "./venue-performance";
 import {createSeatBatches,disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
@@ -61,7 +62,10 @@ const stageObject = computed(() =>
 );
 const render = () => {
   if (renderer && scene && camera && !document.hidden) {
+    const submitStart=performance.now();
     renderer.render(scene, camera);
+    recordVenuePhase("draw-submit",submitStart);
+    renderer.domElement.dataset.commandSequence=String(venueCommandSequence());
     // Read-only diagnostics for repeatable asset-budget measurements, never scene state.
     Object.assign(renderer.domElement.dataset, {
       drawCalls: String(renderer.info.render.calls), triangles: String(renderer.info.render.triangles),
@@ -232,6 +236,7 @@ function toggleQuality() {
 }
 function draw(reset = true) {
   if (!renderer) return;
+  const projectionStart=performance.now();
   clear();
   shape = new T.Group();
   scene.add(shape);
@@ -348,6 +353,7 @@ function draw(reset = true) {
     plane.position.set(feature.x, feature.kind === "CHANNEL" ? 0.025 : 0.015, feature.z);
     shape.add(plane);
   }
+  recordVenuePhase("projection",projectionStart);
   if (reset) fit();
   else {
     updateWallVisibility();

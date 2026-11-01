@@ -3,22 +3,28 @@ import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
+import {platform,release,cpus,totalmem} from 'node:os';
 import {budgetFixture,sceneManifest,fixtureVersion} from './fixtures';
 import {objects,surface,selectObject,drag,undo,library,revision} from './helpers';
 
-type Probe={action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number};
+type Probe={action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number;phases:Array<{name:string;startTime:number;duration:number;sequence:number;reason?:string}>;interruptions:any[]};
 declare global {interface Window {__venueBenchmark:Probe}}
 const gate=process.env.VENUE_GATE==='1';
+const quick=process.env.VENUE_GATE_QUICK==='1';
+const requestedBackend=process.env.VENUE_GATE_BACKEND||'software';
 const smoke=process.env.VENUE_BENCH_SMOKE==='1'||process.env.VENUE_GATE_SMOKE==='1';
 const policy=JSON.parse(readFileSync('../../docs/planning/venue-gates.json','utf8'));
-const gateRuns=smoke?1:policy.measurement.independentRuns;
-const repeats=smoke?2:gate?policy.measurement.actionSamples:20, frameMs=smoke?500:gate?policy.measurement.frameDurationMs:30000;
+const gateRuns=smoke||quick?1:policy.measurement.independentRuns;
+const repeats=smoke?2:gate?policy.measurement.actionSamples:20, frameMs=smoke?500:quick?3000:gate?policy.measurement.frameDurationMs:30000;
 function hash(value:unknown){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
 function semantic(manifest:Awaited<ReturnType<typeof sceneManifest>>){return {...manifest,objects:manifest.objects.map(({id,...rest})=>rest)};}
 function summary(xs:number[]){const s=[...xs].sort((a,b)=>a-b);return {n:s.length,min:s[0]??null,p50:s[Math.ceil(s.length*.5)-1]??null,p95:s[Math.ceil(s.length*.95)-1]??null,max:s.at(-1)??null};}
+async function seatIdentities(page:Page){return surface(page).locator('[data-seat-id]').evaluateAll(nodes=>nodes.map(n=>({entityId:n.closest('[data-entity-id]')?.getAttribute('data-entity-id'),seatId:n.getAttribute('data-seat-id'),anchorId:n.getAttribute('data-anchor-id')})));}
 async function observe(page:Page){
   await page.evaluate(()=>{
-    const p:Probe=window.__venueBenchmark={action:null,samples:{},frames:[],phase:false,raf:0};
+    const p:Probe=window.__venueBenchmark={action:null,samples:{},frames:[],phase:false,raf:0,phases:[],interruptions:[]};
+    for(const event of ['blur','resize','pointercancel','lostpointercapture','visibilitychange'])window.addEventListener(event,()=>p.interruptions.push({event,at:performance.now(),focused:document.hasFocus(),visibility:document.visibilityState}));
+    new PerformanceObserver(list=>{for(const entry of list.getEntries()){if(entry.name.startsWith('venue:'))p.phases.push({name:entry.name,startTime:entry.startTime,duration:entry.duration,sequence:(entry as PerformanceMeasure).detail?.sequence,reason:(entry as PerformanceMeasure).detail?.reason});}}).observe({entryTypes:['measure']});
     document.addEventListener('pointerdown',e=>{
       if(!p.action || p.action==='drag') return;
       const kind=p.action;p.action=null;const start=performance.now();
@@ -70,11 +76,8 @@ async function enter3D(page:Page){
   return performance.now()-t;
 }
 function environment(){
-  const p=JSON.parse(execFileSync('system_profiler',['SPHardwareDataType','SPDisplaysDataType','-json'],{encoding:'utf8'}));
-  const h=p.SPHardwareDataType[0];
-  return {os:execFileSync('sw_vers',['-productVersion'],{encoding:'utf8'}).trim(),arch:process.arch,node:process.version,
-    model:h.machine_name,chip:h.chip_type,cores:h.number_processors,memory:h.physical_memory,
-    gpu:p.SPDisplaysDataType.map((g:Record<string,string>)=>({name:g.sppci_model,cores:g.sppci_cores})),
+  return {os:`${platform()} ${release()}`,arch:process.arch,node:process.version,
+    model:cpus()[0]?.model||'unknown',chip:cpus()[0]?.model||'unknown',cores:cpus().length,memoryBytes:totalmem(),memory:`${Math.round(totalmem()/1073741824)} GB`,
     dependencyLockSHA256:createHash('sha256').update(readFileSync('package-lock.json')).digest('hex'),
     sourceSHA256:hash(readdirSync('src').filter(n=>/\.(vue|ts|css)$/.test(n)).sort().map(n=>[n,readFileSync(`src/${n}`,'utf8')])),
     buildIndexSHA256:createHash('sha256').update(readFileSync('dist/client/index.html')).digest('hex'),baseCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()};
@@ -84,13 +87,14 @@ function environment(){
 const scenarios=gate?policy.measurement.dprs.flatMap((dpr:number)=>Array.from({length:gateRuns},(_,i)=>[200,dpr,i+1] as const)):[[200,1,1],[1,1,1],[50,1,1],[1,2,1],[50,2,1],[200,2,1]] as const;
 for(const [count,dpr,independentRun] of scenarios){
   test(`budget ${count} objects DPR${dpr}${gate?` run${independentRun}`:''}${smoke?' smoke':' baseline'}`,async({browser},testInfo)=>{
-    const beforePIDs=new Set(gate?childBrowsers():[]);
-    const activeBrowser=gate?await chromium.launch():browser;
-    const browserPID=gate?childBrowsers().find(pid=>!beforePIDs.has(pid)):undefined;
+    const activeBrowser=gate?await chromium.launch({headless:requestedBackend!=='native'}):browser;
+    const browserCDP=await activeBrowser.newBrowserCDPSession();
+    const processInfo=await browserCDP.send('SystemInfo.getProcessInfo');
+    const browserPID=processInfo.processInfo.find((p:{type:string})=>p.type==='browser')?.id;
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={mode:smoke?'smoke_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
+    const report:any={schemaVersion:2,requestedBackend,presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap/DOM, not OS or GPU process memory',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
@@ -104,7 +108,7 @@ for(const [count,dpr,independentRun] of scenarios){
       if(gate)report.memory.push(await heap(cdp,report.browserPID));
       const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;
       const seed=performance.now();await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;
-      const initial=await sceneManifest(page);report.manifest=initial;report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));
+      const initial=await sceneManifest(page);report.manifest=initial;report.identityBefore=await seatIdentities(page);report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));
       expect(initial.objects.length).toBe(count);expect(initial.features.length).toBe(4);
       report.confirmedInventory=await page.locator('.inventory-bar').innerText();
       await selectObject(page);await observe(page);report.memory.push(await heap(cdp,report.browserPID));
@@ -115,6 +119,7 @@ for(const [count,dpr,independentRun] of scenarios){
       const transform=(await objects(page).first().getAttribute('transform'))!;
       const xy=transform.match(/translate\(([^,]+),([^\)]+)\)/)!.slice(1).map(Number) as [number,number];
       for(let i=0;i<repeats;i++){
+        await page.bringToFront();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         await arm(page,'drag');const t=performance.now();await drag(page,xy,[xy[0]+1,xy[1]]);
         await expect(objects(page).first()).not.toHaveAttribute('transform',transform);await undo(page);
         await expect(objects(page).first()).toHaveAttribute('transform',transform);report.uiRoundTrips.dragUndo.push(performance.now()-t);
@@ -158,7 +163,7 @@ for(const [count,dpr,independentRun] of scenarios){
       report.lowAssetBudget=await page.locator('.room-three canvas').evaluate(c=>({... (c as HTMLCanvasElement).dataset}));
       if(gate)report.frame3DLow=await frameWork(page,'3d');
       await page.getByRole('button',{name:'2D',exact:true}).click();
-      const longMs=!smoke&&count===200&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
+      const longMs=!smoke&&!quick&&count===200&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
       const longStart=Date.now();let cycles=0,switches=0,lastLog=Date.now();
       report.longRun={requestedDurationMs:longMs,desiredSwitches,checkpoints:[]};
       await cdp.send('HeapProfiler.collectGarbage');report.heapBeforeCyclesAfterGC=await heap(cdp,report.browserPID);
@@ -179,6 +184,7 @@ for(const [count,dpr,independentRun] of scenarios){
         if(longMs)await page.waitForTimeout(1000);
       }
       report.longRun.elapsedMs=Date.now()-longStart;report.longRun.cycles=cycles;report.longRun.switches=switches;
+      report.phaseTimings=await page.evaluate(()=>window.__venueBenchmark.phases);
       report.feedback=await page.evaluate(()=>window.__venueBenchmark.samples);
       report.feedbackSummary=Object.fromEntries(Object.entries(report.feedback as Record<string,number[]>).map(([k,v])=>[k,summary(v)]));
       report.uiRoundTripSummary=Object.fromEntries(Object.entries(report.uiRoundTrips as Record<string,number[]>).map(([k,v])=>[k,summary(v)]));
@@ -186,8 +192,9 @@ for(const [count,dpr,independentRun] of scenarios){
       const final=await sceneManifest(page);report.finalFixtureSHA256=hash(semantic(final));expect(report.finalFixtureSHA256).toBe(report.fixtureSHA256);
       expect(final.objects.map(o=>o.id)).toEqual(initial.objects.map(o=>o.id));expect(report.errors).toEqual([]);
       report.finalRevision=await revision(page);report.completed=true;
+      report.identityAfter=await seatIdentities(page);expect(report.identityAfter).toEqual(report.identityBefore);
       await page.getByRole('button',{name:'适应全场',exact:true}).click();await page.screenshot({path:`benchmark-results/${report.runId}-${count}-dpr${dpr}${gate?`-run${independentRun}`:''}.png`});
     }catch(e){report.completed=false;report.failure=String(e);throw e;}
-    finally{report.endUTC=new Date().toISOString();checkpoint();await context.close();if(gate)await activeBrowser.close();}
+    finally{report.phaseTimings=await page.evaluate(()=>window.__venueBenchmark?.phases).catch(()=>[]);report.interruptions=await page.evaluate(()=>window.__venueBenchmark?.interruptions).catch(()=>[]);report.endUTC=new Date().toISOString();checkpoint();await context.close();if(gate)await activeBrowser.close();}
   });
 }

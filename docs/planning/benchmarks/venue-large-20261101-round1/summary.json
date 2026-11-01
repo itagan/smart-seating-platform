@@ -1,0 +1,74 @@
+{
+  "scope": "采集工具短测，不是性能或设备资格；保留先前404与native手势取消失败，未假定取消原因已修复",
+  "records": [
+    {
+      "file": "native-dpr1.json.gz",
+      "rawSHA256": "aee28fa80900c151a30bc8fdbd3cfe30f6695b22ebb203b696a33109bf82cb94",
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "dpr": 1,
+      "phaseEntries": 394,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      },
+      "sourceSHA256": "d5f480f8c78755cc4c550f959512eadd89e71fa8e02a30a66cf674b979e7d7ab",
+      "buildIndexSHA256": "c04974d9810200cc64a05af3b7cb1faef24b78afc59d45fec94a98a1febccaf1"
+    },
+    {
+      "file": "native-dpr2.json.gz",
+      "rawSHA256": "73bd546f2d7f37d82ac843dd81ab66ded567c524e5f10a83717966f62c5d09d1",
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "mode": "short_not_baseline",
+      "dpr": 2,
+      "phaseEntries": 395,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      },
+      "sourceSHA256": "d5f480f8c78755cc4c550f959512eadd89e71fa8e02a30a66cf674b979e7d7ab",
+      "buildIndexSHA256": "c04974d9810200cc64a05af3b7cb1faef24b78afc59d45fec94a98a1febccaf1"
+    },
+    {
+      "file": "software-dpr1.json.gz",
+      "rawSHA256": "c4c5c00f8f006632394451eea63831428001e8fad364bf7e8e52f52c8c7faf3e",
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "mode": "short_not_baseline",
+      "dpr": 1,
+      "phaseEntries": 361,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      },
+      "sourceSHA256": "d5f480f8c78755cc4c550f959512eadd89e71fa8e02a30a66cf674b979e7d7ab",
+      "buildIndexSHA256": "c04974d9810200cc64a05af3b7cb1faef24b78afc59d45fec94a98a1febccaf1"
+    },
+    {
+      "file": "software-dpr2.json.gz",
+      "rawSHA256": "b4505373e947a5c2eb0d5636ca67c811f9e8d076b986b259b89e0f382dacd0ce",
+      "backend": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "mode": "short_not_baseline",
+      "dpr": 2,
+      "phaseEntries": 355,
+      "presentation": {
+        "status": "UNMEASURED",
+        "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+      },
+      "sourceSHA256": "d5f480f8c78755cc4c550f959512eadd89e71fa8e02a30a66cf674b979e7d7ab",
+      "buildIndexSHA256": "c04974d9810200cc64a05af3b7cb1faef24b78afc59d45fec94a98a1febccaf1"
+    }
+  ],
+  "checks": {
+    "unit": 166,
+    "sites": 4,
+    "UI": 23
+  },
+  "status": "INCOMPLETE",
+  "nativeDevice": "Apple M4/24GB，非16GB或8GB矩阵",
+  "limits": [
+    "每条件仅1次/3秒帧段，无30分钟长测",
+    "GPU实际呈现/显存未取得",
+    "桌面后台负载未隔离；软件首条件期间有静态检查",
+    "初始4173占用阻断UI启动，之后顺序重跑23项通过"
+  ]
+}

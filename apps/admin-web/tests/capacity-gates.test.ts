@@ -27,3 +27,14 @@ test('summaries cannot hide bad raw samples or short frame captures',()=>{
  const result=assessCapacityRecords(policy,profile,records);expect(result.measuredStatus).toBe('FAIL');
  expect(result.checks.some(c=>c.id.endsWith('/frame3D')&&c.status==='INCOMPLETE')).toBe(true);
 });
+
+test('venue qualification needs native backend and verified same-build evidence; business stays blocked',()=>{
+ const records:any[]=evidence();for(const r of records)r.webgl={renderer:'ANGLE Metal Renderer: Apple M4'};
+ const ids=['primary-device','compatibility-device','identity-protection','presented-feedback','cold-ready','resource-recovery'];
+ const proofs=ids.map(id=>({id,status:'PASS' as const,profile:profile.id,buildSHA256:'build',policySHA256:'policy-hash',artifactSHA256:'a'.repeat(64),verified:true,reviewedBy:'test reviewer'}));
+ expect(assessCapacityRecords(policy,profile,records,{tier:'venue'}).status).toBe('INCOMPLETE');
+ expect(assessCapacityRecords(policy,profile,records,{tier:'venue',proofs}).status).toBe('PASS');
+ expect(assessCapacityRecords(policy,profile,records,{tier:'business',proofs}).status).toBe('BLOCKED');
+ proofs[0].verified=false;expect(assessCapacityRecords(policy,profile,records,{tier:'venue',proofs}).status).toBe('INCOMPLETE');
+ proofs[0].verified=true;records[0].webgl.renderer='SwiftShader';expect(assessCapacityRecords(policy,profile,records,{tier:'venue',proofs}).status).toBe('BLOCKED');
+});
