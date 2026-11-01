@@ -1,0 +1,236 @@
+{
+  "capturedUTC": "2026-11-01T07:03:01.234968+00:00",
+  "measurementStartUTC": "2026-11-01T06:44:38.843Z",
+  "sourceWasFrozenBeforeStart": true,
+  "baseCommit": "b7479861ac860db761e524003edb2cae5242888b",
+  "definition": "Inputs captured during the frozen run; end-of-run hashes must match. Documentation Markdown is not an input.",
+  "inputs": [
+    {
+      "path": "apps/admin-web/e2e/budget.bench.ts",
+      "SHA256": "fcb5eb972460314813c5e4d6b2f88804dc130a9eb896cf1aa39bb6f0500c5857",
+      "mtimeUTC": "2026-11-01T06:42:09.893126+00:00"
+    },
+    {
+      "path": "apps/admin-web/e2e/fixtures.ts",
+      "SHA256": "ded25cb7e6c74625de8f9cdc483081c1510d256973502211bf0a5d45bfa6420b",
+      "mtimeUTC": "2026-11-01T01:56:54.719640+00:00"
+    },
+    {
+      "path": "apps/admin-web/e2e/helpers.ts",
+      "SHA256": "7b9bc72fa2b8152cb069a7f51c43aeb102ddbbfaeb0009cd5d84e372a23d60fc",
+      "mtimeUTC": "2026-11-01T01:24:01.165838+00:00"
+    },
+    {
+      "path": "apps/admin-web/package-lock.json",
+      "SHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+      "mtimeUTC": "2026-11-01T01:29:04.893151+00:00"
+    },
+    {
+      "path": "apps/admin-web/package.json",
+      "SHA256": "ddc5d4b65fbbe06ad8637912a04f5847ad7e8701b9fd3ddcc014c3fc135f7396",
+      "mtimeUTC": "2026-11-01T06:36:54.892156+00:00"
+    },
+    {
+      "path": "apps/admin-web/playwright.benchmark.config.ts",
+      "SHA256": "7b4d132107eb1c70a7fe2768bab8c8c8fcd8b18ba1a63c069aa447db20dd3f05",
+      "mtimeUTC": "2026-11-01T05:16:23.385028+00:00"
+    },
+    {
+      "path": "apps/admin-web/playwright.config.ts",
+      "SHA256": "88408adca78118fdac1c7914717511ab31dea148ca61f55db9ffb7967a7c7964",
+      "mtimeUTC": "2026-11-01T01:24:01.163863+00:00"
+    },
+    {
+      "path": "apps/admin-web/scripts/run-venue-gates.mjs",
+      "SHA256": "43b173f0aee6205f4270f97a3e4d840e275806981c18041e1613483fee7bc7e4",
+      "mtimeUTC": "2026-11-01T06:39:32.293297+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/ActivityCanvas.vue",
+      "SHA256": "8445b7dcb5cbbb07092240cbc9b6168cbbc8fc0c2ef8f2c4bfe0e2eae2376c59",
+      "mtimeUTC": "2026-10-31T08:52:03.722235+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/ActivityJourney.vue",
+      "SHA256": "f6227a136d729cff519914d09da56a75bd3f9e81e25b503165cca5e06b385b5c",
+      "mtimeUTC": "2026-10-30T14:34:53.849663+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/App.vue",
+      "SHA256": "c4a8ace7b499def02250f6dbc323ce59fb0825c461a6f9c45c20c813a0e5f1e5",
+      "mtimeUTC": "2026-11-01T00:16:43.291421+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/Modal.vue",
+      "SHA256": "5dd47fd5468cd4de1e66030685ba937bdb1a4979133fca4fedaace485291de11",
+      "mtimeUTC": "2026-10-29T14:53:42.979440+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/RoomEditor.vue",
+      "SHA256": "b612273303bc342b545725121bfaa3f4cb75e47d77170e54b97beb5a386adcaa",
+      "mtimeUTC": "2026-11-01T01:45:14.580589+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/RoomObjectsPanel.vue",
+      "SHA256": "85d255bfc3e2f0e087804d2e0fa7e1ecb4bbf67bacc52dd0c903d8158994214f",
+      "mtimeUTC": "2026-11-01T01:45:14.580234+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/RoomView3D.vue",
+      "SHA256": "f1c4803fb4d2b33ea3cdfe97f3c37ac2c7e02348a3e25996908b97be1c82f1db",
+      "mtimeUTC": "2026-11-01T06:30:53.480246+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/ServerScene.vue",
+      "SHA256": "4580297b17127d7d056122cde0496ffb7d204373113ef3daf4881757b78b4441",
+      "mtimeUTC": "2026-10-30T00:06:47.266771+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/SpaceFeaturesPanel.vue",
+      "SHA256": "b3e1fc8e5d766c0a5f9c68ec27d553316e1f19a099a5f4131d2d83fcea7d6366",
+      "mtimeUTC": "2026-11-01T05:59:49.318225+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/TemplatePanel.vue",
+      "SHA256": "4e9e1ee55af9857f7cc394e14af2c716f8ae8fca0e5fb89550a3648e504e182a",
+      "mtimeUTC": "2026-10-31T08:52:03.723433+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/VenueCanvas.vue",
+      "SHA256": "7903df2d2299cf44d2448683aa82708954d47dd5cb733187e0565d883096d0e8",
+      "mtimeUTC": "2026-10-30T00:00:00.966795+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/VenuePlan.vue",
+      "SHA256": "a53bddec75eeb9a98d4a9aae5ecd03f7f214d0837f12e6acc6679f7d76b6a335",
+      "mtimeUTC": "2026-11-01T01:56:54.710636+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/VenueReviewDialog.vue",
+      "SHA256": "3acaf155b0af4e8837b86792778d3b61bba7251956a7ecbb7d6204633a94dccd",
+      "mtimeUTC": "2026-11-01T01:28:21.990018+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/VenueScene3D.vue",
+      "SHA256": "207e171eb58c8e0d60b3e54d939964d342198300addd5b378a735edc857d4f99",
+      "mtimeUTC": "2026-10-30T00:00:00.966623+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/activity-core.ts",
+      "SHA256": "ab5bab655155325c21afe45009148b67a2e5cd34e6fc1c12d1b53dff436e6926",
+      "mtimeUTC": "2026-10-31T08:52:03.724209+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/capacity-gates.ts",
+      "SHA256": "5c4348d2e0f57f79d336757bc9ff31c0955435e7ba42c84e25908b27f621eb5f",
+      "mtimeUTC": "2026-11-01T06:42:09.892842+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/domain.ts",
+      "SHA256": "53d8a9516e179e4d66dd42aa2d128c0d8cdb100a47db8d4eb72b6536e71f8910",
+      "mtimeUTC": "2026-10-29T16:44:01.296929+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/export.ts",
+      "SHA256": "ea3b6aed1f15404f5d349bdc83868fc9990a3ca4625ed1fce32a72d5ab2c969f",
+      "mtimeUTC": "2026-10-29T15:02:59.247449+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/main.ts",
+      "SHA256": "16a3ab59803c789cc847f2424fc63d28186d18f05061a18f94ff9acacad20b94",
+      "mtimeUTC": "2026-10-29T23:58:01.961042+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/room-core.ts",
+      "SHA256": "32c697b1b886f77ed8f212aa6062c53a41e3d860dc18b2880183be7e61cdb379",
+      "mtimeUTC": "2026-11-01T01:33:24.164007+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/room-object-budget.ts",
+      "SHA256": "bbd5c20350d96f9b5cf9c8d183ba86bda49533c139f857bc21e3da940123a4c9",
+      "mtimeUTC": "2026-11-01T06:35:52.780432+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/room-objects.ts",
+      "SHA256": "0e6adeb2f48e78d4673d62805a8f0304d136b634a14bf65b98edc09d7c337a2f",
+      "mtimeUTC": "2026-11-01T06:35:52.804806+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/room-three-batches.ts",
+      "SHA256": "46af69892c2a56a375a1954123a1716652433ea76f07d333ee1ffb2905988dab",
+      "mtimeUTC": "2026-11-01T06:30:53.479921+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/scene.ts",
+      "SHA256": "1316747700a21d861c6c38c41291ee8061634be5b30675e641227911f2cf5051",
+      "mtimeUTC": "2026-10-29T16:44:01.275879+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/server-scene-adapter.ts",
+      "SHA256": "49532b7ad64fffe34c047942a4a93234506e212c9094348c4ac8f67bf7b692ea",
+      "mtimeUTC": "2026-10-30T00:06:47.291680+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/server-scene-api.ts",
+      "SHA256": "685f291095fad7c75d90339dd484661541e5285496107376c0250e93e456bbd7",
+      "mtimeUTC": "2026-10-30T00:06:47.285585+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/server-scene-core.ts",
+      "SHA256": "92a7de9c70a57769b4cf5a96bfeec5a34f474ce2225b1930c7592785e816f4a0",
+      "mtimeUTC": "2026-10-30T00:06:47.276631+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/space-feature-rules.ts",
+      "SHA256": "7fa673601444f7a75992c7a9c3b700b2912770043d9e303294cdf93f71a82b8b",
+      "mtimeUTC": "2026-10-31T16:28:46.673855+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/space-features.ts",
+      "SHA256": "e6bc3658d19d7700b87e31b6cdc0228f7fd536109bcfaebe833a6612b688db6d",
+      "mtimeUTC": "2026-10-31T16:28:46.673948+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/styles.css",
+      "SHA256": "0c0ce0195e955c14554719129f03aaa96a6c3a9497361e0b45ef8015313942c0",
+      "mtimeUTC": "2026-11-01T00:16:43.291793+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/table-configuration.ts",
+      "SHA256": "de66d1de4f06a19bd6c6e0aff96532ff5bc0ef97afe57c61821a577ba0386695",
+      "mtimeUTC": "2026-10-31T08:52:03.724762+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/template-core.ts",
+      "SHA256": "5404d1bb1d5dcae87699177648f5ba864b6c0820a3a1296f9229f419ad27d812",
+      "mtimeUTC": "2026-10-31T16:28:46.674095+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/three-drag.ts",
+      "SHA256": "6cc213da76aabd44bb1c5063ff3e7a4ffe3c122317746316227c0d2c5495a859",
+      "mtimeUTC": "2026-10-31T16:28:46.674177+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/venue-editing.ts",
+      "SHA256": "6d77677febae5f9cbafb0ff670ecbfef504e24daede5c803b6099e76c5916990",
+      "mtimeUTC": "2026-11-01T00:26:54.271746+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/venue-gesture.ts",
+      "SHA256": "e41bd7ac1841864435e6410f430894977351b1e3552e44664e6f8b38778405fa",
+      "mtimeUTC": "2026-10-31T16:28:46.674437+00:00"
+    },
+    {
+      "path": "apps/admin-web/src/venue-presentation.ts",
+      "SHA256": "2497c5acb104886401d55d5987d910b82408e33d162cc2a061aa75503eae9959",
+      "mtimeUTC": "2026-11-01T01:45:14.579617+00:00"
+    },
+    {
+      "path": "docs/planning/venue-gates.json",
+      "SHA256": "2b8f0eb793644ff77c198654a38a4aa42b2c079204ad13c02a01e72e0c5f08ce",
+      "mtimeUTC": "2026-11-01T06:39:32.292801+00:00"
+    }
+  ],
+  "verifiedAtEndUTC": "2026-11-01T07:46:33.144277+00:00",
+  "unchangedAtEnd": true
+}

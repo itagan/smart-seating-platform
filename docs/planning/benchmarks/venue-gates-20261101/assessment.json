@@ -1,0 +1,573 @@
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "policyRevision": "venue-gates-v1",
+  "scope": "本次实测环境的诊断子门禁；rAF不等于GPU呈现",
+  "measuredStatus": "FAIL",
+  "status": "FAIL",
+  "checks": [
+    {
+      "id": "independent-runs",
+      "status": "PASS",
+      "detail": "10/10；冒烟及其他数据集不计入"
+    },
+    {
+      "id": "DPR1-independence",
+      "status": "PASS",
+      "detail": "5份，独立编号5个"
+    },
+    {
+      "id": "DPR2-independence",
+      "status": "PASS",
+      "detail": "5份，独立编号5个"
+    },
+    {
+      "id": "fresh-contexts",
+      "status": "PASS",
+      "detail": "每个编号使用独立新浏览器上下文"
+    },
+    {
+      "id": "fresh-processes",
+      "status": "PASS",
+      "detail": "每次全新浏览器进程，不能将同进程的5次操作当5次独立运行"
+    },
+    {
+      "id": "same-input-build",
+      "status": "PASS",
+      "detail": "同一数据hash/源码/构建/门禁版本，禁止混入旧基准"
+    },
+    {
+      "id": "DPR1/run1/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run1/frame2D",
+      "status": "PASS",
+      "detail": "16.799999999999272 / 上限25"
+    },
+    {
+      "id": "DPR1/run1/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/frame3DLow",
+      "status": "PASS",
+      "detail": "16.70000000001164 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/selection",
+      "status": "PASS",
+      "detail": "24.199999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run1/drag",
+      "status": "PASS",
+      "detail": "18.699999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run1/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "97.30000019073486 / 上限50"
+    },
+    {
+      "id": "DPR1/run1/batch-preview-UI",
+      "status": "PASS",
+      "detail": "138.65945799999827 / 上限300"
+    },
+    {
+      "id": "DPR1/run1/first-3D-mount",
+      "status": "PASS",
+      "detail": "880.8381670000017 / 上限8000"
+    },
+    {
+      "id": "DPR1/run1/JS-heap",
+      "status": "PASS",
+      "detail": "83817020 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run2/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run2/frame2D",
+      "status": "PASS",
+      "detail": "16.80000000000291 / 上限25"
+    },
+    {
+      "id": "DPR1/run2/frame3D",
+      "status": "FAIL",
+      "detail": "33.39999999999418 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/frame3DLow",
+      "status": "PASS",
+      "detail": "16.70000000001164 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/selection",
+      "status": "PASS",
+      "detail": "24.399999618530273 / 上限100"
+    },
+    {
+      "id": "DPR1/run2/drag",
+      "status": "PASS",
+      "detail": "19.90000057220459 / 上限100"
+    },
+    {
+      "id": "DPR1/run2/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "80.90000057220459 / 上限50"
+    },
+    {
+      "id": "DPR1/run2/batch-preview-UI",
+      "status": "PASS",
+      "detail": "138.61404199991375 / 上限300"
+    },
+    {
+      "id": "DPR1/run2/first-3D-mount",
+      "status": "PASS",
+      "detail": "878.4718339999672 / 上限8000"
+    },
+    {
+      "id": "DPR1/run2/JS-heap",
+      "status": "PASS",
+      "detail": "63238568 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run3/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run3/frame2D",
+      "status": "PASS",
+      "detail": "16.80000000000291 / 上限25"
+    },
+    {
+      "id": "DPR1/run3/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/selection",
+      "status": "PASS",
+      "detail": "28.59999942779541 / 上限100"
+    },
+    {
+      "id": "DPR1/run3/drag",
+      "status": "PASS",
+      "detail": "19.90000057220459 / 上限100"
+    },
+    {
+      "id": "DPR1/run3/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "85.10000038146973 / 上限50"
+    },
+    {
+      "id": "DPR1/run3/batch-preview-UI",
+      "status": "PASS",
+      "detail": "138.74750000005588 / 上限300"
+    },
+    {
+      "id": "DPR1/run3/first-3D-mount",
+      "status": "PASS",
+      "detail": "869.03679200029 / 上限8000"
+    },
+    {
+      "id": "DPR1/run3/JS-heap",
+      "status": "PASS",
+      "detail": "63410556 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run4/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run4/frame2D",
+      "status": "PASS",
+      "detail": "16.80000000000291 / 上限25"
+    },
+    {
+      "id": "DPR1/run4/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/selection",
+      "status": "PASS",
+      "detail": "28.40000057220459 / 上限100"
+    },
+    {
+      "id": "DPR1/run4/drag",
+      "status": "PASS",
+      "detail": "19.199999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run4/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "92.10000038146973 / 上限50"
+    },
+    {
+      "id": "DPR1/run4/batch-preview-UI",
+      "status": "PASS",
+      "detail": "140.56570799974725 / 上限300"
+    },
+    {
+      "id": "DPR1/run4/first-3D-mount",
+      "status": "PASS",
+      "detail": "893.3482909998856 / 上限8000"
+    },
+    {
+      "id": "DPR1/run4/JS-heap",
+      "status": "PASS",
+      "detail": "49402632 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run5/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run5/frame2D",
+      "status": "PASS",
+      "detail": "16.799999999999272 / 上限25"
+    },
+    {
+      "id": "DPR1/run5/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/selection",
+      "status": "PASS",
+      "detail": "27.299999237060547 / 上限100"
+    },
+    {
+      "id": "DPR1/run5/drag",
+      "status": "PASS",
+      "detail": "20.800000190734863 / 上限100"
+    },
+    {
+      "id": "DPR1/run5/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "80.19999980926514 / 上限50"
+    },
+    {
+      "id": "DPR1/run5/batch-preview-UI",
+      "status": "PASS",
+      "detail": "140.26179199991748 / 上限300"
+    },
+    {
+      "id": "DPR1/run5/first-3D-mount",
+      "status": "PASS",
+      "detail": "882.1095839999616 / 上限8000"
+    },
+    {
+      "id": "DPR1/run5/JS-heap",
+      "status": "PASS",
+      "detail": "63216004 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run1/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run1/frame2D",
+      "status": "PASS",
+      "detail": "16.80000000000291 / 上限25"
+    },
+    {
+      "id": "DPR2/run1/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/frame3DLow",
+      "status": "PASS",
+      "detail": "16.70000000001164 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/selection",
+      "status": "PASS",
+      "detail": "26.5 / 上限100"
+    },
+    {
+      "id": "DPR2/run1/drag",
+      "status": "PASS",
+      "detail": "20.199999809265137 / 上限100"
+    },
+    {
+      "id": "DPR2/run1/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "91.20000076293945 / 上限50"
+    },
+    {
+      "id": "DPR2/run1/batch-preview-UI",
+      "status": "PASS",
+      "detail": "152.2398749999702 / 上限300"
+    },
+    {
+      "id": "DPR2/run1/first-3D-mount",
+      "status": "PASS",
+      "detail": "895.562249999959 / 上限8000"
+    },
+    {
+      "id": "DPR2/run1/JS-heap",
+      "status": "PASS",
+      "detail": "49600724 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run2/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run2/frame2D",
+      "status": "PASS",
+      "detail": "16.799999999995634 / 上限25"
+    },
+    {
+      "id": "DPR2/run2/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/selection",
+      "status": "PASS",
+      "detail": "28.100000381469727 / 上限100"
+    },
+    {
+      "id": "DPR2/run2/drag",
+      "status": "PASS",
+      "detail": "18.800000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run2/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "86.40000057220459 / 上限50"
+    },
+    {
+      "id": "DPR2/run2/batch-preview-UI",
+      "status": "PASS",
+      "detail": "138.88808300020173 / 上限300"
+    },
+    {
+      "id": "DPR2/run2/first-3D-mount",
+      "status": "PASS",
+      "detail": "939.8479579999112 / 上限8000"
+    },
+    {
+      "id": "DPR2/run2/JS-heap",
+      "status": "PASS",
+      "detail": "48136296 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run3/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run3/frame2D",
+      "status": "PASS",
+      "detail": "16.799999999999272 / 上限25"
+    },
+    {
+      "id": "DPR2/run3/frame3D",
+      "status": "FAIL",
+      "detail": "50.099999999998545 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/selection",
+      "status": "PASS",
+      "detail": "24.600000381469727 / 上限100"
+    },
+    {
+      "id": "DPR2/run3/drag",
+      "status": "PASS",
+      "detail": "20.700000762939453 / 上限100"
+    },
+    {
+      "id": "DPR2/run3/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "81.70000076293945 / 上限50"
+    },
+    {
+      "id": "DPR2/run3/batch-preview-UI",
+      "status": "PASS",
+      "detail": "140.92758300015703 / 上限300"
+    },
+    {
+      "id": "DPR2/run3/first-3D-mount",
+      "status": "PASS",
+      "detail": "941.3647089996375 / 上限8000"
+    },
+    {
+      "id": "DPR2/run3/JS-heap",
+      "status": "PASS",
+      "detail": "51960292 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run4/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run4/frame2D",
+      "status": "PASS",
+      "detail": "16.799999999999272 / 上限25"
+    },
+    {
+      "id": "DPR2/run4/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/selection",
+      "status": "PASS",
+      "detail": "25.300000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run4/drag",
+      "status": "PASS",
+      "detail": "20.399999618530273 / 上限100"
+    },
+    {
+      "id": "DPR2/run4/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "81.20000076293945 / 上限50"
+    },
+    {
+      "id": "DPR2/run4/batch-preview-UI",
+      "status": "PASS",
+      "detail": "149.39187499973923 / 上限300"
+    },
+    {
+      "id": "DPR2/run4/first-3D-mount",
+      "status": "PASS",
+      "detail": "897.4819999998435 / 上限8000"
+    },
+    {
+      "id": "DPR2/run4/JS-heap",
+      "status": "PASS",
+      "detail": "48267876 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run5/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run5/frame2D",
+      "status": "PASS",
+      "detail": "16.799999999999272 / 上限25"
+    },
+    {
+      "id": "DPR2/run5/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/frame3DLow",
+      "status": "PASS",
+      "detail": "16.79999999998836 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/selection",
+      "status": "PASS",
+      "detail": "28.59999942779541 / 上限100"
+    },
+    {
+      "id": "DPR2/run5/drag",
+      "status": "PASS",
+      "detail": "20.699999809265137 / 上限100"
+    },
+    {
+      "id": "DPR2/run5/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "83.30000019073486 / 上限50"
+    },
+    {
+      "id": "DPR2/run5/batch-preview-UI",
+      "status": "PASS",
+      "detail": "149.5561250001192 / 上限300"
+    },
+    {
+      "id": "DPR2/run5/first-3D-mount",
+      "status": "PASS",
+      "detail": "922.4917080001906 / 上限8000"
+    },
+    {
+      "id": "DPR2/run5/JS-heap",
+      "status": "PASS",
+      "detail": "45691548 / 上限400000000"
+    },
+    {
+      "id": "long-edit-and-switch",
+      "status": "PASS",
+      "detail": "1份达到30分钟/100次往返，不能引用其他构建的旧长测"
+    }
+  ],
+  "qualification": [
+    {
+      "id": "Q1",
+      "status": "INCOMPLETE",
+      "detail": "主力及低配设备分别5次独立运行，DPR1/2；实际GPU后端与呈现/进程/显存数据"
+    },
+    {
+      "id": "Q2",
+      "status": "INCOMPLETE",
+      "detail": "完整业务ID及人席配对、危险修改/锁定、旧候选、发布快照隔离零错误"
+    },
+    {
+      "id": "Q3",
+      "status": "INCOMPLETE",
+      "detail": "冷进程/冷数据可操作与共享变更反馈；不能用空页导航或新视图挂载替代"
+    },
+    {
+      "id": "Q4",
+      "status": "INCOMPLETE",
+      "detail": "30分钟及100次切换的内存趋势、重复建销资源与故障恢复证据"
+    },
+    {
+      "id": "Q5",
+      "status": "INCOMPLETE",
+      "detail": "B5/B10还须真实后端、独立求解/校验、取消超时、固定版本发布与查座负载"
+    }
+  ],
+  "runId": "gate-200-20261101-1",
+  "atUTC": "2026-11-01T07:44:54.238Z"
+}

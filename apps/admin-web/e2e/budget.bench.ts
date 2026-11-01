@@ -1,6 +1,6 @@
-import {test,expect,type Page,type CDPSession} from '@playwright/test';
+import {test,expect,chromium,type Page,type CDPSession} from '@playwright/test';
 import {mkdirSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 import {budgetFixture,sceneManifest,fixtureVersion} from './fixtures';
@@ -8,8 +8,11 @@ import {objects,surface,selectObject,drag,undo,library,revision} from './helpers
 
 type Probe={action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number};
 declare global {interface Window {__venueBenchmark:Probe}}
-const smoke=process.env.VENUE_BENCH_SMOKE==='1';
-const repeats=smoke?2:20, frameMs=smoke?500:30000;
+const gate=process.env.VENUE_GATE==='1';
+const smoke=process.env.VENUE_BENCH_SMOKE==='1'||process.env.VENUE_GATE_SMOKE==='1';
+const policy=JSON.parse(readFileSync('../../docs/planning/venue-gates.json','utf8'));
+const gateRuns=smoke?1:policy.measurement.independentRuns;
+const repeats=smoke?2:gate?policy.measurement.actionSamples:20, frameMs=smoke?500:gate?policy.measurement.frameDurationMs:30000;
 function hash(value:unknown){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
 function semantic(manifest:Awaited<ReturnType<typeof sceneManifest>>){return {...manifest,objects:manifest.objects.map(({id,...rest})=>rest)};}
 function summary(xs:number[]){const s=[...xs].sort((a,b)=>a-b);return {n:s.length,min:s[0]??null,p50:s[Math.ceil(s.length*.5)-1]??null,p95:s[Math.ceil(s.length*.95)-1]??null,max:s.at(-1)??null};}
@@ -31,10 +34,19 @@ async function observe(page:Page){
   });
 }
 async function arm(page:Page,kind:string){await page.evaluate(k=>window.__venueBenchmark.action=k,kind);}
-async function heap(cdp:CDPSession){
+function processSnapshot(root?:number){
+  if(!root)return undefined;
+  const rows=execFileSync('ps',['-axo','pid=,ppid=,rss=,command='],{encoding:'utf8'}).trim().split('\n').flatMap(line=>{
+    const m=line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);return m?[{pid:+m[1],ppid:+m[2],rssKiB:+m[3],command:m[4]}]:[];
+  });
+  const ids=new Set([root]);let previous=0;while(ids.size!==previous){previous=ids.size;for(const r of rows)if(ids.has(r.ppid))ids.add(r.pid);}
+  return rows.filter(r=>ids.has(r.pid)).map(r=>({pid:r.pid,ppid:r.ppid,rssKiB:r.rssKiB,role:r.pid===root?'browser':r.command.includes('--type=gpu-process')?'gpu-process':r.command.includes('--type=renderer')?'renderer':'utility'}));
+}
+function childBrowsers(){return execFileSync('ps',['-axo','pid=,ppid=,command='],{encoding:'utf8'}).split('\n').flatMap(line=>{const m=line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);return m&&+m[2]===process.pid&&m[3].includes('chrome-headless-shell')?[+m[1]]:[];});}
+async function heap(cdp:CDPSession,browserPID?:number){
   const {metrics}=await cdp.send('Performance.getMetrics');
   const values=Object.fromEntries(metrics.map((m:{name:string;value:number})=>[m.name,m.value]));
-  return {at:new Date().toISOString(),heap:values.JSHeapUsedSize,nodes:values.Nodes,listeners:values.JSEventListeners};
+  return {at:new Date().toISOString(),heap:values.JSHeapUsedSize,nodes:values.Nodes,listeners:values.JSEventListeners,processRSS:processSnapshot(browserPID)};
 }
 async function frameWork(page:Page,mode:'2d'|'3d'){
   if(mode==='2d') await page.getByRole('button',{name:'平移',exact:true}).click();
@@ -69,28 +81,33 @@ function environment(){
 }
 
 // Long test first: all six cases still use fresh contexts, and never reuse the user's 5173 page.
-for(const [count,dpr] of [[200,1],[1,1],[50,1],[1,2],[50,2],[200,2]] as const){
-  test(`budget ${count} objects DPR${dpr}${smoke?' smoke':' baseline'}`,async({browser},testInfo)=>{
-    const context=await browser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
+const scenarios=gate?policy.measurement.dprs.flatMap((dpr:number)=>Array.from({length:gateRuns},(_,i)=>[200,dpr,i+1] as const)):[[200,1,1],[1,1,1],[50,1,1],[1,2,1],[50,2,1],[200,2,1]] as const;
+for(const [count,dpr,independentRun] of scenarios){
+  test(`budget ${count} objects DPR${dpr}${gate?` run${independentRun}`:''}${smoke?' smoke':' baseline'}`,async({browser},testInfo)=>{
+    const beforePIDs=new Set(gate?childBrowsers():[]);
+    const activeBrowser=gate?await chromium.launch():browser;
+    const browserPID=gate?childBrowsers().find(pid=>!beforePIDs.has(pid)):undefined;
+    const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={mode:smoke?'smoke_not_baseline':'baseline',dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
+    const report:any={mode:smoke?'smoke_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:`PERF-GMIX-VENUE-${count}`,fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
-      browser:browser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
+      browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap/DOM, not OS or GPU process memory',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
       errors:[],warnings:[],memory:[],uiRoundTrips:{selection:[],dragUndo:[],batchPreview:[],spaceCheck:[],viewSwitch:[]}};
     page.on('pageerror',e=>report.errors.push(String(e)));
-    page.on('console',m=>{if(m.type()==='warning'&&report.warnings.length<40)report.warnings.push(m.text());});
+    page.on('console',m=>{if(m.type()==='error')report.errors.push(m.text());if(m.type()==='warning'&&report.warnings.length<40)report.warnings.push(m.text());});
     mkdirSync('benchmark-results',{recursive:true});
-    const out=`benchmark-results/${report.runId}-${count}-dpr${dpr}.json`;
+    const out=`benchmark-results/${report.runId}-${count}-dpr${dpr}${gate?`-run${independentRun}`:''}.json`;
     const checkpoint=()=>writeFileSync(out,JSON.stringify(report,null,2)+'\n');
     try{
+      if(gate)report.memory.push(await heap(cdp,report.browserPID));
       const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;
-      const seed=performance.now();await budgetFixture(page,count);report.uiFixtureBuildMs=performance.now()-seed;
-      const initial=await sceneManifest(page);report.manifest=initial;report.fixtureSHA256=hash(semantic(initial));
+      const seed=performance.now();await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;
+      const initial=await sceneManifest(page);report.manifest=initial;report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));
       expect(initial.objects.length).toBe(count);expect(initial.features.length).toBe(4);
       report.confirmedInventory=await page.locator('.inventory-bar').innerText();
-      await selectObject(page);await observe(page);report.memory.push(await heap(cdp));
+      await selectObject(page);await observe(page);report.memory.push(await heap(cdp,report.browserPID));
       for(let i=0;i<repeats;i++){
         await arm(page,'selection');const t=performance.now();await objects(page).nth(i%count).click();report.uiRoundTrips.selection.push(performance.now()-t);
       }
@@ -113,26 +130,38 @@ for(const [count,dpr] of [[200,1],[1,1],[50,1],[1,2],[50,2],[200,2]] as const){
         }
       }
       await page.getByRole('button',{name:'空间要素',exact:true}).click();
-      for(let i=0;i<(smoke?1:5);i++){
+      for(let i=0;i<(smoke?1:gate?policy.measurement.checkSamples:5);i++){
         await arm(page,'spaceCheck');const t=performance.now();await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
         await expect(page.locator('[data-check-id="SP01"]')).toBeVisible();report.uiRoundTrips.spaceCheck.push(performance.now()-t);
       }
       report.frame2D=await frameWork(page,'2d');await page.getByRole('button',{name:'选择',exact:true}).click();
       await page.getByRole('button',{name:'适应全场',exact:true}).click();
+      if(gate)await objects(page).first().press('Enter');
       report.first3DMountMs=await enter3D(page);
       report.webgl=await page.locator('.room-three canvas').evaluate((canvas)=>{
         const gl=(canvas as HTMLCanvasElement).getContext('webgl2')!,ext=gl.getExtension('WEBGL_debug_renderer_info');
         return {vendor:ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),version:gl.getParameter(gl.VERSION),assetBudget:{...(canvas as HTMLCanvasElement).dataset}};
       });
       report.frame3D=await frameWork(page,'3d');
+      if(gate){
+        await page.screenshot({path:out.replace('.json','-3d-standard.png')});
+        await page.getByRole('button',{name:'进入3D编辑',exact:true}).click();
+        for(let i=0;i<repeats;i++){
+          await arm(page,'threePreview');await page.getByRole('button',{name:'旋转+15°',exact:true}).click();
+          await expect(page.getByRole('button',{name:'取消对象预览',exact:true})).toBeVisible();
+          await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
+        }
+        await page.getByRole('button',{name:'退出3D编辑',exact:true}).click();
+      }
       report.standard3DHeight=await page.locator('.room-three canvas').evaluate(c=>c.getBoundingClientRect().height);
       await page.getByRole('button',{name:'切换低配',exact:true}).click();
       report.lowAssetBudget=await page.locator('.room-three canvas').evaluate(c=>({... (c as HTMLCanvasElement).dataset}));
+      if(gate)report.frame3DLow=await frameWork(page,'3d');
       await page.getByRole('button',{name:'2D',exact:true}).click();
-      const longMs=!smoke&&count===200&&dpr===1?30*60*1000:0,desiredSwitches=longMs?100:smoke?1:5;
+      const longMs=!smoke&&count===200&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
       const longStart=Date.now();let cycles=0,switches=0,lastLog=Date.now();
       report.longRun={requestedDurationMs:longMs,desiredSwitches,checkpoints:[]};
-      await cdp.send('HeapProfiler.collectGarbage');report.heapBeforeCyclesAfterGC=await heap(cdp);
+      await cdp.send('HeapProfiler.collectGarbage');report.heapBeforeCyclesAfterGC=await heap(cdp,report.browserPID);
       while(Date.now()-longStart<longMs||switches<desiredSwitches){
         await objects(page).nth(cycles%count).press('Enter');
         const x=await page.getByLabel('对象 X',{exact:true}).inputValue();
@@ -142,9 +171,9 @@ for(const [count,dpr] of [[200,1],[1,1],[50,1],[1,2],[50,2],[200,2]] as const){
         if(switches<desiredSwitches){const t=performance.now();await enter3D(page);await page.getByRole('button',{name:'2D',exact:true}).click();report.uiRoundTrips.viewSwitch.push(performance.now()-t);switches++;}
         else {await page.getByRole('button',{name:cycles%2?'放大画布':'缩小画布',exact:true}).click();}
         cycles++;
-        if(cycles%5===0)report.memory.push(await heap(cdp));
+        if(cycles%5===0)report.memory.push(await heap(cdp,report.browserPID));
         if(Date.now()-lastLog>=60000){
-          const point={elapsedMs:Date.now()-longStart,cycles,switches,memory:await heap(cdp)};report.longRun.checkpoints.push(point);
+          const point={elapsedMs:Date.now()-longStart,cycles,switches,memory:await heap(cdp,report.browserPID)};report.longRun.checkpoints.push(point);
           console.log('VENUE-BENCH',count,dpr,JSON.stringify(point));checkpoint();lastLog=Date.now();
         }
         if(longMs)await page.waitForTimeout(1000);
@@ -153,12 +182,12 @@ for(const [count,dpr] of [[200,1],[1,1],[50,1],[1,2],[50,2],[200,2]] as const){
       report.feedback=await page.evaluate(()=>window.__venueBenchmark.samples);
       report.feedbackSummary=Object.fromEntries(Object.entries(report.feedback as Record<string,number[]>).map(([k,v])=>[k,summary(v)]));
       report.uiRoundTripSummary=Object.fromEntries(Object.entries(report.uiRoundTrips as Record<string,number[]>).map(([k,v])=>[k,summary(v)]));
-      await cdp.send('HeapProfiler.collectGarbage');report.heapAfterCyclesAfterGC=await heap(cdp);
+      await cdp.send('HeapProfiler.collectGarbage');report.heapAfterCyclesAfterGC=await heap(cdp,report.browserPID);
       const final=await sceneManifest(page);report.finalFixtureSHA256=hash(semantic(final));expect(report.finalFixtureSHA256).toBe(report.fixtureSHA256);
       expect(final.objects.map(o=>o.id)).toEqual(initial.objects.map(o=>o.id));expect(report.errors).toEqual([]);
       report.finalRevision=await revision(page);report.completed=true;
-      await page.getByRole('button',{name:'适应全场',exact:true}).click();await page.screenshot({path:`benchmark-results/${report.runId}-${count}-dpr${dpr}.png`});
+      await page.getByRole('button',{name:'适应全场',exact:true}).click();await page.screenshot({path:`benchmark-results/${report.runId}-${count}-dpr${dpr}${gate?`-run${independentRun}`:''}.png`});
     }catch(e){report.completed=false;report.failure=String(e);throw e;}
-    finally{report.endUTC=new Date().toISOString();checkpoint();await context.close();}
+    finally{report.endUTC=new Date().toISOString();checkpoint();await context.close();if(gate)await activeBrowser.close();}
   });
 }

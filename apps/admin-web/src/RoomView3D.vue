@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { seatCode } from "./table-configuration";
+import {createSeatBatches,disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -72,15 +72,7 @@ const render = () => {
 function clear() {
   if (!shape) return;
   scene.remove(shape);
-  shape.traverse((o) => {
-    if (o instanceof T.Sprite) { o.material.map?.dispose(); o.material.dispose(); }
-    if (o instanceof T.Mesh || o instanceof T.LineSegments) {
-      o.geometry.dispose();
-      (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) =>
-        m.dispose(),
-      );
-    }
-  });
+  disposeRoomProjection(shape);
 }
 function fit() {
   if (!controls || !camera) return;
@@ -281,6 +273,7 @@ function draw(reset = true) {
   // Actual world axes and a small origin marker, with no perspective-derived business facts.
   const axes = new T.AxesHelper(Math.min(w, d, h) * 0.65);
   shape.add(axes);
+  const addSeats=createSeatBatches(props.objects||[],quality.value==='standard',renderer.capabilities.maxTextureSize,props);
   for (const o of props.objects || []) {
     const e = o.entity;
     if (!e) continue;
@@ -327,42 +320,7 @@ function draw(reset = true) {
         p.z,
         color,
       );
-    for (const [index, seat] of e.seats.entries()) {
-      const mesh = add(
-        new T.BoxGeometry(0.4, 0.85, 0.4),
-        seat.x,
-        0.425,
-        seat.z,
-        props.selectedSeat === seat.seatId ? "#1769ed" : props.disabled?.includes(seat.seatId) ? "#6b7280" : props.occupied?.includes(seat.seatId)
-          ? "#d6a23f"
-          : props.reserved?.includes(seat.seatId) ? "#a3b7d6"
-          : props.selected === o.entityId
-            ? "#3579cf"
-            : "#9fb2cd",
-      );
-      mesh.userData.seatId = seat.seatId;
-      if (quality.value === "standard") {
-        const canvas = document.createElement("canvas");
-        canvas.width = 512;
-        canvas.height = 64;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.font = "bold 32px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillStyle = "#17233d";
-          ctx.fillText(seatCode(seat, index), 256, 44, 500);
-          const texture = new T.CanvasTexture(canvas);
-          const label = new T.Sprite(
-            new T.SpriteMaterial({ map: texture, depthTest: false }),
-          );
-          label.position.set(seat.x, 1.05, seat.z);
-          label.scale.set(1.6, 0.2, 1);
-          label.userData.entityId = o.entityId;
-          label.userData.seatId = seat.seatId;
-          group.add(label);
-        }
-      }
-    }
+    addSeats(group,e,o.entityId);
   }
   const featureStyle: Record<SpaceFeature["kind"], { color: string; opacity: number }> = {
     ZONE: { color: "#8bbdf0", opacity: 0.18 },
@@ -401,7 +359,7 @@ function start(e: PointerEvent) {
   pointerStart = { x: e.clientX, y: e.clientY };
   if (!objectEditMode.value || props.busy || !props.canEdit || !renderer || !shape) return;
   const hit = pickAt(e.clientX, e.clientY);
-  const entityId = hit?.object.userData.entityId;
+  const entityId = hit?.entityId;
   const group = entityId ? objectGroups.get(entityId) : undefined,
     entity = props.objects?.find((o) => o.entityId === entityId)?.entity;
   if (!entityId || !group || !entity || entityId !== props.selected) return;
@@ -448,7 +406,7 @@ function pickAt(x: number, y: number) {
   ray.setFromCamera(pointerPositionAt(x, y), camera);
   return ray
     .intersectObjects(shape?.children || [], true)
-    .find((hit) => hit.object.userData.entityId);
+    .map(roomHitIdentity).find(hit=>!!hit);
 }
 function move(e: PointerEvent) {
   if (!drag || e.pointerId !== drag.pointerId || props.canEdit === false) return;
@@ -519,22 +477,8 @@ function pick(e: MouseEvent) {
     Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > 5
   )
     return;
-  const r = renderer.domElement.getBoundingClientRect(),
-    ray = new T.Raycaster();
-  ray.setFromCamera(
-    new T.Vector2(
-      ((e.clientX - r.left) / r.width) * 2 - 1,
-      (-(e.clientY - r.top) / r.height) * 2 + 1,
-    ),
-    camera,
-  );
-  for (const hit of ray.intersectObjects(shape?.children || [], true)) {
-    if (hit.object.userData.entityId) {
-      emit("select", hit.object.userData.entityId);
-      if (hit.object.userData.seatId) emit("select-seat", hit.object.userData.seatId);
-      return;
-    }
-  }
+  const hit=pickAt(e.clientX,e.clientY);
+  if(hit){emit("select",hit.entityId);if(hit.seatId)emit("select-seat",hit.seatId);}
 }
 function lost(e: Event) {
   e.preventDefault();

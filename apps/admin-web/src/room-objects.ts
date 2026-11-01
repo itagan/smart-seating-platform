@@ -1,3 +1,4 @@
+import {ROOM_OBJECT_LIMIT} from "./room-object-budget";
 import { configuredEntity, tableSlots, seatSlot } from "./table-configuration";
 import { makeDefinition, type Kind } from "./domain";
 import {
@@ -142,7 +143,7 @@ export function validateObjects(
   objects: readonly RoomObject[],
 ) {
   if (!state.room) throw Error("请先确认创建房间");
-  if (objects.length > 200) throw Error("本轮原型最多200个对象");
+  if (objects.length > ROOM_OBJECT_LIMIT) throw Error("本轮原型最多200个对象");
   if (new Set(objects.map((o) => o.entityId)).size !== objects.length)
     throw Error("对象身份重复");
   for (const o of objects) {
@@ -308,7 +309,7 @@ export function previewObject(state: RoomState, c: ObjectCommand): RoomState {
       ]);
       if (c.newIds.some((id) => known.has(id)))
         throw Error("阵列对象身份已使用，不能复用");
-      if (state.objects.length + count - 1 > 200)
+      if (state.objects.length + count - 1 > ROOM_OBJECT_LIMIT)
         throw Error("本轮原型最多200个对象");
       const cells = Array.from({ length: count }, (_, i) => ({
         row: Math.floor(i / c.columns),

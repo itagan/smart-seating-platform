@@ -1,0 +1,258 @@
+{
+  "runId": "gate-200-20261101-1",
+  "policyRevision": "venue-gates-v1",
+  "scope": "One physical host/software WebGL backend. Five independent processes per DPR. Diagnostic is not production qualification.",
+  "status": "FAIL",
+  "measuredStatus": "FAIL",
+  "groups": {
+    "DPR1": {
+      "frame2D": {
+        "n": 5,
+        "min": 16.799999999999272,
+        "p50": 16.80000000000291,
+        "p95": 16.80000000000291,
+        "max": 16.80000000000291
+      },
+      "frame3D": {
+        "n": 5,
+        "min": 33.39999999999418,
+        "p50": 33.400000000001455,
+        "p95": 33.400000000001455,
+        "max": 33.400000000001455
+      },
+      "frame3DLow": {
+        "n": 5,
+        "min": 16.70000000001164,
+        "p50": 16.79999999998836,
+        "p95": 16.79999999998836,
+        "max": 16.79999999998836
+      },
+      "selection": {
+        "n": 5,
+        "min": 24.199999809265137,
+        "p50": 27.299999237060547,
+        "p95": 28.59999942779541,
+        "max": 28.59999942779541
+      },
+      "drag": {
+        "n": 5,
+        "min": 18.699999809265137,
+        "p50": 19.90000057220459,
+        "p95": 20.800000190734863,
+        "max": 20.800000190734863
+      },
+      "threePreview": {
+        "n": 5,
+        "min": 80.19999980926514,
+        "p50": 85.10000038146973,
+        "p95": 97.30000019073486,
+        "max": 97.30000019073486
+      },
+      "batchPreview": {
+        "n": 5,
+        "min": 138.61404199991375,
+        "p50": 138.74750000005588,
+        "p95": 140.56570799974725,
+        "max": 140.56570799974725
+      },
+      "singleWorstFrameMs": {
+        "frame2D": 33.5,
+        "frame3D": 100,
+        "frame3DLow": 66.69999999998254
+      }
+    },
+    "DPR2": {
+      "frame2D": {
+        "n": 5,
+        "min": 16.799999999995634,
+        "p50": 16.799999999999272,
+        "p95": 16.80000000000291,
+        "max": 16.80000000000291
+      },
+      "frame3D": {
+        "n": 5,
+        "min": 50,
+        "p50": 50,
+        "p95": 50.099999999998545,
+        "max": 50.099999999998545
+      },
+      "frame3DLow": {
+        "n": 5,
+        "min": 16.70000000001164,
+        "p50": 16.79999999998836,
+        "p95": 16.79999999998836,
+        "max": 16.79999999998836
+      },
+      "selection": {
+        "n": 5,
+        "min": 24.600000381469727,
+        "p50": 26.5,
+        "p95": 28.59999942779541,
+        "max": 28.59999942779541
+      },
+      "drag": {
+        "n": 5,
+        "min": 18.800000190734863,
+        "p50": 20.399999618530273,
+        "p95": 20.700000762939453,
+        "max": 20.700000762939453
+      },
+      "threePreview": {
+        "n": 5,
+        "min": 81.20000076293945,
+        "p50": 83.30000019073486,
+        "p95": 91.20000076293945,
+        "max": 91.20000076293945
+      },
+      "batchPreview": {
+        "n": 5,
+        "min": 138.88808300020173,
+        "p50": 149.39187499973923,
+        "p95": 152.2398749999702,
+        "max": 152.2398749999702
+      },
+      "singleWorstFrameMs": {
+        "frame2D": 33.5,
+        "frame3D": 333.3000000000029,
+        "frame3DLow": 183.29999999998836
+      }
+    }
+  },
+  "failedChecks": [
+    {
+      "id": "DPR1/run1/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "97.30000019073486 / 上限50"
+    },
+    {
+      "id": "DPR1/run2/frame3D",
+      "status": "FAIL",
+      "detail": "33.39999999999418 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "80.90000057220459 / 上限50"
+    },
+    {
+      "id": "DPR1/run3/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "85.10000038146973 / 上限50"
+    },
+    {
+      "id": "DPR1/run4/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "92.10000038146973 / 上限50"
+    },
+    {
+      "id": "DPR1/run5/frame3D",
+      "status": "FAIL",
+      "detail": "33.400000000001455 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "80.19999980926514 / 上限50"
+    },
+    {
+      "id": "DPR2/run1/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "91.20000076293945 / 上限50"
+    },
+    {
+      "id": "DPR2/run2/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "86.40000057220459 / 上限50"
+    },
+    {
+      "id": "DPR2/run3/frame3D",
+      "status": "FAIL",
+      "detail": "50.099999999998545 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "81.70000076293945 / 上限50"
+    },
+    {
+      "id": "DPR2/run4/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "81.20000076293945 / 上限50"
+    },
+    {
+      "id": "DPR2/run5/frame3D",
+      "status": "FAIL",
+      "detail": "50 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/shared-change-rAF",
+      "status": "FAIL",
+      "detail": "83.30000019073486 / 上限50"
+    }
+  ],
+  "qualification": [
+    {
+      "id": "Q1",
+      "status": "INCOMPLETE",
+      "detail": "主力及低配设备分别5次独立运行，DPR1/2；实际GPU后端与呈现/进程/显存数据"
+    },
+    {
+      "id": "Q2",
+      "status": "INCOMPLETE",
+      "detail": "完整业务ID及人席配对、危险修改/锁定、旧候选、发布快照隔离零错误"
+    },
+    {
+      "id": "Q3",
+      "status": "INCOMPLETE",
+      "detail": "冷进程/冷数据可操作与共享变更反馈；不能用空页导航或新视图挂载替代"
+    },
+    {
+      "id": "Q4",
+      "status": "INCOMPLETE",
+      "detail": "30分钟及100次切换的内存趋势、重复建销资源与故障恢复证据"
+    },
+    {
+      "id": "Q5",
+      "status": "INCOMPLETE",
+      "detail": "B5/B10还须真实后端、独立求解/校验、取消超时、固定版本发布与查座负载"
+    }
+  ],
+  "frozenInputsVerified": true,
+  "longRun": {
+    "requestedDurationMs": 1800000,
+    "desiredSwitches": 100,
+    "elapsedMs": 1800672,
+    "cycles": 1238,
+    "switches": 100
+  }
+}

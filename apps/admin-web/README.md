@@ -120,3 +120,14 @@ npm run test:e2e
 自动化Chromium可能使用SwiftShader软件渲染；记录实际后端，不能将宿主机GPU名称当作实际加速结果。一次独立运行不满足既定5次独立运行门禁；200对象限制、5k/10k和完整第6轮门禁保持不变。不要在测量时重建dist、占用4173或运行重负载任务。
 
 可选进程内存伴随采样：确认本次独占基准的headless browser PID后，使用`node scripts/collect-venue-processes.mjs <本次浏览器PID> <输出JSON>`。每50秒采集此进程及子进程的RSS，根进程结束时停止；只存PID、角色和RSS，不存命令行/用户目录。记录实际采样起止，晚启动不能补称覆盖全程；GPU进程RSS不等于VRAM，共享页可能重复计数。
+
+
+### 大型会展门禁（当前试跑200物品）
+
+门禁面向万人布场与排座，完整矩阵与机器读配置见[技术路线5.2](../../docs/planning/技术迭代路线.md)及[venue-gates.json](../../docs/planning/venue-gates.json)。物品、席位、人员/分区不是同一数量；当前200物品输入保护保留，大场缺少实际适配器/清单/服务时返回BLOCKED，不降为200后宣称通过。
+
+使用当前Node22.22.1运行：`npm run test:gate -- --preflight`仅查能力；先build，再`npm run test:gate -- --profile PERF-GMIX-VENUE-200`正式运行。每DPR1/2各5个新浏览器进程，2D/标准3D/低配各30秒，以及20次局部/批量/共享命令反馈；一次30分钟及100次双视图往返。预留约一小时，严格独占4173，不干扰5173，不在测量中重建dist或改源码/配置。
+
+`--smoke`只验路径，不进入正式证据。1退出码表示FAIL；2表示预检（含BLOCKED或READY待实测）；3表示INCOMPLETE（包括诊断指标通过但真实设备/生产资格缺失），均不得作为CI绿色结果。当前完整资格评审器未接入，不能从本机代理测量得到生产通过。此入口当前手动运行，未新增默认CI长测或生产资格评审任务。报告同时保留measuredStatus和status及每项原因；逐进程RSS随阶段采样，不等于显存，rAF不等于GPU呈现。不要忽略退出码或把冒烟/旧构建/重复进程混入正式独立样本。
+
+当前基准采集器调用macOS的system_profiler/sw_vers及进程命令，仅在上述Mac宿主验证；Windows/Linux采集适配未实现。跨平台环境采集与实际设备资格须后续补齐，不能把本机诊断当作跨平台性能通过。
