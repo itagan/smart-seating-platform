@@ -420,12 +420,19 @@ function blur() {
   space.value = false;
   cancelInteraction();
 }
+function documentVisibility() {
+  if (document.visibilityState === "hidden") blur();
+}
+watch(() => props.visible, visible => {
+  if (!visible) suspendInteraction(); // Keep placement intent for the 2D return path.
+});
 let resize: ResizeObserver | undefined;
 onMounted(() => {
   svg.value?.addEventListener("wheel", wheel, { passive: false });
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", up);
   window.addEventListener("blur", blur);
+  document.addEventListener("visibilitychange", documentVisibility);
   resize = new ResizeObserver((entries) => {
     const r = entries[0]?.contentRect;
     if (r) pixels.value = { width: r.width || 1, height: r.height || 1 };
@@ -474,6 +481,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", key);
   window.removeEventListener("keyup", up);
   window.removeEventListener("blur", blur);
+  document.removeEventListener("visibilitychange", documentVisibility);
   emit("busy", false);
 });
 </script>

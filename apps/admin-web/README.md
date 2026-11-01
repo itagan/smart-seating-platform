@@ -23,7 +23,7 @@ Vue 3 + TypeScript + Vite + PixiJS + Three.js，浅色中文专业工具界面�
 
 ```sh
 npm ci
-npm run dev -- --port 4173 --strictPort
+npm run dev -- --port 5173 --strictPort
 npm run check
 npm test
 npm run build
@@ -91,3 +91,22 @@ Node 22 为本轮验证环境。锁文件已保存；初次依赖安装使用官
 
 
 会场编辑手势补强：放置须在画布内由同一指针单击，放置中拖拽或从侧栏拖入松手不会创建；取消后迟到松手不提交。移动/旋转以最终松手坐标重算，一次手势一次历史；工具操作后返回画布焦点，文字控件仍可正常输入空格/撤销。窄屏完整保留房间、选择摘要与帮助。默认测试已增至119项（7文件，venue-editing.test.ts包含25项），组合按键与硬件中断的实机验证缺口仍按状态索引保留。
+
+
+## 近期四轮：独立浏览器回归（当前）
+
+## 检查
+
+```sh
+npm ci
+npx playwright install chromium
+npm run check
+npm test
+npm run build
+npm run test:sites
+npm run test:e2e
+```
+
+`check`同时检查应用与浏览器测试类型；Vitest只发现`tests/*.test.ts`，浏览器回归位于`e2e/*.spec.ts`。Playwright使用独立Chromium上下文，通过真实UI建场，不读写Vue内部状态；4173端口由生产预览独占，先build再运行，端口被占用时失败，不接管已有进程。5173开发会话不被复用或清空。
+
+失败截图、trace和HTML报告保留在忽略的`test-results/`、`playwright-report/`中；正式证据另存到设计状态索引引用的路径。合成的visibilitychange/blur/pointercancel只证明事件处理，不冒充真实鼠标/触控板、GPU或硬件故障验证。原生125%缩放另做实际浏览器检查。

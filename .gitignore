@@ -24,3 +24,8 @@ __pycache__/
 
 # Java build outputs
 services/api/target/
+
+# Local browser regression / benchmark artifacts
+/apps/admin-web/test-results/
+/apps/admin-web/playwright-report/
+/apps/admin-web/benchmark-results/

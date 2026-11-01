@@ -14,6 +14,18 @@ watch(() => props.open, open => {
 function requestCancel() {
   if (props.open) emit('cancel');
 }
+function containTab(event: KeyboardEvent) {
+  if (!props.open || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+  const dialog = (event.target as Element)?.closest<HTMLElement>('.el-dialog');
+  if (!dialog) return;
+  const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button,input,select,textarea,summary,a[href],[tabindex]'))
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  const first = controls[0], last = controls.at(-1), active = document.activeElement;
+  if (!first || (event.shiftKey && (active === first || active === dialog)) || (!event.shiftKey && active === last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus({ preventScroll: true });
+  }
+}
 async function restoreFocus() {
   await nextTick();
   if (props.open || !trigger?.isConnected) return;
@@ -38,6 +50,7 @@ async function restoreFocus() {
       :close-on-click-modal="false"
       @close="requestCancel"
       @closed="restoreFocus"
+      @keydown.tab="containTab"
       @update:model-value="value => { if (!value && open) emit('cancel'); }"
     >
       <slot />
