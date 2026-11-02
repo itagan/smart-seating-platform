@@ -1,0 +1,14 @@
+{
+  "records": [
+    {
+      "path": "venue-next-r3-final-native-200-dpr1-run1.json.gz",
+      "SHA256": "a1b138b8574ecf394178ebce1c05a17c40560caa01d8363dc3dc26f1cb566378",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-next-r3-final-native-200-dpr2-run1.json.gz",
+      "SHA256": "4a73740a0b3c293b287530dacfb3e0584e22f7f5ef50d5b28d0684d6d33a75a9",
+      "compression": "gzip"
+    }
+  ]
+}

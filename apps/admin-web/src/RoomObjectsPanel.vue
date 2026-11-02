@@ -103,7 +103,14 @@ function focusContext() {
   contextHeading.value?.focus({preventScroll:true});
   contextHeading.value?.scrollIntoView({block:'nearest'});
 }
-defineExpose({ focusBatchMove, quickArrange, focusContext });
+async function focusErrorField(label: string) {
+  if (batchDetails.value && label.startsWith('阵列') || batchDetails.value && label.startsWith('批量')) batchDetails.value!.open = true;
+  await nextTick();
+  const input = Array.from(document.querySelectorAll<HTMLInputElement>('.objects-panel input[aria-label]')).find(e=>e.getAttribute('aria-label')===label);
+  const details = input?.closest('details'); if(details)details.open=true;
+  input?.focus({preventScroll:true}); input?.scrollIntoView({block:'nearest'});
+}
+defineExpose({ focusBatchMove, quickArrange, focusContext, focusErrorField });
 const dirty = computed(() => (props.selectedIds.length > 1 ? JSON.stringify(batchMove) !== batchBaseline.value : configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
   type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
   ...pose, rotationY: pose.degrees * Math.PI / 180,
@@ -371,11 +378,10 @@ function arrange() {
       {{ selectedObjects.some(o=>o.entity?.locked) ? '包含布局锁定' : '布局未锁定' }}；{{ selectedObjects.reduce((n,o)=>n+(o.entity?.seats.filter(s=>s.locked).length || 0),0) }} 个锁定席位
     </p>
     <p v-if="selectedObjects.some(o=>o.entity?.locked)" class="context-notice">所选包含布局锁定物品，修改将被阻断。</p>
-    <p v-if="dirty && !busy" role="status">属性输入未预览；画布仍显示已确认布局。</p>
-    <button v-if="dirty && !busy" class="full" @click="restore">还原已确认属性</button>
+    <div v-if="selectedIds.length" class="input-status"><span role="status">{{ busy ? '操作进行中' : dirty ? '属性输入未预览' : '属性已确认' }}</span><button aria-label="还原已确认属性" :disabled="busy || !dirty" @click="restore">还原输入</button></div>
     <fieldset v-if="selectedObject?.entity && selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
       <h4 class="property-section">基础信息</h4>
-      <label>名称<input aria-label="对象名称" v-model="pose.name" maxlength="80" /></label>
+      <label>名称<input aria-label="对象名称" v-model="pose.name" :title="pose.name" maxlength="80" /></label>
         <p>
           当前对象尺寸：{{ selectedObject.entity.width }} ×
           {{ selectedObject.entity.depth }} ×
@@ -452,18 +458,18 @@ function arrange() {
       <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
       <p v-if="localError" role="alert">{{ localError }}</p>
       <fieldset v-if="selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0 || !selectedObject">
-        <legend class="sr-only">阵列生成</legend>
+        <legend class="sr-only">阵列生成</legend><p class="subtle">从来源位置沿 +X 排列各列、沿 +Z 排列各行；间距为物品位置坐标之差，包含来源，不代表占地净间距。</p>
         <div class="batch-grid">
-          <label>行<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
-          <label>列<input aria-label="阵列列数" type="number" min="1" max="10" step="1" v-model.number="array.columns" /></label>
-          <label>X间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
-          <label>Z间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
+          <label>行 · 沿 +Z<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
+          <label>列 · 沿 +X<input aria-label="阵列列数" type="number" min="1" max="10" step="1" v-model.number="array.columns" /></label>
+          <label>X坐标间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
+          <label>Z坐标间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
         </div>
         <p class="array-summary" v-if="arraySummary" aria-live="polite">共 {{ arraySummary.total }} 个（含来源1个），新增 {{ arraySummary.added }} 个；预计新增 {{ arraySummary.seats }} 业务席位。确认后全场 {{ arraySummary.sceneTotal }} 个物品。<span v-if="arraySummary.sceneTotal > objectLimit">超过{{objectLimit}}对象上限，请减少行列。</span></p>
         <p v-else role="alert">行列须为1–10的整数，间距须为不小于0.2米的有限数。</p>
         <button class="primary full" :disabled="!arraySummary || arraySummary.sceneTotal > objectLimit" @click="arrange">预览生成阵列</button>
       </fieldset>
-      <fieldset :disabled="busy || !canEdit || observing || hiddenCount>0 || selectedIds.length < 2">
+      <fieldset v-if="selectedIds.length > 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
         <legend class="sr-only">批量移动与排布</legend>
         <div class="batch-grid">
           <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dx)" type="number" step=".1" v-model.number="batchMove.dx" /></label>
@@ -471,6 +477,7 @@ function arrange() {
         </div>
         <button class="full" data-venue-operation="batch-preview" @click="moveSelection">预览整体移动</button>
         <p v-if="dirty" class="subtle">整体位移输入未预览；先预览或还原，再使用排列。</p>
+        <p class="subtle">对齐依据旋转后占地包围盒（含椅子代理）；横/纵分布使占地起始边等距，不是物品中心或净间距。</p>
         <div class="button-row">
           <button type="button" :disabled="dirty" @click="align('left')">左对齐</button>
           <button type="button" :disabled="dirty" @click="align('right')">右对齐</button>
@@ -494,6 +501,8 @@ function arrange() {
   </aside>
 </template>
 <style scoped>
+.input-status{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;white-space:nowrap;}
+.input-status button{flex-shrink:0;}
 .objects-panel input[aria-invalid="true"]{border-color:#c83242;background:#fff7f8;}
 .objects-panel {
   grid-area: inspector;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {VenueOperationError} from "./venue-errors";
 import {STANDARD_CAPACITY,capacityLimit,capacityMessage,experimentalProfiles,type CapacityPolicy} from "./room-object-budget";
 import {measureVenuePhase,recordVenuePhase,observeVenueInput,takeVenueInput} from "./venue-performance";
 import {
@@ -465,9 +466,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     };
     status.value = "对象预览未提交；命令仅校验房间范围，空间问题需在检查报告中查看。";
   } catch (e) {
-    error.value =
-      (e as Error).message +
-      (deleteImpact.value ? "；" + deleteImpact.value : "");
+    captureOperationError(e,c,deleteImpact.value ? "；"+deleteImpact.value : "");
   }
 }
 function prepareThreeEdit(edit: VenueEdit) {
@@ -592,7 +591,7 @@ async function confirmObject() {
     };
     status.value = `已确认本地场景修订 ${next.revision} · 本机单次确认${operationTiming.value.commitMs}ms/画面${frameMs}ms，非性能门禁`;
   } catch (e) {
-    error.value = (e as Error).message;
+    if(objectCommand.value)captureOperationError(e,objectCommand.value); else error.value=(e as Error).message;
   }
 }
 function cancelObject() {
@@ -688,6 +687,30 @@ const pending = shallowRef<RoomCommand | null>(null),
   status = ref(""),
   error = ref(""),
   loading = ref(false);
+const operationError = shallowRef<{text:string;ids:readonly string[];field:string}|null>(null);
+const currentOperationError = computed(()=>operationError.value?.text===error.value?operationError.value:null);
+const errorObjects = computed(()=>props.state.objects.filter(o=>currentOperationError.value?.ids.includes(o.entityId)));
+const canLocateError = computed(()=>!operationBusy.value&&!interactiveBusy.value&&(!inputDirty.value||errorObjects.value.every(o=>selectedIds.value.includes(o.entityId))));
+function captureOperationError(e:unknown,c:ObjectCommand,suffix='') {
+  error.value=(e as Error).message+suffix;
+  const meta=e instanceof VenueOperationError?e:null, field=meta?.fields[0];
+  const prefix=c.type==='BatchTransformObject'?'批量':c.type==='ArrangeObjects'?'阵列':'对象 ';
+  const label=field==='x'?(prefix==='批量'?'批量X位移':prefix==='阵列'?'阵列X间距':'对象 X'):
+    field==='z'?(prefix==='批量'?'批量Z位移':prefix==='阵列'?'阵列Z间距':'对象 Z'):
+    field==='name'?'对象名称':field==='angle'?'对象角度':field==='seats'?'圆桌或A边席数':'';
+  operationError.value={text:error.value,ids:meta?.objectIds||[],field:label};
+}
+async function focusOperationError() {
+  if(!currentOperationError.value?.field||operationBusy.value)return;
+  showContext('objects');await nextTick();await objectsPanel.value?.focusErrorField(currentOperationError.value.field);
+}
+async function locateOperationError() {
+  if(!canLocateError.value||!errorObjects.value.length)return;
+  const ids=errorObjects.value.map(o=>o.entityId);
+  // An unpreviewed form may retain its selection; never replace it to navigate an error.
+  if(!inputDirty.value)applySelection(ids);
+  revealObjectClasses(ids);showContext('objects');await nextTick();locateSelection();objectsPanel.value?.focusContext();
+}
 function saveScene(s: RoomState) {
   if (props.saveScene) props.saveScene(s);
   else emit("commit", s);
@@ -842,7 +865,7 @@ function directEdit(c: VenueEdit, placement?: Placement) {
     status.value = `已提交场景修订 ${activeActivity(next).scene.revision} · 一次操作可撤销`;
     if (placement?.repeat) placementRequest.value = { ...placement, token: crypto.randomUUID() };
   } catch (e) {
-    error.value = (e as Error).message;
+    captureOperationError(e,c.command);
     if (isEditStale(props.workspace, c)) {
       conflictIntent.value = c;
       status.value = "修订冲突，保留操作意图；未自动重放。";
@@ -1259,7 +1282,7 @@ onBeforeUnmount(() => {
         按当前修订重新预览
       </button>
     </div>
-          <div v-if="error && !infoOpen && !pending && !templateCommand" class="alert danger editor-error" role="alert">{{ error }}</div>
+          <div v-if="error && !infoOpen && !pending && !templateCommand" class="alert danger editor-error" role="alert"><span>{{ error }}</span><div v-if="currentOperationError" class="error-navigation"><button v-if="currentOperationError.field" :disabled="operationBusy" @click="focusOperationError">修改相关字段</button><button v-if="errorObjects.length" :disabled="!canLocateError" @click="locateOperationError">定位问题物品（{{errorObjects.length}}）</button><small v-if="!canLocateError">先处理输入或候选，再切换问题选择。</small></div></div>
           <span v-if="inventoryDelta" class="badge warn preview-delta">{{ inventoryDelta }}</span>
         <div v-if="featureCommand && featureProjection" class="room-review" aria-label="空间要素操作预览">
           <h3>空间要素变更预览 · 未确认</h3>
@@ -1307,7 +1330,7 @@ onBeforeUnmount(() => {
             {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
           </p>
           <p v-if="objectCommand.type === 'BatchTransformObject'">影响 {{ objectCommand.moves.length }} 个物品；整体失败不会提交其中一部分。</p>
-          <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；来源及既有物品身份保留。</p>
+          <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；行沿+Z、列沿+X，坐标间距X {{objectCommand.spacingX}} / Z {{objectCommand.spacingZ}} 米；来源及既有物品身份保留。</p>
           <details v-if="objectCommand.type === 'BatchTransformObject'" class="candidate-details"><summary>受影响物品与身份</summary><p v-for="move in objectCommand.moves" :key="move.entityId">{{ state.objects.find(o=>o.entityId === move.entityId)?.entity?.name }} · {{ move.entityId }} · X {{ move.x }} / Z {{ move.z }}</p></details>
           <details v-if="reviewObject?.entity" class="candidate-details"><summary>候选位置与尺寸详情</summary><p>
             {{ reviewObject.entity.name }} · X {{ reviewObject.entity.x }} / Z
@@ -1806,7 +1829,8 @@ onBeforeUnmount(() => {
 .selection-shortcuts button { font-size:12px; min-height:32px; }
 .editor-status { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:#56647a; font-size:11px; padding-top:8px; }
 .status-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; min-width:160px; }
-.editor-error { max-height:84px; overflow:auto; overflow-wrap:anywhere; flex-shrink:0; margin:4px 0; padding:8px; font-size:12px; }
+.error-navigation{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;}
+.editor-error { max-height:150px; overflow:auto; overflow-wrap:anywhere; flex-shrink:0; margin:4px 0; padding:8px; font-size:12px; }
 .room-review { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
 .room-review > * { grid-column:1; }
 .room-review > .room-actions { grid-column:2; grid-row:1 / span 4; align-self:start; margin:0; padding:0; position:sticky; top:0; background:#eef5ff; }
@@ -2090,20 +2114,6 @@ onBeforeUnmount(() => {
     max-height: 220px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .room-review {
-    animation: room-review-in 0.18s ease-out;
-  }
-  @keyframes room-review-in {
-    from {
-      clip-path: inset(0 0 25% 0);
-    }
-    to {
-      clip-path: inset(0);
-    }
-  }
-}
-
 /* Desktop layout follows concepts 12–15: library / canvas / inspector, one toolbar. */
 .plan-tools-slot { min-width:0; display:flex; align-items:center; gap:3px; }
 #venue-plan-tools { min-width:0; }

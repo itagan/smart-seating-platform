@@ -1,3 +1,4 @@
+import {VenueOperationError} from "./venue-errors";
 import {STANDARD_CAPACITY,capacityLimit,capacityMessage,type CapacityPolicy} from "./room-object-budget";
 /** R7/R8 local prototype. No renderer, framework, storage or service dependencies. */
 import { validateSpaceFeatures } from "./space-feature-rules";
@@ -346,16 +347,16 @@ export function protectGeometry(
   for (const old of state.objects) {
     const next = nextObjects.find((o) => o.entityId === old.entityId);
     if (old.entity?.locked && JSON.stringify(old) !== JSON.stringify(next))
-      throw Error(`对象已锁定：${old.entity.name}（${old.entityId}）；变更未提交。`);
+      throw new VenueOperationError(`对象已锁定：${old.entity.name}（${old.entityId}）；变更未提交。`,"LOCKED",[old.entityId]);
     const removed = old.entity?.seats.filter(s => !next?.entity?.seats.some(n => n.seatId === s.seatId)) || [];
     const blocked = removed.flatMap(s => {
       const a = state.assignments.find(a => a.seatId === s.seatId);
       const reasons = [s.locked ? "锁定席位" : "", a ? `已分配${a.personId}${a.locked ? "（锁定安排）" : ""}` : ""].filter(Boolean);
       return reasons.length ? [`${old.entity?.name} / ${s.code || s.anchorId}（${s.seatId}）：${reasons.join("、")}`] : [];
     });
-    if (blocked.length) throw Error(`不能删除已分配或锁定席位：${blocked.join("；")}；请先处理对应安排/锁定`);
+    if (blocked.length) throw new VenueOperationError(`不能删除已分配或锁定席位：${blocked.join("；")}；请先处理对应安排/锁定`,"REFERENCES",[old.entityId],["seats"]);
     if (next && old.entity?.seats.some(s => s.locked && !next.entity?.seats.find(n => n.seatId === s.seatId)?.locked))
-      throw Error("锁定席位不能删除或解除锁定");
+      throw new VenueOperationError("锁定席位不能删除或解除锁定","REFERENCES",[old.entityId],["seats"]);
   }
   const ids = nextObjects.flatMap(
     (o) => o.entity?.seats.map((s) => s.seatId) || [],

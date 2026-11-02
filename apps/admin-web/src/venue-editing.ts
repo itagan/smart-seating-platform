@@ -1,3 +1,4 @@
+import {VenueOperationError} from "./venue-errors";
 import {STANDARD_CAPACITY,type CapacityPolicy} from "./room-object-budget";
 import { configuredEntity, tableConfiguration, seatCode, seatSlot } from "./table-configuration";
 /** Venue editor math and fenced commands. No UI, DOM, renderer or persistence. */
@@ -253,7 +254,7 @@ export function previewVenueEdit(
   c: VenueEdit,
   policy:CapacityPolicy=STANDARD_CAPACITY,
 ): RoomState {
-  if (isEditStale(w, c)) throw Error("活动或场景修订已变化，请重新预览");
+  if (isEditStale(w, c)) throw new VenueOperationError("活动或场景修订已变化，请重新预览","STALE");
   const a = activeActivity(w),
     next = previewObject(a.scene, c.command,policy);
   guardActivityGeometry(a, { ...a, scene: next });
@@ -265,7 +266,7 @@ export function commitVenueEdit(
   canEdit: boolean,
   policy:CapacityPolicy=STANDARD_CAPACITY,
 ): TemplateWorkspace {
-  if (!canEdit) throw Error("当前演示角色只读");
+  if (!canEdit) throw new VenueOperationError("当前演示角色只读","READ_ONLY");
   previewVenueEdit(w, c,policy);
   const s = activeActivity(w).scene;
   if (c.command.type === "TransformObject" || c.command.type === "ConfigureTable") {

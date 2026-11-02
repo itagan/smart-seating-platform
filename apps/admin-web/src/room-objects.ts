@@ -1,3 +1,4 @@
+import {VenueOperationError} from "./venue-errors";
 import {STANDARD_CAPACITY,capacityLimit,capacityMessage,type CapacityPolicy} from "./room-object-budget";
 import { configuredEntity, tableSlots, seatSlot } from "./table-configuration";
 import { makeDefinition, type Kind } from "./domain";
@@ -144,7 +145,7 @@ export function validateObjects(
   policy:CapacityPolicy=STANDARD_CAPACITY,
 ) {
   if (!state.room) throw Error("请先确认创建房间");
-  if (objects.length > capacityLimit(policy)) throw Error(capacityMessage(policy));
+  if (objects.length > capacityLimit(policy)) throw new VenueOperationError(capacityMessage(policy),"CAPACITY");
   if (new Set(objects.map((o) => o.entityId)).size !== objects.length)
     throw Error("对象身份重复");
   for (const o of objects) {
@@ -164,7 +165,7 @@ export function validateObjects(
       e.height <= 0 ||
       Math.abs(e.rotationY) > Math.PI
     )
-      throw Error("对象名称、来源或位置角度不合法");
+      throw new VenueOperationError("对象名称、来源或位置角度不合法", "INVALID", [o.entityId], !e.name.trim() || e.name.length > 80 ? ["name"] : !Number.isFinite(e.x) ? ["x"] : !Number.isFinite(e.z) ? ["z"] : ["angle"]);
     const preset = createObject(e.kind, o.entityId, e.x, e.z).entity!;
     if (e.tableConfiguration) {
       tableSlots(e.kind, e.tableConfiguration);
@@ -200,7 +201,11 @@ export function validateObjects(
   }
   protectGeometry(state, objects);
   const outside = objects.filter(o => o.minX < 0 || o.minZ < 0 || o.maxX > state.room!.width || o.maxZ > state.room!.depth || o.topY > state.room!.height);
-  if (outside.length) throw Error(`物品超出范围：${outside.map(o => `${o.entity?.name || '物品'}（${o.entityId}）`).join('、')}；请在房间边界内调整，整批变更未提交。`);
+  if (outside.length) throw new VenueOperationError(`物品超出范围：${outside.map(o => `${o.entity?.name || '物品'}（${o.entityId}）`).join('、')}；请在房间边界内调整，整批变更未提交。`, "BOUNDS", outside.map(o=>o.entityId), [
+    ...(outside.some(o=>o.minX<0||o.maxX>state.room!.width)?['x' as const]:[]),
+    ...(outside.some(o=>o.minZ<0||o.maxZ>state.room!.depth)?['z' as const]:[]),
+    ...(outside.some(o=>o.topY>state.room!.height)?['height' as const]:[]),
+  ]);
   previewRoom(
     { ...state, objects },
     { type: "ConfigureRoom", baseRevision: state.revision, room: state.room },
@@ -209,7 +214,7 @@ export function validateObjects(
 export function previewObject(state: RoomState, c: ObjectCommand, policy:CapacityPolicy=STANDARD_CAPACITY): RoomState {
   capacityLimit(policy);
   if (c.baseRevision !== state.revision)
-    throw Error("对象输入修订已过期，请按当前修订重新预览");
+    throw new VenueOperationError("对象输入修订已过期，请按当前修订重新预览","STALE");
   let objects = structuredClone(state.objects) as RoomObject[];
   if (c.type === "CreateObject") {
     const known = [
@@ -312,7 +317,7 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
       if (c.newIds.some((id) => known.has(id)))
         throw Error("阵列对象身份已使用，不能复用");
       if (state.objects.length + count - 1 > capacityLimit(policy))
-        throw Error(capacityMessage(policy));
+        throw new VenueOperationError(capacityMessage(policy),"CAPACITY");
       const cells = Array.from({ length: count }, (_, i) => ({
         row: Math.floor(i / c.columns),
         column: i % c.columns,
