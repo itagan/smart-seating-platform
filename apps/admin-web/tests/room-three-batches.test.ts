@@ -46,3 +46,12 @@ test('unmount releases shared geometry, material and atlas once plus every insta
   for(let i=0;i<2;i++){const mesh=new T.InstancedMesh(geometry,material,2);mesh.addEventListener('dispose',()=>disposed.instances++);root.add(mesh);}
   disposeRoomProjection(root);expect(disposed).toEqual({geometry:1,texture:1,material:1,instances:2});
 });
+
+test('screen-sized labels pick the glyph bounds rather than the transparent atlas cell',async()=>{
+ const {billboardRaycast}=await import('../src/room-three-batches');
+ const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial(),mesh=new T.InstancedMesh(geometry,material,1);mesh.setMatrixAt(0,new T.Matrix4().makeTranslation(0,1,0));mesh.updateMatrixWorld(true);
+ Object.assign(mesh.userData,{screenLabelHeight:11,viewportHeight:600,labelTextWidths:[12],identities:[{entityId:'a',seatId:'s'}]});
+ const camera=new T.PerspectiveCamera(45,800/600,.1,100);camera.position.set(0,1,10);camera.lookAt(0,1,0);camera.updateMatrixWorld(true);
+ const ray=new T.Raycaster(),hits:T.Intersection<T.Object3D>[]=[];ray.setFromCamera(new T.Vector2(4/400,0),camera);billboardRaycast(mesh,ray,hits);expect(hits.map(roomHitIdentity)).toContainEqual({entityId:'a',seatId:'s'});
+ hits.length=0;ray.setFromCamera(new T.Vector2(30/400,0),camera);billboardRaycast(mesh,ray,hits);expect(hits).toHaveLength(0);geometry.dispose();material.dispose();mesh.dispose();
+});

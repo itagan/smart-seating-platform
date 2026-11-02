@@ -1,0 +1,14 @@
+{
+  "records": [
+    {
+      "path": "venue-experience-r3-native-auto-200-dpr1-run1.json.gz",
+      "SHA256": "3930581c7a7e34f8e3d0e7b83cba2a75281daefb3310dea086468a931b9523f3",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-r3-native-auto-200-dpr2-run1.json.gz",
+      "SHA256": "55eafa1fc7f582d2ffe765584eabfbacc299115ee61df6b27454c92ff91bd503",
+      "compression": "gzip"
+    }
+  ]
+}

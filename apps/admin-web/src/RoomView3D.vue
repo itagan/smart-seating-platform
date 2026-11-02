@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {DEFAULT_THREE_DISPLAY,type ThreeDisplay} from "./venue-display";
 import {recordVenuePhase,venueCommandSequence} from "./venue-performance";
 import {disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
@@ -17,7 +18,8 @@ import {
 } from "./three-drag";
 const props = defineProps<{
   room: Room;
-  renderToken?:string;selectedIds?:readonly string[];
+  display?:ThreeDisplay;
+  renderToken?:string;selectedIds?:readonly string[];previewIds?:readonly string[];
   toolbarTarget?: string;
   objects?: readonly RoomObject[];
   features?: readonly SpaceFeature[];
@@ -33,6 +35,7 @@ const props = defineProps<{
   busy?: boolean;
 }>();
 const emit = defineEmits<{
+  display:[ThreeDisplay];
   failed: [string];
   select: [string];
   "select-seat": [string];
@@ -51,13 +54,16 @@ let renderer: T.WebGLRenderer | undefined,
 type ViewMode = "room" | "stage" | "selected" | "eye" | "free";
 let framing: ViewMode = "room";
 const activeView = ref<ViewMode>("room"),
-  quality = ref<"standard" | "low">("standard"),
-  hideNearWall = ref(false),
   viewTiming = ref(""),
   objectEditMode = ref(false),
   editStatus = ref("");
 let walls: { key: string; mesh: T.Mesh }[] = [];
-const labelMode=ref<"adaptive"|"full">("adaptive");
+const fallbackDisplay=ref<ThreeDisplay>({...DEFAULT_THREE_DISPLAY});
+const currentDisplay=computed(()=>props.display||fallbackDisplay.value);
+function updateDisplay(patch:Partial<ThreeDisplay>){const next={...currentDisplay.value,...patch};if(props.display)emit('display',next);else fallbackDisplay.value=next;}
+const quality=computed({get:()=>currentDisplay.value.quality,set:(quality:ThreeDisplay['quality'])=>updateDisplay({quality})});
+const labelMode=computed({get:()=>currentDisplay.value.labels,set:(labels:ThreeDisplay['labels'])=>updateDisplay({labels})});
+const hideNearWall=computed({get:()=>currentDisplay.value.hideNearWall,set:(hideNearWall:boolean)=>updateDisplay({hideNearWall})});
 let frameRequest=0,frameDead=false,painting=false,projectionPending=false,fitPending=false;
 function render(){if(frameDead||painting||frameRequest||document.hidden||!renderer)return;frameRequest=requestAnimationFrame(()=>{frameRequest=0;paint();});}
 function scheduleDraw(reset=false){projectionPending=true;fitPending ||= reset;render();}
@@ -81,6 +87,7 @@ const paint = () => {
     const renderToken=drag?`gesture:${props.renderToken}:${drag.entityId}:${drag.currentX},${drag.currentZ}`:props.renderToken;
     recordVenuePhase("draw-submit",submitStart,{renderToken});
     renderer.domElement.dataset.renderToken=renderToken||"unidentified";
+    renderer.domElement.dataset.lightingProfile="hemisphere-directional-v1";
     renderer.domElement.dataset.commandSequence=String(venueCommandSequence());
     // Read-only diagnostics for repeatable asset-budget measurements, never scene state.
     Object.assign(renderer.domElement.dataset, {
@@ -236,18 +243,14 @@ function updateWallVisibility() {
   walls.forEach((wall) => (wall.mesh.visible = wall.key !== nearest));
 }
 function toggleWalls() {
-  hideNearWall.value = !hideNearWall.value;
-  updateWallVisibility();
-  render();
-  viewTiming.value = hideNearWall.value
+  const next=!hideNearWall.value;hideNearWall.value=next;
+  viewTiming.value = next
     ? "已隐藏离相机最近的墙面；空间要素和检查事实不变"
     : "已显示全部低模墙面；视图状态不变";
 }
 function toggleQuality() {
-  quality.value = quality.value === "standard" ? "low" : "standard";
-  renderer?.setPixelRatio(quality.value === "standard" ? Math.min(devicePixelRatio, 2) : 1);
-  scheduleDraw(false);
-  viewTiming.value = quality.value === "standard"
+  const next=quality.value === "standard" ? "low" : "standard";quality.value=next;
+  viewTiming.value = next === "standard"
     ? "画质：标准（至多2x像素，显示席位标签）"
     : "画质：低配（1x像素，隐藏席位标签）；仅渲染视图降级";
 }
@@ -264,7 +267,7 @@ function draw(reset = true) {
   const { width: w, depth: d, height: h } = props.room;
   const floor = new T.Mesh(
     new T.PlaneGeometry(w, d),
-    new T.MeshBasicMaterial({ color: "#edf3fb", side: T.DoubleSide }),
+    new T.MeshBasicMaterial({ color: "#f2f5f9", side: T.DoubleSide }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(w / 2, 0, d / 2);
@@ -272,16 +275,16 @@ function draw(reset = true) {
   const geometry = new T.BoxGeometry(w, h, d);
   const edges = new T.LineSegments(
     new T.EdgesGeometry(geometry),
-    new T.LineBasicMaterial({ color: "#5276a2" }),
+    new T.LineBasicMaterial({ color: "#9baabd" }),
   );
   geometry.dispose();
   edges.position.set(w / 2, h / 2, d / 2);
   shape.add(edges);
   const addWall = (key: string, geometry: T.PlaneGeometry, x: number, y: number, z: number, rotationY: number) => {
-    const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({
-      color: key === "north" ? "#e5ecf6" : "#dde7f4",
+    const mesh = new T.Mesh(geometry, new T.MeshLambertMaterial({
+      color: key === "north" ? "#e6ebf2" : "#e1e7ef",
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.35,
       side: T.DoubleSide,
       depthWrite: false,
     }));
@@ -310,7 +313,7 @@ function syncFeatures(){
   for(const [id,value] of featureMeshes)if(!wanted.has(id)){featureRoot.remove(value.mesh);disposeRoomProjection(value.mesh);featureMeshes.delete(id);}
   const featureStyle: Record<SpaceFeature["kind"], { color: string; opacity: number }> = {
     ZONE: { color: "#8bbdf0", opacity: 0.18 },
-    ENTRANCE: { color: "#3fa97c", opacity: 0.24 },
+    ENTRANCE: { color: "#3fa97c", opacity: 0.35 },
     COLUMN: { color: "#778194", opacity: 0.82 },
     NO_PLACEMENT: { color: "#d56373", opacity: 0.2 },
     CHANNEL: { color: "#e0b552", opacity: 0.2 },
@@ -481,12 +484,13 @@ function windowBlur() {
 onMounted(() => {
   try {
     renderer = new T.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(quality.value==='standard'?Math.min(devicePixelRatio, 2):1);
     renderer.setClearColor("#fafcff");
     if (props.toolbarTarget) host.value!.append(renderer.domElement);
     else host.value!.prepend(renderer.domElement);
     scene = new T.Scene();
-    objectProjection=new RoomObjectProjection(renderer.capabilities.maxTextureSize,renderBudget.spatialCellSizeMeters,renderBudget.visibleTextLimit,renderBudget.cachedTextLimit,renderBudget.seatLabelMinProjectedWidthPx);scene.add(objectProjection.root,featureRoot);
+    const ambient=new T.HemisphereLight('#ffffff','#aebed1',1.4),keyLight=new T.DirectionalLight('#ffffff',1.4);keyLight.position.set(3,7,5);scene.add(ambient,keyLight);
+    objectProjection=new RoomObjectProjection(renderer.capabilities.maxTextureSize,renderBudget.spatialCellSizeMeters,renderBudget.visibleTextLimit,renderBudget.cachedTextLimit,renderBudget.seatLabelMinProjectedWidthPx,renderBudget.adaptiveLabelFontPx);scene.add(objectProjection.root,featureRoot);
     camera = new T.PerspectiveCamera(45, 1, 0.01, 10000);
     controls = new OrbitControls(camera, renderer.domElement);
     controls.maxPolarAngle = Math.PI / 2.05;
@@ -521,6 +525,8 @@ onMounted(() => {
     emit("failed", "3D 初始化失败，已返回 2D；房间预览保留");
   }
 });
+watch(quality,()=>{cancelActiveDrag("quality-changed");renderer?.setPixelRatio(quality.value==='standard'?Math.min(devicePixelRatio,2):1);scheduleDraw(false);});
+watch(hideNearWall,()=>{updateWallVisibility();render();});
 watch(labelMode,()=>{cancelActiveDrag("label-mode");scheduleDraw(false);});
 watch(
   () => [props.room.roomId, props.room.width, props.room.depth, props.room.height].join(":"),
@@ -530,7 +536,7 @@ watch(
   },
 );
 watch(
-  () => [props.objects, props.features, props.selected,props.selectedIds,props.renderToken],
+  () => [props.objects, props.features, props.selected,props.selectedIds,props.previewIds,props.renderToken],
   () => {
     if (drag) cancelActiveDrag("scene-changed");
     scheduleDraw(false);
@@ -612,7 +618,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
       <button
         v-if="canEdit"
         :aria-pressed="objectEditMode"
-        :disabled="busy || (!objectEditMode && !selected)"
+        :disabled="!objectEditMode && (busy || !selected)"
         @click="setEditMode(!objectEditMode)"
       >
         {{ objectEditMode ? "退出3D编辑" : "进入3D编辑" }}
@@ -623,7 +629,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
       </div>
       <span v-if="toolbarTarget" class="three-mode-summary" :title="objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品'">{{ objectEditMode ? '单对象编辑 · 相机暂停 · 0.1米步长' : '观察只读 · 拖动移动相机' }} · {{ objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品' }}</span>
       <span v-else>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
-      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><label>标签显示<select aria-label="3D标签显示" v-model="labelMode"><option value="adaptive">自适应 · 最多{{ renderBudget.visibleTextLimit }}</option><option value="full">全席号压力对照</option></select></label><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，当前高亮主对象。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
+      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><label>标签显示<select aria-label="3D标签显示" v-model="labelMode"><option value="adaptive">自适应 · 最多{{ renderBudget.visibleTextLimit }}</option><option value="full">全席号压力对照</option></select></label><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，高亮所选对象；青色物品为待确认候选，占用/锁定事实以属性为准。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
       <p v-else class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
       <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>

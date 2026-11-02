@@ -84,6 +84,8 @@ async function enter3D(page:Page){
   const t=performance.now();await page.getByRole('button',{name:'3D',exact:true}).click();
   await expect(page.locator('.room-three canvas')).toBeVisible({timeout:30000});
   await expect(page.locator('.room-three canvas')).toHaveAttribute('data-draw-calls',/\d+/);
+  if(await page.getByRole('button',{name:'切换标准画质',exact:true}).isVisible())await page.getByRole('button',{name:'切换标准画质',exact:true}).click();
+  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-material-profile','lambert');
   const choice=page.getByLabel('3D标签显示',{exact:true});
   if(await choice.inputValue()!==requestedLabelMode){await page.locator('.three-view-details summary').click();await choice.selectOption(requestedLabelMode);await page.locator('.three-view-details summary').click();}
   await expect(page.locator('.room-three canvas')).toHaveAttribute('data-label-mode',requestedLabelMode);
@@ -163,7 +165,7 @@ for(const [count,dpr,independentRun] of scenarios){
         const gl=(canvas as HTMLCanvasElement).getContext('webgl2')!,ext=gl.getExtension('WEBGL_debug_renderer_info');
         return {vendor:ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),version:gl.getParameter(gl.VERSION),assetBudget:{...(canvas as HTMLCanvasElement).dataset}};
       });
-      report.assetSHA256=hash({geometryCatalog:initial.objects.map(o=>[o.kind,o.meta?.width,o.meta?.depth,o.meta?.height,o.shapes,o.labels]),budget:report.renderConfig,resources:Object.fromEntries(Object.entries(report.webgl.assetBudget).filter(([k])=>['engine','labelCount','atlasBytes','atlasCodes','drawCalls','triangles','geometries','textures','programs','renderPixelRatio','bufferWidth','bufferHeight'].includes(k)))});
+      report.assetSHA256=hash({geometryCatalog:initial.objects.map(o=>[o.kind,o.meta?.width,o.meta?.depth,o.meta?.height,o.shapes,o.labels]),budget:report.renderConfig,resources:Object.fromEntries(Object.entries(report.webgl.assetBudget).filter(([k])=>['engine','renderModel','materialProfile','bodyInstances','lightingProfile','labelLayout','labelCount','atlasBytes','atlasCodes','drawCalls','triangles','geometries','textures','programs','renderPixelRatio','bufferWidth','bufferHeight'].includes(k)))});
       report.frame3D=await frameWork(page,'3d');report.stage='3d-standard-measured';checkpoint();
       if(gate){
         await page.screenshot({path:out.replace('.json','-3d-standard.png')});

@@ -31,6 +31,8 @@ export function billboardRaycast(mesh:T.InstancedMesh,ray:T.Raycaster,hits:T.Int
   const matrix=new T.Matrix4(),center=new T.Vector3();
   for(let i=0;i<mesh.count;i++){
     mesh.getMatrixAt(i,matrix);center.setFromMatrixPosition(matrix).applyMatrix4(mesh.matrixWorld);
+    const camera=ray.camera;
+    if(mesh.userData.screenLabelHeight&&camera instanceof T.PerspectiveCamera){const z=Math.abs(center.clone().applyMatrix4(camera.matrixWorldInverse).z),height=mesh.userData.screenLabelHeight*2*z/(camera.projectionMatrix.elements[5]*mesh.userData.viewportHeight);labelScale.set((mesh.userData.labelTextWidths?.[i]||mesh.userData.screenLabelHeight*8)*height/mesh.userData.screenLabelHeight,height,1);}else labelScale.set(1.6,.2,1);
     pickSprite.matrixWorld.compose(center,identityRotation,labelScale);
     const found:T.Intersection<T.Object3D>[]=[];pickSprite.raycast(ray,found);
     for(const hit of found)hits.push({...hit,object:mesh,instanceId:i});

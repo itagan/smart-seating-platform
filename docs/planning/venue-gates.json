@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": "venue-gates-v6",
+  "revision": "venue-gates-v7",
   "thresholdSource": "技术迭代路线.md 第5节（既有候选指标，本文件不替代生产门禁）",
   "measurement": {
     "independentRuns": 5,
@@ -280,7 +280,11 @@
     "spatialCellSizeMeters": 32,
     "visibleTextLimit": 512,
     "cachedTextLimit": 1024,
-    "seatLabelMinProjectedWidthPx": 64
+    "seatLabelMinProjectedWidthPx": 64,
+    "assetProfile": "venue-lowpoly-v2",
+    "lightingProfile": "hemisphere-directional-v1",
+    "adaptiveLabelFontPx": 11,
+    "adaptiveLabelLayout": "screen-auto-v2"
   },
   "qualificationArtifactSchemaVersion": 1,
   "canvasDisplayBudget": {

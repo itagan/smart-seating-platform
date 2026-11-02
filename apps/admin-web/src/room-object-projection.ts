@@ -1,23 +1,29 @@
 import * as T from 'three';
-import {bodyParts} from './room-objects';
+import {venueModelParts,VENUE_MODEL_VERSION} from './venue-model';
 import {seatCode} from './table-configuration';
+import {visibleLabelKeys} from './venue-display';
 import {atlasCell,billboardRaycast} from './room-three-batches';
 import type {RoomEntity,RoomObject} from './room-core';
-export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[]};
+export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[]};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};
 type Handle={object:RoomObject;group:T.Group;shape:string;codes:string;chunk:string;slots:Slot[]};
-type Binding={entityId:string;seatId?:string;local:T.Matrix4};
+type Binding={entityId:string;seatId?:string;local:T.Matrix4;tone?:number;color?:string};
 type Batch={mesh:T.InstancedMesh;bindings:Binding[];label:boolean;signature?:string};
 type LabelCell={page:number;rect:number[];material:T.ShaderMaterial};
 const pose=(e:RoomEntity)=>[e.x,e.z,e.rotationY].join(':');
 const shape=(e:RoomEntity)=>JSON.stringify([e.kind,e.width,e.depth,e.height,e.seats.map(s=>[s.seatId,s.x,s.z])]);
 const codes=(e:RoomEntity)=>e.seats.map(seatCode).join('\u0000');
-const matrix=(x:number,y:number,z:number,sx=1,sy=1,sz=1)=>new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion(),new T.Vector3(sx,sy,sz));
+const matrix=(x:number,y:number,z:number,sx=1,sy=1,sz=1,rotationY=0)=>new T.Matrix4().compose(new T.Vector3(x,y,z),new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),rotationY),new T.Vector3(sx,sy,sz));
 
 /** A view-owned atlas; cells are stable until the whole label layer releases its references. */
 class LabelPool {
   cells=new Map<string,LabelCell>();pages:Array<{canvas:HTMLCanvasElement;ctx:CanvasRenderingContext2D;texture:T.CanvasTexture;material:T.ShaderMaterial}>=[];
-  constructor(private maxTextureSize:number){}
+  private adaptive=false;private viewportHeight=1;private metrics=new Map<string,number>();
+  private measureContext:CanvasRenderingContext2D|undefined;
+  constructor(private maxTextureSize:number,private fontPx=11,private measureLimit=1024){}
+  measure(code:string){let width=this.metrics.get(code);if(width!==undefined)return width;if(!this.measureContext){const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;this.measureContext=canvas.getContext('2d')||undefined;if(this.measureContext)this.measureContext.font='bold 32px sans-serif';}width=Math.min(500,this.measureContext?.measureText?.(code).width??code.length*18)*this.fontPx/32;if(this.metrics.size>=this.measureLimit)this.metrics.clear();this.metrics.set(code,width);return width;}
+  layout(adaptive:boolean,height:number){this.adaptive=adaptive;this.viewportHeight=height;for(const p of this.pages){p.material.uniforms.screenLabels.value=adaptive?1:0;p.material.uniforms.viewportHeight.value=height;}}
+
   get(code:string){
     const cached=this.cells.get(code);if(cached)return cached;
     const {page,column,row,width,height,rect}=atlasCell(this.cells.size,this.maxTextureSize);
@@ -26,8 +32,8 @@ class LabelPool {
       const ctx=canvas.getContext('2d');if(!ctx)throw Error('席号图集创建失败，请返回2D');
       ctx.font='bold 32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#17233d';
       const texture=new T.CanvasTexture(canvas);texture.generateMipmaps=false;texture.minFilter=T.LinearFilter;
-      const material=new T.ShaderMaterial({uniforms:{atlas:{value:texture}},transparent:true,depthTest:false,depthWrite:false,
-        vertexShader:`attribute vec4 atlasRect;varying vec2 labelUv;void main(){vec4 center=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);center.xy+=position.xy*vec2(1.6,.2);gl_Position=projectionMatrix*center;labelUv=atlasRect.xy+uv*atlasRect.zw;}`,
+      const material=new T.ShaderMaterial({uniforms:{atlas:{value:texture},screenLabels:{value:this.adaptive?1:0},viewportHeight:{value:this.viewportHeight},labelPixels:{value:this.fontPx*2}},transparent:true,depthTest:false,depthWrite:false,
+        vertexShader:`uniform float screenLabels;uniform float viewportHeight;uniform float labelPixels;attribute vec4 atlasRect;varying vec2 labelUv;void main(){vec4 center=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);float h=screenLabels>.5?labelPixels*2.*abs(center.z)/(projectionMatrix[1][1]*viewportHeight):.2;center.xy+=position.xy*vec2(h*8.,h);gl_Position=projectionMatrix*center;labelUv=atlasRect.xy+uv*atlasRect.zw;}`,
         fragmentShader:`uniform sampler2D atlas;varying vec2 labelUv;void main(){gl_FragColor=texture2D(atlas,labelUv);\n#include <colorspace_fragment>\n}`});
       this.pages.push({canvas,ctx,texture,material});
     }
@@ -35,7 +41,7 @@ class LabelPool {
     p.ctx.fillText(code,column*512+256,row*64+44,500);p.texture.needsUpdate=true;
     const cell={page,rect,material:p.material};this.cells.set(code,cell);return cell;
   }
-  dispose(){for(const p of this.pages){p.texture.dispose();p.material.dispose();}this.pages=[];this.cells.clear();}
+  dispose(){for(const p of this.pages){p.texture.dispose();p.material.dispose();}this.pages=[];this.cells.clear();this.metrics.clear();this.measureContext=undefined;}
   get bytes(){return this.pages.reduce((n,p)=>n+p.canvas.width*p.canvas.height*4,0);}
 }
 
@@ -44,13 +50,15 @@ export class RoomObjectProjection {
   readonly root=new T.Group();readonly groups=new Map<string,T.Group>();
   readonly handles=new Map<string,Handle>();readonly batches=new Map<string,Batch>();
   readonly box=new T.BoxGeometry(1,1,1);readonly cylinder=new T.CylinderGeometry(1,1,1,32);
-  readonly material=new T.MeshBasicMaterial({color:'#ffffff'});
+  readonly material=new T.MeshLambertMaterial({color:'#ffffff'});
+  readonly flatMaterial=new T.MeshBasicMaterial({color:'#ffffff'});
   readonly atlas:LabelPool;
   topologyBuilds=0;matrixUpdates=0;colorUpdates=0;labelBuilds=0;labelCount=0;
+  private previews=new Set<string>();
   private selected=new Set<string>();private selectionKey="";private selectionVersion=0;
   private status:ProjectionStatus={};private standard=true;private labelMode:'full'|'adaptive'='full';
   private labelVersion=0;private cameraKey='';private labelsKey='';private disposed=false;
-  constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64){this.atlas=new LabelPool(maxTextureSize);}
+  constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64,private fontPx=11){this.atlas=new LabelPool(maxTextureSize,fontPx,cachedCodes);}
   sync(objects:readonly RoomObject[],status:ProjectionStatus,standard=true,labelMode:'full'|'adaptive'='full'){
     const dirty=new Set<string>(),moved:string[]=[];const wanted=new Set(objects.map(o=>o.entityId));
     for(const [id,h] of this.handles)if(!wanted.has(id)){dirty.add(h.chunk);this.handles.delete(id);this.groups.delete(id);this.labelVersion++;}
@@ -66,9 +74,10 @@ export class RoomObjectProjection {
       }
       const h=this.handles.get(o.entityId)!;h.group.position.set(e.x,0,e.z);h.group.rotation.y=e.rotationY;h.group.updateMatrixWorld(true);
     }
+    if(this.standard!==standard)for(const h of this.handles.values())dirty.add(h.chunk);
     if(this.standard!==standard||this.labelMode!==labelMode)this.labelVersion++;
     this.standard=standard;this.labelMode=labelMode;
-    this.status=status;
+    this.status=status;this.previews=new Set(status.previewIds);
     const selection=new Set([...(status.selectedIds||[]),...(status.selected?[status.selected]:[])]),key=[...selection].sort().join("|");
     if(key!==this.selectionKey){this.selectionKey=key;this.selectionVersion++;}this.selected=selection;
     for(const chunk of dirty){this.rebuildBodies(chunk,'box');this.rebuildBodies(chunk,'cylinder');}
@@ -85,32 +94,29 @@ export class RoomObjectProjection {
     const bindings:Binding[]=[];
     for(const [entityId,h] of this.handles){
       if(h.chunk!==chunk)continue;const e=h.object.entity!;
-      if(kind==='cylinder'&&e.kind==='圆桌')bindings.push({entityId,local:matrix(0,e.height/2,0,e.width/2,e.height,e.depth/2)});
-      if(kind==='box'){
-        for(const p of bodyParts(e))bindings.push({entityId,local:matrix(p.x,e.height/2,p.z,p.width,e.height,p.depth)});
-        for(const s of e.seats)bindings.push({entityId,seatId:s.seatId,local:matrix(s.x,.425,s.z,.4,.85,.4)});
-      }
+      for(const p of venueModelParts(e,this.standard))if(p.kind===kind)bindings.push({entityId,seatId:p.seatId,tone:p.tone,color:p.color,local:matrix(p.x,p.y,p.z,p.width/(kind==='cylinder'?2:1),p.height,p.depth/(kind==='cylinder'?2:1),p.rotationY)});
     }
     if(!bindings.length)return;
-    const mesh=new T.InstancedMesh(kind==='box'?this.box:this.cylinder,this.material,bindings.length);
+    const mesh=new T.InstancedMesh(kind==='box'?this.box:this.cylinder,this.standard?this.material:this.flatMaterial,bindings.length);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.userData.identities=bindings.map(({entityId,seatId})=>({entityId,seatId}));
-    bindings.forEach((b,index)=>{const h=this.handles.get(b.entityId)!;h.slots.push({key,index,local:b.local,seatId:b.seatId});mesh.setMatrixAt(index,new T.Matrix4().multiplyMatrices(h.group.matrix,b.local));mesh.setColorAt(index,new T.Color(this.color(b)));});
+    bindings.forEach((b,index)=>{const h=this.handles.get(b.entityId)!;h.slots.push({key,index,local:b.local,seatId:b.seatId});mesh.setMatrixAt(index,new T.Matrix4().multiplyMatrices(h.group.matrix,b.local));mesh.setColorAt(index,this.bindingColor(b));});
     mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor!.needsUpdate=true;mesh.computeBoundingSphere();
     this.batches.set(key,{mesh,bindings,label:false});this.root.add(mesh);this.topologyBuilds++;
   }
   private color(b:Pick<Binding,'entityId'|'seatId'>){
     const s=this.status;
-    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.selected.has(b.entityId)?'#8fbdf5':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
-    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.selected.has(b.entityId)?'#3579cf':'#9fb2cd';
+    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
+    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':'#9fb2cd';
   }
+  private bindingColor(b:Binding){const base=b.color&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
   private updateColors(){
     this.occupied=new Set(this.status.occupied);this.disabled=new Set(this.status.disabled);this.reserved=new Set(this.status.reserved);
     const before=new T.Color(),after=new T.Color();
     for(const batch of this.batches.values()){
       if(batch.label)continue;let changed=false;
-      batch.bindings.forEach((b,i)=>{batch.mesh.getColorAt(i,before);after.set(this.color(b));if(Math.abs(before.r-after.r)+Math.abs(before.g-after.g)+Math.abs(before.b-after.b)>1e-6){batch.mesh.setColorAt(i,after);batch.mesh.instanceColor!.addUpdateRange(i*3,3);changed=true;this.colorUpdates++;}});
+      batch.bindings.forEach((b,i)=>{batch.mesh.getColorAt(i,before);after.copy(this.bindingColor(b));if(Math.abs(before.r-after.r)+Math.abs(before.g-after.g)+Math.abs(before.b-after.b)>1e-6){batch.mesh.setColorAt(i,after);batch.mesh.instanceColor!.addUpdateRange(i*3,3);changed=true;this.colorUpdates++;}});
       if(changed)batch.mesh.instanceColor!.needsUpdate=true;
     }
   }
@@ -123,6 +129,8 @@ export class RoomObjectProjection {
   prepareLabels(camera:T.PerspectiveCamera,pixelHeight:number){
     const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/${this.labelMode==='adaptive'?this.selectionVersion+'|'+camera.matrixWorld.elements.join(',')+'|'+camera.projectionMatrix.elements.join(',')+'|'+pixelHeight:''}`;
     if(cameraKey===this.cameraKey)return;this.cameraKey=cameraKey;
+    const adaptive=this.labelMode==='adaptive';this.atlas.layout(adaptive,pixelHeight);
+    for(const b of this.batches.values())if(b.label){b.mesh.userData.screenLabelHeight=adaptive?this.fontPx:0;b.mesh.userData.viewportHeight=pixelHeight;b.mesh.userData.labelTextWidths=adaptive?(b.mesh.userData.labelCodes||[]).map((code:string)=>this.atlas.measure(code)):[];}
     type Entry={entityId:string;seatId:string;code:string;local:T.Matrix4;chunk:string};let entries:Entry[]=[];
     if(this.standard){
       const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -135,8 +143,12 @@ export class RoomObjectProjection {
           const distance=Math.max(.01,camera.position.distanceTo(new T.Vector3(e.x,1,e.z))),size=e.width*pixelHeight/(2*distance*Math.tan(T.MathUtils.degToRad(camera.fov/2)));
           if(!this.selected.has(id)&&size<this.minLabelPixels)continue;
         }
-        e.seats.forEach((s,i)=>{if(this.labelMode==='adaptive'&&entries.length>=this.labelLimit)return;entries.push({entityId:id,seatId:s.seatId,code:seatCode(s,i),local:matrix(s.x,1.05,s.z),chunk:h.chunk});});
+        e.seats.forEach((s,i)=>{entries.push({entityId:id,seatId:s.seatId,code:seatCode(s,i),local:matrix(s.x,1.05,s.z),chunk:h.chunk});});
       }
+    }
+    if(adaptive){
+      const width=pixelHeight*camera.aspect,boxes=entries.flatMap(e=>{const h=this.handles.get(e.entityId)!,point=new T.Vector3(e.local.elements[12],1.05,e.local.elements[14]).applyMatrix4(h.group.matrix).project(camera),w=this.atlas.measure(e.code);if(point.z< -1||point.z>1)return [];return [{key:e.entityId+':'+e.seatId,x:(point.x+1)*width/2-w/2,y:(1-point.y)*pixelHeight/2-this.fontPx/2,width:w,height:this.fontPx,priority:e.entityId===this.status.selected?0:this.selected.has(e.entityId)?1:2}];});
+      const visible=visibleLabelKeys(boxes,{x:0,y:0,width,height:pixelHeight},this.labelLimit);entries=entries.filter(e=>visible.has(e.entityId+':'+e.seatId));
     }
     const labelKey=entries.map(e=>e.entityId+':'+e.seatId+':'+e.code+':'+e.chunk+':'+e.local.elements[12]+','+e.local.elements[14]).join('|');if(labelKey===this.labelsKey)return;this.labelsKey=labelKey;
     const currentCodes=new Set(entries.map(e=>e.code));
@@ -151,11 +163,12 @@ export class RoomObjectProjection {
       const geometry=new T.PlaneGeometry(1,1),uvs=new Float32Array(labels.length*4),mesh=new T.InstancedMesh(geometry,labels[0].cell.material,labels.length);
       labels.forEach((e,i)=>{const h=this.handles.get(e.entityId)!;mesh.setMatrixAt(i,new T.Matrix4().multiplyMatrices(h.group.matrix,e.local));uvs.set(e.cell.rect,i*4);h.slots.push({key,index:i,local:e.local,seatId:e.seatId});});
       geometry.setAttribute('atlasRect',new T.InstancedBufferAttribute(uvs,4));mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;
+      mesh.userData.screenLabelHeight=adaptive?this.fontPx:0;mesh.userData.viewportHeight=pixelHeight;mesh.userData.labelCodes=labels.map(e=>e.code);mesh.userData.labelTextWidths=adaptive?labels.map(e=>this.atlas.measure(e.code)):[];
       mesh.userData.identities=labels.map(({entityId,seatId})=>({entityId,seatId}));mesh.raycast=(ray,hits)=>billboardRaycast(mesh,ray,hits);
       this.batches.set(key,{mesh,bindings:labels,label:true,signature});this.root.add(mesh);
     }
     this.labelCount=entries.length;this.labelBuilds++;
   }
-  stats(){return {selectedCount:this.selected.size,topologyBuilds:this.topologyBuilds,matrixUpdates:this.matrixUpdates,colorUpdates:this.colorUpdates,labelBuilds:this.labelBuilds,labelCount:this.labelCount,labelMode:this.labelMode,atlasBytes:this.atlas.bytes,atlasCodes:this.atlas.cells.size};}
-  dispose(){if(this.disposed)return;this.disposed=true;for(const key of [...this.batches.keys()])this.drop(key);this.box.dispose();this.cylinder.dispose();this.material.dispose();this.atlas.dispose();this.handles.clear();this.groups.clear();this.root.removeFromParent();}
+  stats(){return {renderModel:VENUE_MODEL_VERSION,materialProfile:this.standard?'lambert':'flat',labelLayout:this.labelMode==='adaptive'?'screen-auto-v2':'world-full-v1',bodyInstances:[...this.batches.values()].filter(b=>!b.label).reduce((n,b)=>n+b.bindings.length,0),previewCount:this.previews.size,selectedCount:this.selected.size,topologyBuilds:this.topologyBuilds,matrixUpdates:this.matrixUpdates,colorUpdates:this.colorUpdates,labelBuilds:this.labelBuilds,labelCount:this.labelCount,labelMode:this.labelMode,atlasBytes:this.atlas.bytes,atlasCodes:this.atlas.cells.size};}
+  dispose(){if(this.disposed)return;this.disposed=true;for(const key of [...this.batches.keys()])this.drop(key);this.box.dispose();this.cylinder.dispose();this.material.dispose();this.flatMaterial.dispose();this.atlas.dispose();this.handles.clear();this.groups.clear();this.root.removeFromParent();}
 }

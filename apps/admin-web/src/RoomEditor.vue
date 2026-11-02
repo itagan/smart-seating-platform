@@ -39,7 +39,7 @@ import RoomObjectsPanel from "./RoomObjectsPanel.vue";
 import VenueReviewDialog from "./VenueReviewDialog.vue";
 import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
 import VenuePlan from "./VenuePlan.vue";
-import {DEFAULT_CANVAS_DISPLAY,type CanvasDisplay} from "./venue-display";
+import {DEFAULT_CANVAS_DISPLAY,DEFAULT_THREE_DISPLAY,type CanvasDisplay,type ThreeDisplay} from "./venue-display";
 import {
   commitVenueEdit,
   previewVenueEdit,
@@ -208,6 +208,7 @@ const plan = ref<InstanceType<typeof VenuePlan>>(),
   objectFence = shallowRef<VenueEdit | null>(null);
 const planViewport = shallowRef<Viewport|null>(null);
 const canvasDisplay=ref<CanvasDisplay>({...DEFAULT_CANVAS_DISPLAY});
+const threeDisplay=ref<ThreeDisplay>({...DEFAULT_THREE_DISPLAY});
 const quickMore=ref<HTMLDetailsElement>();
 function closeQuickMore(){if(quickMore.value?.open){quickMore.value.open=false;quickMore.value.querySelector('summary')?.focus();}}
 function quickMenuBlur(event:FocusEvent){if(quickMore.value&&!quickMore.value.contains(event.relatedTarget as Node|null))quickMore.value.open=false;}
@@ -299,6 +300,10 @@ function renderKey(value:object){if(!renderKeys.has(value))renderKeys.set(value,
 const renderToken=computed(()=>{
  const candidate=templateProjection.value?.scene||objectProjection.value||featureProjection.value||pending.value;
  return `${candidate?'candidate':'confirmed'}:${props.workspace.activeId}:${props.state.revision}:${renderKey(candidate||props.state)}:selection-${renderKey(selectedIds.value)}`;
+});
+const previewObjectIds=computed(()=>{
+ const c=objectCommand.value;if(!c)return templateProjection.value?.scene.objects.map(o=>o.entityId)||[];
+ return c.type==='CreateObject'?[c.object.entityId]:c.type==='CopyObject'?[c.newId]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
 });
 const visibleFeatures = computed(
   () =>
@@ -1086,7 +1091,7 @@ onBeforeUnmount(() => {
               ref="room3D"
               :room="shown"
               :objects="visibleObjects"
-              :render-token="renderToken" :selected-ids="selectedIds"
+              :display="threeDisplay" @display="threeDisplay=$event" :render-token="renderToken" :selected-ids="selectedIds" :preview-ids="previewObjectIds"
               :features="visibleFeatures"
               :selected="selectedObject"
               :base-revision="state.revision"
