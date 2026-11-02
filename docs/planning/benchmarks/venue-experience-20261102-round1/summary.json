@@ -1,0 +1,206 @@
+{
+  "status": "FAIL",
+  "scope": "本机原生200/DPR1及2各一次3秒20动作短测；不作完整资格，超标保留",
+  "records": [
+    {
+      "file": "venue-experience-r1c-native-auto-200-dpr1-run1.json.gz",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 1,
+      "mode": "short_not_baseline",
+      "completed": true,
+      "identitiesStable": true,
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "canvas2D": {
+        "displayPolicy": "venue-display-v1",
+        "nameDisplay": "auto",
+        "seatDisplay": "auto",
+        "gridDisplay": "true",
+        "visibleLabels": "5"
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "source": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "02a31283d94605f2473b3751908c73b7bc48bcce25e44d2ddff0b175cbf11089",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "856c69e6da655a4f3d69eebadc0686c33d28f77c9787155d09f89905de1fdd71",
+        "buildIndexSHA256": "b596bd891c93242b34b51802f1586a67419b0739b88f95e461f84d8bb56147fc",
+        "baseCommit": "4520800aaaa05a8b94a2df9fc4ef76cffe019f57"
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "33e1fa3ac7e2b34dd325c5a00b4e11c3a85941059d69906185c698398da79eb9",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "29",
+        "triangles": "28786",
+        "geometries": "14",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "1",
+        "bufferWidth": "936",
+        "bufferHeight": "667"
+      },
+      "metrics": {
+        "frame2D": 18.5,
+        "frame3D": 18.599999999998545,
+        "frame3DLow": 18.400000000001455,
+        "batchUI": 374.6524999999965
+      },
+      "heapAfterGCBytes": 26584712
+    },
+    {
+      "file": "venue-experience-r1c-native-auto-200-dpr2-run1.json.gz",
+      "profile": "PERF-GMIX-VENUE-200",
+      "dpr": 2,
+      "mode": "short_not_baseline",
+      "completed": true,
+      "identitiesStable": true,
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "canvas2D": {
+        "displayPolicy": "venue-display-v1",
+        "nameDisplay": "auto",
+        "seatDisplay": "auto",
+        "gridDisplay": "true",
+        "visibleLabels": "5"
+      },
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "source": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "02a31283d94605f2473b3751908c73b7bc48bcce25e44d2ddff0b175cbf11089",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "856c69e6da655a4f3d69eebadc0686c33d28f77c9787155d09f89905de1fdd71",
+        "buildIndexSHA256": "b596bd891c93242b34b51802f1586a67419b0739b88f95e461f84d8bb56147fc",
+        "baseCommit": "4520800aaaa05a8b94a2df9fc4ef76cffe019f57"
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "44fd39c74ea8d6a48db53e2510762de2e481eda18cfc2e47ab37e48a6ca6ab93",
+      "resources": {
+        "engine": "three.js r186",
+        "selectedCount": "1",
+        "topologyBuilds": "10",
+        "matrixUpdates": "0",
+        "colorUpdates": "0",
+        "labelBuilds": "1",
+        "labelCount": "10",
+        "labelMode": "adaptive",
+        "atlasBytes": "4194304",
+        "atlasCodes": "10",
+        "renderToken": "confirmed:initial-activity:59:1:selection-2",
+        "commandSequence": "48",
+        "drawCalls": "29",
+        "triangles": "28786",
+        "geometries": "14",
+        "textures": "1",
+        "programs": "7",
+        "renderPixelRatio": "2",
+        "bufferWidth": "1872",
+        "bufferHeight": "1334"
+      },
+      "metrics": {
+        "frame2D": 18.599999999998545,
+        "frame3D": 18.400000000001455,
+        "frame3DLow": 18.599999999998545,
+        "batchUI": 381.64387500000885
+      },
+      "heapAfterGCBytes": 26527424
+    }
+  ],
+  "failed": [
+    {
+      "id": "short/DPR1/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "短测p95 374.6524999999965 / 上限300；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "短测p95 381.64387500000885 / 上限300；未超标不等于正式通过"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+import {test,expect} from 'vitest';
+import {visibleLabelKeys,gridStep,compactObjectName} from '../src/venue-display';
+const viewport={x:0,y:0,width:100,height:100};
+test('overlapping labels prefer selected priority and stable identity; offscreen labels stay out',()=>{
+ const xs=[{key:'b',x:10,y:10,width:30,height:11,priority:2},{key:'selected',x:11,y:10,width:30,height:11,priority:0},{key:'a',x:60,y:10,width:30,height:11,priority:2},{key:'outside',x:98,y:10,width:20,height:11,priority:0}];
+ expect([...visibleLabelKeys(xs,viewport)]).toEqual(['selected','a']);expect([...visibleLabelKeys([...xs].reverse(),viewport)]).toEqual(['selected','a']);
+ expect(visibleLabelKeys(xs,viewport,1).size).toBe(1);
+});
+test('full label pressure bypasses automatic culling budget without redefining geometry',()=>{
+ const b={key:'a',x:10,y:10,width:30,height:11,priority:0,full:true};expect(visibleLabelKeys([b,{...b,key:'b'}],viewport,0).size).toBe(2);
+ expect(gridStep(.01)).toBe(.5);expect(gridStep(.1)).toBe(5);expect(compactObjectName('圆桌 a1b2c3 R1C2')).toBe('圆桌 R1C2');expect(compactObjectName('礼宾圆桌')).toBe('礼宾圆桌');
+});

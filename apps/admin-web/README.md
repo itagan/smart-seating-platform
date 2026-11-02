@@ -142,3 +142,5 @@ npm run test:e2e
 离线重算示例：`npm run test:gate -- --profile PERF-GMIX-VENUE-200 --records /absolute/records.json --tier venue --evidence /absolute/proofs.json`。records manifest为`{records:[{path,SHA256,compression?:"gzip"}]}`，SHA覆盖实际文件字节；此模式不启动浏览器，不更新旧原始记录，只生成新的评估报告。选择实验profile还须`--experimental`；预检及B5/B10业务阻断不旁路。
 
 冷数据证据每DPR须5个独立browserPID/contextID，sceneSHA256匹配同一场景，geometryReadyAtMs-requestAtMs遵守既有首屏预算；无人员空场不能替代含锁定安排的移动身份保护证据。
+
+会场体验显示：2D画布显示菜单的名称/席号默认自动，按实际屏幕文字边界避让；隐藏不删除目录节点，`data-label-visible`只供只读验证。完整业务kind来自对象meta，不依赖短名称；全席号压力对照可重叠。机器配置v6冻结canvasDisplayBudget，基准renderConfig单列2D策略/开关，canvas2D记录测量时实际可见文字数；不同方法/LOD不混池。

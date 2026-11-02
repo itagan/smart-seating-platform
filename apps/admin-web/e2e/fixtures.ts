@@ -41,7 +41,7 @@ export async function sceneManifest(page:Page){
   return page.locator('.venue-interactive-svg').evaluate(svg=>({
     room:JSON.parse(svg.getAttribute('data-room-meta')||'null'),
     objects:Array.from(svg.querySelectorAll('[data-entity-id]')).map(el=>({
-      id:el.getAttribute('data-entity-id'),meta:JSON.parse(el.getAttribute('data-object-meta')||'null'),kind:el.querySelector('.venue-object-label')?.textContent?.trim(),
+      id:el.getAttribute('data-entity-id'),meta:JSON.parse(el.getAttribute('data-object-meta')||'null'),kind:JSON.parse(el.getAttribute('data-object-meta')||'null')?.kind,
       transform:el.getAttribute('transform'),seats:el.querySelectorAll('circle').length,
       shapes:Array.from(el.querySelectorAll('rect,circle,ellipse')).filter(n=>n.getAttribute('fill')!=='none').map(n=>({tag:n.tagName,geometry:['x','y','width','height','cx','cy','r','rx','ry'].map(k=>n.getAttribute(k))})),
       labels:Array.from(el.querySelectorAll('text:not(.venue-object-label)')).map(n=>n.textContent)})),

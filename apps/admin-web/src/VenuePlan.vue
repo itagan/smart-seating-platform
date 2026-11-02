@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {recordVenuePhase} from "./venue-performance";
 import RoomObjectGlyph from "./RoomObjectGlyph.vue";
+import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelMode,type LabelBox} from "./venue-display";
 import {
   ref,
   useId,
@@ -63,10 +64,12 @@ const props = defineProps<{
   workspaceRevision: number;
   placement: Placement | null;
   visible: boolean;
+  display:CanvasDisplay;
   viewport?: Viewport | null;
 }>();
 const emit = defineEmits<{
   select: [string];
+  display:[CanvasDisplay];
   "select-many": [string[]];
   viewport: [Viewport];
   commit: [VenueEdit, Placement?];
@@ -93,6 +96,39 @@ const labelSize = computed(
       view.value.depth / pixels.value.height,
     ) * 11,
 );
+const hovered=ref(''),displayMenu=ref<HTMLDetailsElement>();
+const gridSize=computed(()=>gridStep(labelSize.value/11));
+function changeDisplay(key:'names'|'seats',event:Event){emit('display',{...props.display,[key]:(event.target as HTMLSelectElement).value as LabelMode});}
+function closeDisplay(){if(displayMenu.value?.open){displayMenu.value.open=false;displayMenu.value.querySelector('summary')?.focus();}}
+function outsideDisplay(e:PointerEvent){if(displayMenu.value?.open&&!displayMenu.value.contains(e.target as Node))displayMenu.value.open=false;}
+let labelsFrame=0;
+const labelBounds=new Map<string,{x:number;y:number;width:number;height:number}>();
+function layoutLabels(){
+ labelsFrame=0;if(!svg.value||!props.visible)return;
+ const root=svg.value,ctm=root.getScreenCTM();if(!ctm)return;
+ const start=performance.now(),scale=Math.hypot(ctm.a,ctm.b),area=root.getBoundingClientRect(),entities=new Map(live.value.map(o=>[o.entityId,o.entity!]));
+ const texts=Array.from(root.querySelectorAll<SVGTextElement>('text[data-label-key]')),boxes:LabelBox[]=[];
+ for(const text of texts){
+  const kind=text.dataset.labelKind!,mode=kind==='seat'?props.display.seats:props.display.names;
+  if(mode==='hidden')continue;
+  const group=text.closest<SVGGElement>('[data-entity-id]'),id=group?.dataset.entityId||'',entity=entities.get(id),feature=text.closest<SVGGElement>('[data-feature-id]');
+  const preferred=id===props.selected||id===hovered.value;
+  if(mode==='auto'&&entity&&!preferred&&entity.width*scale<(kind==='seat'?DISPLAY_POLICY.seatMinWidthPx:DISPLAY_POLICY.nameMinWidthPx))continue;
+  const x=Number(text.getAttribute('x')||0),z=Number(text.getAttribute('y')||0),point=entity?worldPoint(entity,x,z):{x,z};
+  const key=`${text.textContent}/${labelSize.value}`;
+  let bounds=labelBounds.get(key);
+  if(!bounds){const b=text.getBBox();bounds={x:b.x-x,y:b.y-z,width:b.width,height:b.height};labelBounds.set(key,bounds);}
+  const px=ctm.a*point.x+ctm.c*point.z+ctm.e,py=ctm.b*point.x+ctm.d*point.z+ctm.f;
+  boxes.push({key:text.dataset.labelKey!,x:px+bounds.x*scale,y:py+bounds.y*scale,width:bounds.width*scale,height:bounds.height*scale,priority:id===props.selected?0:id===hovered.value?1:props.selectedIds.includes(id)?2:feature?3:4,full:mode==='full'});
+ }
+ const visible=visibleLabelKeys(boxes,{x:area.x+2,y:area.y+2,width:Math.max(0,area.width-4),height:Math.max(0,area.height-4)});
+ for(const text of texts){const shown=visible.has(text.dataset.labelKey!);text.style.visibility=shown?'visible':'hidden';text.dataset.labelVisible=String(shown);text.setAttribute('aria-hidden',String(!shown));}
+ root.dataset.visibleLabels=String(visible.size);root.dataset.displayPolicy=DISPLAY_POLICY.version;
+ if(labelBounds.size>DISPLAY_POLICY.boundsCacheLimit)labelBounds.clear();
+ recordVenuePhase('2d-label-layout',start);
+}
+function scheduleLabels(){if(!labelsFrame&&props.visible)labelsFrame=requestAnimationFrame(layoutLabels);}
+
 const zoom = computed(() =>
   Math.round((fit.value.width / view.value.width) * 100),
 );
@@ -430,9 +466,13 @@ function documentVisibility() {
 watch(() => props.visible, visible => {
   if (!visible) suspendInteraction(); // Keep placement intent for the 2D return path.
 });
+watch(()=>[live.value,view.value,props.selected,props.selectedIds,hovered.value,props.display,labelSize.value,props.visible],()=>nextTick(scheduleLabels),{flush:'post'});
 let resize: ResizeObserver | undefined;
 onMounted(() => {
   svg.value?.addEventListener("wheel", wheel, { passive: false });
+  window.addEventListener("pointerdown",outsideDisplay);
+  document.fonts.ready.then(()=>{labelBounds.clear();scheduleLabels();});
+  scheduleLabels();
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", up);
   window.addEventListener("blur", blur);
@@ -481,6 +521,8 @@ watch(
 onBeforeUnmount(() => {
   cancelInteraction(false);
   resize?.disconnect();
+  cancelAnimationFrame(labelsFrame);
+  window.removeEventListener("pointerdown",outsideDisplay);
   svg.value?.removeEventListener("wheel", wheel);
   window.removeEventListener("keydown", key);
   window.removeEventListener("keyup", up);
@@ -525,6 +567,12 @@ onBeforeUnmount(() => {
       ><button :disabled="!selected" @click="locate">
         <IconFocusCentered :size="16" />定位选中
       </button>
+      <details ref="displayMenu" class="venue-display-menu" @keydown.esc.stop.prevent="closeDisplay"><summary>画布显示</summary><div class="venue-display-options">
+       <label>名称<select aria-label="2D名称显示" :value="display.names" @change="changeDisplay('names',$event)"><option value="auto">自动避让</option><option value="hidden">隐藏</option></select></label>
+       <label>席号<select aria-label="2D席号显示" :value="display.seats" @change="changeDisplay('seats',$event)"><option value="auto">自动避让</option><option value="hidden">隐藏</option><option value="full">全席号压力对照</option></select></label>
+       <label class="venue-grid-choice"><input type="checkbox" aria-label="显示画布网格" :checked="display.grid" @change="emit('display',{...display,grid:($event.target as HTMLInputElement).checked})"/>显示网格</label>
+       <small>只改变显示；完整名称与席位目录保留。</small>
+      </div></details>
     </div>
     </Teleport>
     <div
@@ -554,7 +602,7 @@ onBeforeUnmount(() => {
         :aria-label="`房间二维平面：${room.width} × ${room.depth} 米；高度 ${room.height} 米`"
         :viewBox="`${view.x} ${view.z} ${view.width} ${view.depth}`"
         class="venue-interactive-svg"
-        :data-room-meta="JSON.stringify(room)"
+        :data-room-meta="JSON.stringify(room)" :data-name-display="display.names" :data-seat-display="display.seats" :data-grid-display="String(display.grid)"
         :class="{
           'pan-tool': tool === 'pan' || space,
           'is-panning': drag?.mode === 'pan',
@@ -569,13 +617,13 @@ onBeforeUnmount(() => {
         @lostpointercapture="(drag || marquee) && cancelInteraction(true,'lostpointercapture')"
         @contextmenu.prevent
       >
-        <defs><pattern :id="gridId" patternUnits="userSpaceOnUse" width=".5" height=".5"><rect width=".5" height=".5" fill="#fbfdff"/><path d="M .5 0 H 0 V .5" fill="none" stroke="#dfe9f5" stroke-width=".012"/></pattern></defs>
+        <defs><pattern :id="gridId" patternUnits="userSpaceOnUse" :width="gridSize" :height="gridSize"><rect :width="gridSize" :height="gridSize" fill="#fbfdff"/><path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#e4ebf4" stroke-width=".6" vector-effect="non-scaling-stroke"/></pattern></defs>
         <rect
           x="0"
           y="0"
           :width="room.width"
           :height="room.depth"
-          :fill="`url(#${gridId})`"
+          :fill="display.grid ? `url(#${gridId})` : '#fbfdff'"
           stroke="#6b85a5"
           stroke-width=".045"
         />
@@ -618,7 +666,7 @@ onBeforeUnmount(() => {
             :stroke="featureVisual[feature.kind].stroke"
             :stroke-width=".045"
             :stroke-dasharray="feature.kind === 'NO_PLACEMENT' ? '.14 .09' : undefined"
-            opacity=".78"
+:opacity="feature.kind === 'ZONE' ? .2 : .6"
           />
           <path
             v-if="feature.kind === 'ENTRANCE'"
@@ -631,7 +679,7 @@ onBeforeUnmount(() => {
             :x="feature.x"
             :y="feature.z + .06"
             text-anchor="middle"
-            style="font-size:.2px;fill:#17233d"
+            :data-label-key="'feature:'+feature.featureId" data-label-kind="feature" class="venue-feature-label" dominant-baseline="central"
           >
             {{ featureVisual[feature.kind].label }} · {{ feature.name }}
           </text>
@@ -660,11 +708,13 @@ onBeforeUnmount(() => {
           :class="{
             'venue-object-selected': selectedSet.has(o.entityId),
             'venue-object-preview': previewIds.has(o.entityId),
+            'venue-object-hovered':hovered===o.entityId,
           }"
+          @pointerenter="hovered=o.entityId" @pointerleave="hovered=''"
           @pointerdown.stop="start($event, o.entityId)"
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
         >
-          <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :selected="selectedSet.has(o.entityId)" :occupied="occupiedSet" :bounds-error="boundsError" />
+          <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :entity-id="o.entityId" :selected="selectedSet.has(o.entityId)" :occupied="occupiedSet" :bounds-error="boundsError" />
         </g>
         <rect
           v-if="marqueeRect"
@@ -718,6 +768,17 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.venue-display-menu{position:relative;font-size:12px;flex-shrink:0;}
+.venue-display-menu>summary{cursor:pointer;padding:7px 9px;border:1px solid #dbe3ef;border-radius:6px;background:white;}
+.venue-display-menu[open]>summary{color:#1769ed;background:#edf4ff;}
+.venue-display-options{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:220px;padding:12px;background:white;border:1px solid #dbe3ef;border-radius:8px;box-shadow:0 6px 18px #17233d12;display:grid;gap:12px;}
+.venue-display-options label{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.venue-display-options select{max-width:155px;font:inherit;padding:5px;border:1px solid #ccd7e6;border-radius:4px;}
+.venue-display-options .venue-grid-choice{justify-content:flex-start;}
+.venue-display-options small{color:#56647a;line-height:1.5;}
+.venue-feature-label{font-size:var(--venue-label-size);fill:#344866;visibility:hidden;paint-order:stroke;stroke:white;stroke-width:3px;vector-effect:non-scaling-stroke;}
+.venue-object-hovered :deep(ellipse),.venue-object-hovered :deep(rect){stroke:#1769ed;}
+
 .venue-plan-editor {
   position: relative;
   height: 100%;

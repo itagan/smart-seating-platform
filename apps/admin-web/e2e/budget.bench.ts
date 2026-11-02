@@ -15,6 +15,7 @@ const requestedLabelMode=process.env.VENUE_GATE_LABELS||'full';
 const requestedBackend=process.env.VENUE_GATE_BACKEND||'software';
 const smoke=process.env.VENUE_BENCH_SMOKE==='1'||process.env.VENUE_GATE_SMOKE==='1';
 const policy=JSON.parse(readFileSync('../../docs/planning/venue-gates.json','utf8'));
+const DISPLAY_POLICY=policy.canvasDisplayBudget;
 const gateProfile=process.env.VENUE_GATE_PROFILE||'PERF-GMIX-VENUE-200';
 const profile=policy.profiles.find((p:any)=>p.id===gateProfile);
 const experimental=process.env.VENUE_GATE_EXPERIMENT==='1';
@@ -108,7 +109,7 @@ for(const [count,dpr,independentRun] of scenarios){
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={schemaVersion:3,completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
+    const report:any={schemaVersion:3,completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:'auto',grid:true}},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:'auto',grid:true}}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap and DOM; processRSSObservation declares RSS measurement (KiB); GPU process RSS is not VRAM; actual VRAM unmeasured',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
@@ -154,7 +155,7 @@ for(const [count,dpr,independentRun] of scenarios){
         await arm(page,'spaceCheck');const t=performance.now();await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
         await expect(page.locator('[data-check-id="SP01"]')).toBeVisible();report.uiRoundTrips.spaceCheck.push(performance.now()-t);
       }
-      report.frame2D=await frameWork(page,'2d');report.stage='2d-measured';checkpoint();await page.getByRole('button',{name:'选择',exact:true}).click();
+      report.frame2D=await frameWork(page,'2d');report.canvas2D=await surface(page).evaluate(s=>Object.fromEntries(['displayPolicy','nameDisplay','seatDisplay','gridDisplay','visibleLabels'].map(k=>[k,(s as SVGSVGElement).dataset[k]])));report.stage='2d-measured';checkpoint();await page.getByRole('button',{name:'选择',exact:true}).click();
       await page.getByRole('button',{name:'适应全场',exact:true}).click();
       if(gate)await objects(page).first().press('Enter');
       report.first3DMountMs=await enter3D(page);

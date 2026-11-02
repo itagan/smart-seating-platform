@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 2,
+  "revision": "venue-gates-v6",
+  "thresholdSource": "技术迭代路线.md 第5节（既有候选指标，本文件不替代生产门禁）",
+  "measurement": {
+    "independentRuns": 5,
+    "dprs": [
+      1,
+      2
+    ],
+    "frameDurationMs": 30000,
+    "actionSamples": 20,
+    "checkSamples": 5,
+    "longDurationMs": 1800000,
+    "longViewPairs": 100
+  },
+  "thresholds": {
+    "frame2DMs": 25,
+    "frame3DMs": 33,
+    "localFeedbackMs": 100,
+    "sharedViewFeedbackMs": 50,
+    "batchPreviewMs": 300,
+    "first3DMountMs": 8000,
+    "jsHeapBytes": 400000000
+  },
+  "profiles": [
+    {
+      "id": "PERF-GMIX-VENUE-200",
+      "objects": 200,
+      "seats": 1724,
+      "people": 0,
+      "features": 4,
+      "regions": 1,
+      "adapter": "prototype-ui",
+      "scope": "本轮200物品诊断；197桌组及3设备；不是200席或200人",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-GMAX-VENUE-200",
+      "objects": 200,
+      "seats": 4800,
+      "people": 0,
+      "features": 24,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "experimental": true,
+      "scope": "独立160×160×6米合成大厅实验；不改变普通200保护",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-GEQUIP-VENUE-200",
+      "objects": 200,
+      "seats": 0,
+      "people": 0,
+      "features": 24,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "experimental": true,
+      "scope": "200设备/0席独立合成大厅实验；舞台70/大屏70/讲台60",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-GMIX-VENUE-500",
+      "objects": 500,
+      "seats": 4364,
+      "people": 0,
+      "features": 24,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "experimental": true,
+      "scope": "独立160×160×6米合成大厅实验；不改变普通200保护",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-G10R",
+      "objects": 1000,
+      "seats": 10000,
+      "people": 0,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "scope": "千张十人圆桌；物品、席位和区域独立计数",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ],
+      "experimental": true,
+      "features": 24
+    },
+    {
+      "id": "PERF-G10T",
+      "objects": null,
+      "seats": 10000,
+      "people": 0,
+      "regions": 20,
+      "adapter": null,
+      "scope": "万剧院席；排面/桌组实体数须由实际数据清单给出，不能以席数冒充物品数",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-GMIX",
+      "objects": 1003,
+      "seats": 8800,
+      "people": 0,
+      "features": 24,
+      "regions": 20,
+      "adapter": "prototype-ui",
+      "scope": "五类桌型各200组加3设备；空间要素另列；需合法分区/通道样例",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "recovery"
+      ],
+      "experimental": true
+    },
+    {
+      "id": "PERF-B5",
+      "objects": null,
+      "seats": 5500,
+      "people": 5000,
+      "regions": 20,
+      "adapter": null,
+      "scope": "首场业务：真实或经授权脱敏名单、规则、资格竞争、锁定与分配",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "solver",
+        "service",
+        "release",
+        "recovery"
+      ]
+    },
+    {
+      "id": "PERF-B10",
+      "objects": null,
+      "seats": 11000,
+      "people": 10000,
+      "regions": 20,
+      "adapter": null,
+      "scope": "超大型会展：宽候选域/多区混排；实际物品与资产清单/hash必填",
+      "requiredGates": [
+        "correctness",
+        "render",
+        "editing",
+        "memory",
+        "solver",
+        "service",
+        "release",
+        "recovery"
+      ],
+      "thresholdOverrides": {
+        "frame2DMs": 33,
+        "batchPreviewMs": 500,
+        "jsHeapBytes": 600000000
+      }
+    },
+    {
+      "id": "PERF-FAIL",
+      "objects": null,
+      "seats": null,
+      "people": null,
+      "adapter": null,
+      "scope": "固定场景下丢响应、重复/乱序、Worker/数据库/发布/缓存/GPU丢失",
+      "requiredGates": [
+        "correctness",
+        "service",
+        "release",
+        "recovery"
+      ]
+    }
+  ],
+  "qualificationEvidence": [
+    "主力及低配设备分别5次独立运行，DPR1/2；实际GPU后端与呈现/进程/显存数据",
+    "完整业务ID及人席配对、危险修改/锁定、旧候选、发布快照隔离零错误",
+    "冷进程/冷数据可操作与共享变更反馈；不能用空页导航或新视图挂载替代",
+    "30分钟及100次切换的内存趋势、重复建销资源与故障恢复证据",
+    "B5/B10还须真实后端、独立求解/校验、取消超时、固定版本发布与查座负载"
+  ],
+  "gateCatalog": {
+    "correctness": [
+      "完整物品/席位/人员/区域清单/hash；身份唯一且不随实例/编号/移动变化",
+      "人员/席位至多一个占用，锁定/引用不绕过；危险操作失败无部分成功",
+      "旧候选不覆盖新输入；固定发布快照不读取草稿"
+    ],
+    "render": [
+      "5次独立浏览器进程×DPR1/2；2D/3D/标准/低配各自30秒",
+      "拾取/增量更新/批量变更及中文标签、资产预算，实际GPU呈现与后端",
+      "冷进程/冷数据与热数据分测；不得由200外推万人"
+    ],
+    "editing": [
+      "真实命令预览/确认/取消/撤销；批量原子性与一次手势一次历史",
+      "未处理输入/候选/冲突/只读不丢失；键盘焦点与文本快捷键隔离"
+    ],
+    "memory": [
+      "JS堆/逐进程RSS/实际GPU显存分列",
+      "30分钟及100次切换，重复建销/增删/拓扑/画质无持续无界增长"
+    ],
+    "solver": [
+      "真实独立Solver与独立可行性校验器；不是演示情景任务",
+      "B5/B10候选域/资格竞争/锁定/软目标；变量/约束/RSS/首解/质量实测",
+      "有解/无解/未知/超时/故障分类，取消/旧token隔离；G1 30–180s/G2 180–600s预算不代表必有解"
+    ],
+    "service": [
+      "真实认证/权限/事务/幂等/租约接管/重复乱序及丢响应查回",
+      "30分钟50并发编辑；读p95≤300ms、写B5≤500ms/B10≤800ms"
+    ],
+    "release": [
+      "审核/准备/发布/回滚固定版本；全量材料/索引名单核对，零混版/越权",
+      "查座100RPS10分钟、300RPS60秒，p95≤300ms、5xx<0.1%"
+    ],
+    "recovery": [
+      "GPU/资源失败回2D保留候选与身份",
+      "网络/Worker/DB/缓存/发布故障无半批写入",
+      "主力/低配设备及真实输入中断，模拟不冒充硬件"
+    ]
+  },
+  "qualificationRequirements": [
+    {
+      "id": "primary-device",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ],
+  "renderBudget": {
+    "spatialCellSizeMeters": 32,
+    "visibleTextLimit": 512,
+    "cachedTextLimit": 1024,
+    "seatLabelMinProjectedWidthPx": 64
+  },
+  "qualificationArtifactSchemaVersion": 1,
+  "canvasDisplayBudget": {
+    "version": "venue-display-v1",
+    "fontPx": 11,
+    "gapPx": 2,
+    "automaticLabelLimit": 512,
+    "nameMinWidthPx": 40,
+    "seatMinWidthPx": 80,
+    "boundsCacheLimit": 8192
+  }
+}

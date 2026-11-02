@@ -39,6 +39,7 @@ import RoomObjectsPanel from "./RoomObjectsPanel.vue";
 import VenueReviewDialog from "./VenueReviewDialog.vue";
 import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
 import VenuePlan from "./VenuePlan.vue";
+import {DEFAULT_CANVAS_DISPLAY,type CanvasDisplay} from "./venue-display";
 import {
   commitVenueEdit,
   previewVenueEdit,
@@ -206,6 +207,7 @@ const plan = ref<InstanceType<typeof VenuePlan>>(),
   conflictIntent = shallowRef<VenueEdit | null>(null),
   objectFence = shallowRef<VenueEdit | null>(null);
 const planViewport = shallowRef<Viewport|null>(null);
+const canvasDisplay=ref<CanvasDisplay>({...DEFAULT_CANVAS_DISPLAY});
 const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void } | null>(null);
 const operationBusy = computed(
   () =>
@@ -1105,7 +1107,7 @@ onBeforeUnmount(() => {
             </div>
             <VenuePlan
               v-show="view === '2d'"
-              :visible="view === '2d'"
+              :visible="view === '2d'" :display="canvasDisplay" @display="canvasDisplay=$event"
               ref="plan"
               :room="shown"
               :state="state"
