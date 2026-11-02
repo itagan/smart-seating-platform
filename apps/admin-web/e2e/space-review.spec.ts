@@ -14,13 +14,15 @@ async function problem(page:Page){
 }
 test('space report locates names, protects draft, repairs and explicitly rechecks',async({page})=>{
   await problem(page);const issue=page.locator('[data-check-id="SP03"]');
+  await expect(page.getByLabel('检查摘要',{exact:true})).toContainText('当前有问题待处理');
   await expect(issue.locator('.issue-targets')).toContainText('舞台');
   await issue.getByText('输入来源与完整身份',{exact:true}).click();
   await expect(issue).toContainText('场务录入测试阈值');
-  await issue.getByRole('button',{name:'定位并查看属性',exact:true}).click();
+  await page.getByRole('button',{name:'定位首个问题',exact:true}).click();
   await expect(page.locator('.objects-panel .context-title')).toBeFocused();
   await page.getByLabel('对象名称',{exact:true}).fill('未预览舞台名称');
-  await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await page.getByRole('button',{name:/查看相关问题/}).click();
+  await expect(page.getByRole('heading',{name:'基础空间检查',exact:true})).toBeFocused();
   await issue.getByRole('button',{name:'定位并查看属性',exact:true}).click();
   await expect(page.locator('.editor-error')).toContainText('先处理输入');
   await page.getByRole('button',{name:'对象编排',exact:true}).click();
@@ -30,6 +32,7 @@ test('space report locates names, protects draft, repairs and explicitly recheck
   await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
   await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await expect(page.getByLabel('检查摘要',{exact:true})).toContainText('上次检查已过期');
   await expect(issue).toContainText('上次结果 · 已过期');
   await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
   await expect(issue).toHaveAttribute('data-check-status','PASS');

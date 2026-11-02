@@ -12,6 +12,7 @@ declare global {interface Window {__venueBenchmark:Probe}}
 const gate=process.env.VENUE_GATE==='1';
 const quick=process.env.VENUE_GATE_QUICK==='1';
 const requestedLabelMode=process.env.VENUE_GATE_LABELS||'full';
+const requestedCanvasLabels=process.env.VENUE_GATE_CANVAS_LABELS||'auto';
 const requestedBackend=process.env.VENUE_GATE_BACKEND||'software';
 const smoke=process.env.VENUE_BENCH_SMOKE==='1'||process.env.VENUE_GATE_SMOKE==='1';
 const policy=JSON.parse(readFileSync('../../docs/planning/venue-gates.json','utf8'));
@@ -111,7 +112,7 @@ for(const [count,dpr,independentRun] of scenarios){
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={schemaVersion:3,completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:'auto',grid:true}},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:'auto',grid:true}}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
+    const report:any={schemaVersion:3,completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:requestedCanvasLabels,grid:true}},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:requestedCanvasLabels,grid:true}}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap and DOM; processRSSObservation declares RSS measurement (KiB); GPU process RSS is not VRAM; actual VRAM unmeasured',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
@@ -126,6 +127,12 @@ for(const [count,dpr,independentRun] of scenarios){
       if(gate)report.memory.push(await heap(cdp,report.browserPID));
       const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;report.actualViewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport?.scale,outerWidth,outerHeight}));
       const seed=performance.now();if(experimental)await largeFixture(page,gateProfile);else await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;report.stage='fixture-built';checkpoint();
+      if(requestedCanvasLabels==='full') {
+        await page.locator('.venue-display-menu summary').click();
+        await page.getByLabel('2D席号显示',{exact:true}).selectOption('full');
+        await page.keyboard.press('Escape');
+        await expect(surface(page)).toHaveAttribute('data-seat-display','full');
+      }
       const initial=await sceneManifest(page);report.manifest=initial;report.identityBefore=await seatIdentities(page);report.initialRevision=await revision(page);report.fixtureSHA256=hash(semantic(initial));report.legacyGeometrySHA256=hash(legacyGeometry(initial));
       expect(initial.objects.length).toBe(count);expect(initial.features.length).toBe(experimental?24:4);
       report.confirmedInventory=await page.locator('.inventory-bar').innerText();

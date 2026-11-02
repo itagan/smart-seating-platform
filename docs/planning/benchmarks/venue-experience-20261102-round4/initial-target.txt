@@ -1,0 +1,55 @@
+
+> admin-web@0.0.0 test:e2e
+> playwright test e2e/journey.spec.ts e2e/space-review.spec.ts
+
+[WebServer] (node:59505) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 5 tests using 1 worker
+
+(node:59510) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 e2e/journey.spec.ts:3:1 › empty venue journey configures seats, batches, repairs and reviews without a roster (1.5m)
+(node:59827) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  2 e2e/space-review.spec.ts:15:1 › space report locates names, protects draft, repairs and explicitly rechecks (2.3s)
+  ✓  3 e2e/space-review.spec.ts:41:1 › 3D review keeps revision, selection and offers 2D feature property fallback (3.4s)
+  ✓  4 e2e/space-review.spec.ts:66:3 › space form controls stay inside property column at 1280 (1.3s)
+  ✓  5 e2e/space-review.spec.ts:66:3 › space form controls stay inside property column at 1024 (1.6s)
+
+
+  1) e2e/journey.spec.ts:3:1 › empty venue journey configures seats, batches, repairs and reviews without a roster
+
+    Test timeout of 90000ms exceeded.
+
+    Error: locator.click: Test timeout of 90000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '预览席位配置', exact: true })
+
+
+       9 |   await addObject(page,'圆桌',6,10);await selectObject(page,3);
+      10 |   await page.getByLabel('圆桌或A边席数',{exact:true}).fill('12');
+    > 11 |   await page.getByRole('button',{name:'预览桌型与席位配置',exact:true}).click();await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+         |                                                             ^
+      12 |   await addObject(page,'长桌',15,12);
+      13 |   await library(page);await page.getByRole('button',{name:'场景对象',exact:true}).click();
+      14 |   await page.locator('.selection-list input[type=checkbox]').nth(3).check();
+        at /Users/agan/Desktop/smart-seating-platform/apps/admin-web/e2e/journey.spec.ts:11:61
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/journey-empty-venue-journe-3bcde-nd-reviews-without-a-roster/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/journey-empty-venue-journe-3bcde-nd-reviews-without-a-roster/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/journey-empty-venue-journe-3bcde-nd-reviews-without-a-roster/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/journey-empty-venue-journe-3bcde-nd-reviews-without-a-roster/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/journey.spec.ts:3:1 › empty venue journey configures seats, batches, repairs and reviews without a roster
+  4 passed (1.7m)

@@ -12,6 +12,8 @@ const args=process.argv.slice(2),profileID=args.includes('--profile')?args[args.
 const option=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fallback;
 const tier=option('--tier','diagnostic'),backend=option('--backend',tier==='diagnostic'?'software':'native');
 if(!['diagnostic','venue','business'].includes(tier)||!['native','software'].includes(backend))throw Error('Invalid tier/backend');
+const canvasLabels=option('--canvas-labels','auto');
+if(!['auto','full'].includes(canvasLabels))throw Error('Invalid canvas labels');
 const experimental=args.includes('--experimental');
 const limitFor=p=>{if(!experimental||!p.experimental)return ROOM_OBJECT_LIMIT;try{return experimentalCapacity(p.id).objectLimit;}catch{return ROOM_OBJECT_LIMIT;}};
 const proofs=args.includes('--evidence')?loadQualificationProofs(option('--evidence')):[];
@@ -26,7 +28,7 @@ if(profileID==='all'||args.includes('--preflight')){
 const profile=policy.profiles.find(p=>p.id===profileID);if(!profile)throw Error(`Unknown profile: ${profileID}`);
 const preflight=preflightGate(profile,limitFor(profile),experimental);
 if(preflight.status==='BLOCKED'){write({profile:profileID,...preflight});process.exit(2);}
-const env={...process.env,VENUE_GATE:'1',VENUE_GATE_DEVICE_ID:option('--device-id','local-unqualified'),VENUE_GATE_PROFILE:profileID,VENUE_GATE_EXPERIMENT:experimental&&profile.experimental?'1':'0',VENUE_GATE_BACKEND:backend,VENUE_GATE_LABELS:option('--labels','full'),VENUE_BENCH_RUN:runId};delete env.VENUE_BENCH_SMOKE;delete env.VENUE_GATE_SMOKE;delete env.VENUE_GATE_QUICK;
+const env={...process.env,VENUE_GATE:'1',VENUE_GATE_DEVICE_ID:option('--device-id','local-unqualified'),VENUE_GATE_PROFILE:profileID,VENUE_GATE_EXPERIMENT:experimental&&profile.experimental?'1':'0',VENUE_GATE_BACKEND:backend,VENUE_GATE_LABELS:option('--labels','full'),VENUE_GATE_CANVAS_LABELS:canvasLabels,VENUE_BENCH_RUN:runId};delete env.VENUE_BENCH_SMOKE;delete env.VENUE_GATE_SMOKE;delete env.VENUE_GATE_QUICK;
 if(smoke)env.VENUE_GATE_SMOKE='1';else if(args.includes('--quick'))env.VENUE_GATE_QUICK='1';
 if(!args.includes('--records'))write({profile:profileID,status:'INCOMPLETE',phase:'executing',expectedObjects:profile.objects,backend,tier,labels:env.VENUE_GATE_LABELS,buildSHA256:createHash('sha256').update(readFileSync('dist/client/index.html')).digest('hex')});
 const child=args.includes('--records')?{status:0}:spawnSync(process.execPath,['node_modules/@playwright/test/cli.js','test','--config','playwright.benchmark.config.ts'],{stdio:'inherit',env});

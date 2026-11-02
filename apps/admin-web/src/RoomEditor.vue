@@ -245,6 +245,11 @@ const operationTiming = shallowRef<{
 const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
 const spacePanel = ref<InstanceType<typeof SpaceFeaturesPanel>>();
 const arrangementMenu = ref<HTMLDetailsElement>(), objectCancelButton = ref<HTMLButtonElement>();
+const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
+async function returnToReport() {
+  if (focused.value) toggleFocus();
+  showContext('space'); await nextTick(); spacePanel.value?.focusReport();
+}
 const batchUnavailable = computed(() => !props.canEdit ? '当前只读，不能批量修改' : view.value === '3d' ? '3D多选仅观察，请返回2D' :
   props.state.objects.some(o => selectedIds.value.includes(o.entityId) && o.entity?.locked) ? '所选包含布局锁定，请取消相关选择' :
   inputDirty.value ? '输入未预览，请先预览或还原后排列' : '');
@@ -1153,6 +1158,7 @@ onBeforeUnmount(() => {
           <span v-if="inputDirty" class="badge warn">输入未预览</span>
           <button v-if="!parametersOpen || focused" @click="editingMode = 'objects'; toggleParameters()">编辑所选属性</button>
           <button @click="locateSelection">定位所选</button>
+          <button v-if="state.spaceReport" @click="returnToReport">{{ relatedIssueCount ? `查看相关问题 (${relatedIssueCount})` : '返回检查报告' }}</button>
           <template v-if="view === '2d' && selectedIds.length === 1">
             <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(-15)">旋转 −15°</button>
             <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(15)">旋转 +15°</button>

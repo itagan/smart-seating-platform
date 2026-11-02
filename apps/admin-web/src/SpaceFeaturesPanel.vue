@@ -39,7 +39,20 @@ function focusContext() {
   contextHeading.value?.focus({preventScroll:true});
   contextHeading.value?.scrollIntoView({block:'nearest'});
 }
-defineExpose({ focusContext });
+const reportHeading = ref<HTMLHeadingElement>();
+function focusReport() {
+  reportHeading.value?.focus({preventScroll:true});
+  reportHeading.value?.scrollIntoView({block:'start'});
+}
+defineExpose({ focusContext, focusReport });
+const reportCounts = computed(() => {
+  const issues=props.state.spaceReport?.issues || [];
+  return {fail:issues.filter(i=>i.status==='FAIL').length,unknown:issues.filter(i=>i.status==='UNKNOWN').length,pass:issues.filter(i=>i.status==='PASS').length};
+});
+const nextIssue = computed(() => {
+  const issues=props.state.spaceReport?.issues || [];
+  return ['FAIL','UNKNOWN'].flatMap(status=>issues.filter(i=>i.status===status && (i.objectIds.length || i.featureIds.length)))[0];
+});
 const dirty = computed(() => JSON.stringify(draft) !== baseline.value);
 watch(dirty, value => emit('dirty',value));
 function selectFeature(id: string) {
@@ -167,7 +180,16 @@ function membership(f: SpaceFeature) {
       </button>
     </div>
     <p v-if="!(state.features || []).length">尚无空间要素。先配置分区/入口，再按需加入柱体、禁放区或主通道。</p>
-    <h3>基础空间检查</h3>
+    <h3 ref="reportHeading" tabindex="-1">基础空间检查</h3>
+    <div class="report-overview" aria-label="检查摘要" aria-live="polite">
+      <strong>{{ !state.spaceReport ? '尚未检查' : spaceReportStale(state) ? '上次检查已过期' : reportCounts.fail ? '当前有问题待处理' : '本次受限检查完成' }}</strong>
+      <template v-if="state.spaceReport">
+        <span>问题 {{ reportCounts.fail }} · 未知 {{ reportCounts.unknown }} · 受限通过 {{ reportCounts.pass }}</span>
+        <p>{{ spaceReportStale(state) ? '布局已变化，请重新检查；下方只保留上次结果。' : reportCounts.fail ? '先定位问题、调整属性，再返回此处重新检查。' : '未知项仍需补充来源或场务核验；本报告不代表全场安全合格。' }}</p>
+        <button v-if="nextIssue" :disabled="busy" @click="emit('locate',nextIssue)">{{ spaceReportStale(state) ? '定位上次问题' : nextIssue.status === 'FAIL' ? '定位首个问题' : '查看首个待核验项' }}</button>
+      </template>
+      <p v-else>配置通道、入口等输入后执行检查；生成成功不代表已核验。</p>
+    </div>
     <button class="full" :disabled="busy || !state.room" @click="emit('run')">执行 / 重新检查</button>
     <template v-if="state.spaceReport">
       <p :class="spaceReportStale(state) ? 'subtle stale' : 'subtle'">
@@ -211,6 +233,8 @@ function membership(f: SpaceFeature) {
 .feature-list button { display: grid; text-align: left; padding: 7px; }
 .feature-list button.active { border-color: #1769ed; box-shadow: inset 0 0 0 1px #1769ed; }
 .feature-list small { color: #526275; }
+.report-overview { display:grid; gap:5px; padding:9px; background:#f1f6ff; border:1px solid #d7e4f7; border-radius:6px; font-size:12px; }
+.report-overview span { color:#526275; }
 .check-result { display: grid; gap: 3px; margin: 7px 0; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f6f8fb; font-size: 11px; }
 .check-result.pass { border-color: #9ecdb9; }
 .check-result.fail { border-color: #e2a4ab; background: #fff2f3; }
