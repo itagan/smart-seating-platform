@@ -1,0 +1,33 @@
+
+> admin-web@0.0.0 build
+> vite build && node scripts/prepare-sites-build.mjs
+
+vite v6.4.2 building for production...
+transforming...
+✓ 8662 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/client/index.html                               0.49 kB │ gzip:   0.35 kB
+dist/client/assets/ServerScene-CgZ9LsD7.css          0.37 kB │ gzip:   0.22 kB
+dist/client/assets/RoomView3D-oQprL1Bu.css           1.92 kB │ gzip:   0.59 kB
+dist/client/assets/index-CS4fNS7a.css               81.10 kB │ gzip:  15.55 kB
+dist/client/assets/Filter-BAI2vbTk.js                0.90 kB │ gzip:   0.48 kB
+dist/client/assets/VenueScene3D-Dp0CbhJJ.js          4.78 kB │ gzip:   2.57 kB
+dist/client/assets/ServerScene-BkKInrDC.js          10.14 kB │ gzip:   4.39 kB
+dist/client/assets/getTexelRangeRects-B9Tz_GI1.js   11.43 kB │ gzip:   3.01 kB
+dist/client/assets/webworkerAll-F6waWoep.js         15.19 kB │ gzip:   4.76 kB
+dist/client/assets/CanvasRenderer-22iPfgcs.js       18.45 kB │ gzip:   6.19 kB
+dist/client/assets/RoomView3D-DOwn_dJX.js           37.08 kB │ gzip:  13.82 kB
+dist/client/assets/browserAll-BLmuzBgb.js           44.15 kB │ gzip:  11.48 kB
+dist/client/assets/RenderTargetSystem-Bd2nhqBi.js   53.94 kB │ gzip:  14.83 kB
+dist/client/assets/WebGPURenderer-BrJfZ7QW.js       56.41 kB │ gzip:  16.15 kB
+dist/client/assets/WebGLRenderer-BshI8-JB.js        73.82 kB │ gzip:  20.24 kB
+dist/client/assets/OrbitControls-C8hEFN9I.js       560.92 kB │ gzip: 139.76 kB
+dist/client/assets/index-DHMOMSyX.js               792.36 kB │ gzip: 260.56 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 5.58s
+Prepared Sites build: dist/server/index.js and dist/.openai/hosting.json

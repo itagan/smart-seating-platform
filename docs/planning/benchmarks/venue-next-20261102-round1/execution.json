@@ -1,0 +1,1 @@
+{"phase": "complete", "completed": [{"step": "check", "exitCode": 0}, {"step": "unit", "exitCode": 0}, {"step": "build", "exitCode": 0}, {"step": "sites", "exitCode": 0}, {"step": "ui", "exitCode": 0}, {"step": "short", "exitCode": 3}]}

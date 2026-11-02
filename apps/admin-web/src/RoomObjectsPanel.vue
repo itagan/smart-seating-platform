@@ -465,7 +465,7 @@ function arrange() {
           <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dx)" type="number" step=".1" v-model.number="batchMove.dx" /></label>
           <label>整体Z位移（米）<input aria-label="批量Z位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dz)" type="number" step=".1" v-model.number="batchMove.dz" /></label>
         </div>
-        <button class="full" @click="moveSelection">预览整体移动</button>
+        <button class="full" data-venue-operation="batch-preview" @click="moveSelection">预览整体移动</button>
         <p v-if="dirty" class="subtle">整体位移输入未预览；先预览或还原，再使用排列。</p>
         <div class="button-row">
           <button type="button" :disabled="dirty" @click="align('left')">左对齐</button>

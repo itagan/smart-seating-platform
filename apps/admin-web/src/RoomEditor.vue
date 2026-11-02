@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {STANDARD_CAPACITY,capacityLimit,capacityMessage,experimentalProfiles,type CapacityPolicy} from "./room-object-budget";
-import {measureVenuePhase} from "./venue-performance";
+import {measureVenuePhase,recordVenuePhase,observeVenueInput,takeVenueInput} from "./venue-performance";
 import {
   computed,
   reactive,
@@ -241,6 +241,8 @@ const operationTiming = shallowRef<{
   commitMs?: number;
   frameMs?: number;
 } | null>(null);
+const objectReview=ref<HTMLElement>();
+const objectOperationId=ref('');
 
 const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
 const spacePanel = ref<InstanceType<typeof SpaceFeaturesPanel>>();
@@ -387,6 +389,9 @@ async function frameDuration(start: number) {
   return Math.max(0, Math.round((performance.now() - start) * 10) / 10);
 }
 async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
+  objectOperationId.value='';
+  const input=takeVenueInput();
+  const trace={operationId:input?.operationId,commandType:c.type};
   error.value = "";
   deleteImpact.value =
     c.type === "DeleteObject" ? describeDelete(c.entityId) : "";
@@ -406,7 +411,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
     const previewStart = performance.now(),
-      projection = measureVenuePhase("command",()=>previewVenueEdit(props.workspace, request,capacity.value));
+      projection = measureVenuePhase("command",()=>previewVenueEdit(props.workspace, request,capacity.value),trace);
     const previewMs =
       Math.max(0, Math.round((performance.now() - previewStart) * 10) / 10);
     const original = props.state.objects.find(o => o.entityId === selectedObject.value);
@@ -415,10 +420,17 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
       status.value = "属性没有变化，无需提交；场景修订不变。";
       return;
     }
+    const projectionStart=performance.now();
+    objectOperationId.value=input?.operationId||'';
     objectProjection.value = projection;
     objectFence.value = request;
     objectCommand.value = c;
-    await nextTick(); objectCancelButton.value?.focus({ preventScroll: true });
+    await nextTick();
+    recordVenuePhase('projection-update',projectionStart,{...trace,renderToken:renderToken.value});
+    const review=objectReview.value;
+    if(input&&review?.isConnected&&review.getBoundingClientRect().height>0&&getComputedStyle(review).visibility!=='hidden')
+      recordVenuePhase('candidate-visible',input.at,{...trace,renderToken:renderToken.value,stage:'DOM-only-not-GPU-presentation'});
+    objectCancelButton.value?.focus({ preventScroll: true });
     const frameStart = performance.now();
     const frameMs = await frameDuration(frameStart);
     if (objectFence.value !== request || objectCommand.value !== c) return;
@@ -539,6 +551,7 @@ async function confirmObject() {
     objectCommand.value = null;
     objectFence.value = null;
     objectProjection.value = null;
+    objectOperationId.value='';
     seatImpact.value = null;
     const commitMs =
       Math.max(0, Math.round((performance.now() - commitStart) * 10) / 10);
@@ -557,6 +570,7 @@ async function confirmObject() {
   }
 }
 function cancelObject() {
+  objectOperationId.value='';
   seatImpact.value = null;
   objectCommand.value = null;
   objectProjection.value = null;
@@ -989,7 +1003,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <template>
-  <section class="room-editor" :class="{ focused }" aria-label="参数化房间原型">
+  <section class="room-editor" :class="{ focused }" aria-label="参数化房间原型" @click.capture="observeVenueInput">
     <h2 class="sr-only">会场搭建</h2>
 
     <VenueReviewDialog :open="labOpen" title="独立大场实验会话" @cancel="labOpen=false">
@@ -1244,7 +1258,7 @@ onBeforeUnmount(() => {
             >确认空间要素操作</button>
           </div>
         </div>
-        <div v-if="objectCommand || seatImpact" class="room-review" aria-label="对象操作预览">
+        <div v-if="objectCommand || seatImpact" ref="objectReview" class="room-review" aria-label="对象操作预览" :data-operation-id="objectOperationId">
           <template v-if="objectCommand">
           <h3>对象变更预览 · 未确认</h3>
           <p>

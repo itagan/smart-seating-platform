@@ -1,0 +1,53 @@
+
+> admin-web@0.0.0 test:e2e
+> playwright test
+
+[WebServer] (node:76768) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 51 tests using 1 worker
+
+(node:76772) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/batch.spec.ts:15:1 › mixed quick movement cancels, confirms and undoes atomically (2.3s)
+  ✓   2 e2e/batch.spec.ts:30:1 › batch input stays dirty across a revision change and prevents quick arrangement (3.4s)
+  ✓   3 e2e/batch.spec.ts:51:1 › quick alignment is a shared preview, and an old candidate requires explicit repreview (3.4s)
+  ✓   4 e2e/batch.spec.ts:66:1 › equipment array states total, source and zero seat increment without a seat editor (1.7s)
+  ✓   5 e2e/batch.spec.ts:80:1 › read-only disables quick mutations but never traps an existing candidate (1.8s)
+  ✓   6 e2e/compatibility.spec.ts:5:1 › explicit protected sample preserves assignment through move/copy/undo and blocks delete (1.9s)
+  ✓   7 e2e/compatibility.spec.ts:36:1 › 200-object budget rejects object 201 and oversized array without partial changes (7.8s)
+  ✓   8 e2e/compatibility.spec.ts:66:1 › compact window keeps long-name candidate and keyboard cancellation reachable (1.9s)
+  ✓   9 e2e/display.spec.ts:4:1 › automatic display de-clutters full room and preserves full identities and view preferences (7.5s)
+  ✓  10 e2e/display.spec.ts:12:1 › selected and rotated names stay upright with >=11 CSS px text and actual nonoverlapping labels (1.7s)
+  ✓  11 e2e/editor.spec.ts:5:3 › stable canvas, drafts and candidate at 1280x720 (1.9s)
+  ✓  12 e2e/editor.spec.ts:5:3 › stable canvas, drafts and candidate at 1366x768 (1.9s)
+  ✓  13 e2e/editor.spec.ts:5:3 › stable canvas, drafts and candidate at 1440x900 (1.9s)
+  ✓  14 e2e/editor.spec.ts:5:3 › stable canvas, drafts and candidate at 1920x1080 (1.9s)
+  ✓  15 e2e/editor.spec.ts:34:1 › room dialog keyboard, cancel and confirm are distinct (3.5s)
+  ✓  16 e2e/editor.spec.ts:58:1 › continuous placement, move, rotate, copy and undo use one history (1.9s)
+  ✓  17 e2e/editor.spec.ts:82:3 › interruption pointercancel restores the gesture without history (1.4s)
+  ✓  18 e2e/editor.spec.ts:82:3 › interruption blur restores the gesture without history (1.4s)
+  ✓  19 e2e/editor.spec.ts:82:3 › interruption hidden restores the gesture without history (1.8s)
+  ✓  20 e2e/editor.spec.ts:82:3 › interruption resize restores the gesture without history (1.8s)
+  ✓  21 e2e/editor.spec.ts:101:1 › numeric candidate and zoom survive 3D review and fallback (3.5s)
+  ✓  22 e2e/hit-feedback.spec.ts:3:1 › thin rotated screen can be picked and moved by its expanded contour without extra click commits (1.9s)
+  ✓  23 e2e/hit-feedback.spec.ts:9:1 › U-shaped void stays empty while actual bars remain selectable (1.6s)
+  ✓  24 e2e/hit-feedback.spec.ts:13:1 › empty angle is an explicit local error, never coerced into zero or submitted on blur (1.8s)
+  ✓  25 e2e/incremental.spec.ts:3:1 › 3D selection and pose previews reuse GPU batches and cancel without business revision (2.8s)
+  ✓  26 e2e/incremental.spec.ts:22:1 › 3D observation highlights all selected objects and leaves multi-object editing in 2D (2.4s)
+  ✓  27 e2e/incremental.spec.ts:26:1 › WebGL context loss returns to 2D with exact candidate identities and a fresh 3D retry (3.4s)
+  ✓  28 e2e/journey.spec.ts:3:1 › empty venue journey configures seats, batches, repairs and reviews without a roster (3.3s)
+  ✓  29 e2e/keyboard.spec.ts:3:1 › keyboard hold freezes step, commits once on release and undoes once (1.4s)
+  ✓  30 e2e/keyboard.spec.ts:9:87 › keyboard interruption escape cancels without history (1.7s)
+  ✓  31 e2e/keyboard.spec.ts:9:87 › keyboard interruption blur cancels without history (1.7s)
+  ✓  32 e2e/keyboard.spec.ts:9:87 › keyboard interruption focus cancels without history (1.3s)
+  ✓  33 e2e/keyboard.spec.ts:9:87 › keyboard interruption resize cancels without history (1.3s)
+  ✓  34 e2e/keyboard.spec.ts:9:87 › keyboard interruption view cancels without history (2.2s)
+  ✓  35 e2e/keyboard.spec.ts:9:87 › keyboard interruption hidden cancels without history (1.7s)
+  ✓  36 e2e/keyboard.spec.ts:19:1 › keyboard never moves from an input, while dirty, or when final position is out of bounds (1.3s)
+  ✓  37 e2e/keyboard.spec.ts:23:1 › mixed keyboard movement stays atomic, and readonly never starts it (1.8s)
+  ✓  38 e2e/labels.spec.ts:4:1 › adaptive/full/low label modes preserve all seats and canvas dimensions (7.9s)
+  ✓  39 e2e/labels.spec.ts:15:1 › maximum round-table configuration renders distinct Chinese codes without changing retained seats (2.2s)
+  ✓  40 e2e/large-venue.spec.ts:5:1 › experimental entry is independent, unknown profiles block and exit protects input (3.2s)
+  ✓  41 e2e/large-venue.spec.ts:19:2 › PERF-GMIX-VENUE-500 shared UI full capacity refuses N+1 and preserves candidate/identity (37.0s)
+  ✓  42 e2e/large-venue.spec.ts:19:2 › PERF-G10R shared UI full capacity refuses N+1 and preserves candidate/identity (59.7s)

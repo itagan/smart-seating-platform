@@ -1,0 +1,34 @@
+
+> admin-web@0.0.0 test
+> vitest run tests/*.test.ts
+
+
+ RUN  v3.2.7 /Users/agan/Desktop/smart-seating-platform/apps/admin-web
+
+ ✓ tests/room-objects.test.ts (15 tests) 27ms
+ ✓ tests/template.test.ts (21 tests) 67ms
+ ✓ tests/capacity-policy.test.ts (2 tests) 108ms
+ ✓ tests/spatial-index.test.ts (2 tests) 74ms
+ ✓ tests/table-configuration.test.ts (15 tests) 51ms
+ ✓ tests/activity-core.test.ts (24 tests) 120ms
+ ✓ tests/venue-model.test.ts (2 tests) 79ms
+ ✓ tests/room-object-projection.test.ts (6 tests) 134ms
+ ✓ tests/qualification-evidence.test.ts (4 tests) 3ms
+ ✓ tests/capacity-gates.test.ts (12 tests) 43ms
+ ✓ tests/venue-display.test.ts (2 tests) 18ms
+ ✓ tests/room.test.ts (9 tests) 24ms
+ ✓ tests/space-features.test.ts (5 tests) 14ms
+ ✓ tests/venue-keyboard.test.ts (1 test) 11ms
+ ✓ tests/qualification-artifacts.test.ts (1 test) 11ms
+ ✓ tests/venue-editing.test.ts (28 tests) 101ms
+ ✓ tests/venue-presentation.test.ts (6 tests) 5ms
+ ✓ tests/room-three-batches.test.ts (5 tests) 9ms
+ ✓ tests/three-drag.test.ts (3 tests) 4ms
+ ✓ tests/server-scene.test.ts (2 tests) 3ms
+ ✓ tests/venue-hit.test.ts (2 tests) 2ms
+ ✓ tests/domain.test.ts (28 tests) 1777ms
+
+ Test Files  22 passed (22)
+      Tests  195 passed (195)
+   Start at  13:33:32
+   Duration  2.18s (transform 696ms, setup 0ms, collect 2.10s, tests 2.68s, environment 2ms, prepare 1.79s)

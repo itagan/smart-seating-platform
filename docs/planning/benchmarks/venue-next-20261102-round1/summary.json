@@ -1,0 +1,467 @@
+{
+  "status": "INCOMPLETE",
+  "scope": "R1 native short cases; different source/method/build fingerprints kept separate, not pooled",
+  "records": [
+    {
+      "file": "venue-next-r1-probe-native-200-dpr1-run1.json.gz",
+      "run": "venue-next-r1-probe-native",
+      "scope": "short; not formal qualification",
+      "dpr": 1,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "environment": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "4c275540281c9af27d9cb2987f195ade3a4ed5b7dfc25aed0f09e63ef35531eb",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "163a0ec55107386d8cb03c2ff9fd6fbad3d13346adf3ebf822a8ab2a6585c194",
+        "buildIndexSHA256": "1140c1091e26217c975f13763813185a6248dfe85cdfb4d238ba717f0af4933a",
+        "baseCommit": "611b801727e2ab6112d1765ecfe8dde587550072"
+      },
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "2a25a50fd0d1d40905c7a5e8c4cb012379ede4f5b49e58f2f47b4fae9679a532",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64,
+          "assetProfile": "venue-lowpoly-v2",
+          "lightingProfile": "hemisphere-directional-v1",
+          "adaptiveLabelFontPx": 11,
+          "adaptiveLabelLayout": "screen-auto-v2"
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "identityStable": true,
+      "metrics": {
+        "UIp95": 216.87162499999977,
+        "driverClickP95": 198.46199999999953,
+        "visibleAssertP95": 25.350792000001093,
+        "clickToDOMp95": 18.700000762939453,
+        "frame2Dp95": 17.599999999998545,
+        "frame3Dp95": 17.599999999998545
+      },
+      "matchedOperationCount": 20,
+      "operationCount": 20,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-next-r1-probe-native-200-dpr2-run1.json.gz",
+      "run": "venue-next-r1-probe-native",
+      "scope": "short; not formal qualification",
+      "dpr": 2,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "environment": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "4c275540281c9af27d9cb2987f195ade3a4ed5b7dfc25aed0f09e63ef35531eb",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "163a0ec55107386d8cb03c2ff9fd6fbad3d13346adf3ebf822a8ab2a6585c194",
+        "buildIndexSHA256": "1140c1091e26217c975f13763813185a6248dfe85cdfb4d238ba717f0af4933a",
+        "baseCommit": "611b801727e2ab6112d1765ecfe8dde587550072"
+      },
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "95d2104f37e5e353278a0e1bd8d218f8569e9a667a5054792311988d6a2eef14",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64,
+          "assetProfile": "venue-lowpoly-v2",
+          "lightingProfile": "hemisphere-directional-v1",
+          "adaptiveLabelFontPx": 11,
+          "adaptiveLabelLayout": "screen-auto-v2"
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "identityStable": true,
+      "metrics": {
+        "UIp95": 195.88249999999243,
+        "driverClickP95": 178.91241599999194,
+        "visibleAssertP95": 24.00145799999882,
+        "clickToDOMp95": 19.700000762939453,
+        "frame2Dp95": 17.600000000002183,
+        "frame3Dp95": 17.5
+      },
+      "matchedOperationCount": 20,
+      "operationCount": 20,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-next-r1-debug-native-200-dpr1-run1.json.gz",
+      "run": "venue-next-r1-debug-native",
+      "scope": "DEBUG driver log enabled; diagnostic only",
+      "dpr": 1,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "environment": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "4b8bb403ba54ef9d712f1d9e94c84d72c76b61e4ef8007b3c3463444ff55cf52",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "163a0ec55107386d8cb03c2ff9fd6fbad3d13346adf3ebf822a8ab2a6585c194",
+        "buildIndexSHA256": "1140c1091e26217c975f13763813185a6248dfe85cdfb4d238ba717f0af4933a",
+        "baseCommit": "611b801727e2ab6112d1765ecfe8dde587550072"
+      },
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "2a25a50fd0d1d40905c7a5e8c4cb012379ede4f5b49e58f2f47b4fae9679a532",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64,
+          "assetProfile": "venue-lowpoly-v2",
+          "lightingProfile": "hemisphere-directional-v1",
+          "adaptiveLabelFontPx": 11,
+          "adaptiveLabelLayout": "screen-auto-v2"
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "identityStable": true,
+      "metrics": {
+        "UIp95": 203.20370900000125,
+        "driverClickP95": 184.9132090000021,
+        "visibleAssertP95": 26.53704199999993,
+        "clickToDOMp95": 19.300000190734863,
+        "frame2Dp95": 18.599999999998545,
+        "frame3Dp95": 18.5
+      },
+      "matchedOperationCount": 20,
+      "operationCount": 20,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-next-r1-debug-native-200-dpr2-run1.json.gz",
+      "run": "venue-next-r1-debug-native",
+      "scope": "DEBUG driver log enabled; diagnostic only",
+      "dpr": 2,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "environment": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "4b8bb403ba54ef9d712f1d9e94c84d72c76b61e4ef8007b3c3463444ff55cf52",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "163a0ec55107386d8cb03c2ff9fd6fbad3d13346adf3ebf822a8ab2a6585c194",
+        "buildIndexSHA256": "1140c1091e26217c975f13763813185a6248dfe85cdfb4d238ba717f0af4933a",
+        "baseCommit": "611b801727e2ab6112d1765ecfe8dde587550072"
+      },
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "95d2104f37e5e353278a0e1bd8d218f8569e9a667a5054792311988d6a2eef14",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64,
+          "assetProfile": "venue-lowpoly-v2",
+          "lightingProfile": "hemisphere-directional-v1",
+          "adaptiveLabelFontPx": 11,
+          "adaptiveLabelLayout": "screen-auto-v2"
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "identityStable": true,
+      "metrics": {
+        "UIp95": 206.47841700000572,
+        "driverClickP95": 177.718458000003,
+        "visibleAssertP95": 23.09124999999767,
+        "clickToDOMp95": 18.799999237060547,
+        "frame2Dp95": 18.599999999998545,
+        "frame3Dp95": 18.5
+      },
+      "matchedOperationCount": 20,
+      "operationCount": 20,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-next-r1-final-native-200-dpr1-run1.json.gz",
+      "run": "venue-next-r1-final-native",
+      "scope": "short; not formal qualification",
+      "dpr": 1,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "environment": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "4b8bb403ba54ef9d712f1d9e94c84d72c76b61e4ef8007b3c3463444ff55cf52",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "3abb360f06749db9744d5006842e1241f9e5198e1c8ad943a65642a1afffca0a",
+        "buildIndexSHA256": "157443e6318e4019918690657babf3554f38fc0ab169be7604941cdfdddcaf0c",
+        "baseCommit": "611b801727e2ab6112d1765ecfe8dde587550072"
+      },
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "2a25a50fd0d1d40905c7a5e8c4cb012379ede4f5b49e58f2f47b4fae9679a532",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64,
+          "assetProfile": "venue-lowpoly-v2",
+          "lightingProfile": "hemisphere-directional-v1",
+          "adaptiveLabelFontPx": 11,
+          "adaptiveLabelLayout": "screen-auto-v2"
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "identityStable": true,
+      "metrics": {
+        "UIp95": 215.49512500000128,
+        "driverClickP95": 183.6206250000032,
+        "visibleAssertP95": 36.54316699999981,
+        "clickToDOMp95": 19.699999809265137,
+        "frame2Dp95": 18.5,
+        "frame3Dp95": 18.5
+      },
+      "matchedOperationCount": 20,
+      "operationCount": 20,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-next-r1-final-native-200-dpr2-run1.json.gz",
+      "run": "venue-next-r1-final-native",
+      "scope": "short; not formal qualification",
+      "dpr": 2,
+      "backend": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "environment": {
+        "deviceID": "macmini-m4-24-local",
+        "os": "darwin 25.6.0",
+        "arch": "arm64",
+        "node": "v22.22.1",
+        "model": "Apple M4",
+        "chip": "Apple M4",
+        "cores": 10,
+        "memoryBytes": 25769803776,
+        "memory": "24 GB",
+        "methodSHA256": "4b8bb403ba54ef9d712f1d9e94c84d72c76b61e4ef8007b3c3463444ff55cf52",
+        "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+        "sourceSHA256": "3abb360f06749db9744d5006842e1241f9e5198e1c8ad943a65642a1afffca0a",
+        "buildIndexSHA256": "157443e6318e4019918690657babf3554f38fc0ab169be7604941cdfdddcaf0c",
+        "baseCommit": "611b801727e2ab6112d1765ecfe8dde587550072"
+      },
+      "actualViewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+      "assetSHA256": "95d2104f37e5e353278a0e1bd8d218f8569e9a667a5054792311988d6a2eef14",
+      "renderConfig": {
+        "labelMode": "adaptive",
+        "budget": {
+          "spatialCellSizeMeters": 32,
+          "visibleTextLimit": 512,
+          "cachedTextLimit": 1024,
+          "seatLabelMinProjectedWidthPx": 64,
+          "assetProfile": "venue-lowpoly-v2",
+          "lightingProfile": "hemisphere-directional-v1",
+          "adaptiveLabelFontPx": 11,
+          "adaptiveLabelLayout": "screen-auto-v2"
+        },
+        "canvas2D": {
+          "policy": {
+            "version": "venue-display-v1",
+            "fontPx": 11,
+            "gapPx": 2,
+            "automaticLabelLimit": 512,
+            "nameMinWidthPx": 40,
+            "seatMinWidthPx": 80,
+            "boundsCacheLimit": 8192
+          },
+          "names": "auto",
+          "seats": "auto",
+          "grid": true
+        }
+      },
+      "identityStable": true,
+      "metrics": {
+        "UIp95": 200.43695799999114,
+        "driverClickP95": 178.17341699999815,
+        "visibleAssertP95": 32.91508400000748,
+        "clickToDOMp95": 19,
+        "frame2Dp95": 18.599999999998545,
+        "frame3Dp95": 18.399999999997817
+      },
+      "matchedOperationCount": 20,
+      "operationCount": 20,
+      "errors": [],
+      "warnings": []
+    }
+  ],
+  "assessments": [
+    {
+      "run": "venue-next-r1-probe-native",
+      "status": "INCOMPLETE",
+      "failed": []
+    },
+    {
+      "run": "venue-next-r1-debug-native",
+      "status": "INCOMPLETE",
+      "failed": []
+    },
+    {
+      "run": "venue-next-r1-final-native",
+      "status": "INCOMPLETE",
+      "failed": []
+    }
+  ],
+  "limits": [
+    "Old full diagnostic batch UI FAIL remains unresolved; no claim of causal fix",
+    "SVG CPU paint submit and GPU presentation unmeasured",
+    "Short runs are not 5 independent formal processes per DPR",
+    "Original software and large scene FAIL remains"
+  ]
+}

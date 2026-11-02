@@ -7,7 +7,7 @@ import {platform,release,cpus,totalmem} from 'node:os';
 import {budgetFixture,largeFixture,sceneManifest,fixtureVersion} from './fixtures';
 import {objects,surface,selectObject,drag,undo,library,revision} from './helpers';
 
-type Probe={inputs:Array<{at:number;action:string;trusted:boolean;tokenBefore?:string}>;action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number;phases:Array<{name:string;startTime:number;duration:number;sequence:number;reason?:string;renderToken?:string}>;interruptions:any[]};
+type Probe={inputs:Array<{at:number;action:string;trusted:boolean;tokenBefore?:string}>;action:string|null;samples:Record<string,number[]>;frames:number[];phase:boolean;raf:number;phases:Array<{name:string;startTime:number;duration:number;sequence:number;reason?:string;renderToken?:string;operationId?:string;commandType?:string;stage?:string;trusted?:boolean;action?:string}>;interruptions:any[]};
 declare global {interface Window {__venueBenchmark:Probe}}
 const gate=process.env.VENUE_GATE==='1';
 const quick=process.env.VENUE_GATE_QUICK==='1';
@@ -34,7 +34,7 @@ async function observe(page:Page){
   await page.evaluate(()=>{
     const p:Probe=window.__venueBenchmark={action:null,samples:{},frames:[],phase:false,raf:0,phases:[],interruptions:[],inputs:[]};
     for(const event of ['blur','resize','pointercancel','lostpointercapture','visibilitychange'])window.addEventListener(event,()=>p.interruptions.push({event,at:performance.now(),focused:document.hasFocus(),visibility:document.visibilityState}));
-    new PerformanceObserver(list=>{for(const entry of list.getEntries()){if(entry.name.startsWith('venue:'))p.phases.push({name:entry.name,startTime:entry.startTime,duration:entry.duration,sequence:(entry as PerformanceMeasure).detail?.sequence,reason:(entry as PerformanceMeasure).detail?.reason,renderToken:(entry as PerformanceMeasure).detail?.renderToken});}}).observe({entryTypes:['measure']});
+    new PerformanceObserver(list=>{for(const entry of list.getEntries()){if(entry.name.startsWith('venue:'))p.phases.push({name:entry.name,startTime:entry.startTime,duration:entry.duration,sequence:(entry as PerformanceMeasure).detail?.sequence,reason:(entry as PerformanceMeasure).detail?.reason,renderToken:(entry as PerformanceMeasure).detail?.renderToken,operationId:(entry as PerformanceMeasure).detail?.operationId,commandType:(entry as PerformanceMeasure).detail?.commandType,stage:(entry as PerformanceMeasure).detail?.stage,trusted:(entry as PerformanceMeasure).detail?.trusted,action:(entry as PerformanceMeasure).detail?.action});}}).observe({entryTypes:['measure']});
     document.addEventListener('pointerdown',e=>{
       if(!p.action || p.action==='drag') return;
       const kind=p.action;p.action=null;const start=performance.now();p.inputs.push({at:start,action:kind,trusted:e.isTrusted,tokenBefore:document.querySelector<HTMLCanvasElement>('.room-three canvas')?.dataset.renderToken});
@@ -112,7 +112,7 @@ for(const [count,dpr,independentRun] of scenarios){
     const context=await activeBrowser.newContext({baseURL:'http://127.0.0.1:4173',viewport:{width:1440,height:900},deviceScaleFactor:dpr});
     const page=await context.newPage();await page.bringToFront();
     const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-    const report:any={schemaVersion:3,completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:requestedCanvasLabels,grid:true}},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:requestedCanvasLabels,grid:true}}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
+    const report:any={schemaVersion:4,batchPipeline:[],completionMarkers:[],requestedBackend,renderConfig:{labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:requestedCanvasLabels,grid:true}},renderConfigSHA256:hash({labelMode:requestedLabelMode,budget:policy.renderBudget||null,canvas2D:{policy:DISPLAY_POLICY,names:'auto',seats:requestedCanvasLabels,grid:true}}),presentation:{status:'UNMEASURED',reason:'CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联'},mode:smoke?'smoke_not_baseline':quick?'short_not_baseline':gate?'gate_measurement':'baseline',independentRun,contextEvidenceID:randomUUID(),gatePolicyRevision:policy.revision,gatePolicySHA256:createHash('sha256').update(readFileSync('../../docs/planning/venue-gates.json')).digest('hex'),browserPID,dataset:gate?gateProfile:`PERF-GMIX-VENUE-${count}`,fixtureVersion:experimental?'venue-large-v1':fixtureVersion,
       runId:testInfo.config.metadata.runId,startUTC:new Date().toISOString(),count,dpr,viewport:{width:1440,height:900},
       browser:activeBrowser.version(),environment:environment(),network:'loopback; RTT/bandwidth not independently calibrated',
       memoryDefinition:'CDP JS heap and DOM; processRSSObservation declares RSS measurement (KiB); GPU process RSS is not VRAM; actual VRAM unmeasured',feedbackDefinition:'trusted pointer event to next rAF; excludes GPU presentation; UI round trips listed separately',
@@ -155,8 +155,11 @@ for(const [count,dpr,independentRun] of scenarios){
         await page.locator('.selection-shortcuts').getByRole('button',{name:'整体移动',exact:true}).click();
         for(let i=0;i<repeats;i++){
           await page.getByLabel('批量X位移',{exact:true}).fill('0.1');await arm(page,'batchPreview');const t=performance.now();
-          await page.getByRole('button',{name:'预览整体移动',exact:true}).click();await expect(page.getByRole('button',{name:'确认对象操作',exact:true})).toBeVisible();
-          report.uiRoundTrips.batchPreview.push(performance.now()-t);await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
+          await page.getByRole('button',{name:'预览整体移动',exact:true}).click();const clickResolved=performance.now();await expect(page.getByRole('button',{name:'确认对象操作',exact:true})).toBeVisible();
+          const visibleResolved=performance.now();report.uiRoundTrips.batchPreview.push(visibleResolved-t);
+          const operationId=await page.getByLabel('对象操作预览',{exact:true}).getAttribute('data-operation-id');
+          report.batchPipeline.push({operationId,driverClickMs:clickResolved-t,driverVisibleAssertMs:visibleResolved-clickResolved,legacyUIRoundTripMs:visibleResolved-t,stages:await page.evaluate(id=>window.__venueBenchmark.phases.filter(p=>p.operationId===id),operationId),svgCPUSubmit:{status:'UNMEASURED',reason:'SVG/DOM has no observable CPU paint submit API'},presentation:{status:'UNMEASURED',reason:'DOM visibility and rAF are not GPU presentation'}});
+          await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
         }
       }
       await page.getByRole('button',{name:'空间要素',exact:true}).click();

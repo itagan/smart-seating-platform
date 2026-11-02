@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {recordVenuePhase} from "./venue-performance";
+import {isNudgeKey,nudgeEdit,type KeyNudge} from './venue-keyboard';
 import RoomObjectGlyph from "./RoomObjectGlyph.vue";
 import {pickVenueObject} from "./venue-hit";
 import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelMode,type LabelBox} from "./venue-display";
@@ -180,6 +181,8 @@ const failMarkers = computed(() =>
       )
     : [],
 );
+const nudge=shallowRef<KeyNudge|null>(null);
+let nudgeSize={width:0,height:0};
 const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
   placementPoint = ref<Point | null>(null);
@@ -188,7 +191,7 @@ let placementFence: {
   workspaceRevision: number;
   revision: number;
 } | null = null;
-const active = computed(() => !!drag.value || !!props.placement);
+const active = computed(() => !!drag.value || !!nudge.value || !!props.placement);
 watch(active, (b) => emit("busy", b), { immediate: true });
 const live = computed(() =>
   temporary.value ? projectEdit(props.state, temporary.value) : props.objects,
@@ -232,6 +235,7 @@ function release() {
   const d = drag.value;
   const marqueePointer = marquee.value?.pointerId;
   drag.value = null;
+  nudge.value = null;
   marquee.value = null;
   temporary.value = null;
   for (const id of [d?.start.pointerId, marqueePointer])
@@ -239,7 +243,7 @@ function release() {
       svg.value.releasePointerCapture(id);
 }
 function cancelInteraction(message = true, reason = "external") {
-  const has = !!drag.value || !!props.placement || !!marquee.value;
+  const has = !!drag.value || !!nudge.value || !!props.placement || !!marquee.value;
   release();
   placementPoint.value = null;
   if (props.placement) emit("placement-end");
@@ -305,6 +309,7 @@ function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'
 const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
 const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?'拖动移动 · 空格临时平移':'单击选择 · 框选多选 · 空格拖动平移');
 function start(e: PointerEvent, id?: string, rotate = false) {
+  if(nudge.value)cancelInteraction(true,'pointer-start');
   if (drag.value || e.button > 1) return;
   const pan = e.button === 1 || space.value || tool.value === "pan";
   if (!pan && props.busy) return;
@@ -382,7 +387,7 @@ function move(e: PointerEvent) {
   else temporary.value = projection.command;
 }
 function leave() {
-  if (drag.value) return; // Captured pointers keep their projection outside SVG.
+  if (drag.value || nudge.value) return; // Captured pointers keep their projection outside SVG.
   temporary.value = null;
   placementPoint.value = null;
 }
@@ -451,6 +456,21 @@ function editable(target: EventTarget | null) {
 }
 function key(e: KeyboardEvent) {
   if (!props.visible || editable(e.target) || e.defaultPrevented) return;
+  if(isNudgeKey(e.code)) {
+    if(!svg.value?.contains(document.activeElement)||Array.from(document.querySelectorAll('[role="dialog"]')).some(n=>n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'))return;
+    e.preventDefault();
+    if(nudge.value && nudge.value.key!==e.code)return;
+    if(!nudge.value){
+      if(e.repeat||props.busy||active.value||marquee.value||!props.canEdit||!selectedObjects.value.length||selectedObjects.value.some(o=>o.entity?.locked)) {
+        emit('message',props.interactionReason||'当前无法微调；请先选择可编辑且未锁定的物品，并处理输入或预览。');return;
+      }
+      nudge.value={key:e.code,step:e.shiftKey?1:.1,ticks:0,objects:selectedObjects.value,activityId:props.activityId,workspaceRevision:props.workspaceRevision,revision:props.state.revision};
+      const area=svg.value!.getBoundingClientRect();nudgeSize={width:area.width,height:area.height};
+    }
+    nudge.value={...nudge.value,ticks:nudge.value.ticks+1};
+    temporary.value=nudgeEdit(nudge.value).command;
+    emit('message',`键盘微调 ${nudge.value.step}米/次 · 松键提交，Esc取消`);return;
+  }
   if (
     e.code === "Space" &&
     !(e.target instanceof Element && e.target.closest("button,a"))
@@ -460,8 +480,15 @@ function key(e: KeyboardEvent) {
   }
 }
 function up(e: KeyboardEvent) {
+  if(nudge.value?.key===e.code){
+    const area=svg.value?.getBoundingClientRect();
+    if(!svg.value?.contains(document.activeElement)||!area||Math.abs(area.width-nudgeSize.width)>.01||Math.abs(area.height-nudgeSize.height)>.01){cancelInteraction(true,'keyboard-interrupted');return;}
+    const edit=nudgeEdit(nudge.value);release();emit('commit',edit);e.preventDefault();return;
+  }
   if (e.code === "Space") space.value = false;
 }
+function focusChanged(){if(nudge.value&&!svg.value?.contains(document.activeElement))cancelInteraction(true,'focus-left-canvas');}
+function windowResize(){if(nudge.value)cancelInteraction(true,'window-resize');}
 function blur() {
   space.value = false;
   cancelInteraction(true,"blur");
@@ -482,11 +509,13 @@ onMounted(() => {
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", up);
   window.addEventListener("blur", blur);
+  window.addEventListener("focusin",focusChanged);
+  window.addEventListener("resize",windowResize);
   document.addEventListener("visibilitychange", documentVisibility);
   resize = new ResizeObserver((entries) => {
     const r = entries[0]?.contentRect;
     if (r) pixels.value = { width: r.width || 1, height: r.height || 1 };
-    if (drag.value) cancelInteraction(true,"resize");
+    if (drag.value || nudge.value) cancelInteraction(true,"resize");
   });
   if (host.value) resize.observe(host.value);
 });
@@ -533,6 +562,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", key);
   window.removeEventListener("keyup", up);
   window.removeEventListener("blur", blur);
+  window.removeEventListener("focusin",focusChanged);
+  window.removeEventListener("resize",windowResize);
   document.removeEventListener("visibilitychange", documentVisibility);
   emit("busy", false);
 });
@@ -582,13 +613,14 @@ onBeforeUnmount(() => {
     </div>
     </Teleport>
     <div
-      v-if="placement || (drag && drag.mode !== 'pan')"
+    v-if="placement || nudge || (drag && drag.mode !== 'pan')"
       class="venue-gesture-state"
       role="status"
     >
       {{
         placement
           ? `${placement.repeat ? '连续放置' : '放置预览'} · 单击创建，Esc取消`
+          : nudge ? `键盘微调 · ${nudge.step}米/次 · 松键提交，Esc取消`
           : drag?.mode === 'move-many'
             ? `整体移动预览 · ${selectedIds.length}个对象`
           : "变换预览 · 松手校验提交，Esc取消"
@@ -767,7 +799,7 @@ onBeforeUnmount(() => {
         </g>
       </svg>
     </div>
-    <div v-if="!placement && !drag" class="venue-pointer-hint" role="status">{{pointerHint}}</div>
+    <div v-if="!placement && !drag && !nudge" class="venue-pointer-hint" role="status">{{pointerHint}}</div>
     <details class="venue-plan-help"><summary>操作帮助</summary><p>
       拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
       Z撤销。布局几何与人员分配分离；空间问题以检查报告为准，未执行不显示合格。
