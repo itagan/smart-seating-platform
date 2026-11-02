@@ -55,7 +55,7 @@ export async function undo(page: Page) {
 }
 export async function array(page: Page, rows: number, columns: number, spacingX: number, spacingZ: number) {
   if (!await page.getByLabel('阵列行数', { exact: true }).isVisible())
-    await page.getByText(/批量布场与编辑 · 已选/).click();
+    await page.locator('.selection-shortcuts').getByRole('button', { name: '阵列', exact: true }).click();
   for (const [label, value] of [['阵列行数', rows], ['阵列列数', columns], ['阵列X间距', spacingX], ['阵列Z间距', spacingZ]] as const)
     await page.getByLabel(label, { exact: true }).fill(String(value));
   await page.getByRole('button', { name: '预览生成阵列', exact: true }).click();

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {objectVisible,type VenueLayers} from './venue-layers';
 import VirtualRoomObjectList from "./VirtualRoomObjectList.vue";
+import VenueReviewDialog from "./VenueReviewDialog.vue";
 import {featureBounds,intersects} from "./space-feature-rules";
 import { computed, reactive, ref, watch, nextTick } from "vue";
 import {
@@ -11,6 +12,7 @@ import {
 } from "./room-objects";
 import { configurableTable, tableConfiguration, tableSlots } from "./table-configuration";
 import { reconcileObjectInput } from "./venue-presentation";
+import {describeSelectionComposition,selectionComposition} from "./venue-selection-summary";
 import { changedTransform, type Placement } from "./venue-editing";
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
@@ -26,6 +28,8 @@ const props = defineProps<{
   observing: boolean;
   assignmentContext: boolean;
   sourceSummary: string;
+  operationError?: string;
+  operationErrorField?: string;
 }>();
 const emit = defineEmits<{
   preview: [ObjectCommand];
@@ -73,6 +77,12 @@ const selectedObject = computed(() =>
 const selectedObjects = computed(() =>
   props.state.objects.filter((o) => selectedSet.value.has(o.entityId)),
 );
+const composition = computed(() => selectionComposition({
+  objects: props.state.objects,
+  selectedIds: props.selectedIds,
+  primaryId: props.selected,
+  layers: props.layers,
+}));
 const configuration = reactive<TableConfiguration>({ width: 1.8, depth: 1.8, seatsA: 10, seatsB: 0, numberPrefix: "", numberStart: 1 });
 const configurationDirty = computed(() => !!selectedObject.value?.entity && configurableTable(selectedObject.value.entity) && JSON.stringify(configuration) !== JSON.stringify(tableConfiguration(selectedObject.value.entity)));
 const batchBaseline = ref(JSON.stringify(batchMove));
@@ -81,18 +91,23 @@ watch(() => props.busy, (busy, previous) => {
   if (!busy && previous) batchBaseline.value = JSON.stringify(batchMove);
 });
 const batchDetails = ref<HTMLDetailsElement>(), batchX = ref<HTMLInputElement>();
+const arrayDialogOpen = ref(false);
 const arraySummary = computed(() => {
   const { rows, columns, spacingX, spacingZ } = array;
   if (![rows, columns].every(n => Number.isInteger(n) && n >= 1 && n <= 10) ||
       ![spacingX, spacingZ].every(n => Number.isFinite(n) && n >= 0.2)) return null;
   const total = rows * columns, added = total - 1;
   return { total, added, seats: added * (selectedObject.value?.entity?.seats.length || 0),
-    sceneTotal: props.state.objects.length + added };
+    sceneTotal: props.state.objects.length + added,
+    remaining: props.objectLimit-props.state.objects.length };
 });
 function focusBatchMove() {
   if (batchDetails.value) batchDetails.value.open = true;
   batchX.value?.focus({ preventScroll: true });
   batchX.value?.scrollIntoView({ block: 'nearest' });
+}
+function openArrayDialog() {
+  arrayDialogOpen.value = true;
 }
 function quickArrange(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
   if (props.busy || !props.canEdit || props.observing || dirty.value) return;
@@ -106,11 +121,12 @@ function focusContext() {
 async function focusErrorField(label: string) {
   if (batchDetails.value && label.startsWith('阵列') || batchDetails.value && label.startsWith('批量')) batchDetails.value!.open = true;
   await nextTick();
-  const input = Array.from(document.querySelectorAll<HTMLInputElement>('.objects-panel input[aria-label]')).find(e=>e.getAttribute('aria-label')===label);
+  // VenueReviewDialog is appended to body, so array controls are not inside .objects-panel at runtime.
+  const input = Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-label]')).find(e=>e.getAttribute('aria-label')===label);
   const details = input?.closest('details'); if(details)details.open=true;
   input?.focus({preventScroll:true}); input?.scrollIntoView({block:'nearest'});
 }
-defineExpose({ focusBatchMove, quickArrange, focusContext, focusErrorField });
+defineExpose({ focusBatchMove, quickArrange, focusContext, focusErrorField, openArrayDialog });
 const dirty = computed(() => (props.selectedIds.length > 1 ? JSON.stringify(batchMove) !== batchBaseline.value : configurationDirty.value || !!selectedObject.value?.entity && (![pose.x, pose.z, pose.degrees].every(Number.isFinite) || changedTransform(selectedObject.value, {
   type: "TransformObject", baseRevision: props.state.revision, entityId: props.selected,
   ...pose, rotationY: pose.degrees * Math.PI / 180,
@@ -285,7 +301,7 @@ function distribute(axis: "x" | "z") {
         : o.entity!.z,
   }));
 }
-function arrange() {
+async function arrange() {
   localError.value = "";
   const source = selectedObject.value?.entity;
   if (!source) {
@@ -308,6 +324,9 @@ function arrange() {
       () => crypto.randomUUID(),
     ),
   });
+  await nextTick();
+  // Keep failed inputs and their focused field available for recovery; close only after a candidate exists.
+  if (props.busy) arrayDialogOpen.value = false;
 }
 </script>
 <template>
@@ -350,10 +369,11 @@ function arrange() {
           <button class="full" :disabled="busy||!selectedZone" @click="emit('locate-zone',zoneId)">定位所选分区</button>
           <p class="filter-note">{{filteredObjects.length}} 个匹配；按已确认占地相交筛选，不改变分区归属或画布内容。<template v-if="outsideSelection">另有 {{outsideSelection}} 个已选物品在当前筛选外。</template></p>
           <div class="selection-tools"><button :disabled="busy || !state.objects.length" @click="setSelection(filteredObjects.map(o=>o.entityId))">全选搜索结果</button><button :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button></div>
+          <p v-if="selectedIds.length" class="selection-summary" aria-live="polite">{{describeSelectionComposition(composition)}}</p>
           <p v-if="!filteredObjects.length">没有匹配的场景对象</p>
           <fieldset class="selection-list" :disabled="busy">
             <legend class="sr-only">对象多选</legend>
-            <VirtualRoomObjectList :items="filteredObjects" :selected-ids="selectedIds" :busy="busy" :hidden-ids="state.objects.filter(o=>!objectVisible(o,layers)).map(o=>o.entityId)" @select="emit('select',$event)" @toggle="toggleSelection" />
+          <VirtualRoomObjectList :items="filteredObjects" :selected-ids="selectedIds" :primary-id="selected" :busy="busy" :hidden-ids="state.objects.filter(o=>!objectVisible(o,layers)).map(o=>o.entityId)" @select="emit('select',$event)" @toggle="toggleSelection" />
           </fieldset>
         </template>
         <h3>空间要素</h3><p>分区、入口、柱体、禁放区、主通道；不产生席位，独立身份。</p><button class="full" @click="emit('space')">编辑空间与检查</button>
@@ -369,6 +389,7 @@ function arrange() {
       <button class="full" @click="emit('room')">配置房间</button>
     </template>
     <h3 v-else ref="contextHeading" tabindex="-1" class="context-title">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedObject?.entity?.name }}</h3>
+    <p v-if="selectedIds.length" class="selection-summary">{{describeSelectionComposition(composition)}}</p>
     <p v-if="hiddenCount" class="context-notice">所选含{{hiddenCount}}个隐藏物品，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal')">显示所选分类并定位</button></p>
     <p v-if="localError" role="alert">{{ localError }}</p>
     <p v-if="observing" class="context-notice">3D观察 · 属性只读；显式进入3D编辑，或返回2D修改。</p>
@@ -457,18 +478,31 @@ function arrange() {
       <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
       <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
       <p v-if="localError" role="alert">{{ localError }}</p>
-      <fieldset v-if="selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0 || !selectedObject">
+      <div v-if="selectedIds.length === 1" class="array-entry">
+        <button type="button" class="full" data-quick-action="array" :disabled="busy || !canEdit || observing || hiddenCount>0 || !selectedObject" @click="openArrayDialog">打开阵列预览表单</button>
+      </div>
+      <!-- The array form lives in a stable dialog so long explanations cannot compress the canvas. -->
+      <VenueReviewDialog
+        :open="arrayDialogOpen"
+        title="阵列预览与容量核对"
+        return-focus-selector=".room-editor .selection-shortcuts button[data-quick-action=array], .room-editor .objects-panel button[data-quick-action=array]"
+        @cancel="arrayDialogOpen = false"
+      >
+        <fieldset v-if="selectedIds.length === 1" class="array-dialog-form" :disabled="busy || !canEdit || observing || hiddenCount>0 || !selectedObject">
         <legend class="sr-only">阵列生成</legend><p class="subtle">从来源位置沿 +X 排列各列、沿 +Z 排列各行；间距为物品位置坐标之差，包含来源，不代表占地净间距。</p>
+        <div class="array-map" aria-hidden="true"><span class="axis-x">列 +X →</span><span class="source">来源</span><span class="axis-z">行 +Z ↓</span></div>
         <div class="batch-grid">
           <label>行 · 沿 +Z<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
           <label>列 · 沿 +X<input aria-label="阵列列数" type="number" min="1" max="10" step="1" v-model.number="array.columns" /></label>
           <label>X坐标间距（米）<input aria-label="阵列X间距" type="number" min="0.2" step=".1" v-model.number="array.spacingX" /></label>
           <label>Z坐标间距（米）<input aria-label="阵列Z间距" type="number" min="0.2" step=".1" v-model.number="array.spacingZ" /></label>
         </div>
-        <p class="array-summary" v-if="arraySummary" aria-live="polite">共 {{ arraySummary.total }} 个（含来源1个），新增 {{ arraySummary.added }} 个；预计新增 {{ arraySummary.seats }} 业务席位。确认后全场 {{ arraySummary.sceneTotal }} 个物品。<span v-if="arraySummary.sceneTotal > objectLimit">超过{{objectLimit}}对象上限，请减少行列。</span></p>
+        <p class="array-summary" v-if="arraySummary" aria-live="polite">共 {{ arraySummary.total }} 个（含来源1个），新增 {{ arraySummary.added }} 个；预计新增 {{ arraySummary.seats }} 业务席位。当前 {{ state.objects.length }} 个，容量余量 {{ Math.max(0,arraySummary.remaining) }} 个；确认后全场 {{ arraySummary.sceneTotal }} 个物品。<span v-if="arraySummary.sceneTotal > objectLimit">超过{{objectLimit}}对象上限，请减少行列。</span></p>
         <p v-else role="alert">行列须为1–10的整数，间距须为不小于0.2米的有限数。</p>
-        <button class="primary full" :disabled="!arraySummary || arraySummary.sceneTotal > objectLimit" @click="arrange">预览生成阵列</button>
-      </fieldset>
+        <p v-if="operationError" class="alert danger" role="alert">{{ operationError }}<button type="button" @click="focusErrorField(operationErrorField || '')">修改相关字段</button></p>
+        </fieldset>
+        <template #footer><button @click="arrayDialogOpen=false">取消阵列</button><button class="primary" :disabled="!arraySummary || arraySummary.sceneTotal > objectLimit" @click="arrange">预览生成阵列</button></template>
+      </VenueReviewDialog>
       <fieldset v-if="selectedIds.length > 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
         <legend class="sr-only">批量移动与排布</legend>
         <div class="batch-grid">
@@ -592,6 +626,39 @@ function arrange() {
 .objects-panel .subtle {
   color: #56647a;
 }
+.objects-panel .selection-summary {
+  padding: 7px 8px;
+  border: 1px solid #dbe5f2;
+  border-radius: 6px;
+  background: #f8fbff;
+  color: #35506c;
+}
+.array-entry { margin: 8px 0; }
+.array-map {
+  display: grid;
+  grid-template-columns: 72px 72px;
+  grid-template-rows: 34px 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 10px auto;
+  color: #4e6783;
+  font-size: 11px;
+}
+.array-map .source {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  min-height: 28px;
+  border: 1px solid #9ebff0;
+  border-radius: 5px;
+  background: #eef5ff;
+  color: #17457f;
+  font-weight: 600;
+}
+.array-map .axis-x { grid-column: 2; border-top: 1px solid #9ebff0; }
+.array-map .axis-z { grid-column: 1; grid-row: 2; border-left: 1px solid #9ebff0; }
+.array-dialog-form { border: 0; margin: 0; padding: 0; }
 .objects-panel details {
   margin-top: 14px;
 }

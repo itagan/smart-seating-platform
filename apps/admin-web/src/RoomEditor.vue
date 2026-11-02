@@ -44,6 +44,7 @@ import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import {DEFAULT_VENUE_LAYERS,objectLayer,kindLayer,objectVisible,featureVisible,type VenueLayers,type VenueLayer} from './venue-layers';
 import VenuePlan from "./VenuePlan.vue";
 import {deriveVenueIntent} from "./venue-intent";
+import {describeSelectionComposition,selectionComposition} from "./venue-selection-summary";
 import {DEFAULT_CANVAS_DISPLAY,DEFAULT_THREE_DISPLAY,type CanvasDisplay,type ThreeDisplay} from "./venue-display";
 import {
   commitVenueEdit,
@@ -254,7 +255,8 @@ const objectOperationId=ref('');
 
 const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
 const spacePanel = ref<InstanceType<typeof SpaceFeaturesPanel>>();
-const arrangementMenu = ref<HTMLDetailsElement>(), objectCancelButton = ref<HTMLButtonElement>();
+const objectCancelButton = ref<HTMLButtonElement>();
+const arrangeDialogOpen = ref(false);
 const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
 async function returnToReport() {
   if (focused.value) toggleFocus();
@@ -268,11 +270,19 @@ async function openBatchMove() {
   showContext('objects');
   await nextTick(); objectsPanel.value?.focusBatchMove();
 }
+async function openArrayDialog() {
+  showContext('objects');
+  await nextTick();
+  objectsPanel.value?.openArrayDialog();
+}
 async function arrangeSelection(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
-  if (batchUnavailable.value) { error.value = batchUnavailable.value; return; }
-  if (arrangementMenu.value) arrangementMenu.value.open = false;
+  if (batchUnavailable.value) { error.value = batchUnavailable.value; return false; }
   if (focused.value) toggleFocus();
   showContext('objects'); await nextTick(); objectsPanel.value?.quickArrange(action);
+  return true;
+}
+async function runArrange(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
+  if (await arrangeSelection(action)) arrangeDialogOpen.value = false;
 }
 const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
 const selectedSource = computed(() => {
@@ -360,6 +370,38 @@ const reviewObject = computed(() => {
   return (
     c.type === "DeleteObject" ? props.state.objects : visibleObjects.value
   ).find((o) => o.entityId === id);
+});
+const candidateAffectedCount = computed(() => {
+  const c=objectCommand.value;
+  if(!c)return 0;
+  if(c.type==='BatchTransformObject')return c.moves.length;
+  if(c.type==='ArrangeObjects')return c.rows*c.columns;
+  return 1;
+});
+const candidateInventoryDelta = computed(() => {
+  if(!objectProjection.value||!objectCommand.value)return {items:0,seats:0};
+  const before=inventory.value,after=confirmedInventory(objectProjection.value);
+  return {items:after.items-before.items,seats:after.seats-before.seats};
+});
+const candidateDeltaText = computed(() => {
+  if(!objectCommand.value)return '';
+  const d=candidateInventoryDelta.value;
+  const sign=(n:number)=>`${n>=0?'+':''}${n}`;
+  return `物品 ${sign(d.items)} / 业务席位 ${sign(d.seats)}`;
+});
+const candidateDetails = computed(() => {
+  const c=objectCommand.value;
+  if(!c)return [];
+  if(c.type==='BatchTransformObject')return c.moves.map(move=>{
+    const source=props.state.objects.find(o=>o.entityId===move.entityId);
+    return {name:source?.entity?.name||move.entityId,id:move.entityId,detail:`X ${move.x} / Z ${move.z} 米`};
+  });
+  if(c.type==='ArrangeObjects')return objectProjection.value?.objects
+    .filter(o=>o.entityId===c.entityId||c.newIds.includes(o.entityId))
+    .map(o=>({name:o.entity?.name||o.entityId,id:o.entityId,detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米${o.entityId===c.entityId?' · 来源':''}`}))||[];
+  const id=c.type==='CreateObject'?c.object.entityId:c.type==='CopyObject'?c.newId:c.entityId;
+  const projected=objectProjection.value?.objects.find(o=>o.entityId===id)||props.state.objects.find(o=>o.entityId===id);
+  return [{name:projected?.entity?.name||id,id,detail:`X ${projected?.entity?.x} / Z ${projected?.entity?.z} 米 · ${projected?.entity?.seats.length||0} 席`}];
 });
 function selectionAllowed(ids: readonly string[]) {
   if (ids.join('|') === selectedIds.value.join('|')) return true;
@@ -908,6 +950,12 @@ const objectStale = computed(
 const lockedSelectionCount = computed(
   () => visibleObjects.value.filter(o => selectedIds.value.includes(o.entityId) && o.entity?.locked).length,
 );
+const composition = computed(() => selectionComposition({
+  objects: props.state.objects,
+  selectedIds: selectedIds.value,
+  primaryId: selectedObject.value,
+  layers: layers.value,
+}));
 const editorIntent = computed(() => deriveVenueIntent({
   hasError: !!error.value,
   candidateStale: objectStale.value,
@@ -1149,6 +1197,27 @@ onBeforeUnmount(() => {
       </div>
       <template #footer><button @click="shortcutHelpOpen=false">关闭快捷键说明</button></template>
     </VenueReviewDialog>
+    <VenueReviewDialog
+      :open="arrangeDialogOpen"
+      title="排列与分布预览"
+      return-focus-selector=".room-editor .selection-shortcuts button[data-quick-action=arrange]"
+      @cancel="arrangeDialogOpen = false"
+    >
+      <div class="arrange-dialog">
+        <p class="selection-summary">{{describeSelectionComposition(composition)}}</p>
+        <p>对齐依据旋转后的占地包围盒（含椅子检查代理）；横向/纵向分布沿用起始边等距算法，不表示净间距。任一越界、锁定或旧修订失败都会整批拒绝。</p>
+        <div class="arrange-actions">
+          <button type="button" :disabled="!!batchUnavailable" @click="runArrange('left')">左对齐</button>
+          <button type="button" :disabled="!!batchUnavailable" @click="runArrange('right')">右对齐</button>
+          <button type="button" :disabled="!!batchUnavailable" @click="runArrange('top')">上对齐</button>
+          <button type="button" :disabled="!!batchUnavailable" @click="runArrange('bottom')">下对齐</button>
+          <button type="button" :disabled="!!batchUnavailable || selectedIds.length < 3" @click="runArrange('x')">横向分布</button>
+          <button type="button" :disabled="!!batchUnavailable || selectedIds.length < 3" @click="runArrange('z')">纵向分布</button>
+        </div>
+        <p class="subtle">{{ batchUnavailable || (selectedIds.length < 3 ? '分布至少需要3个物品；对齐可用。' : '全部操作先生成候选，不直接提交。') }}</p>
+      </div>
+      <template #footer><button @click="arrangeDialogOpen=false">取消排列</button></template>
+    </VenueReviewDialog>
 
 
 
@@ -1259,7 +1328,7 @@ onBeforeUnmount(() => {
 
         <div v-if="selectedIds.length && !operationBusy && !seatImpact && !conflictIntent && !placementRequest" class="selection-shortcuts" aria-label="选中快捷操作">
           <span class="canvas-intent" :data-tone="editorIntent.tone"><strong>{{editorIntent.label}}</strong><small>{{editorIntent.detail}}</small></span>
-          <strong :title="selectedSummary?.name">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedSummary?.name }}</strong>
+          <strong :title="describeSelectionComposition(composition)">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedSummary?.name }}</strong>
           <span v-if="inputDirty" class="badge warn">输入未预览</span>
           <button v-if="!parametersOpen || focused" @click="editingMode = 'objects'; toggleParameters()">编辑所选属性</button>
           <button v-if="hiddenSelection.length" @click="revealSelection">显示所选分类并定位</button><button v-else @click="locateSelection">定位所选</button>
@@ -1269,14 +1338,12 @@ onBeforeUnmount(() => {
             <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0 || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(-15)">旋转 −15°</button>
             <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0 || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(15)">旋转 +15°</button>
             <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
+            <button data-quick-action="array" :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="openArrayDialog">阵列</button>
             <details ref="quickMore" class="quick-more" @keydown.esc.stop.prevent="closeQuickMore" @focusout="quickMenuBlur"><summary>更多</summary><div class="quick-more-options"><button :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button><button @click="showContext('objects');closeQuickMore()">查看物品详情</button><small>{{selectionProtection || '删除先检查影响并生成候选；确认前不删除。'}}</small></div></details>
           </template>
           <template v-if="selectedIds.length > 1">
             <button :disabled="!canEdit || hiddenSelection.length>0 || view === '3d'" @click="openBatchMove">整体移动</button>
-            <details v-if="view === '2d'" ref="arrangementMenu" class="quick-arrange"><summary>排列</summary><div class="arrange-options" aria-label="快捷排列">
-              <button v-for="item in [{key:'left',name:'左对齐'},{key:'right',name:'右对齐'},{key:'top',name:'上对齐'},{key:'bottom',name:'下对齐'},{key:'x',name:'横向分布'},{key:'z',name:'纵向分布'}] as const" :key="item.key" :disabled="!!batchUnavailable || (['x','z'].includes(item.key) && selectedIds.length < 3)" @click="arrangeSelection(item.key)">{{ item.name }}</button>
-              <small>{{ batchUnavailable || (selectedIds.length < 3 ? '分布至少需要3个物品；对齐可用。' : '全部操作先生成候选，不直接提交。') }}</small>
-            </div></details>
+            <button v-if="view === '2d'" data-quick-action="arrange" @click="arrangeDialogOpen=true">排列</button>
             <button @click="showContext('objects')">批量属性</button>
           </template>
           <span v-if="!canEdit || (view === '3d' && !threeEditing)" class="shortcut-state">只读</span><span v-else-if="selectedSummary?.locked" class="shortcut-state">布局锁定</span>
@@ -1361,6 +1428,11 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="objectCommand || seatImpact" ref="objectReview" class="room-review" aria-label="对象操作预览" :data-operation-id="objectOperationId">
           <template v-if="objectCommand">
+          <p class="candidate-conclusion" :class="{'is-stale':objectStale}" role="status">
+            <strong>{{ commandLabel(objectCommand) }} · {{ candidateDeltaText }}</strong>
+            <span>影响 {{ candidateAffectedCount }} 个物品；整批失败无部分提交。</span>
+            <span>{{ objectStale ? '首个错误：候选输入已过期。' : '下一步：核对摘要后确认，或取消恢复确认态。' }}</span>
+          </p>
           <h3>对象变更预览 · 未确认</h3>
           <p>
             {{
@@ -1377,18 +1449,8 @@ onBeforeUnmount(() => {
             · 对象 {{ state.objects.length }} →
             {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
           </p>
-          <p v-if="objectCommand.type === 'BatchTransformObject'">影响 {{ objectCommand.moves.length }} 个物品；整体失败不会提交其中一部分。</p>
           <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；行沿+Z、列沿+X，坐标间距X {{objectCommand.spacingX}} / Z {{objectCommand.spacingZ}} 米；来源及既有物品身份保留。</p>
-          <details v-if="objectCommand.type === 'BatchTransformObject'" class="candidate-details"><summary>受影响物品与身份</summary><p v-for="move in objectCommand.moves" :key="move.entityId">{{ state.objects.find(o=>o.entityId === move.entityId)?.entity?.name }} · {{ move.entityId }} · X {{ move.x }} / Z {{ move.z }}</p></details>
-          <details v-if="reviewObject?.entity" class="candidate-details"><summary>候选位置与尺寸详情</summary><p>
-            {{ reviewObject.entity.name }} · X {{ reviewObject.entity.x }} / Z
-            {{ reviewObject.entity.z }} 米 ·
-            {{
-              Number(
-                ((reviewObject.entity.rotationY * 180) / Math.PI).toFixed(1),
-              )
-            }}° · {{ reviewObject.entity.seats.length ? `${reviewObject.entity.seats.length} 席` : "不产生席位" }}。
-          </p></details>
+          <details v-if="candidateDetails.length" class="candidate-details"><summary>完整对象清单与稳定身份</summary><p v-for="item in candidateDetails" :key="item.id">{{ item.name }} · {{ item.id }} · {{ item.detail }}</p></details>
           <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
           <p v-if="objectCommand.type === 'DeleteObject'">
             {{ deleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
@@ -1702,7 +1764,7 @@ onBeforeUnmount(() => {
         :library-open="libraryOpen && !focused"
         :observing="view === '3d'"
         :assignment-context="assignmentContext"
-        :source-summary="selectedSource" :layers="layers" :hidden-count="hiddenSelection.length" @reveal="revealSelection"
+        :source-summary="selectedSource" :operation-error="currentOperationError?.text || ''" :operation-error-field="currentOperationError?.field || ''" :layers="layers" :hidden-count="hiddenSelection.length" @reveal="revealSelection"
         @space="editingMode = 'space'; parametersOpen = true"
         @templates="!experimental && (editingMode = 'templates', parametersOpen = true)"
         @room="editingMode = 'room'; parametersOpen = true"
@@ -1889,6 +1951,11 @@ onBeforeUnmount(() => {
 .shortcut-help dd { margin:0; color:#56647a; line-height:1.55; }
 .shortcut-help .intent-line { display:grid; gap:3px; margin:0 0 14px; padding:8px 10px; border:1px solid #c9dcf7; border-radius:6px; background:#f7fbff; color:#56647a; }
 .shortcut-help .intent-line strong { color:#17457f; }
+.arrange-dialog .selection-summary { padding:7px 8px; border:1px solid #dbe5f2; border-radius:6px; background:#f8fbff; color:#35506c; }
+.arrange-dialog > p { color:#56647a; line-height:1.6; }
+.arrange-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:12px 0; }
+.arrange-actions button { min-height:34px; }
+.arrange-dialog .subtle { font-size:11px; color:#56647a; }
 .editor-status { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:#56647a; font-size:11px; padding-top:8px; }
 .status-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; min-width:160px; }
 .error-navigation{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;}
@@ -1899,6 +1966,10 @@ onBeforeUnmount(() => {
 .room-review > .seat-impact { grid-column:1 / -1; }
 .candidate-details { font-size:12px; color:#365271; }
 .candidate-details summary { cursor:pointer; }
+.candidate-conclusion { display:grid; gap:2px; margin:0 0 8px; padding:8px 10px; border:1px solid #b7cdf1; border-radius:6px; background:#f4f8ff; color:#415a77; }
+.candidate-conclusion strong { color:#17457f; }
+.candidate-conclusion.is-stale { border-color:#f0b8bec6; background:#fff5f6; color:#7b2733; }
+.candidate-conclusion.is-stale strong { color:#a22633; }
 @media (max-width:1100px) { .room-review { display:block; } .room-review > .room-actions { position:sticky; bottom:-10px; padding:8px 0; } }
 .room-editor :focus-visible { outline:2px solid #1769ed; outline-offset:2px; }
 .room-editor input { caret-color:#1769ed; }

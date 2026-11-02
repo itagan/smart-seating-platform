@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createRoom,addObject,array,objects,surface,revision,undo,library} from './helpers';
+import {createRoom,addObject,array,objects,surface,revision,undo,library,selectObject} from './helpers';
 test('batch controls stay fixed while input changes and structured errors navigate without discarding input',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(String(e)));
  await createRoom(page);await addObject(page);await addObject(page,'讲台',15,5);await library(page);await page.getByRole('button',{name:'场景对象',exact:true}).click();await page.locator('.selection-list input[type=checkbox]').first().check();
@@ -10,11 +10,42 @@ test('batch controls stay fixed while input changes and structured errors naviga
  await page.getByRole('button',{name:'定位问题物品（1）',exact:true}).click();await expect(page.locator('.selection-shortcuts')).toContainText('已选 2 个物品');await expect(page.getByLabel('批量X位移',{exact:true})).toHaveValue('10');
  expect(await revision(page)).toBe(r);expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')))).toEqual(before);expect(await surface(page).boundingBox()).toEqual(box);
  await page.screenshot({path:'test-results/venue-next-r3-error.png'});
- await page.getByLabel('批量X位移',{exact:true}).fill('.5');await preview.click();await page.getByText('受影响物品与身份',{exact:true}).click();await expect(page.locator('.candidate-details').first()).toContainText('讲台');await page.screenshot({path:'test-results/venue-next-r3-review.png'});await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
+ await page.getByLabel('批量X位移',{exact:true}).fill('.5');await preview.click();await expect(page.locator('.candidate-conclusion')).toContainText('影响 2 个物品');await page.getByText('完整对象清单与稳定身份',{exact:true}).click();await expect(page.locator('.candidate-details').first()).toContainText('讲台');await page.screenshot({path:'test-results/venue-next-r3-review.png'});await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
  await preview.click();await page.getByRole('button',{name:'确认对象操作',exact:true}).click();expect(await revision(page)).toBe(r+1);await undo(page);expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')))).toEqual(before);expect(errors).toEqual([]);
 });
 test('array explains coordinate directions, rejects overflow, and corrects the relevant spacing field',async({page})=>{
- await createRoom(page);await addObject(page,'讲台',5,5);await page.getByText('批量布场与编辑 · 已选 1',{exact:true}).click();await expect(page.locator('.batch-tools')).toContainText('行 · 沿 +Z');await expect(page.locator('.batch-tools')).toContainText('不代表占地净间距');
- await page.getByLabel('阵列X间距',{exact:true}).fill('12');await page.getByRole('button',{name:'预览生成阵列',exact:true}).click();await expect(page.locator('.editor-error')).toContainText('超出范围');await page.getByRole('button',{name:'修改相关字段',exact:true}).click();await expect(page.getByLabel('阵列X间距',{exact:true})).toBeFocused();await expect(objects(page)).toHaveCount(1);
+ const dialog=page.getByRole('dialog',{name:'阵列预览与容量核对'});
+ await createRoom(page);await addObject(page,'讲台',5,5);await page.locator('.selection-shortcuts').getByRole('button',{name:'阵列',exact:true}).click();await expect(dialog).toContainText('行 · 沿 +Z');await expect(dialog).toContainText('不代表占地净间距');
+ await page.getByLabel('阵列X间距',{exact:true}).fill('12');await page.getByRole('button',{name:'预览生成阵列',exact:true}).click();await expect(dialog).toContainText('超出范围');await dialog.getByRole('button',{name:'修改相关字段',exact:true}).click();await expect(page.getByLabel('阵列X间距',{exact:true})).toBeFocused();await expect(objects(page)).toHaveCount(1);
  await array(page,2,3,3,3);await expect(objects(page)).toHaveCount(6);await expect(page.locator('.inventory-bar')).toContainText('0 业务席位');
+});
+test('selection composition and stable dialogs keep review actions available',async({page})=>{
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(String(e)));
+ await createRoom(page);await addObject(page);await addObject(page,'讲台',15,5);await selectObject(page);
+ await library(page);await page.getByRole('button',{name:'场景对象',exact:true}).click();await page.locator('.selection-list input[type=checkbox]').nth(1).check();
+ const stage=await surface(page).boundingBox();
+ await expect(page.locator('.selection-summary').first()).toContainText('1 桌组 · 1 设备 · 10 业务席位');
+ await expect(page.locator('.virtual-object-row').first()).toContainText('主选');
+ await expect(page.locator('.virtual-object-row').nth(1)).toContainText('次选');
+ const arrange=page.locator('.selection-shortcuts').getByRole('button',{name:'排列',exact:true});
+ await arrange.click();const arrangeDialog=page.getByRole('dialog',{name:'排列与分布预览'});
+ await expect(arrangeDialog).toBeVisible();
+ await expect(arrangeDialog).toContainText('主选 圆桌');await expect(arrangeDialog).toContainText('起始边等距');
+ await page.waitForTimeout(300);
+ await page.screenshot({path:'test-results/venue-polish-r2-arrange.png'});
+ await page.keyboard.press('Escape');await expect(arrangeDialog).toBeHidden();await expect(arrange).toBeFocused();
+ expect(await surface(page).boundingBox()).toEqual(stage);
+ await objects(page).first().press('Enter');
+ const array=page.locator('.selection-shortcuts').getByRole('button',{name:'阵列',exact:true});
+ await array.click();const arrayDialog=page.getByRole('dialog',{name:'阵列预览与容量核对'});
+ await expect(arrayDialog).toBeVisible();
+ await expect(arrayDialog).toContainText('当前 2 个，容量余量 198 个');
+ await page.waitForTimeout(300);
+ await page.screenshot({path:'test-results/venue-polish-r2-array.png'});
+ await page.getByRole('button',{name:'预览生成阵列',exact:true}).click();
+ await expect(page.locator('.candidate-conclusion')).toContainText('生成对象阵列 · 物品 +5 / 业务席位 +50');
+ await page.getByText('完整对象清单与稳定身份',{exact:true}).click();
+ await expect(page.locator('.candidate-details').first()).toContainText('来源');
+ await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
+ expect(await surface(page).boundingBox()).toEqual(stage);expect(errors).toEqual([]);
 });

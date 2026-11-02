@@ -18,7 +18,7 @@ test('mixed quick movement cancels, confirms and undoes atomically',async({page}
   await moveInput(page,'0.5');
   await page.getByRole('button',{name:'预览整体移动',exact:true}).click();
   expect(await revision(page)).toBe(rev);
-  await expect(page.getByText('影响 2 个物品；整体失败不会提交其中一部分。',{exact:true})).toBeVisible();
+  await expect(page.locator('.candidate-conclusion')).toContainText('影响 2 个物品；整批失败无部分提交。');
   await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
   expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')))).toEqual(before);
   await moveInput(page,'0.5');await page.getByRole('button',{name:'预览整体移动',exact:true}).click();
@@ -40,8 +40,10 @@ test('batch input stays dirty across a revision change and prevents quick arrang
   await expect.poll(()=>revision(page)).toBe(priorRevision+1);
   await page.getByRole('button',{name:'演示控制',exact:true}).click();
   await expect(page.getByLabel('批量X位移',{exact:true})).toHaveValue('3');
-  await page.locator('.quick-arrange summary').click();
-  await expect(page.locator('.arrange-options').getByRole('button',{name:'左对齐',exact:true})).toBeDisabled();
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'排列',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'排列与分布预览'}).getByRole('button',{name:'左对齐',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'取消排列',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'排列与分布预览'})).toBeHidden();
   const before=await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform'))),rev=await revision(page);
   await page.getByRole('button',{name:'预览整体移动',exact:true}).click();
   await expect(page.locator('.editor-error')).toContainText(/超出范围.*讲台/);
@@ -50,8 +52,8 @@ test('batch input stays dirty across a revision change and prevents quick arrang
 });
 test('quick alignment is a shared preview, and an old candidate requires explicit repreview',async({page})=>{
   await mixed(page);
-  await page.locator('.quick-arrange summary').click();
-  await page.locator('.arrange-options').getByRole('button',{name:'左对齐',exact:true}).click();
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'排列',exact:true}).click();
+  await page.getByRole('dialog',{name:'排列与分布预览'}).getByRole('button',{name:'左对齐',exact:true}).click();
   await expect(page.getByRole('button',{name:'取消对象预览',exact:true})).toBeFocused();
   await page.getByRole('button',{name:'场景说明',exact:true}).click();
   await page.getByText('异常状态演示（本地）',{exact:true}).click();
@@ -65,7 +67,8 @@ test('quick alignment is a shared preview, and an old candidate requires explici
 });
 test('equipment array states total, source and zero seat increment without a seat editor',async({page})=>{
   await createRoom(page);await addObject(page,'讲台');
-  await page.getByText('批量布场与编辑 · 已选 1',{exact:true}).click();
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'阵列',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'阵列预览与容量核对'})).toBeVisible();
   await page.getByLabel('阵列行数',{exact:true}).fill('0');
   await expect(page.getByRole('button',{name:'预览生成阵列',exact:true})).toBeDisabled();
   await page.getByLabel('阵列行数',{exact:true}).fill('2');
