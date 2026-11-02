@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {featureVisible,type VenueLayers} from './venue-layers';
 import { computed, reactive, ref, watch } from "vue";
-import type { RoomState, SpaceFeature, SpaceFeatureKind } from "./room-core";
+import type { RoomState, SpaceFeature, SpaceFeatureKind, SpaceCheckIssue } from "./room-core";
 import {
   featureBounds,
   spaceFeatureKinds,
@@ -10,12 +10,14 @@ import {
 } from "./space-features";
 
 import { presentSpaceIssue } from "./venue-presentation";
+import {spaceIssueKey} from "./venue-space-review";
 
 const props = defineProps<{
   state: RoomState;
   layers:VenueLayers;
   busy: boolean;
   canEdit: boolean;
+  locatedIssueKey?: string;
 }>();
 const emit = defineEmits<{
   preview: [SpaceFeatureCommand];
@@ -23,7 +25,7 @@ const emit = defineEmits<{
   run: [];
   undo: [];
   dirty: [boolean];
-  locate: [{objectIds:string[];featureIds:string[];x?:number;z?:number}];
+  locate: [{objectIds:string[];featureIds:string[];x?:number;z?:number;checkId?:SpaceCheckIssue['checkId'];title?:string}];
 }>();
 const draft = reactive({
   kind: "ZONE" as SpaceFeatureKind,
@@ -52,6 +54,7 @@ const reportCounts = computed(() => {
   const issues=props.state.spaceReport?.issues || [];
   return {fail:issues.filter(i=>i.status==='FAIL').length,unknown:issues.filter(i=>i.status==='UNKNOWN').length,pass:issues.filter(i=>i.status==='PASS').length};
 });
+const reportState = computed(() => !props.state.spaceReport ? 'not-run' : spaceReportStale(props.state) ? 'stale' : reportCounts.value.fail ? 'current-fail' : reportCounts.value.unknown ? 'current-unknown' : 'current-clear');
 const nextIssue = computed(() => {
   const issues=props.state.spaceReport?.issues || [];
   return ['FAIL','UNKNOWN'].flatMap(status=>issues.filter(i=>i.status===status && (i.objectIds.length || i.featureIds.length)))[0];
@@ -186,7 +189,7 @@ function membership(f: SpaceFeature) {
     </div>
     <p v-if="!(state.features || []).length">尚无空间要素。先配置分区/入口，再按需加入柱体、禁放区或主通道。</p>
     <h3 ref="reportHeading" tabindex="-1">基础空间检查</h3>
-    <div class="report-overview" aria-label="检查摘要" aria-live="polite">
+    <div class="report-overview" :data-report-state="reportState" aria-label="检查摘要" aria-live="polite">
       <strong>{{ !state.spaceReport ? '尚未检查' : spaceReportStale(state) ? '上次检查已过期' : reportCounts.fail ? '当前有问题待处理' : '本次受限检查完成' }}</strong>
       <template v-if="state.spaceReport">
         <span>问题 {{ reportCounts.fail }} · 未知 {{ reportCounts.unknown }} · 受限通过 {{ reportCounts.pass }}</span>
@@ -202,8 +205,8 @@ function membership(f: SpaceFeature) {
         {{ spaceReportStale(state) ? "结果已过期，只保留记录，不授权当前布局。" : "报告与当前几何修订一致。" }}
       </p>
       <p>{{ state.spaceReport.sourceStatus }} · 网格 {{ state.spaceReport.gridResolutionMeters }}米 · {{ state.spaceReport.checkVersion }}</p>
-      <article v-for="item in state.spaceReport.issues" :key="`${item.checkId}-${item.title}`" class="check-result" :class="[item.status.toLowerCase(), {'report-stale':spaceReportStale(state)}]" :data-check-id="item.checkId" :data-check-status="item.status" :aria-label="`${item.checkId} ${presentSpaceIssue(state,item).status}`">
-        <header><strong>{{ item.title }}</strong><span>{{ spaceReportStale(state) ? '上次结果 · 已过期' : presentSpaceIssue(state,item).status }}</span></header>
+      <article v-for="item in state.spaceReport.issues" :key="`${item.checkId}-${item.title}`" class="check-result" :class="[item.status.toLowerCase(), {'report-stale':spaceReportStale(state)}]" :data-check-id="item.checkId" :data-check-status="item.status" :data-located="locatedIssueKey===spaceIssueKey(item)" :aria-label="`${item.checkId} ${presentSpaceIssue(state,item).status}${locatedIssueKey===spaceIssueKey(item)?'，已定位':''}`">
+        <header><strong>{{ item.title }}</strong><span>{{ spaceReportStale(state) ? '上次结果 · 已过期' : presentSpaceIssue(state,item).status }}<template v-if="locatedIssueKey===spaceIssueKey(item)"> · 已定位</template></span></header>
         <p class="issue-targets">涉及：{{ presentSpaceIssue(state,item).targets.join('、') }}</p>
         <p>原因：{{ item.detail }}</p>
         <small v-if="item.measured || item.expected">实测 {{ item.measured || '—' }} / 期望 {{ item.expected || '—' }}</small>

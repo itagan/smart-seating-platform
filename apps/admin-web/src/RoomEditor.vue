@@ -33,6 +33,7 @@ import {
   roomCheckLabel,
   type RoomState,
   type RoomCommand,
+  type SpaceCheckIssue,
 } from "./room-core";
 import { confirmedInventory } from "./venue-presentation";
 import { configurationLabel, tableConfiguration } from "./table-configuration";
@@ -44,6 +45,7 @@ import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import {DEFAULT_VENUE_LAYERS,objectLayer,kindLayer,objectVisible,featureVisible,type VenueLayers,type VenueLayer} from './venue-layers';
 import VenuePlan from "./VenuePlan.vue";
 import {deriveVenueIntent} from "./venue-intent";
+import {spaceIssueKey} from "./venue-space-review";
 import {describeSelectionComposition,selectionComposition} from "./venue-selection-summary";
 import {DEFAULT_CANVAS_DISPLAY,DEFAULT_THREE_DISPLAY,type CanvasDisplay,type ThreeDisplay} from "./venue-display";
 import {
@@ -257,6 +259,7 @@ const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
 const spacePanel = ref<InstanceType<typeof SpaceFeaturesPanel>>();
 const objectCancelButton = ref<HTMLButtonElement>();
 const arrangeDialogOpen = ref(false);
+const locatedIssueKey = ref("");
 const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
 async function returnToReport() {
   if (focused.value) toggleFocus();
@@ -583,6 +586,7 @@ function checkSpace() {
           : activity,
       ),
     });
+    locatedIssueKey.value = "";
     status.value = `基础空间检查已完成 · 基于修订 ${report.baseRevision}；未知项不会显示合格。`;
   } catch (e) {
     error.value = (e as Error).message;
@@ -707,8 +711,12 @@ async function locateZone(id:string){
   plan.value?.locateBounds({minX:zone.x-zone.width/2,maxX:zone.x+zone.width/2,minZ:zone.z-zone.depth/2,maxZ:zone.z+zone.depth/2});
   status.value=`已在2D定位分区“${zone.name}”；选择、几何和检查事实不变。`;
 }
-async function locateIssue(target: { objectIds: string[]; featureIds: string[]; x?: number; z?: number }) {
+async function locateIssue(target: { objectIds: string[]; featureIds: string[]; x?: number; z?: number; checkId?: SpaceCheckIssue['checkId']; title?: string }) {
   if (operationBusy.value || inputDirty.value) { error.value = '请先处理输入或预览，再定位问题。'; return; }
+  if (target.checkId && target.title) {
+    const issueKey=spaceIssueKey({checkId:target.checkId,title:target.title});
+    locatedIssueKey.value=props.state.spaceReport?.issues.some(issue=>spaceIssueKey(issue)===issueKey)?issueKey:'';
+  } else locatedIssueKey.value='';
   if (target.objectIds.length) {
     const ids = target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id));
     if (!ids.length) { error.value = '旧报告中的物品已不存在，请重新检查。'; return; }
@@ -1301,6 +1309,7 @@ onBeforeUnmount(() => {
               :objects="visibleObjects"
               :features="visibleFeatures"
               :report="state.spaceReport"
+              :located-issue-key="locatedIssueKey"
               :selected="selectedObject"
               :selected-ids="selectedIds"
               :can-edit="canEdit && !inputDirty" :interaction-reason="visibilityReason || (!canEdit ? '当前只读 · 可选择与定位' : inputDirty ? '输入未预览 · 先预览或还原' : '')"
@@ -1831,6 +1840,7 @@ onBeforeUnmount(() => {
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "
         :can-edit="canEdit && view === '2d'"
+        :located-issue-key="locatedIssueKey"
         @dirty="featureDraftDirty = $event"
         @locate="locateIssue"
         @preview="prepareFeature"

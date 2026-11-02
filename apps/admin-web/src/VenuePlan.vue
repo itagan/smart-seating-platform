@@ -24,6 +24,7 @@ import {
   IconRotateClockwise,
   IconRotate2,
 } from "@tabler/icons-vue";
+import {deriveVenueSpaceMarkers} from "./venue-space-review";
 import { worldPoint, type ObjectCommand } from "./room-objects";
 import type {
   Room,
@@ -59,6 +60,7 @@ const props = defineProps<{
   objects: readonly RoomObject[];
   features?: readonly SpaceFeature[];
   report?: SpaceCheckReport;
+  locatedIssueKey?: string;
   selected: string;
   selectedIds: readonly string[];
   canEdit: boolean;
@@ -172,14 +174,7 @@ const featureVisual = {
   NO_PLACEMENT: { fill: "#ffe9ec", stroke: "#c83242", label: "禁放" },
   CHANNEL: { fill: "#fff6dd", stroke: "#b7791f", label: "通道" },
 } as const;
-const failMarkers = computed(() =>
-  props.report?.baseRevision === props.state.revision
-    ? props.report.issues.filter(
-        (item): item is typeof item & { x: number; z: number } =>
-          item.status === "FAIL" && item.x !== undefined && item.z !== undefined,
-      )
-    : [],
-);
+const spaceMarkers = computed(() => deriveVenueSpaceMarkers(props.report,props.state.revision,props.locatedIssueKey||''));
 const nudge=shallowRef<KeyNudge|null>(null);
 let nudgeSize={width:0,height:0};
 const drag = shallowRef<VenueGesture | null>(null),
@@ -723,13 +718,6 @@ onBeforeUnmount(() => {
             {{ featureVisual[feature.kind].label }} · {{ feature.name }}
           </text>
         </g>
-        <g v-if="report" pointer-events="none">
-          <g v-for="item in failMarkers" :key="`${item.checkId}-${item.x}-${item.z}`">
-            <circle :cx="item.x" :cy="item.z" r=".35" fill="none" stroke="#c83242" stroke-width=".07" />
-            <line :x1="item.x - .22" :y1="item.z - .22" :x2="item.x + .22" :y2="item.z + .22" stroke="#c83242" stroke-width=".07" />
-            <line :x1="item.x + .22" :y1="item.z - .22" :x2="item.x - .22" :y2="item.z + .22" stroke="#c83242" stroke-width=".07" />
-          </g>
-        </g>
         <g
           v-for="o in live"
           v-memo="[o,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers]"
@@ -756,6 +744,15 @@ onBeforeUnmount(() => {
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
         >
           <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :entity-id="o.entityId" :selected="props.selected===o.entityId" :secondary="selectedSet.has(o.entityId)&&props.selected!==o.entityId" :occupied="occupiedSet" :bounds-error="boundsError" />
+        </g>
+        <g v-if="report" class="venue-space-markers" pointer-events="none" aria-hidden="true">
+          <g v-for="item in spaceMarkers" :key="item.key" :data-marker-state="item.state" :data-check-id="item.checkId">
+            <circle class="marker-halo" v-if="item.located" :cx="item.x" :cy="item.z" r=".52" />
+            <circle class="marker-base" :cx="item.x" :cy="item.z" r=".34" />
+            <line v-if="item.status==='FAIL'" :x1="item.x - .18" :y1="item.z - .18" :x2="item.x + .18" :y2="item.z + .18" />
+            <line v-if="item.status==='FAIL'" :x1="item.x + .18" :y1="item.z - .18" :x2="item.x - .18" :y2="item.z + .18" />
+            <text v-else :x="item.x" :y="item.z" text-anchor="middle" dominant-baseline="central">?</text>
+          </g>
         </g>
         <rect
           v-if="marqueeRect"
@@ -893,6 +890,29 @@ onBeforeUnmount(() => {
   stroke: #1769ed;
   stroke-width: 0.045;
   stroke-dasharray: 0.14 0.1;
+}
+.venue-space-markers line {
+  stroke: #c83242;
+  stroke-width: 0.07;
+}
+.venue-space-markers text {
+  fill: #8a5a00;
+  font-size: 0.34px;
+  font-weight: 700;
+}
+.venue-space-markers .marker-base {
+  fill: #fffaf0;
+  stroke: #c83242;
+  stroke-width: 0.07;
+}
+.venue-space-markers [data-marker-state*="unknown"] .marker-base,
+.venue-space-markers [data-marker-state*="unknown"] line {
+  stroke: #b7791f;
+}
+.venue-space-markers .marker-halo {
+  fill: rgba(23, 105, 237, 0.1);
+  stroke: #1769ed;
+  stroke-width: 0.055;
 }
 .venue-coordinate-label {
   font-size: var(--venue-label-size);

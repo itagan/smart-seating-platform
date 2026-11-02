@@ -22,7 +22,7 @@ test('empty venue journey configures seats, batches, repairs and reviews without
   await page.getByRole('button',{name:'空间要素',exact:true}).click();await page.getByLabel('空间要素类型',{exact:true}).selectOption('CHANNEL');
   for(const [name,value] of [['空间要素名称','舞台前测试通道'],['要素中心X','15'],['要素中心Z','2'],['要素宽X','20'],['要素深Z','1'],['通道最小净宽','0.8']] as const)await page.getByLabel(name,{exact:true}).fill(value);
   await page.getByRole('button',{name:'预览新增要素',exact:true}).click();await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
-  await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();const issue=page.locator('[data-check-id="SP03"]');await expect(issue).toHaveAttribute('data-check-status','FAIL');
+  await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();const issue=page.locator('.check-result[data-check-id="SP03"]');await expect(issue).toHaveAttribute('data-check-status','FAIL');
   await page.screenshot({path:'test-results/venue-experience-r4-issue.png'});
   await page.getByRole('button',{name:'定位首个问题',exact:true}).click();await expect(page.getByLabel('对象名称',{exact:true})).toHaveValue(/^舞台/);
   await page.getByLabel('对象 Z',{exact:true}).fill('6');await page.getByRole('button',{name:'预览对象修改',exact:true}).click();await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
