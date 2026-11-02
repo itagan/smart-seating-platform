@@ -486,9 +486,24 @@ function documentVisibility() {
 function windowBlur() {
   cancelActiveDrag("window-blur");
 }
+const observeDetails=ref<HTMLDetailsElement>();
+function closeObserveDetails(){if(observeDetails.value){observeDetails.value.open=false;observeDetails.value.querySelector('summary')?.focus();}}
+const backendInfo=ref({kind:'unknown',renderer:'无法取得后端信息；不推定原生GPU'});
+function identifyBackend(gl:WebGLRenderingContext|WebGL2RenderingContext) {
+  try {
+    const ext=gl.getExtension('WEBGL_debug_renderer_info');
+    if(!ext)return;
+    const name=String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||'');
+    if(!name)return;
+    backendInfo.value={kind:/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name)?'software':'reported',renderer:name};
+  } catch { /* Optional diagnosis must never break the 2D fallback. */ }
+}
 onMounted(() => {
   try {
     renderer = new T.WebGLRenderer({ antialias: true });
+    identifyBackend(renderer.getContext());
+    renderer.domElement.dataset.backendKind=backendInfo.value.kind;
+    renderer.domElement.dataset.backendRenderer=backendInfo.value.renderer;
     renderer.setPixelRatio(quality.value==='standard'?Math.min(devicePixelRatio, 2):1);
     renderer.setClearColor("#fafcff");
     if (props.toolbarTarget) host.value!.append(renderer.domElement);
@@ -632,9 +647,9 @@ defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false),
         <button :disabled="busy" @click="previewRotation(-15)">旋转−15°</button>
         <button :disabled="busy" @click="previewRotation(15)">旋转+15°</button>
       </div>
-      <span v-if="toolbarTarget" class="three-mode-summary" :title="objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品'">{{ objectEditMode ? '单对象编辑 · 相机暂停 · 0.1米步长' : '观察只读 · 拖动移动相机' }} · {{ objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品' }}</span>
+      <span v-if="toolbarTarget" class="three-mode-summary" :title="objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品'">{{ objectEditMode ? '单对象编辑 · 相机暂停 · 0.1米步长' : '观察只读 · 拖动移动相机' }} · {{ backendInfo.kind==='software' ? '软件后端，建议低配 · ' : '' }}{{ objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品' }}</span>
       <span v-else>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
-      <details v-if="toolbarTarget" class="three-view-details"><summary>观察状态与操作说明</summary><label>标签显示<select aria-label="3D标签显示" v-model="labelMode"><option value="adaptive">自适应 · 最多{{ renderBudget.visibleTextLimit }}</option><option value="full">全席号压力对照</option></select></label><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，高亮所选对象；青色物品为待确认候选，占用/锁定事实以属性为准。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
+      <details v-if="toolbarTarget" ref="observeDetails" class="three-view-details" @keydown.esc.stop.prevent="closeObserveDetails"><summary>观察状态与操作说明</summary><label>标签显示<select aria-label="3D标签显示" v-model="labelMode"><option value="adaptive">自适应 · 最多{{ renderBudget.visibleTextLimit }}</option><option value="full">全席号压力对照</option></select></label><p class="backend-info">{{backendInfo.kind==='software'?'检测到软件渲染，建议手动切换低配；标准档失败仍保留。':backendInfo.kind==='unknown'?'后端未知，不宣称已使用原生GPU。':'浏览器报告的渲染后端（不等于设备资格通过）：'}} {{backendInfo.renderer}}</p><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，高亮所选对象；青色物品为待确认候选，占用/锁定事实以属性为准。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
       <p v-else class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
       <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>
@@ -670,7 +685,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false),
 .three-view-details { position:relative; font-size:11px; color:#526275; }
 .three-view-details summary { cursor:pointer; }
 .three-view-details[open] { padding:8px; background:white; max-width:420px; }
-.three-view-details p { margin:4px 0; }
+.three-view-details p { margin:4px 0; overflow-wrap:anywhere; }
 
 /* Mode, selection and help may change overlays, never the canvas height. */
 .compact-tools .room-three-tools { height:48px; box-sizing:border-box; flex-wrap:nowrap; position:relative; }
@@ -678,5 +693,5 @@ defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false),
 .compact-tools .room-three-tools > span { min-width:0; flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .compact-tools .edit-actions { position:absolute; z-index:12; top:54px; left:8px; }
 .compact-tools .room-three-tools > .view-status { position:absolute; z-index:11; top:94px; left:8px; max-width:calc(100% - 16px); padding:4px 6px; background:#f7faff; font-size:11px; }
-.compact-tools .three-view-details[open] { position:absolute; z-index:14; top:48px; left:8px; max-width:calc(100% - 16px); max-height:180px; overflow:auto; box-shadow:0 4px 16px #17325812; }
+.compact-tools .three-view-details[open] { position:absolute; z-index:14; top:48px; left:8px; width:min(420px,calc(100% - 16px)); max-width:calc(100% - 16px); max-height:240px; overflow:auto; box-shadow:0 4px 16px #17325812; }
 </style>

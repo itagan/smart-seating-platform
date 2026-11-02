@@ -1,0 +1,48 @@
+
+> admin-web@0.0.0 test:e2e
+> playwright test next-journey.spec.ts batch-review.spec.ts batch.spec.ts compatibility.spec.ts keyboard.spec.ts layers.spec.ts hit-feedback.spec.ts
+
+[WebServer] (node:90965) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 35 tests using 1 worker
+
+(node:90967) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/batch-review.spec.ts:3:1 › batch controls stay fixed while input changes and structured errors navigate without discarding input (2.4s)
+  ✓   2 e2e/batch-review.spec.ts:16:1 › array explains coordinate directions, rejects overflow, and corrects the relevant spacing field (1.4s)
+  ✓   3 e2e/batch.spec.ts:15:1 › mixed quick movement cancels, confirms and undoes atomically (2.3s)
+  ✓   4 e2e/batch.spec.ts:30:1 › batch input stays dirty across a revision change and prevents quick arrangement (3.4s)
+  ✓   5 e2e/batch.spec.ts:51:1 › quick alignment is a shared preview, and an old candidate requires explicit repreview (3.3s)
+  ✓   6 e2e/batch.spec.ts:66:1 › equipment array states total, source and zero seat increment without a seat editor (1.7s)
+  ✓   7 e2e/batch.spec.ts:80:1 › read-only disables quick mutations but never traps an existing candidate (2.1s)
+  ✓   8 e2e/compatibility.spec.ts:5:1 › explicit protected sample preserves assignment through move/copy/undo and blocks delete (1.9s)
+  ✓   9 e2e/compatibility.spec.ts:36:1 › 200-object budget rejects object 201 and oversized array without partial changes (7.8s)
+  ✓  10 e2e/compatibility.spec.ts:66:1 › compact window keeps long-name candidate and keyboard cancellation reachable (1.7s)
+  ✓  11 e2e/hit-feedback.spec.ts:3:1 › thin rotated screen can be picked and moved by its expanded contour without extra click commits (1.9s)
+  ✓  12 e2e/hit-feedback.spec.ts:9:1 › U-shaped void stays empty while actual bars remain selectable (1.6s)
+  ✓  13 e2e/hit-feedback.spec.ts:13:1 › empty angle is an explicit local error, never coerced into zero or submitted on blur (1.8s)
+  ✓  14 e2e/keyboard.spec.ts:3:1 › keyboard hold freezes step, commits once on release and undoes once (1.7s)
+  ✓  15 e2e/keyboard.spec.ts:9:87 › keyboard interruption escape cancels without history (1.3s)
+  ✓  16 e2e/keyboard.spec.ts:9:87 › keyboard interruption blur cancels without history (1.6s)
+  ✓  17 e2e/keyboard.spec.ts:9:87 › keyboard interruption focus cancels without history (1.7s)
+  ✓  18 e2e/keyboard.spec.ts:9:87 › keyboard interruption resize cancels without history (1.6s)
+  ✓  19 e2e/keyboard.spec.ts:9:87 › keyboard interruption view cancels without history (2.2s)
+  ✓  20 e2e/keyboard.spec.ts:9:87 › keyboard interruption hidden cancels without history (1.6s)
+  ✓  21 e2e/keyboard.spec.ts:19:1 › keyboard never moves from an input, while dirty, or when final position is out of bounds (1.7s)
+  ✓  22 e2e/keyboard.spec.ts:23:1 › mixed keyboard movement stays atomic, and readonly never starts it (1.9s)
+  ✓  23 e2e/layers.spec.ts:8:1 › hidden selection stays identifiable, cannot be picked or nudged, and reveals across both views (3.2s)
+  ✓  24 e2e/layers.spec.ts:20:1 › hidden spatial inputs remain in an unchanged check report and keep a 2D property fallback (3.0s)
+  ✓  25 e2e/layers.spec.ts:29:1 › candidate disables only category visibility and display preferences clear on refresh (3.2s)
+  ✓  26 e2e/layers.spec.ts:33:1 › mixed hidden selection blocks graphical changes and reveal cannot bypass a candidate (2.5s)
+  ✓  27 e2e/next-journey.spec.ts:4:1 › next-stage journey nudges, reveals, arrays, reviews a failure, repairs and returns from 3D (3.9s)
+  ✓  28 e2e/next-journey.spec.ts:16:1 › hidden layers survive an actual WebGL loss together with the exact candidate and recover on retry (3.0s)
+  ✓  29 e2e/next-journey.spec.ts:20:87 › new display tools stay reachable at 1280x720 (2.1s)
+  ✓  30 e2e/next-journey.spec.ts:20:87 › new display tools stay reachable at 1366x768 (2.1s)
+  ✓  31 e2e/next-journey.spec.ts:20:87 › new display tools stay reachable at 1440x900 (2.1s)
+  ✓  32 e2e/next-journey.spec.ts:20:87 › new display tools stay reachable at 1920x1080 (2.1s)
+  ✓  33 e2e/next-journey.spec.ts:20:87 › new display tools stay reachable at 1024x640 (1.7s)
+  ✓  34 e2e/next-journey.spec.ts:27:1 › 3D error navigation explicitly returns to the preserved 2D numeric field (2.2s)
+  ✓  35 e2e/next-journey.spec.ts:31:1 › rotation handle stays readable across zoom and keyboard rotation uses the shared undo (1.8s)
+
+  35 passed (1.4m)

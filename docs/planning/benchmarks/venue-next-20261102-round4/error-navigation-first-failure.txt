@@ -1,0 +1,47 @@
+
+> admin-web@0.0.0 test:e2e
+> playwright test next-journey.spec.ts --grep 3D error navigation
+
+[WebServer] (node:89775) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 1 test using 1 worker
+
+(node:89777) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  1 e2e/next-journey.spec.ts:27:1 › 3D error navigation explicitly returns to the preserved 2D numeric field (45.1s)
+
+
+  1) e2e/next-journey.spec.ts:27:1 › 3D error navigation explicitly returns to the preserved 2D numeric field
+
+    Test timeout of 45000ms exceeded.
+
+    Error: locator.click: Test timeout of 45000ms exceeded.
+    Call log:
+      - waiting for getByRole('button', { name: '返回2D修改相关字段', exact: true })
+
+
+      26 | });
+      27 | test('3D error navigation explicitly returns to the preserved 2D numeric field',async({page})=>{
+    > 28 |  await createRoom(page);await addObject(page);await selectObject(page);const r=await revision(page);await page.getByLabel('对象 X',{exact:true}).fill('100');await page.getByRole('button',{name:'预览对象修改',exact:true}).click();await expect(page.locator('.editor-error')).toContainText('超出范围');await page.getByRole('button',{name:'3D',exact:true}).click();await expect(page.locator('.room-three canvas')).toBeVisible();await page.getByRole('button',{name:'返回2D修改相关字段',exact:true}).click();await expect(page.getByRole('button',{name:'2D',exact:true})).toHaveAttribute('aria-pressed','true');await expect(page.getByLabel('对象 X',{exact:true})).toBeFocused();await expect(page.getByLabel('对象 X',{exact:true})).toHaveValue('100');expect(await revision(page)).toBe(r);await page.getByRole('button',{name:'还原已确认属性',exact:true}).click();await expect(page.getByLabel('对象 X',{exact:true})).toHaveValue('5');
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           ^
+      29 | });
+      30 |
+        at /Users/agan/Desktop/smart-seating-platform/apps/admin-web/e2e/next-journey.spec.ts:28:475
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/next-journey-3D-error-navi-6e12f--preserved-2D-numeric-field/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results/next-journey-3D-error-navi-6e12f--preserved-2D-numeric-field/error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/next-journey-3D-error-navi-6e12f--preserved-2D-numeric-field/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/next-journey-3D-error-navi-6e12f--preserved-2D-numeric-field/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    e2e/next-journey.spec.ts:27:1 › 3D error navigation explicitly returns to the preserved 2D numeric field

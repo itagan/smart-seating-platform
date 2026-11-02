@@ -28,7 +28,7 @@ test('explicit protected sample preserves assignment through move/copy/undo and 
   const before=await revision(page);
   await page.locator('.quick-more summary').click();await page.locator('.selection-shortcuts').getByRole('button',{name:'删除预览',exact:true}).click();
   await expect(page.locator('.editor-error')).toContainText('r8-demo-person');
-  await expect(page.locator('.editor-error')).toContainText('anchor-1');
+  await expect(page.locator('.editor-error')).toContainText('anchor-1');await expect(page.getByRole('button',{name:'修改相关字段',exact:true})).toHaveCount(0);
   await expect(objects(page)).toHaveCount(1);expect(await revision(page)).toBe(before);
   await expect(page.getByRole('button',{name:'确认对象操作',exact:true})).toHaveCount(0);
 });

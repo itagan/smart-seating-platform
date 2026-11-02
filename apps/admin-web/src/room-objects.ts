@@ -165,7 +165,7 @@ export function validateObjects(
       e.height <= 0 ||
       Math.abs(e.rotationY) > Math.PI
     )
-      throw new VenueOperationError("对象名称、来源或位置角度不合法", "INVALID", [o.entityId], !e.name.trim() || e.name.length > 80 ? ["name"] : !Number.isFinite(e.x) ? ["x"] : !Number.isFinite(e.z) ? ["z"] : ["angle"]);
+      throw new VenueOperationError("对象名称、来源或位置角度不合法", "INVALID", [o.entityId], !e.name.trim() || e.name.length > 80 ? ["name"] : !Number.isFinite(e.x) ? ["x"] : !Number.isFinite(e.z) ? ["z"] : !Number.isFinite(e.rotationY) || Math.abs(e.rotationY)>Math.PI ? ["angle"] : []);
     const preset = createObject(e.kind, o.entityId, e.x, e.z).entity!;
     if (e.tableConfiguration) {
       tableSlots(e.kind, e.tableConfiguration);

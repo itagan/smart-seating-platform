@@ -200,7 +200,7 @@ for(const [count,dpr,independentRun] of scenarios){
       if(gate)report.frame3DLow=await frameWork(page,'3d');
       await page.getByRole('button',{name:'2D',exact:true}).click();
       const longMs=!smoke&&!quick&&(gate||count===200)&&dpr===1&&independentRun===1?(gate?policy.measurement.longDurationMs:30*60*1000):0,desiredSwitches=longMs?(gate?policy.measurement.longViewPairs:100):smoke?1:5;
-      const longStart=performance.now();let cycles=0,switches=0,lastLog=performance.now();
+      const longStart=performance.now();let cycles=0,switches=0,lastLog=performance.now(),nudgeCancels=0,layerToggles=0,hiddenViewPairs=0;
       report.longRun={requestedDurationMs:longMs,desiredSwitches,checkpoints:[]};
       await cdp.send('HeapProfiler.collectGarbage');report.heapBeforeCyclesAfterGC=await heap(cdp,report.browserPID);
       while(performance.now()-longStart<longMs||switches<desiredSwitches){
@@ -211,15 +211,29 @@ for(const [count,dpr,independentRun] of scenarios){
         await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
         if(switches<desiredSwitches){const t=performance.now();await enter3D(page);await page.getByRole('button',{name:'2D',exact:true}).click();report.uiRoundTrips.viewSwitch.push(performance.now()-t);switches++;}
         else {await page.getByRole('button',{name:cycles%2?'放大画布':'缩小画布',exact:true}).click();}
+        if(longMs && cycles%25===0){
+          const rev=await revision(page),before=await objects(page).nth(cycles%count).getAttribute('transform');
+          await page.locator('.venue-interactive-svg').focus();await page.keyboard.down('ArrowRight');
+          await expect(objects(page).nth(cycles%count)).not.toHaveAttribute('transform',before!);
+          await page.keyboard.press('Escape');await page.keyboard.up('ArrowRight');
+          await expect(objects(page).nth(cycles%count)).toHaveAttribute('transform',before!);expect(await revision(page)).toBe(rev);nudgeCancels++;
+        }
+        if(longMs && cycles>0 && cycles%250===0 && switches>=desiredSwitches){
+          const rev=await revision(page),menu=page.locator('.venue-display-menu');
+          await menu.locator('summary').click();await page.getByLabel('显示桌椅',{exact:true}).uncheck();await menu.locator('summary').press('Escape');
+          await enter3D(page);await page.getByRole('button',{name:'2D',exact:true}).click();hiddenViewPairs++;
+          await menu.locator('summary').click();await page.getByLabel('显示桌椅',{exact:true}).check();await menu.locator('summary').press('Escape');
+          expect(await revision(page)).toBe(rev);layerToggles+=2;
+        }
         cycles++;
         if(cycles%5===0)report.memory.push(await heap(cdp,report.browserPID));
         if(performance.now()-lastLog>=60000){
-          const point={elapsedMs:performance.now()-longStart,cycles,switches,memory:await heap(cdp,report.browserPID)};report.longRun.checkpoints.push(point);
+          const point={elapsedMs:performance.now()-longStart,cycles,switches,nudgeCancels,layerToggles,hiddenViewPairs,memory:await heap(cdp,report.browserPID)};report.longRun.checkpoints.push(point);
           console.log('VENUE-BENCH',count,dpr,JSON.stringify(point));checkpoint();lastLog=performance.now();
         }
         if(longMs)await page.waitForTimeout(1000);
       }
-      report.longRun.elapsedMs=performance.now()-longStart;report.longRun.cycles=cycles;report.longRun.switches=switches;
+      report.longRun.elapsedMs=performance.now()-longStart;report.longRun.cycles=cycles;report.longRun.switches=switches;report.longRun.nudgeCancels=nudgeCancels;report.longRun.layerToggles=layerToggles;report.longRun.hiddenViewPairs=hiddenViewPairs;
       report.phaseTimings=await page.evaluate(()=>window.__venueBenchmark.phases);
       report.feedback=await page.evaluate(()=>window.__venueBenchmark.samples);
       report.feedbackSummary=Object.fromEntries(Object.entries(report.feedback as Record<string,number[]>).map(([k,v])=>[k,summary(v)]));

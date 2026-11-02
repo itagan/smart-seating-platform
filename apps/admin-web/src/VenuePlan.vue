@@ -211,7 +211,7 @@ const boundsError = computed(
 );
 const handle = computed(() => {
   const o = live.value.find((o) => o.entityId === props.selected);
-  return o?.entity ? worldPoint(o.entity, 0, -o.entity.depth / 2 - 0.85) : null;
+  return o?.entity ? worldPoint(o.entity, 0, -o.entity.depth / 2 - labelSize.value / 11 * 24) : null;
 });
 const marquee = shallowRef<{
   pointerId: number;
@@ -778,23 +778,26 @@ onBeforeUnmount(() => {
           tabindex="0"
           aria-label="拖动旋转选中对象"
           @pointerdown.stop="start($event, selected.entityId, true)"
-        >
+          @keydown.enter.stop.prevent="step(15)"
+          @keydown.space.stop.prevent="step(15)"
+        ><title>拖动旋转；Enter或空格旋转+15°，可撤销</title>
           <line
-            :x1="selected.entity.x"
-            :y1="selected.entity.z"
+            :x1="worldPoint(selected.entity,0,-selected.entity.depth/2).x"
+            :y1="worldPoint(selected.entity,0,-selected.entity.depth/2).z"
             :x2="handle.x"
             :y2="handle.z"
             stroke="#1769ed"
-            stroke-width=".045"
+            stroke-width="1.5" vector-effect="non-scaling-stroke"
             pointer-events="none"
           />
-          <circle
+          <circle :cx="handle.x" :cy="handle.z" :r="labelSize / 11 * 12" fill="transparent" />
+          <circle class="venue-rotation-knob"
             :cx="handle.x"
             :cy="handle.z"
-            r=".22"
+            :r="labelSize / 11 * 8"
             fill="#fff"
             stroke="#1769ed"
-            stroke-width=".06"
+            stroke-width="1.5" vector-effect="non-scaling-stroke"
             style="cursor: crosshair"
           />
         </g>

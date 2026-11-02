@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import {ref,onMounted,onBeforeUnmount,watch} from 'vue';
+import {computed,ref,onMounted,onBeforeUnmount,watch} from 'vue';
 import {VENUE_LAYERS,type VenueLayers,type VenueLayer} from './venue-layers';
 import type {CanvasDisplay,LabelMode} from './venue-display';
 const props=defineProps<{display:CanvasDisplay;layers:VenueLayers;view:string;disabled:boolean}>();
 const emit=defineEmits<{display:[CanvasDisplay];layer:[VenueLayer,boolean]}>();
+const hiddenCategories=computed(()=>VENUE_LAYERS.filter(item=>!props.layers[item.key]).map(item=>item.label));
 const root=ref<HTMLDetailsElement>();
 function close(focus=false){if(root.value?.open){root.value.open=false;if(focus)root.value.querySelector('summary')?.focus();}}
 function outside(e:PointerEvent){if(!root.value?.contains(e.target as Node))close();}
@@ -13,7 +14,7 @@ watch(()=>props.view,()=>close());
 onMounted(()=>window.addEventListener('pointerdown',outside));onBeforeUnmount(()=>window.removeEventListener('pointerdown',outside));
 </script>
 <template>
- <details ref="root" class="venue-display-menu" @keydown.esc.stop.prevent="close(true)" @focusout="blur"><summary>画布显示</summary><div class="venue-display-options">
+ <details ref="root" class="venue-display-menu" @keydown.esc.stop.prevent="close(true)" @focusout="blur"><summary aria-label="画布显示" :title="hiddenCategories.length ? `已隐藏：${hiddenCategories.join('、')}；展开可恢复` : '所有分类均显示'">画布显示<span v-if="hiddenCategories.length" class="hidden-indicator" aria-hidden="true">隐</span></summary><div class="venue-display-options">
   <fieldset :disabled="disabled"><legend>分类显隐 · 两种视图共用</legend>
    <label v-for="item in VENUE_LAYERS" :key="item.key"><input type="checkbox" :aria-label="`显示${item.label}`" :checked="layers[item.key]" @change="emit('layer',item.key,($event.target as HTMLInputElement).checked)"/>{{item.label}}</label>
   </fieldset>
@@ -28,7 +29,8 @@ onMounted(()=>window.addEventListener('pointerdown',outside));onBeforeUnmount(()
 </template>
 <style scoped>
 .venue-display-menu{position:relative;font-size:12px;flex-shrink:0;}
-summary{cursor:pointer;padding:7px 9px;border:1px solid #dbe3ef;border-radius:6px;background:white;white-space:nowrap;}
+summary{position:relative;cursor:pointer;padding:7px 9px;border:1px solid #dbe3ef;border-radius:6px;background:white;white-space:nowrap;}
+.hidden-indicator{position:absolute;right:-4px;top:-5px;border:1px solid #dca746;border-radius:3px;background:#fff6e8;color:#825208;font-size:10px;line-height:13px;padding:0 2px;}
 [open]>summary{color:#1769ed;background:#edf4ff;}
 .venue-display-options{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:250px;max-width:calc(100vw - 24px);max-height:calc(100dvh - 150px);overflow:auto;padding:12px;background:white;border:1px solid #dbe3ef;border-radius:8px;box-shadow:0 6px 18px #17233d12;display:grid;gap:10px;}
 fieldset{display:grid;grid-template-columns:1fr 1fr;gap:8px;border:0;padding:0;min-width:0;}

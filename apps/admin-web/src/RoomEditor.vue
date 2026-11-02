@@ -34,7 +34,7 @@ import {
   type RoomCommand,
 } from "./room-core";
 import { confirmedInventory } from "./venue-presentation";
-import { configurationLabel } from "./table-configuration";
+import { configurationLabel, tableConfiguration } from "./table-configuration";
 import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
 import VenueReviewDialog from "./VenueReviewDialog.vue";
@@ -695,13 +695,16 @@ function captureOperationError(e:unknown,c:ObjectCommand,suffix='') {
   error.value=(e as Error).message+suffix;
   const meta=e instanceof VenueOperationError?e:null, field=meta?.fields[0];
   const prefix=c.type==='BatchTransformObject'?'批量':c.type==='ArrangeObjects'?'阵列':'对象 ';
+  const oldEntity=c.type==='ConfigureTable'?props.state.objects.find(o=>o.entityId===c.entityId)?.entity:null;
+  const seatField=c.type==='ConfigureTable'&&oldEntity?(c.configuration.seatsA<tableConfiguration(oldEntity).seatsA?'圆桌或A边席数':c.configuration.seatsB<tableConfiguration(oldEntity).seatsB?'B边席数':''):'';
   const label=field==='x'?(prefix==='批量'?'批量X位移':prefix==='阵列'?'阵列X间距':'对象 X'):
     field==='z'?(prefix==='批量'?'批量Z位移':prefix==='阵列'?'阵列Z间距':'对象 Z'):
-    field==='name'?'对象名称':field==='angle'?'对象角度':field==='seats'?'圆桌或A边席数':'';
+    field==='name'?'对象名称':field==='angle'?'对象角度':field==='seats'?seatField:'';
   operationError.value={text:error.value,ids:meta?.objectIds||[],field:label};
 }
 async function focusOperationError() {
-  if(!currentOperationError.value?.field||operationBusy.value)return;
+  if(!currentOperationError.value?.field||operationBusy.value||!props.canEdit||hiddenSelection.value.length)return;
+  if(view.value==='3d'){view.value='2d';loadAttempt++;}
   showContext('objects');await nextTick();await objectsPanel.value?.focusErrorField(currentOperationError.value.field);
 }
 async function locateOperationError() {
@@ -1009,7 +1012,6 @@ function undo() {
 }
 async function enable3D() {
   plan.value?.suspendInteraction();
-  error.value = "";
   view.value = "3d";
   threeEditing.value = false;
   loading.value = true;
@@ -1282,7 +1284,7 @@ onBeforeUnmount(() => {
         按当前修订重新预览
       </button>
     </div>
-          <div v-if="error && !infoOpen && !pending && !templateCommand" class="alert danger editor-error" role="alert"><span>{{ error }}</span><div v-if="currentOperationError" class="error-navigation"><button v-if="currentOperationError.field" :disabled="operationBusy" @click="focusOperationError">修改相关字段</button><button v-if="errorObjects.length" :disabled="!canLocateError" @click="locateOperationError">定位问题物品（{{errorObjects.length}}）</button><small v-if="!canLocateError">先处理输入或候选，再切换问题选择。</small></div></div>
+          <div v-if="error && !infoOpen && !pending && !templateCommand" class="alert danger editor-error" role="alert"><span>{{ error }}</span><div v-if="currentOperationError" class="error-navigation"><button v-if="currentOperationError.field" :disabled="operationBusy || !canEdit || hiddenSelection.length>0" @click="focusOperationError">{{view==='3d'?'返回2D修改相关字段':'修改相关字段'}}</button><button v-if="errorObjects.length" :disabled="!canLocateError" @click="locateOperationError">定位问题物品（{{errorObjects.length}}）</button><small v-if="!canLocateError">先处理输入或候选，再切换问题选择。</small></div></div>
           <span v-if="inventoryDelta" class="badge warn preview-delta">{{ inventoryDelta }}</span>
         <div v-if="featureCommand && featureProjection" class="room-review" aria-label="空间要素操作预览">
           <h3>空间要素变更预览 · 未确认</h3>
