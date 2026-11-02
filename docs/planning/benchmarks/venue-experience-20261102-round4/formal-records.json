@@ -1,0 +1,54 @@
+{
+  "records": [
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr1-run1.json.gz",
+      "SHA256": "67955a3d97d745db8fa8d82191a337238cedc9bd4a525c7837590c13c62d0937",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr1-run2.json.gz",
+      "SHA256": "43bbc6c75f69b63a6d40da8dfdac81ceaa797937912026296a5f32f904010d4f",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr1-run3.json.gz",
+      "SHA256": "879890262f03eaa4cecf9f4c1371860b01b2bada72fd738cf6742070702fdcdf",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr1-run4.json.gz",
+      "SHA256": "462493a184eb3f631645078beb60d8e43689bd3321f1dd736738b2a69c7c9a57",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr1-run5.json.gz",
+      "SHA256": "be058db3f82d043bafcd6bfee98cc5381c9806858681722115d80970c2cb5a54",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr2-run1.json.gz",
+      "SHA256": "02815491946f3a92d66cd9ed50bc5e8b2cac5d9a8a3843383c2b204c78a7f1b6",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr2-run2.json.gz",
+      "SHA256": "53b9cff42596652d692c21b983aadb73cd71943ce6e5f6f1ef6c939f339f2c1b",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr2-run3.json.gz",
+      "SHA256": "648a345f5ec1df8181479612e13777ae3436a91d1719fb5e4f94bb5def72b296",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr2-run4.json.gz",
+      "SHA256": "4e2eb2acae5b13d4bd46551f8002edceb2b35c405cde837df2610d02755f9b1c",
+      "compression": "gzip"
+    },
+    {
+      "path": "venue-experience-final-200-native-auto-200-dpr2-run5.json.gz",
+      "SHA256": "d36c9e9d8c47856ef8e7c9b18d0e9e74cc02f721ed4d6d700273ccd365d01de0",
+      "compression": "gzip"
+    }
+  ]
+}

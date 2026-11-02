@@ -1,0 +1,650 @@
+{
+  "status": "FAIL",
+  "measuredStatus": "FAIL",
+  "scope": "当前24GB M4原生诊断；非16GB/8GB实机资格，不代表生产业务支持",
+  "sourceCommit": "5f50f968f2454fe53e87f077423e60e37df3f16f",
+  "backend": {
+    "vendor": "Google Inc. (Apple)",
+    "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "assetBudget": {
+      "engine": "three.js r186",
+      "renderModel": "venue-lowpoly-v2",
+      "materialProfile": "lambert",
+      "labelLayout": "screen-auto-v2",
+      "bodyInstances": "11274",
+      "previewCount": "0",
+      "selectedCount": "1",
+      "topologyBuilds": "10",
+      "matrixUpdates": "0",
+      "colorUpdates": "0",
+      "labelBuilds": "1",
+      "labelCount": "1",
+      "labelMode": "adaptive",
+      "atlasBytes": "4194304",
+      "atlasCodes": "1",
+      "renderToken": "confirmed:initial-activity:59:1:selection-2",
+      "lightingProfile": "hemisphere-directional-v1",
+      "commandSequence": "48",
+      "drawCalls": "29",
+      "triangles": "149252",
+      "geometries": "14",
+      "textures": "1",
+      "programs": "9",
+      "renderPixelRatio": "1",
+      "bufferWidth": "936",
+      "bufferHeight": "667"
+    }
+  },
+  "environment": {
+    "deviceID": "macmini-m4-24-local",
+    "os": "darwin 25.6.0",
+    "arch": "arm64",
+    "node": "v22.22.1",
+    "model": "Apple M4",
+    "chip": "Apple M4",
+    "cores": 10,
+    "memoryBytes": 25769803776,
+    "memory": "24 GB",
+    "methodSHA256": "7b67e1997ec01baffa0dad27ad2b3266ca675a47c55585e77c0e9dff420dd23c",
+    "dependencyLockSHA256": "d412a78551f22378319379239732837f3c2041cf6d9f08b45d48d33c5ff3479b",
+    "sourceSHA256": "8c37eaaf827b5bc5d031802912a984394215efd9b50afe7e96e311b3fa5b2a79",
+    "buildIndexSHA256": "0a8b80b94844b296f57fed7e5cf03a93118ac0192d2d365850c5f488a3e950a1",
+    "baseCommit": "5f50f968f2454fe53e87f077423e60e37df3f16f"
+  },
+  "browser": "156.0.8078.4",
+  "renderConfig": {
+    "labelMode": "adaptive",
+    "budget": {
+      "spatialCellSizeMeters": 32,
+      "visibleTextLimit": 512,
+      "cachedTextLimit": 1024,
+      "seatLabelMinProjectedWidthPx": 64,
+      "assetProfile": "venue-lowpoly-v2",
+      "lightingProfile": "hemisphere-directional-v1",
+      "adaptiveLabelFontPx": 11,
+      "adaptiveLabelLayout": "screen-auto-v2"
+    },
+    "canvas2D": {
+      "policy": {
+        "version": "venue-display-v1",
+        "fontPx": 11,
+        "gapPx": 2,
+        "automaticLabelLimit": 512,
+        "nameMinWidthPx": 40,
+        "seatMinWidthPx": 80,
+        "boundsCacheLimit": 8192
+      },
+      "names": "auto",
+      "seats": "auto",
+      "grid": true
+    }
+  },
+  "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+  "legacyGeometrySHA256": "0c45a9cfa7403129c7d33b7f0222ed276426da90458937a53040fc7c81cc36f2",
+  "assetSHA256": "2a25a50fd0d1d40905c7a5e8c4cb012379ede4f5b49e58f2f47b4fae9679a532",
+  "policySHA256": "5561d7d81ed567ad4239535768ec40c1845bee918f7234130a2750ddab156720",
+  "heapPeakDefinition": "最大已取得的JS堆采样，不是全程峰值或进程RSS/VRAM",
+  "identitiesStable": true,
+  "sourceFingerprintCount": 1,
+  "methodFingerprintCount": 1,
+  "buildFingerprintCount": 1,
+  "fixtureFingerprintCount": 1,
+  "groups": [
+    {
+      "dpr": 1,
+      "sampleDefinition": "每次独立运行p95/单值的分布；不是合并所有帧后再取p95",
+      "metrics": {
+        "frame2D": {
+          "p50": 18.599999999998545,
+          "p95": 18.599999999998545,
+          "worst": 18.599999999998545
+        },
+        "frame3D": {
+          "p50": 18.59999999999127,
+          "p95": 18.59999999999127,
+          "worst": 18.59999999999127
+        },
+        "frame3DLow": {
+          "p50": 18.5,
+          "p95": 18.59999999999127,
+          "worst": 18.59999999999127
+        },
+        "selectionRAF": {
+          "p50": 35.59999942779541,
+          "p95": 36,
+          "worst": 36
+        },
+        "dragRAF": {
+          "p50": 24.399999618530273,
+          "p95": 24.600000381469727,
+          "worst": 24.600000381469727
+        },
+        "threePreviewRAF": {
+          "p50": 14.90000057220459,
+          "p95": 15.399999618530273,
+          "worst": 15.399999618530273
+        },
+        "batchUI": {
+          "p50": 123.18104199972004,
+          "p95": 379.5872079999972,
+          "worst": 379.5872079999972
+        },
+        "sharedCPUsubmit": {
+          "p50": 17.700000762939453,
+          "p95": 18.300000190734863,
+          "worst": 18.300000190734863
+        },
+        "first3DMountMs": {
+          "p50": 245.43854200001806,
+          "p95": 252.14416699996218,
+          "worst": 252.14416699996218
+        },
+        "heapPeakBytes": {
+          "p50": 53184548,
+          "p95": 65457816,
+          "worst": 65457816
+        }
+      }
+    },
+    {
+      "dpr": 2,
+      "sampleDefinition": "每次独立运行p95/单值的分布；不是合并所有帧后再取p95",
+      "metrics": {
+        "frame2D": {
+          "p50": 17.60000000000582,
+          "p95": 18.599999999998545,
+          "worst": 18.599999999998545
+        },
+        "frame3D": {
+          "p50": 17.60000000000582,
+          "p95": 18.59999999999127,
+          "worst": 18.59999999999127
+        },
+        "frame3DLow": {
+          "p50": 17.60000000000582,
+          "p95": 18.59999999999127,
+          "worst": 18.59999999999127
+        },
+        "selectionRAF": {
+          "p50": 35,
+          "p95": 36.80000019073486,
+          "worst": 36.80000019073486
+        },
+        "dragRAF": {
+          "p50": 24.800000190734863,
+          "p95": 24.90000057220459,
+          "worst": 24.90000057220459
+        },
+        "threePreviewRAF": {
+          "p50": 15,
+          "p95": 15.199999809265137,
+          "worst": 15.199999809265137
+        },
+        "batchUI": {
+          "p50": 143.4878330002539,
+          "p95": 383.4638749998994,
+          "worst": 383.4638749998994
+        },
+        "sharedCPUsubmit": {
+          "p50": 17.800000190734863,
+          "p95": 18.100000381469727,
+          "worst": 18.100000381469727
+        },
+        "first3DMountMs": {
+          "p50": 254.31308300001547,
+          "p95": 267.52695900015533,
+          "worst": 267.52695900015533
+        },
+        "heapPeakBytes": {
+          "p50": 54490552,
+          "p95": 60389020,
+          "worst": 60389020
+        }
+      }
+    }
+  ],
+  "runs": [
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr1-run1.json.gz",
+      "dpr": 1,
+      "run": 1,
+      "browserPID": 61650,
+      "contextEvidenceID": "4582d0be-3711-45e5-b95f-70eb72bf7267",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.30000000000291,
+        "frame3D": 18.19999999999709,
+        "frame3DLow": 18.30000000000291,
+        "selectionRAF": 35.80000019073486,
+        "dragRAF": 24.600000381469727,
+        "threePreviewRAF": 15,
+        "batchUI": 379.5872079999972,
+        "sharedCPUsubmit": 17.700000762939453,
+        "first3DMountMs": 241.02029200000106,
+        "heapPeakBytes": 65457816
+      },
+      "longRun": {
+        "requestedDurationMs": 1800000,
+        "desiredSwitches": 100,
+        "elapsedMs": 1801199.345375,
+        "cycles": 1259,
+        "switches": 100
+      },
+      "heapBeforeGC": 26789848,
+      "heapAfterGC": 29445544,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr1-run2.json.gz",
+      "dpr": 1,
+      "run": 2,
+      "browserPID": 69577,
+      "contextEvidenceID": "40e079fd-30ad-471b-b293-b747b67ca06f",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.599999999998545,
+        "frame3D": 18.59999999999127,
+        "frame3DLow": 18.59999999999127,
+        "selectionRAF": 36,
+        "dragRAF": 24.399999618530273,
+        "threePreviewRAF": 15.399999618530273,
+        "batchUI": 124.93837500014342,
+        "sharedCPUsubmit": 18.300000190734863,
+        "first3DMountMs": 232.4634579999838,
+        "heapPeakBytes": 53184548
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3329.7449580002576,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26886472,
+      "heapAfterGC": 27181672,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr1-run3.json.gz",
+      "dpr": 1,
+      "run": 3,
+      "browserPID": 69835,
+      "contextEvidenceID": "491fc111-005c-4a80-86b1-f871285e9392",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.599999999998545,
+        "frame3D": 18.59999999999127,
+        "frame3DLow": 18.5,
+        "selectionRAF": 31.399999618530273,
+        "dragRAF": 24.299999237060547,
+        "threePreviewRAF": 14.90000057220459,
+        "batchUI": 122.40912499977276,
+        "sharedCPUsubmit": 17.800000190734863,
+        "first3DMountMs": 252.14416699996218,
+        "heapPeakBytes": 49828660
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3356.3224579999223,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26916856,
+      "heapAfterGC": 27216432,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr1-run4.json.gz",
+      "dpr": 1,
+      "run": 4,
+      "browserPID": 70043,
+      "contextEvidenceID": "2c626940-209e-47e3-b77e-918e71871b63",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.599999999998545,
+        "frame3D": 18.59999999999127,
+        "frame3DLow": 18.5,
+        "selectionRAF": 30.199999809265137,
+        "dragRAF": 24.5,
+        "threePreviewRAF": 14.699999809265137,
+        "batchUI": 123.18104199972004,
+        "sharedCPUsubmit": 17.5,
+        "first3DMountMs": 245.43854200001806,
+        "heapPeakBytes": 60759784
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3292.244791999925,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26645128,
+      "heapAfterGC": 26952492,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr1-run5.json.gz",
+      "dpr": 1,
+      "run": 5,
+      "browserPID": 70288,
+      "contextEvidenceID": "a2113115-7b77-4ed6-bb8e-597317a5f6a3",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 1,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.599999999998545,
+        "frame3D": 18.59999999999127,
+        "frame3DLow": 18.5,
+        "selectionRAF": 35.59999942779541,
+        "dragRAF": 24,
+        "threePreviewRAF": 14.899999618530273,
+        "batchUI": 121.16116699995473,
+        "sharedCPUsubmit": 17.699999809265137,
+        "first3DMountMs": 246.6437500002794,
+        "heapPeakBytes": 49742096
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3309.160166999791,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26729976,
+      "heapAfterGC": 27029768,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr2-run1.json.gz",
+      "dpr": 2,
+      "run": 1,
+      "browserPID": 70520,
+      "contextEvidenceID": "f596b03f-cedc-44b8-8193-1098c97ed174",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.599999999998545,
+        "frame3D": 18.5,
+        "frame3DLow": 18.59999999999127,
+        "selectionRAF": 32.30000019073486,
+        "dragRAF": 24.90000057220459,
+        "threePreviewRAF": 14.800000190734863,
+        "batchUI": 121.03854099987075,
+        "sharedCPUsubmit": 17.699999809265137,
+        "first3DMountMs": 254.31308300001547,
+        "heapPeakBytes": 54490552
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3352.5943749998696,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26754632,
+      "heapAfterGC": 27061792,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr2-run2.json.gz",
+      "dpr": 2,
+      "run": 2,
+      "browserPID": 70784,
+      "contextEvidenceID": "9a9d37c1-635f-444f-a17a-ab3ed4475a3f",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 18.5,
+        "frame3D": 18.59999999999127,
+        "frame3DLow": 18.59999999999127,
+        "selectionRAF": 35,
+        "dragRAF": 24.40000057220459,
+        "threePreviewRAF": 15.199999809265137,
+        "batchUI": 125.47566700028256,
+        "sharedCPUsubmit": 18.0,
+        "first3DMountMs": 259.1840419997461,
+        "heapPeakBytes": 57256780
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3407.0084999999963,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26740400,
+      "heapAfterGC": 27035416,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr2-run3.json.gz",
+      "dpr": 2,
+      "run": 3,
+      "browserPID": 71026,
+      "contextEvidenceID": "df3670c4-baac-443e-b156-4f4f55cff7cb",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 17.60000000000582,
+        "frame3D": 17.60000000000582,
+        "frame3DLow": 17.60000000000582,
+        "selectionRAF": 36.59999942779541,
+        "dragRAF": 24.399999618530273,
+        "threePreviewRAF": 15,
+        "batchUI": 143.4878330002539,
+        "sharedCPUsubmit": 17.699999809265137,
+        "first3DMountMs": 267.52695900015533,
+        "heapPeakBytes": 53372356
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3391.191000000108,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26699620,
+      "heapAfterGC": 26991640,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr2-run4.json.gz",
+      "dpr": 2,
+      "run": 4,
+      "browserPID": 71273,
+      "contextEvidenceID": "899a7367-1469-4857-8c36-64a4f2f970c2",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 17.599999999998545,
+        "frame3D": 17.60000000000582,
+        "frame3DLow": 17.60000000000582,
+        "selectionRAF": 36.80000019073486,
+        "dragRAF": 24.899999618530273,
+        "threePreviewRAF": 15.09999942779541,
+        "batchUI": 383.4638749998994,
+        "sharedCPUsubmit": 17.800000190734863,
+        "first3DMountMs": 252.18049999978393,
+        "heapPeakBytes": 60389020
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3392.0754999998026,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26690616,
+      "heapAfterGC": 26990188,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "file": "venue-experience-final-200-native-auto-200-dpr2-run5.json.gz",
+      "dpr": 2,
+      "run": 5,
+      "browserPID": 71513,
+      "contextEvidenceID": "953cdc0c-b7c1-417a-a969-a6e1a3239114",
+      "viewport": {
+        "width": 1440,
+        "height": 900,
+        "dpr": 2,
+        "visualScale": 1,
+        "outerWidth": 1442,
+        "outerHeight": 960
+      },
+      "metrics": {
+        "frame2D": 17.599999999998545,
+        "frame3D": 17.599999999998545,
+        "frame3DLow": 17.60000000000582,
+        "selectionRAF": 30.399999618530273,
+        "dragRAF": 24.800000190734863,
+        "threePreviewRAF": 14.899999618530273,
+        "batchUI": 212.08733400003985,
+        "sharedCPUsubmit": 18.100000381469727,
+        "first3DMountMs": 242.40837500011548,
+        "heapPeakBytes": 53606336
+      },
+      "longRun": {
+        "requestedDurationMs": 0,
+        "desiredSwitches": 5,
+        "elapsedMs": 3390.6060410002246,
+        "cycles": 5,
+        "switches": 5
+      },
+      "heapBeforeGC": 26710588,
+      "heapAfterGC": 27001224,
+      "completed": true,
+      "errors": [],
+      "warnings": []
+    }
+  ],
+  "failedChecks": [
+    {
+      "id": "DPR1/run1/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "379.5872079999972 / 上限300"
+    },
+    {
+      "id": "DPR2/run4/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "383.4638749998994 / 上限300"
+    }
+  ],
+  "unmetChecks": [],
+  "qualification": [
+    {
+      "id": "primary-device",
+      "status": "INCOMPLETE",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "status": "INCOMPLETE",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "status": "INCOMPLETE",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "status": "INCOMPLETE",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "status": "INCOMPLETE",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "status": "INCOMPLETE",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ],
+  "limits": [
+    "实际GPU呈现和VRAM未测；CPU提交/rAF不代替",
+    "主编辑16GB/兼容8GB缺实机，不用24GB冒充",
+    "冷数据与物理输入、窗口长时故障组合未完成；原生125%另有局部UI记录",
+    "不同场景/LOD/backend/方法不混池；本机失败不自动归因于显示器或其他应用"
+  ]
+}

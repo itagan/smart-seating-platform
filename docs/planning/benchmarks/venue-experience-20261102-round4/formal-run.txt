@@ -1,0 +1,806 @@
+
+> admin-web@0.0.0 test:gate
+> node scripts/run-venue-gates.mjs --profile PERF-GMIX-VENUE-200 --backend native --labels adaptive --canvas-labels auto --device-id macmini-m4-24-local
+
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "status": "INCOMPLETE",
+  "phase": "executing",
+  "expectedObjects": 200,
+  "backend": "native",
+  "tier": "diagnostic",
+  "labels": "adaptive",
+  "buildSHA256": "0a8b80b94844b296f57fed7e5cf03a93118ac0192d2d365850c5f488a3e950a1"
+}
+[WebServer] (node:61644) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 10 tests using 1 worker
+
+(node:61646) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+VENUE-BENCH 200 1 {"elapsedMs":61597.53825,"cycles":37,"switches":37,"memory":{"at":"2026-11-02T01:38:04.392Z","heap":55775016,"nodes":56373,"listeners":576,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":263776,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":219616,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":97008,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":75568,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":178672,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":96048,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":697616,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":122863.52649999999,"cycles":73,"switches":73,"memory":{"at":"2026-11-02T01:39:05.657Z","heap":38445452,"nodes":56435,"listeners":586,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":264096,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":218736,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":97104,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":75568,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":178672,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":96048,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":705696,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":183569.691958,"cycles":111,"switches":100,"memory":{"at":"2026-11-02T01:40:06.363Z","heap":47691812,"nodes":56467,"listeners":523,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":242976,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":206528,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":90240,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":69168,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":165744,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":84432,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":627264,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":244202.474583,"cycles":154,"switches":100,"memory":{"at":"2026-11-02T01:41:06.995Z","heap":47969776,"nodes":56510,"listeners":523,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":216272,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":172448,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80160,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59520,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126096,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75296,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":598752,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":304520.95125,"cycles":197,"switches":100,"memory":{"at":"2026-11-02T01:42:07.321Z","heap":38920024,"nodes":56504,"listeners":522,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":216448,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":172160,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80160,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59520,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126096,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75296,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":632832,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":365197.604292,"cycles":239,"switches":100,"memory":{"at":"2026-11-02T01:43:08.003Z","heap":34506668,"nodes":56402,"listeners":531,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":217312,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":172624,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80528,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59520,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126128,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75296,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":659728,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":426387.435958,"cycles":281,"switches":100,"memory":{"at":"2026-11-02T01:44:09.209Z","heap":38145296,"nodes":56371,"listeners":510,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":223552,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175120,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80608,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59792,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126400,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75392,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":664272,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":487593.793833,"cycles":325,"switches":100,"memory":{"at":"2026-11-02T01:45:10.387Z","heap":40233704,"nodes":56632,"listeners":522,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":222752,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":173296,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80592,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59856,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126528,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75376,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":654560,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":548850.817667,"cycles":369,"switches":100,"memory":{"at":"2026-11-02T01:46:11.644Z","heap":33197060,"nodes":56943,"listeners":535,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":222832,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":173280,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80592,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59856,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126528,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75376,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":655776,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":609087.302667,"cycles":412,"switches":100,"memory":{"at":"2026-11-02T01:47:11.881Z","heap":39907328,"nodes":56792,"listeners":543,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":223072,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":173552,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80624,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59856,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126528,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75376,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":655712,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":670311.7206669999,"cycles":455,"switches":100,"memory":{"at":"2026-11-02T01:48:13.107Z","heap":40315496,"nodes":56910,"listeners":554,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":221664,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":174592,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80624,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59856,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126528,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75376,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":656000,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":730951.286542,"cycles":498,"switches":100,"memory":{"at":"2026-11-02T01:49:13.746Z","heap":39972980,"nodes":56805,"listeners":522,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":221824,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":173280,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80624,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":59856,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":126528,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75376,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":656160,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":792151.588042,"cycles":542,"switches":100,"memory":{"at":"2026-11-02T01:50:14.947Z","heap":48145732,"nodes":56898,"listeners":523,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224144,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":174816,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81520,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61600,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129520,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":654976,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":853235.335292,"cycles":586,"switches":100,"memory":{"at":"2026-11-02T01:51:16.032Z","heap":57016688,"nodes":57160,"listeners":535,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224272,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":174768,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81520,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61600,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129584,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":654064,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":914156.251042,"cycles":629,"switches":100,"memory":{"at":"2026-11-02T01:52:16.952Z","heap":33976244,"nodes":57135,"listeners":554,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224400,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175984,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81520,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61600,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129584,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":657984,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":975570.088708,"cycles":672,"switches":100,"memory":{"at":"2026-11-02T01:53:18.370Z","heap":34025268,"nodes":57209,"listeners":564,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224608,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175984,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81520,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61600,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129584,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":659840,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1035609.270792,"cycles":715,"switches":100,"memory":{"at":"2026-11-02T01:54:18.406Z","heap":48254452,"nodes":57071,"listeners":523,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224624,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":174976,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81520,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61600,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129584,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":662128,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1096836.598208,"cycles":759,"switches":100,"memory":{"at":"2026-11-02T01:55:19.634Z","heap":57274916,"nodes":57333,"listeners":535,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224656,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175200,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81616,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61648,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129584,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":662800,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1158088.9645,"cycles":803,"switches":100,"memory":{"at":"2026-11-02T01:56:20.887Z","heap":35104800,"nodes":57230,"listeners":544,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224656,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175104,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81648,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61648,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129584,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77664,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":664912,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1218161.94375,"cycles":845,"switches":100,"memory":{"at":"2026-11-02T01:57:20.960Z","heap":40170732,"nodes":57251,"listeners":553,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":223808,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175552,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81712,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61488,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129424,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77504,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":667408,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1279469.622958,"cycles":888,"switches":100,"memory":{"at":"2026-11-02T01:58:22.268Z","heap":40238744,"nodes":57195,"listeners":522,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":223872,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175232,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81776,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61488,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129424,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77488,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":666224,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1340684.9715,"cycles":932,"switches":100,"memory":{"at":"2026-11-02T01:59:23.483Z","heap":48357768,"nodes":57288,"listeners":523,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224048,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175040,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81888,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61488,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129424,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77488,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":667200,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1401834.375042,"cycles":976,"switches":100,"memory":{"at":"2026-11-02T02:00:24.632Z","heap":57442664,"nodes":57547,"listeners":535,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224000,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175040,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81904,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61488,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129424,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77488,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":667616,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1462271.29275,"cycles":1019,"switches":100,"memory":{"at":"2026-11-02T02:01:25.069Z","heap":34179216,"nodes":57488,"listeners":554,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":224224,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":175664,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":81968,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":61488,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":129424,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":77488,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":670336,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1523539.152375,"cycles":1062,"switches":100,"memory":{"at":"2026-11-02T02:02:26.337Z","heap":40289216,"nodes":57383,"listeners":553,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":213904,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":165952,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80480,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":60672,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":116784,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75440,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":658288,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1584041.822708,"cycles":1105,"switches":100,"memory":{"at":"2026-11-02T02:03:26.841Z","heap":57455200,"nodes":57553,"listeners":535,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":210432,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":160912,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80160,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":60656,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":116544,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75408,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":647568,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1645251.363667,"cycles":1149,"switches":100,"memory":{"at":"2026-11-02T02:04:28.049Z","heap":40251020,"nodes":57284,"listeners":522,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":210656,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":160176,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80176,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":60656,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":116544,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75408,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":648336,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1706384.412542,"cycles":1193,"switches":100,"memory":{"at":"2026-11-02T02:05:29.183Z","heap":48452404,"nodes":57334,"listeners":523,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":211040,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":160416,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80192,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":60656,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":116720,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75408,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":648704,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+VENUE-BENCH 200 1 {"elapsedMs":1767336.155875,"cycles":1236,"switches":100,"memory":{"at":"2026-11-02T02:06:30.135Z","heap":40333020,"nodes":57357,"listeners":543,"processRSS":[{"pid":61650,"ppid":61646,"rssKiB":211104,"role":"browser"},{"pid":61658,"ppid":61650,"rssKiB":161072,"role":"gpu-process"},{"pid":61659,"ppid":61650,"rssKiB":80240,"role":"utility"},{"pid":61660,"ppid":61650,"rssKiB":60656,"role":"utility"},{"pid":61662,"ppid":61650,"rssKiB":116720,"role":"renderer"},{"pid":61663,"ppid":61650,"rssKiB":75408,"role":"renderer"},{"pid":61664,"ppid":61650,"rssKiB":653632,"role":"renderer"}],"processRSSObservation":{"status":"MEASURED","method":"Unix ps RSS (KiB); ancestry from actual browser PID"}}}
+  ✓   1 e2e/budget.bench.ts:107:3 › budget 200 objects DPR1 run1 baseline (33.5m)
+  ✓   2 e2e/budget.bench.ts:107:3 › budget 200 objects DPR1 run2 baseline (2.3m)
+  ✓   3 e2e/budget.bench.ts:107:3 › budget 200 objects DPR1 run3 baseline (2.3m)
+  ✓   4 e2e/budget.bench.ts:107:3 › budget 200 objects DPR1 run4 baseline (2.3m)
+  ✓   5 e2e/budget.bench.ts:107:3 › budget 200 objects DPR1 run5 baseline (2.3m)
+  ✓   6 e2e/budget.bench.ts:107:3 › budget 200 objects DPR2 run1 baseline (2.3m)
+  ✓   7 e2e/budget.bench.ts:107:3 › budget 200 objects DPR2 run2 baseline (2.3m)
+  ✓   8 e2e/budget.bench.ts:107:3 › budget 200 objects DPR2 run3 baseline (2.3m)
+  ✓   9 e2e/budget.bench.ts:107:3 › budget 200 objects DPR2 run4 baseline (2.4m)
+  ✓  10 e2e/budget.bench.ts:107:3 › budget 200 objects DPR2 run5 baseline (2.3m)
+
+  Slow test file: e2e/budget.bench.ts (54.0m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  10 passed (54.1m)
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "policyRevision": "venue-gates-v7",
+  "tier": "diagnostic",
+  "scope": "本次实测环境的诊断子门禁；rAF不等于GPU呈现",
+  "measuredStatus": "FAIL",
+  "status": "FAIL",
+  "checks": [
+    {
+      "id": "independent-runs",
+      "status": "PASS",
+      "detail": "10/10；冒烟及其他数据集不计入"
+    },
+    {
+      "id": "DPR1-independence",
+      "status": "PASS",
+      "detail": "5份，独立编号5个"
+    },
+    {
+      "id": "DPR2-independence",
+      "status": "PASS",
+      "detail": "5份，独立编号5个"
+    },
+    {
+      "id": "fresh-contexts",
+      "status": "PASS",
+      "detail": "每个编号使用独立新浏览器上下文"
+    },
+    {
+      "id": "fresh-processes",
+      "status": "PASS",
+      "detail": "每次全新浏览器进程，不能将同进程的5次操作当5次独立运行"
+    },
+    {
+      "id": "same-input-build",
+      "status": "PASS",
+      "detail": "同一数据hash/源码/构建/门禁版本，禁止混入旧基准"
+    },
+    {
+      "id": "same-observation-method",
+      "status": "PASS",
+      "detail": "同一schema与实际测量方法，不能混池"
+    },
+    {
+      "id": "same-render-config",
+      "status": "PASS",
+      "detail": "不同LOD/标签及资产预算不得混池"
+    },
+    {
+      "id": "same-backend",
+      "status": "PASS",
+      "detail": "原生与软件后端分别诊断"
+    },
+    {
+      "id": "DPR1/run1/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run1/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run1/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.700000762939453 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run1/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run1/frame2D",
+      "status": "PASS",
+      "detail": "18.30000000000291 / 上限25"
+    },
+    {
+      "id": "DPR1/run1/frame3D",
+      "status": "PASS",
+      "detail": "18.19999999999709 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/frame3DLow",
+      "status": "PASS",
+      "detail": "18.30000000000291 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/selection",
+      "status": "PASS",
+      "detail": "35.80000019073486 / 上限100"
+    },
+    {
+      "id": "DPR1/run1/drag",
+      "status": "PASS",
+      "detail": "24.600000381469727 / 上限100"
+    },
+    {
+      "id": "DPR1/run1/shared-change-rAF",
+      "status": "PASS",
+      "detail": "15 / 上限50"
+    },
+    {
+      "id": "DPR1/run1/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "379.5872079999972 / 上限300"
+    },
+    {
+      "id": "DPR1/run1/first-3D-mount",
+      "status": "PASS",
+      "detail": "241.02029200000106 / 上限8000"
+    },
+    {
+      "id": "DPR1/run1/JS-heap",
+      "status": "PASS",
+      "detail": "65457816 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run2/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run2/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run2/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "18.300000190734863 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run2/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run2/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run2/frame3D",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/selection",
+      "status": "PASS",
+      "detail": "36 / 上限100"
+    },
+    {
+      "id": "DPR1/run2/drag",
+      "status": "PASS",
+      "detail": "24.399999618530273 / 上限100"
+    },
+    {
+      "id": "DPR1/run2/shared-change-rAF",
+      "status": "PASS",
+      "detail": "15.399999618530273 / 上限50"
+    },
+    {
+      "id": "DPR1/run2/batch-preview-UI",
+      "status": "PASS",
+      "detail": "124.93837500014342 / 上限300"
+    },
+    {
+      "id": "DPR1/run2/first-3D-mount",
+      "status": "PASS",
+      "detail": "232.4634579999838 / 上限8000"
+    },
+    {
+      "id": "DPR1/run2/JS-heap",
+      "status": "PASS",
+      "detail": "53184548 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run3/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run3/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run3/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.800000190734863 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run3/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run3/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run3/frame3D",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/frame3DLow",
+      "status": "PASS",
+      "detail": "18.5 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/selection",
+      "status": "PASS",
+      "detail": "31.399999618530273 / 上限100"
+    },
+    {
+      "id": "DPR1/run3/drag",
+      "status": "PASS",
+      "detail": "24.299999237060547 / 上限100"
+    },
+    {
+      "id": "DPR1/run3/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.90000057220459 / 上限50"
+    },
+    {
+      "id": "DPR1/run3/batch-preview-UI",
+      "status": "PASS",
+      "detail": "122.40912499977276 / 上限300"
+    },
+    {
+      "id": "DPR1/run3/first-3D-mount",
+      "status": "PASS",
+      "detail": "252.14416699996218 / 上限8000"
+    },
+    {
+      "id": "DPR1/run3/JS-heap",
+      "status": "PASS",
+      "detail": "49828660 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run4/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run4/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run4/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.5 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run4/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run4/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run4/frame3D",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/frame3DLow",
+      "status": "PASS",
+      "detail": "18.5 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/selection",
+      "status": "PASS",
+      "detail": "30.199999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run4/drag",
+      "status": "PASS",
+      "detail": "24.5 / 上限100"
+    },
+    {
+      "id": "DPR1/run4/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.699999809265137 / 上限50"
+    },
+    {
+      "id": "DPR1/run4/batch-preview-UI",
+      "status": "PASS",
+      "detail": "123.18104199972004 / 上限300"
+    },
+    {
+      "id": "DPR1/run4/first-3D-mount",
+      "status": "PASS",
+      "detail": "245.43854200001806 / 上限8000"
+    },
+    {
+      "id": "DPR1/run4/JS-heap",
+      "status": "PASS",
+      "detail": "60759784 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run5/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run5/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run5/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.699999809265137 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run5/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run5/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run5/frame3D",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/frame3DLow",
+      "status": "PASS",
+      "detail": "18.5 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/selection",
+      "status": "PASS",
+      "detail": "35.59999942779541 / 上限100"
+    },
+    {
+      "id": "DPR1/run5/drag",
+      "status": "PASS",
+      "detail": "24 / 上限100"
+    },
+    {
+      "id": "DPR1/run5/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.899999618530273 / 上限50"
+    },
+    {
+      "id": "DPR1/run5/batch-preview-UI",
+      "status": "PASS",
+      "detail": "121.16116699995473 / 上限300"
+    },
+    {
+      "id": "DPR1/run5/first-3D-mount",
+      "status": "PASS",
+      "detail": "246.6437500002794 / 上限8000"
+    },
+    {
+      "id": "DPR1/run5/JS-heap",
+      "status": "PASS",
+      "detail": "49742096 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run1/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run1/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run1/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.699999809265137 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run1/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run1/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run1/frame3D",
+      "status": "PASS",
+      "detail": "18.5 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/selection",
+      "status": "PASS",
+      "detail": "32.30000019073486 / 上限100"
+    },
+    {
+      "id": "DPR2/run1/drag",
+      "status": "PASS",
+      "detail": "24.90000057220459 / 上限100"
+    },
+    {
+      "id": "DPR2/run1/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.800000190734863 / 上限50"
+    },
+    {
+      "id": "DPR2/run1/batch-preview-UI",
+      "status": "PASS",
+      "detail": "121.03854099987075 / 上限300"
+    },
+    {
+      "id": "DPR2/run1/first-3D-mount",
+      "status": "PASS",
+      "detail": "254.31308300001547 / 上限8000"
+    },
+    {
+      "id": "DPR2/run1/JS-heap",
+      "status": "PASS",
+      "detail": "54490552 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run2/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run2/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run2/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "18 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run2/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run2/frame2D",
+      "status": "PASS",
+      "detail": "18.5 / 上限25"
+    },
+    {
+      "id": "DPR2/run2/frame3D",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/selection",
+      "status": "PASS",
+      "detail": "35 / 上限100"
+    },
+    {
+      "id": "DPR2/run2/drag",
+      "status": "PASS",
+      "detail": "24.40000057220459 / 上限100"
+    },
+    {
+      "id": "DPR2/run2/shared-change-rAF",
+      "status": "PASS",
+      "detail": "15.199999809265137 / 上限50"
+    },
+    {
+      "id": "DPR2/run2/batch-preview-UI",
+      "status": "PASS",
+      "detail": "125.47566700028256 / 上限300"
+    },
+    {
+      "id": "DPR2/run2/first-3D-mount",
+      "status": "PASS",
+      "detail": "259.1840419997461 / 上限8000"
+    },
+    {
+      "id": "DPR2/run2/JS-heap",
+      "status": "PASS",
+      "detail": "57256780 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run3/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run3/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run3/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.699999809265137 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run3/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run3/frame2D",
+      "status": "PASS",
+      "detail": "17.60000000000582 / 上限25"
+    },
+    {
+      "id": "DPR2/run3/frame3D",
+      "status": "PASS",
+      "detail": "17.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/frame3DLow",
+      "status": "PASS",
+      "detail": "17.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/selection",
+      "status": "PASS",
+      "detail": "36.59999942779541 / 上限100"
+    },
+    {
+      "id": "DPR2/run3/drag",
+      "status": "PASS",
+      "detail": "24.399999618530273 / 上限100"
+    },
+    {
+      "id": "DPR2/run3/shared-change-rAF",
+      "status": "PASS",
+      "detail": "15 / 上限50"
+    },
+    {
+      "id": "DPR2/run3/batch-preview-UI",
+      "status": "PASS",
+      "detail": "143.4878330002539 / 上限300"
+    },
+    {
+      "id": "DPR2/run3/first-3D-mount",
+      "status": "PASS",
+      "detail": "267.52695900015533 / 上限8000"
+    },
+    {
+      "id": "DPR2/run3/JS-heap",
+      "status": "PASS",
+      "detail": "53372356 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run4/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run4/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run4/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.800000190734863 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run4/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run4/frame2D",
+      "status": "PASS",
+      "detail": "17.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run4/frame3D",
+      "status": "PASS",
+      "detail": "17.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/frame3DLow",
+      "status": "PASS",
+      "detail": "17.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/selection",
+      "status": "PASS",
+      "detail": "36.80000019073486 / 上限100"
+    },
+    {
+      "id": "DPR2/run4/drag",
+      "status": "PASS",
+      "detail": "24.899999618530273 / 上限100"
+    },
+    {
+      "id": "DPR2/run4/shared-change-rAF",
+      "status": "PASS",
+      "detail": "15.09999942779541 / 上限50"
+    },
+    {
+      "id": "DPR2/run4/batch-preview-UI",
+      "status": "FAIL",
+      "detail": "383.4638749998994 / 上限300"
+    },
+    {
+      "id": "DPR2/run4/first-3D-mount",
+      "status": "PASS",
+      "detail": "252.18049999978393 / 上限8000"
+    },
+    {
+      "id": "DPR2/run4/JS-heap",
+      "status": "PASS",
+      "detail": "60389020 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run5/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run5/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run5/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "18.100000381469727 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run5/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run5/frame2D",
+      "status": "PASS",
+      "detail": "17.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run5/frame3D",
+      "status": "PASS",
+      "detail": "17.599999999998545 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/frame3DLow",
+      "status": "PASS",
+      "detail": "17.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/selection",
+      "status": "PASS",
+      "detail": "30.399999618530273 / 上限100"
+    },
+    {
+      "id": "DPR2/run5/drag",
+      "status": "PASS",
+      "detail": "24.800000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run5/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.899999618530273 / 上限50"
+    },
+    {
+      "id": "DPR2/run5/batch-preview-UI",
+      "status": "PASS",
+      "detail": "212.08733400003985 / 上限300"
+    },
+    {
+      "id": "DPR2/run5/first-3D-mount",
+      "status": "PASS",
+      "detail": "242.40837500011548 / 上限8000"
+    },
+    {
+      "id": "DPR2/run5/JS-heap",
+      "status": "PASS",
+      "detail": "53606336 / 上限400000000"
+    },
+    {
+      "id": "long-edit-and-switch",
+      "status": "PASS",
+      "detail": "1份达到30分钟/100次往返，不能引用其他构建的旧长测"
+    }
+  ],
+  "qualification": [
+    {
+      "id": "primary-device",
+      "status": "INCOMPLETE",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "status": "INCOMPLETE",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "status": "INCOMPLETE",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "status": "INCOMPLETE",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "status": "INCOMPLETE",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "status": "INCOMPLETE",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ]
+}
