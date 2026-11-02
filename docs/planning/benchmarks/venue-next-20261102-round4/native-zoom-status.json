@@ -1,17 +1,115 @@
 {
-  "status": "BLOCKED",
-  "check": "Native Chrome 125% browser zoom on the final build",
-  "observed": "Native computer-use tool repeatedly reports Mac locked; page DOM access is not accepted as native zoom evidence.",
-  "sequence": [
-    "Before performance run: native app access reported locked; requested unlock.",
-    "User replied unlocked during performance run; native UI postponed to avoid measurement interference.",
-    "After 10-process run: native app access again reported locked; requested unlock.",
-    "After report preparation: native app access still reported locked."
+  "status": "PASS",
+  "check": "Native Chrome 125% browser zoom local UI supplement on the frozen venue build",
+  "scope": "PASS applies only to the observed native-zoom desktop UI path. It is not hardware, physical-input, GPU-presentation, production-business, mobile, or touch qualification.",
+  "history": [
+    {
+      "status": "BLOCKED",
+      "observed": "Native computer-use access repeatedly reported Mac locked; page DOM access was not accepted as native zoom evidence.",
+      "sequence": [
+        "Before performance run: native app access reported locked; requested unlock.",
+        "User replied unlocked during performance run; native UI was postponed to avoid measurement interference.",
+        "After the 10-process run: native app access again reported locked; requested unlock.",
+        "After report preparation: native app access still reported locked."
+      ]
+    },
+    {
+      "status": "PASS",
+      "observed": "After the user unlocked the Mac, the native Chrome zoom control was changed from 100% to 110% and then 125%; native accessibility exposed the final 125% state and the real UI path completed."
+    }
   ],
-  "actualNativeZoomPercent": null,
-  "actualNativeViewport": null,
-  "nativeBrowserVersion": "UNMEASURED",
-  "screenshots": [],
-  "physicalMouseTrackpad": "UNMEASURED",
-  "scope": "Automated desktop viewports and browser-event tests are separate evidence; no native 125% PASS claimed."
+  "verification": {
+    "sourceCommit": "f6456dd2448fee5fe28fa32983ba47d34d49635a",
+    "reportCommit": "61f5ef7a0d0f434cbec1cdf49f6252ccc8fc548e",
+    "buildIndexSHA256": "6f948aef5e2ae59a53f7c1a9bb027b09a148155136c15d498333af81d1a02514",
+    "previewURL": "http://127.0.0.1:4173/",
+    "browser": "Native Chrome; running version UNMEASURED",
+    "initialNativeZoomPercent": 100,
+    "zoomControlSequencePercent": [100, 110, 125],
+    "nativeAccessibilityLabel": "缩放比例：125%",
+    "contentViewport": {
+      "width": 1267,
+      "height": 658,
+      "unit": "CSS px"
+    },
+    "devicePixelRatio": 1.25,
+    "visualViewport": {
+      "width": 1267,
+      "height": 658,
+      "scale": 1
+    },
+    "outerWindow": {
+      "width": 1824,
+      "height": 959
+    },
+    "screenshotBitmapNote": "Captured screenshot bitmaps are 1267x657 because the native capture API rounds down the 658 CSS px viewport height; the recorded DOM viewport remains 1267x658."
+  },
+  "scenario": {
+    "room": "18 x 12.5 x 4.5 m synthetic room",
+    "object": "1 round table, 10 business seats, no roster context",
+    "entityId": "2815f3b3-1e92-410a-bb90-2d52f5a6c920",
+    "anchorIds": ["anchor-1", "anchor-2", "anchor-3", "anchor-4", "anchor-5", "anchor-6", "anchor-7", "anchor-8", "anchor-9", "anchor-10"],
+    "seatIdPattern": "2815f3b3-1e92-410a-bb90-2d52f5a6c920:anchor-1 through :anchor-10"
+  },
+  "observedPath": [
+    "Created the room through the real UI and added one round table by numeric preview and confirmation.",
+    "Kept a long unpreviewed Chinese name through selection changes and table-category hiding; hidden state retained selection, statistics, revision 2, and the original text while preventing edits.",
+    "Kept candidate confirm and cancel controls visible; normal 2D stage size stayed 763.2 x 472.8 CSS px and all 10 entity/anchor seat identities remained stable.",
+    "Switched the candidate to 3D, retained candidate and controls over a 763 x 424.8 CSS px canvas, returned to 2D, and cancelled to restore confirmed state.",
+    "Entered X=100, kept the out-of-range error and unpreviewed input visible, used the field-navigation entry, switched to 3D and back to 2D, and recovered focus on the same field.",
+    "Explicitly confirmed the candidate (revision 2 to 3), then undo produced revision 4 without changing the entity or seat identities.",
+    "Opened the room dialog at 125%; dialog dimensions were 1267.2 x 657.6 CSS px, confirm and cancel were in viewport, Esc closed it, and focus returned to the room-preview trigger.",
+    "Collapsed sidebars and entered focus mode; candidate controls stayed visible over a 1243.2 x 526.8 CSS px stage and cancellation restored confirmed state.",
+    "Observed no root horizontal overflow in the recorded states."
+  ],
+  "screenshots": [
+    {
+      "path": "../../../design/screenshots/venue-next-r4-native125-hidden.png",
+      "sha256": "2cf44dba7b230989fd6e1b394a5f9397baf3929cbfcfba336432f234d3f36728",
+      "capturedLocalTime": "2026-11-02T17:00:27+08:00"
+    },
+    {
+      "path": "../../../design/screenshots/venue-next-r4-native125-candidate.png",
+      "sha256": "f4e11b475a1c759006a602e5e5359f14f4b04a74970bd6f435407d75f3029828",
+      "capturedLocalTime": "2026-11-02T17:00:28+08:00"
+    },
+    {
+      "path": "../../../design/screenshots/venue-next-r4-native125-3d.png",
+      "sha256": "b331dccb39ca576f82813196cdc4a936692c5b6d7220f7dffa8ce14a58309d35",
+      "capturedLocalTime": "2026-11-02T17:00:29+08:00"
+    },
+    {
+      "path": "../../../design/screenshots/venue-next-r4-native125-error.png",
+      "sha256": "bc06f1ca0a89f61e3d7f21078391af6957a8a11b1709bee96df447beffbf80eb",
+      "capturedLocalTime": "2026-11-02T17:01:23+08:00"
+    },
+    {
+      "path": "../../../design/screenshots/venue-next-r4-native125-dialog.png",
+      "sha256": "1eb91ba3f0fd41689890dffad3a194a2c3ee88748658f3eb5e67d02a1e6253be",
+      "capturedLocalTime": "2026-11-02T17:02:36+08:00"
+    },
+    {
+      "path": "../../../design/screenshots/venue-next-r4-native125-focus.png",
+      "sha256": "733878ef663d13e211ac83d62e4e6b416de1a7a56a149b98d827111743d18be7",
+      "capturedLocalTime": "2026-11-02T17:02:39+08:00"
+    }
+  ],
+  "cleanup": {
+    "nativeZoomRestoredPercent": 100,
+    "nativeZoomVerification": "Chrome native accessibility exposed 缩放比例：100% after Cmd+0.",
+    "temporaryTabClosed": true,
+    "temporaryPreviewStopped": true,
+    "existingUser500ObjectTabPreserved": true
+  },
+  "limitations": {
+    "physicalMouseTrackpadInterruption": "UNMEASURED",
+    "consoleCapture": "UNMEASURED",
+    "gpuPresentation": "UNMEASURED",
+    "vram": "UNMEASURED",
+    "hardware16GB8GBMatrix": "INCOMPLETE",
+    "formalVenueQualification": "INCOMPLETE",
+    "businessQualification": "BLOCKED",
+    "mobileAndTouch": "OUT_OF_SCOPE",
+    "deviceQualification": "This supplement does not close any formal qualification gap or change the archived diagnostic status."
+  }
 }
