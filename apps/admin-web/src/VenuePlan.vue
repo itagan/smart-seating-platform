@@ -732,7 +732,7 @@ onBeforeUnmount(() => {
         </g>
         <g
           v-for="o in live"
-          v-memo="[o,selectedSet.has(o.entityId),previewIds.has(o.entityId),occupiedSet,boundsError,layers]"
+          v-memo="[o,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers]"
           :key="o.entityId"
           v-show="objectVisible(o,layers)" :data-layer-hidden="String(!objectVisible(o,layers))" :aria-hidden="!objectVisible(o,layers)"
           :data-entity-id="o.entityId"
@@ -747,13 +747,15 @@ onBeforeUnmount(() => {
           "
           :class="{
             'venue-object-selected': selectedSet.has(o.entityId),
+            'venue-object-primary': props.selected===o.entityId,
+            'venue-object-secondary': selectedSet.has(o.entityId)&&props.selected!==o.entityId,
             'venue-object-preview': previewIds.has(o.entityId),
             'venue-object-hovered':hovered===o.entityId,
           }"
 
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
         >
-          <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :entity-id="o.entityId" :selected="selectedSet.has(o.entityId)" :occupied="occupiedSet" :bounds-error="boundsError" />
+          <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :entity-id="o.entityId" :selected="props.selected===o.entityId" :secondary="selectedSet.has(o.entityId)&&props.selected!==o.entityId" :occupied="occupiedSet" :bounds-error="boundsError" />
         </g>
         <rect
           v-if="marqueeRect"
@@ -822,7 +824,11 @@ onBeforeUnmount(() => {
 .venue-display-options .venue-grid-choice{justify-content:flex-start;}
 .venue-display-options small{color:#56647a;line-height:1.5;}
 .venue-feature-label{font-size:var(--venue-label-size);fill:#344866;visibility:hidden;paint-order:stroke;stroke:white;stroke-width:3px;vector-effect:non-scaling-stroke;}
-.venue-object-hovered :deep(ellipse),.venue-object-hovered :deep(rect){stroke:#1769ed;}
+.venue-object-hovered :deep(ellipse),.venue-object-hovered :deep(rect){stroke:#2b7fff;stroke-width:1.7;}
+.venue-object-primary{filter:drop-shadow(0 0 2px #1769ed4d);}
+.venue-object-secondary{filter:drop-shadow(0 0 1px #7d9fd433);}
+.venue-object-preview :deep(rect[fill="none"]),.venue-object-preview :deep(ellipse){stroke-dasharray:.16 .1;}
+.venue-rotation-knob:hover,.venue-rotation-knob:focus-visible{stroke:#0f56c3;stroke-width:2;fill:#eaf3ff;}
 
 .venue-plan-editor {
   position: relative;

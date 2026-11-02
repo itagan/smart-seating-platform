@@ -23,6 +23,7 @@ import {
   IconInfoCircle,
   IconLayoutSidebarRightCollapse,
   IconLayoutSidebarRightExpand,
+  IconKeyboard,
 } from "@tabler/icons-vue";
 import {
   syntheticRoom,
@@ -42,6 +43,7 @@ import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import {DEFAULT_VENUE_LAYERS,objectLayer,kindLayer,objectVisible,featureVisible,type VenueLayers,type VenueLayer} from './venue-layers';
 import VenuePlan from "./VenuePlan.vue";
+import {deriveVenueIntent} from "./venue-intent";
 import {DEFAULT_CANVAS_DISPLAY,DEFAULT_THREE_DISPLAY,type CanvasDisplay,type ThreeDisplay} from "./venue-display";
 import {
   commitVenueEdit,
@@ -215,6 +217,7 @@ const canvasDisplay=ref<CanvasDisplay>({...DEFAULT_CANVAS_DISPLAY});
 const threeDisplay=ref<ThreeDisplay>({...DEFAULT_THREE_DISPLAY});
 const layers=ref<VenueLayers>({...DEFAULT_VENUE_LAYERS});
 const quickMore=ref<HTMLDetailsElement>();
+const shortcutHelpOpen=ref(false);
 function closeQuickMore(){if(quickMore.value?.open){quickMore.value.open=false;quickMore.value.querySelector('summary')?.focus();}}
 function quickMenuBlur(event:FocusEvent){if(quickMore.value&&!quickMore.value.contains(event.relatedTarget as Node|null))quickMore.value.open=false;}
 const quickDisabledReason=computed(()=>visibilityReason.value||(!props.canEdit?'当前只读，不能修改':inputDirty.value?'请先预览或还原未处理输入':selectedSummary.value?.locked?'布局已锁定，不能移动或旋转':''));
@@ -682,7 +685,7 @@ async function locateIssue(target: { objectIds: string[]; featureIds: string[]; 
   }
 }
 const pending = shallowRef<RoomCommand | null>(null),
-  view = ref("2d"),
+  view = ref<"2d" | "3d">("2d"),
   renderer = shallowRef<Component | null>(null),
   status = ref(""),
   error = ref(""),
@@ -753,7 +756,7 @@ function toggleParameters() {
 }
 function escapeFocus(e: KeyboardEvent) {
   // Dialog owns Escape, focus and shortcuts while a protected review is open.
-  if (pending.value || templateCommand.value || infoOpen.value || (e.target as Element)?.closest?.('.el-dialog')) return;
+  if (pending.value || templateCommand.value || infoOpen.value || shortcutHelpOpen.value || (e.target as Element)?.closest?.('.el-dialog')) return;
   if (
     (e.target as Element)?.closest?.(
       'input,textarea,select,[contenteditable="true"]',
@@ -902,6 +905,23 @@ function repreviewDirect() {
 const objectStale = computed(
   () => !!objectFence.value && isEditStale(props.workspace, objectFence.value),
 );
+const lockedSelectionCount = computed(
+  () => visibleObjects.value.filter(o => selectedIds.value.includes(o.entityId) && o.entity?.locked).length,
+);
+const editorIntent = computed(() => deriveVenueIntent({
+  hasError: !!error.value,
+  candidateStale: objectStale.value,
+  hasCandidate: operationBusy.value,
+  placing: !!placementRequest.value,
+  interactive: gestureBusy.value || threeGestureBusy.value || !!conflictIntent.value,
+  inputDirty: inputDirty.value,
+  hiddenSelectionCount: hiddenSelection.value.length,
+  selectedCount: selectedIds.value.length,
+  lockedSelectionCount: lockedSelectionCount.value,
+  canEdit: props.canEdit,
+  view: view.value,
+  threeEditing: threeEditing.value,
+}));
 watch(() => props.state.objects, objects => {
   if (selectedObject.value && !objects.some(o => o.entityId === selectedObject.value)) selectedObject.value = "";
   selectedIds.value = selectedIds.value.filter(id => objects.some(o => o.entityId === id));
@@ -1114,6 +1134,21 @@ onBeforeUnmount(() => {
     </div>
       <template #footer><button @click="infoOpen = false">关闭场景说明</button></template>
     </VenueReviewDialog>
+    <VenueReviewDialog :open="shortcutHelpOpen" title="会场编辑快捷键" @cancel="shortcutHelpOpen = false">
+      <div class="shortcut-help">
+        <p class="intent-line" :data-tone="editorIntent.tone"><strong>{{editorIntent.label}}</strong>{{editorIntent.detail}}</p>
+        <dl>
+          <div><dt>方向键 / Shift＋方向键</dt><dd>2D画布聚焦时微调0.1米或1米；按住只生成临时投影，松键一次提交/撤销。文本输入、候选、只读、锁定或隐藏选择时不启动。</dd></div>
+          <div><dt>空格（按住）</dt><dd>在2D画布临时切换为平移；不影响业务修订。</dd></div>
+          <div><dt>Esc</dt><dd>逐层取消手势、放置、冲突或候选；无编辑状态时退出专注或清空选择。</dd></div>
+          <div><dt>Ctrl/⌘＋Z</dt><dd>取消进行中的手势；无待处理输入和候选时撤销上一次共享提交。</dd></div>
+          <div><dt>Ctrl/⌘＋D</dt><dd>从当前单个可编辑物品进入复制放置；复制产生新身份，不携带人员或锁定。</dd></div>
+          <div><dt>Delete</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
+          <div><dt>Enter / 空格（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时旋转+15°并生成可撤销提交。</dd></div>
+        </dl>
+      </div>
+      <template #footer><button @click="shortcutHelpOpen=false">关闭快捷键说明</button></template>
+    </VenueReviewDialog>
 
 
 
@@ -1132,6 +1167,7 @@ onBeforeUnmount(() => {
           <div class="room-layout-tools" aria-label="编辑器布局工具">
             <button :aria-label="libraryOpen && !focused ? '收起资源' : '展开资源'" :title="libraryOpen && !focused ? '收起资源' : '展开资源'" :aria-expanded="libraryOpen && !focused" aria-controls="venue-library" @click="toggleLibrary"><component :is="libraryOpen && !focused ? IconLayoutSidebarLeftCollapse : IconLayoutSidebarLeftExpand" :size="17"/></button>
             <button :aria-label="parametersOpen && !focused ? '收起属性' : '展开属性'" :title="parametersOpen && !focused ? '收起属性' : '展开属性'" :aria-expanded="parametersOpen && !focused" @click="toggleParameters"><component :is="parametersOpen && !focused ? IconLayoutSidebarRightCollapse : IconLayoutSidebarRightExpand" :size="17"/></button>
+            <button aria-label="快捷键" title="快捷键" :aria-expanded="shortcutHelpOpen" @click="shortcutHelpOpen = !shortcutHelpOpen"><IconKeyboard :size="17"/></button>
             <button aria-label="场景说明" title="场景说明" :aria-expanded="infoOpen" aria-controls="room-information" @click="infoOpen = !infoOpen"><IconInfoCircle :size="17"/></button>
             <button :aria-label="focused ? '退出专注' : '专注画布'" :title="focused ? '退出专注' : '专注画布'" :aria-pressed="focused" @click="toggleFocus"><component :is="focused ? IconMinimize : IconMaximize" :size="17"/></button>
             <button aria-label="撤销上次场景操作" title="撤销上次场景操作" :disabled="!canEdit || operationBusy || inputDirty || !state.history.length" @click="undo"><IconArrowBackUp :size="17"/></button>
@@ -1222,6 +1258,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="selectedIds.length && !operationBusy && !seatImpact && !conflictIntent && !placementRequest" class="selection-shortcuts" aria-label="选中快捷操作">
+          <span class="canvas-intent" :data-tone="editorIntent.tone"><strong>{{editorIntent.label}}</strong><small>{{editorIntent.detail}}</small></span>
           <strong :title="selectedSummary?.name">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedSummary?.name }}</strong>
           <span v-if="inputDirty" class="badge warn">输入未预览</span>
           <button v-if="!parametersOpen || focused" @click="editingMode = 'objects'; toggleParameters()">编辑所选属性</button>
@@ -1244,6 +1281,15 @@ onBeforeUnmount(() => {
           </template>
           <span v-if="!canEdit || (view === '3d' && !threeEditing)" class="shortcut-state">只读</span><span v-else-if="selectedSummary?.locked" class="shortcut-state">布局锁定</span>
 
+        </div>
+        <div
+          v-else-if="shown"
+          class="canvas-intent standalone"
+          role="status"
+          :data-tone="editorIntent.tone"
+          aria-label="当前画布编辑意图"
+        >
+          <strong>{{editorIntent.label}}</strong><small>{{editorIntent.detail}}</small>
         </div>
         <template v-if="shown"
           ><div class="room-summary sr-only">
@@ -1829,6 +1875,20 @@ onBeforeUnmount(() => {
 .selection-shortcuts { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px; padding:8px; border-top:1px solid #dde5ef; font-size:12px; }
 .selection-shortcuts strong { max-width:180px; overflow-wrap:anywhere; }
 .selection-shortcuts button { font-size:12px; min-height:32px; }
+.canvas-intent { display:grid; grid-template-columns:auto; gap:2px; min-width:132px; max-width:230px; padding:5px 7px; border:1px solid #c9dcf7; border-radius:6px; background:#f7fbff; line-height:1.35; }
+.canvas-intent strong { font-size:11px; color:#17457f; white-space:nowrap; }
+.canvas-intent small { color:#56647a; font-size:10px; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.canvas-intent[data-tone="blocked"] { border-color:#f0b8bec6; background:#fff5f6; }
+.canvas-intent[data-tone="blocked"] strong { color:#a22633; }
+.canvas-intent[data-tone="busy"] { border-color:#b7cdf1; background:#eff5ff; }
+.canvas-intent[data-tone="observe"] { border-color:#d5dced; background:#f7f8fb; }
+.canvas-intent.standalone { position:absolute; z-index:12; top:12px; right:12px; box-shadow:0 4px 12px #1732580b; }
+.shortcut-help dl { margin:0; display:grid; gap:8px; }
+.shortcut-help dl > div { display:grid; grid-template-columns:150px minmax(0,1fr); gap:8px; }
+.shortcut-help dt { font-weight:600; color:#17233d; }
+.shortcut-help dd { margin:0; color:#56647a; line-height:1.55; }
+.shortcut-help .intent-line { display:grid; gap:3px; margin:0 0 14px; padding:8px 10px; border:1px solid #c9dcf7; border-radius:6px; background:#f7fbff; color:#56647a; }
+.shortcut-help .intent-line strong { color:#17457f; }
 .editor-status { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:#56647a; font-size:11px; padding-top:8px; }
 .status-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; min-width:160px; }
 .error-navigation{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;}
@@ -2176,6 +2236,8 @@ onBeforeUnmount(() => {
 .canvas-layout > .room-stage { width:100%; height:100%; min-height:0; margin:0; }
 .canvas-layout > .selection-shortcuts { position:absolute; z-index:12; top:12px; right:12px; margin:0; max-width:calc(100% - 24px); justify-content:flex-start; flex-wrap:wrap; }
 .canvas-layout.view-3d > .selection-shortcuts { top:60px; }
+.canvas-layout > .canvas-intent.standalone { top:12px; right:12px; }
+.canvas-layout.view-3d > .canvas-intent.standalone { top:60px; }
 .shortcut-context { flex-basis:100%; max-width:100%; overflow-wrap:anywhere; color:#56647a; }
 .canvas-feedback { position:absolute; z-index:13; bottom:12px; left:12px; right:12px; display:flex; flex-direction:column; gap:6px; max-height:48%; pointer-events:none; }
 .canvas-feedback > * { pointer-events:auto; min-height:0; }
@@ -2208,4 +2270,5 @@ onBeforeUnmount(() => {
 .shortcut-state{font-size:11px;color:#56647a;padding:3px 5px;background:#f1f4f8;border-radius:4px;white-space:nowrap;}
 .canvas-layout>.selection-shortcuts{align-items:center;}
 .canvas-layout>.selection-shortcuts strong{max-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.canvas-intent{flex-shrink:0;}
 </style>
