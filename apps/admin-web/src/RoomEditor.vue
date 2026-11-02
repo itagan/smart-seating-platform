@@ -208,6 +208,10 @@ const plan = ref<InstanceType<typeof VenuePlan>>(),
   objectFence = shallowRef<VenueEdit | null>(null);
 const planViewport = shallowRef<Viewport|null>(null);
 const canvasDisplay=ref<CanvasDisplay>({...DEFAULT_CANVAS_DISPLAY});
+const quickMore=ref<HTMLDetailsElement>();
+function closeQuickMore(){if(quickMore.value?.open){quickMore.value.open=false;quickMore.value.querySelector('summary')?.focus();}}
+function quickMenuBlur(event:FocusEvent){if(quickMore.value&&!quickMore.value.contains(event.relatedTarget as Node|null))quickMore.value.open=false;}
+const quickDisabledReason=computed(()=>!props.canEdit?'当前只读，不能修改':inputDirty.value?'请先预览或还原未处理输入':selectedSummary.value?.locked?'布局已锁定，不能移动或旋转':'');
 const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void } | null>(null);
 const operationBusy = computed(
   () =>
@@ -1116,7 +1120,7 @@ onBeforeUnmount(() => {
               :report="state.spaceReport"
               :selected="selectedObject"
               :selected-ids="selectedIds"
-              :can-edit="canEdit && !inputDirty"
+              :can-edit="canEdit && !inputDirty" :interaction-reason="!canEdit ? '当前只读 · 可选择与定位' : inputDirty ? '输入未预览 · 先预览或还原' : ''"
               :busy="
                 !!pending ||
                 !!objectCommand ||
@@ -1145,10 +1149,10 @@ onBeforeUnmount(() => {
           <button v-if="!parametersOpen || focused" @click="editingMode = 'objects'; toggleParameters()">编辑所选属性</button>
           <button @click="locateSelection">定位所选</button>
           <template v-if="view === '2d' && selectedIds.length === 1">
-            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" @click="quickRotate(-15)">旋转 −15°</button>
-            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" @click="quickRotate(15)">旋转 +15°</button>
+            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(-15)">旋转 −15°</button>
+            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(15)">旋转 +15°</button>
             <button :disabled="!canEdit || inputDirty" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
-            <button :disabled="!canEdit || inputDirty" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button>
+            <details ref="quickMore" class="quick-more" @keydown.esc.stop.prevent="closeQuickMore" @focusout="quickMenuBlur"><summary>更多</summary><div class="quick-more-options"><button :disabled="!canEdit || inputDirty" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button><button @click="showContext('objects');closeQuickMore()">查看物品详情</button><small>{{selectionProtection || '删除先检查影响并生成候选；确认前不删除。'}}</small></div></details>
           </template>
           <template v-if="selectedIds.length > 1">
             <button :disabled="!canEdit || view === '3d'" @click="openBatchMove">整体移动</button>
@@ -1158,10 +1162,8 @@ onBeforeUnmount(() => {
             </div></details>
             <button @click="showContext('objects')">批量属性</button>
           </template>
-          <small v-if="!parametersOpen || focused || editingMode !== 'objects'" class="shortcut-context">
-            <span v-if="selectedIds.length === 1 && selectedSummary">X {{ selectedSummary.x }} / Z {{ selectedSummary.z }} 米 · {{ selectedSummary.seats.length ? `${selectedSummary.seats.length} 席` : '设备不产生席位' }}；</span>
-            {{ !canEdit || (view === '3d' && !threeEditing) ? '只读；' : '' }}{{ selectionProtection }}
-          </small>
+          <span v-if="!canEdit || (view === '3d' && !threeEditing)" class="shortcut-state">只读</span><span v-else-if="selectedSummary?.locked" class="shortcut-state">布局锁定</span>
+
         </div>
         <template v-if="shown"
           ><div class="room-summary sr-only">
@@ -2127,4 +2129,15 @@ onBeforeUnmount(() => {
 .quick-arrange > summary { cursor:pointer; padding:4px 7px; min-height:30px; }
 .arrange-options { position:absolute; top:100%; right:0; z-index:15; width:220px; padding:8px; display:grid; grid-template-columns:1fr 1fr; gap:4px; background:white; border:1px solid #dbe5f2; border-radius:6px; box-shadow:0 4px 16px #17325812; }
 .arrange-options small { grid-column:1 / -1; color:#56647a; }
+</style>
+
+<style scoped>
+.quick-more{position:relative;font-size:12px;flex-shrink:0;}
+.quick-more>summary{cursor:pointer;padding:5px 7px;line-height:20px;}
+.quick-more-options{position:absolute;right:0;top:calc(100% + 6px);width:220px;max-width:calc(100vw - 48px);padding:8px;background:white;border:1px solid #dbe3ef;border-radius:7px;box-shadow:0 6px 18px #17233d12;display:grid;gap:7px;}
+.selection-shortcuts .quick-more-options button{text-align:left;}
+.quick-more-options small{color:#56647a;line-height:1.5;overflow-wrap:anywhere;}
+.shortcut-state{font-size:11px;color:#56647a;padding:3px 5px;background:#f1f4f8;border-radius:4px;white-space:nowrap;}
+.canvas-layout>.selection-shortcuts{align-items:center;}
+.canvas-layout>.selection-shortcuts strong{max-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 </style>

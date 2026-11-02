@@ -26,7 +26,7 @@ test('explicit protected sample preserves assignment through move/copy/undo and 
   expect(await objects(page).nth(1).getAttribute('data-entity-id')).not.toBe(source);await expect(objects(page).nth(1).locator('circle[fill="#d6a23f"]')).toHaveCount(0);
   await undo(page);await selectObject(page);
   const before=await revision(page);
-  await page.locator('.selection-shortcuts').getByRole('button',{name:'删除预览',exact:true}).click();
+  await page.locator('.quick-more summary').click();await page.locator('.selection-shortcuts').getByRole('button',{name:'删除预览',exact:true}).click();
   await expect(page.locator('.editor-error')).toContainText('r8-demo-person');
   await expect(page.locator('.editor-error')).toContainText('anchor-1');
   await expect(objects(page)).toHaveCount(1);expect(await revision(page)).toBe(before);

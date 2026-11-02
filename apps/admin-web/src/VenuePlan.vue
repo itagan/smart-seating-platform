@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {recordVenuePhase} from "./venue-performance";
 import RoomObjectGlyph from "./RoomObjectGlyph.vue";
+import {pickVenueObject} from "./venue-hit";
 import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelMode,type LabelBox} from "./venue-display";
 import {
   ref,
@@ -64,7 +65,7 @@ const props = defineProps<{
   workspaceRevision: number;
   placement: Placement | null;
   visible: boolean;
-  display:CanvasDisplay;
+  display:CanvasDisplay;interactionReason?:string;
   viewport?: Viewport | null;
 }>();
 const emit = defineEmits<{
@@ -299,6 +300,10 @@ function showPlacement(e: PointerEvent | WheelEvent) {
     placementPoint.value,
   );
 }
+function hitAt(e:PointerEvent){const m=matrix();return pickVenueObject(live.value,point(e),Math.hypot(m.a,m.b),props.selected);}
+function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'||space.value||e.button===1?undefined:hitAt(e));}
+const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
+const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?'拖动移动 · 空格临时平移':'单击选择 · 框选多选 · 空格拖动平移');
 function start(e: PointerEvent, id?: string, rotate = false) {
   if (drag.value || e.button > 1) return;
   const pan = e.button === 1 || space.value || tool.value === "pan";
@@ -360,6 +365,7 @@ function start(e: PointerEvent, id?: string, rotate = false) {
   if (intent.mode === "place") showPlacement(e);
 }
 function move(e: PointerEvent) {
+  if(!drag.value&&!marquee.value&&!props.placement)hovered.value=tool.value==='select'&&!space.value?(hitAt(e)||''):'';
   if (marquee.value) {
     if (marquee.value.pointerId !== e.pointerId) return;
     marquee.value = { ...marquee.value, to: point(e) };
@@ -607,11 +613,12 @@ onBeforeUnmount(() => {
           'pan-tool': tool === 'pan' || space,
           'is-panning': drag?.mode === 'pan',
           'is-placing': placement,
+          'is-readonly':!canEdit||busy,
         }"
         preserveAspectRatio="xMidYMid meet"
-        @pointerdown="start($event)"
+        @pointerdown="startPicked($event)"
         @pointermove="move"
-        @pointerleave="leave"
+        @pointerleave="hovered='';leave()"
         @pointerup="end"
         @pointercancel="cancelInteraction(true,'pointercancel')"
         @lostpointercapture="(drag || marquee) && cancelInteraction(true,'lostpointercapture')"
@@ -710,8 +717,7 @@ onBeforeUnmount(() => {
             'venue-object-preview': previewIds.has(o.entityId),
             'venue-object-hovered':hovered===o.entityId,
           }"
-          @pointerenter="hovered=o.entityId" @pointerleave="hovered=''"
-          @pointerdown.stop="start($event, o.entityId)"
+
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
         >
           <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :entity-id="o.entityId" :selected="selectedSet.has(o.entityId)" :occupied="occupiedSet" :bounds-error="boundsError" />
@@ -761,6 +767,7 @@ onBeforeUnmount(() => {
         </g>
       </svg>
     </div>
+    <div v-if="!placement && !drag" class="venue-pointer-hint" role="status">{{pointerHint}}</div>
     <details class="venue-plan-help"><summary>操作帮助</summary><p>
       拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
       Z撤销。布局几何与人员分配分离；空间问题以检查报告为准，未执行不显示合格。
@@ -768,6 +775,8 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.venue-pointer-hint{position:absolute;bottom:38px;left:12px;z-index:3;font-size:11px;line-height:1.5;padding:4px 7px;color:#56647a;background:#ffffffed;border-radius:4px;pointer-events:none;}
+.venue-interactive-svg.is-readonly{cursor:default;}
 .venue-display-menu{position:relative;font-size:12px;flex-shrink:0;}
 .venue-display-menu>summary{cursor:pointer;padding:7px 9px;border:1px solid #dbe3ef;border-radius:6px;background:white;}
 .venue-display-menu[open]>summary{color:#1769ed;background:#edf4ff;}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import VirtualRoomObjectList from "./VirtualRoomObjectList.vue";
 import {featureBounds,intersects} from "./space-feature-rules";
-import { computed, reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch, nextTick } from "vue";
 import {
   objectKinds,
   createObject,
@@ -51,8 +51,8 @@ const outsideSelection=computed(()=>props.selectedIds.filter(id=>!filteredIds.va
 watch(zones,()=>{if(zoneId.value&&!zones.value.some(f=>f.featureId===zoneId.value))zoneId.value='';});
 const common = computed(() => {
   const entities = selectedObjects.value.map(o => o.entity!);
-  const same = (key: 'width'|'depth'|'height'|'kind') => entities.every(e => e[key] === entities[0]?.[key]) ? entities[0]?.[key] : '不同值';
-  return { width: same('width'), depth: same('depth'), height: same('height'), kind: same('kind') };
+  const same = (key: 'width'|'depth'|'height'|'kind'|'x'|'z'|'rotationY') => entities.every(e => e[key] === entities[0]?.[key]) ? entities[0]?.[key] : '不同值';
+  return { width: same('width'), depth: same('depth'), height: same('height'), kind: same('kind'),x:same('x'),z:same('z'),degrees:entities.every(e=>e.rotationY===entities[0]?.rotationY)?Math.round((entities[0]?.rotationY||0)*180/Math.PI*100)/100:'不同值' };
 });
 function choosePreset(selectedKind: ObjectKind) {
   kind.value = selectedKind;
@@ -132,6 +132,11 @@ watch(
 );
 
 const localError = ref("");
+function finiteInputs(fields:Array<[string,unknown]>){
+ const bad=fields.find(([,value])=>!Number.isFinite(value));if(!bad)return true;
+ localError.value=`${bad[0]==='对象角度'?'朝向':bad[0]}：请输入有限数值，未生成预览。`;
+ nextTick(()=>document.querySelector<HTMLInputElement>(`.objects-panel input[aria-label="${bad[0]}"]`)?.focus());return false;
+}
 function configure() {
   localError.value = "";
   try {
@@ -150,6 +155,7 @@ function create() {
   });
 }
 function copy() {
+  localError.value="";if(!finiteInputs([["对象 X",pose.x],["对象 Z",pose.z]]))return;
   const current = selectedObject.value?.entity;
   if (configurationDirty.value || (current && (pose.name !== current.name || pose.degrees !== Number((current.rotationY * 180 / Math.PI).toPrecision(12))))) {
     localError.value = '请先预览或还原名称、朝向及席位输入；坐标复制只使用填写的X/Z。';
@@ -165,6 +171,7 @@ function copy() {
   });
 }
 function transform() {
+  localError.value="";if(!finiteInputs([["对象 X",pose.x],["对象 Z",pose.z],["对象角度",pose.degrees]]))return;
   emit("preview", {
     type: "TransformObject",
     baseRevision: props.state.revision,
@@ -221,6 +228,7 @@ function batchTransform(
     });
 }
 function moveSelection() {
+  localError.value="";if(!finiteInputs([["批量X位移",batchMove.dx],["批量Z位移",batchMove.dz]]))return;
   batchTransform((o) => ({
     x: o.entity!.x + batchMove.dx,
     z: o.entity!.z + batchMove.dz,
@@ -353,7 +361,7 @@ function arrange() {
     <h3 v-else ref="contextHeading" tabindex="-1" class="context-title">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedObject?.entity?.name }}</h3>
     <p v-if="localError" role="alert">{{ localError }}</p>
     <p v-if="observing" class="context-notice">3D观察 · 属性只读；显式进入3D编辑，或返回2D修改。</p>
-    <p v-if="selectedIds.length > 1">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。</p>
+    <p v-if="selectedIds.length > 1">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。<br/>当前位置 X {{common.x}} / Z {{common.z}} 米；朝向 {{common.degrees}} 度。</p>
     <p v-if="selectedIds.length" class="context-notice">
       <template v-if="assignmentContext">所选已分配 {{ state.assignments.filter(a => selectedObjects.some(o => o.entity?.seats.some(s => s.seatId === a.seatId))).length }} 人；</template><template v-else>分配上下文未加载；</template>
       {{ selectedObjects.some(o=>o.entity?.locked) ? '包含布局锁定' : '布局未锁定' }}；{{ selectedObjects.reduce((n,o)=>n+(o.entity?.seats.filter(s=>s.locked).length || 0),0) }} 个锁定席位
@@ -373,13 +381,13 @@ function arrange() {
       <h4 class="property-section">位置与朝向</h4>
       <label
         >X（米）<input
-          aria-label="对象 X"
+          aria-label="对象 X" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.x)"
           type="number"
           step=".1"
           v-model.number="pose.x" /></label
       ><label
         >Z（米）<input
-          aria-label="对象 Z"
+          aria-label="对象 Z" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.z)"
           type="number"
           step=".1"
           v-model.number="pose.z"
@@ -387,7 +395,7 @@ function arrange() {
       <template v-if="selectedObject?.entity"
         ><label
           >朝向（度）<input
-            aria-label="对象角度"
+            aria-label="对象角度" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.degrees)"
             type="number"
             min="-180"
             max="180"
@@ -454,8 +462,8 @@ function arrange() {
       <fieldset :disabled="busy || !canEdit || observing || selectedIds.length < 2">
         <legend class="sr-only">批量移动与排布</legend>
         <div class="batch-grid">
-          <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" type="number" step=".1" v-model.number="batchMove.dx" /></label>
-          <label>整体Z位移（米）<input aria-label="批量Z位移" type="number" step=".1" v-model.number="batchMove.dz" /></label>
+          <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dx)" type="number" step=".1" v-model.number="batchMove.dx" /></label>
+          <label>整体Z位移（米）<input aria-label="批量Z位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dz)" type="number" step=".1" v-model.number="batchMove.dz" /></label>
         </div>
         <button class="full" @click="moveSelection">预览整体移动</button>
         <p v-if="dirty" class="subtle">整体位移输入未预览；先预览或还原，再使用排列。</p>
@@ -482,6 +490,7 @@ function arrange() {
   </aside>
 </template>
 <style scoped>
+.objects-panel input[aria-invalid="true"]{border-color:#c83242;background:#fff7f8;}
 .objects-panel {
   grid-area: inspector;
   padding: 12px;
