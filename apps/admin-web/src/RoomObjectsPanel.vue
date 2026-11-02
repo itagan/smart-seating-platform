@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {objectVisible,type VenueLayers} from './venue-layers';
 import VirtualRoomObjectList from "./VirtualRoomObjectList.vue";
 import {featureBounds,intersects} from "./space-feature-rules";
 import { computed, reactive, ref, watch, nextTick } from "vue";
@@ -14,6 +15,7 @@ import { changedTransform, type Placement } from "./venue-editing";
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
   state: RoomState;
+  layers:VenueLayers;hiddenCount:number;
   objectLimit:number;experimental:boolean;
   selected: string;
   selectedIds: readonly string[];
@@ -27,6 +29,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   preview: [ObjectCommand];
+  reveal: [];
   place: [Placement];
   select: [string];
   "select-many": [string[]];
@@ -343,7 +346,7 @@ function arrange() {
           <p v-if="!filteredObjects.length">没有匹配的场景对象</p>
           <fieldset class="selection-list" :disabled="busy">
             <legend class="sr-only">对象多选</legend>
-            <VirtualRoomObjectList :items="filteredObjects" :selected-ids="selectedIds" :busy="busy" @select="emit('select',$event)" @toggle="toggleSelection" />
+            <VirtualRoomObjectList :items="filteredObjects" :selected-ids="selectedIds" :busy="busy" :hidden-ids="state.objects.filter(o=>!objectVisible(o,layers)).map(o=>o.entityId)" @select="emit('select',$event)" @toggle="toggleSelection" />
           </fieldset>
         </template>
         <h3>空间要素</h3><p>分区、入口、柱体、禁放区、主通道；不产生席位，独立身份。</p><button class="full" @click="emit('space')">编辑空间与检查</button>
@@ -359,6 +362,7 @@ function arrange() {
       <button class="full" @click="emit('room')">配置房间</button>
     </template>
     <h3 v-else ref="contextHeading" tabindex="-1" class="context-title">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedObject?.entity?.name }}</h3>
+    <p v-if="hiddenCount" class="context-notice">所选含{{hiddenCount}}个隐藏物品，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal')">显示所选分类并定位</button></p>
     <p v-if="localError" role="alert">{{ localError }}</p>
     <p v-if="observing" class="context-notice">3D观察 · 属性只读；显式进入3D编辑，或返回2D修改。</p>
     <p v-if="selectedIds.length > 1">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。<br/>当前位置 X {{common.x}} / Z {{common.z}} 米；朝向 {{common.degrees}} 度。</p>
@@ -369,7 +373,7 @@ function arrange() {
     <p v-if="selectedObjects.some(o=>o.entity?.locked)" class="context-notice">所选包含布局锁定物品，修改将被阻断。</p>
     <p v-if="dirty && !busy" role="status">属性输入未预览；画布仍显示已确认布局。</p>
     <button v-if="dirty && !busy" class="full" @click="restore">还原已确认属性</button>
-    <fieldset v-if="selectedObject?.entity && selectedIds.length === 1" :disabled="busy || !canEdit || observing">
+    <fieldset v-if="selectedObject?.entity && selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
       <h4 class="property-section">基础信息</h4>
       <label>名称<input aria-label="对象名称" v-model="pose.name" maxlength="80" /></label>
         <p>
@@ -447,7 +451,7 @@ function arrange() {
       <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
       <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
       <p v-if="localError" role="alert">{{ localError }}</p>
-      <fieldset v-if="selectedIds.length === 1" :disabled="busy || !canEdit || observing || !selectedObject">
+      <fieldset v-if="selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0 || !selectedObject">
         <legend class="sr-only">阵列生成</legend>
         <div class="batch-grid">
           <label>行<input aria-label="阵列行数" type="number" min="1" max="10" step="1" v-model.number="array.rows" /></label>
@@ -459,7 +463,7 @@ function arrange() {
         <p v-else role="alert">行列须为1–10的整数，间距须为不小于0.2米的有限数。</p>
         <button class="primary full" :disabled="!arraySummary || arraySummary.sceneTotal > objectLimit" @click="arrange">预览生成阵列</button>
       </fieldset>
-      <fieldset :disabled="busy || !canEdit || observing || selectedIds.length < 2">
+      <fieldset :disabled="busy || !canEdit || observing || hiddenCount>0 || selectedIds.length < 2">
         <legend class="sr-only">批量移动与排布</legend>
         <div class="batch-grid">
           <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dx)" type="number" step=".1" v-model.number="batchMove.dx" /></label>

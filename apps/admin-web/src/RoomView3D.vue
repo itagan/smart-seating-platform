@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {objectVisible,featureVisible,type VenueLayers} from './venue-layers';
 import {DEFAULT_THREE_DISPLAY,type ThreeDisplay} from "./venue-display";
 import {recordVenuePhase,venueCommandSequence} from "./venue-performance";
 import {disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
@@ -19,6 +20,7 @@ import {
 const props = defineProps<{
   room: Room;
   display?:ThreeDisplay;
+  layers?:VenueLayers;
   renderToken?:string;selectedIds?:readonly string[];previewIds?:readonly string[];
   toolbarTarget?: string;
   objects?: readonly RoomObject[];
@@ -44,6 +46,8 @@ const emit = defineEmits<{
   busy: [boolean];
   "edit-mode": [boolean];
 }>();
+const renderedObjects=computed(()=>(props.objects||[]).filter(o=>objectVisible(o,props.layers)));
+const renderedFeatures=computed(()=>(props.features||[]).filter(f=>featureVisible(f,props.layers)));
 const host = ref<HTMLElement>();
 let renderer: T.WebGLRenderer | undefined,
   scene: T.Scene,
@@ -72,7 +76,7 @@ let objectProjection:RoomObjectProjection|undefined,environmentKey='',renderFail
 const featureRoot=new T.Group(),featureMeshes=new Map<string,{key:string;mesh:T.Mesh}>();
 let drag: (ThreeDrag & { group: T.Group }) | undefined;
 const stageObject = computed(() =>
-  props.objects?.find((o) => o.entity?.kind === "舞台"),
+  renderedObjects.value.find((o) => o.entity?.kind === "舞台"),
 );
 const paint = () => {
   if (renderer && scene && camera && !document.hidden && !renderFailed) {
@@ -81,6 +85,7 @@ const paint = () => {
     if(projectionPending){const reset=fitPending;projectionPending=false;fitPending=false;draw(reset);}
     camera.updateMatrixWorld(true);
     const labelStart=performance.now();objectProjection?.prepareLabels(camera,renderer.domElement.clientHeight);recordVenuePhase('label-projection',labelStart,{renderToken:props.renderToken});
+    renderer.domElement.dataset.hiddenObjectCount=String((props.objects?.length||0)-renderedObjects.value.length);renderer.domElement.dataset.visibleFeatureCount=String(renderedFeatures.value.length);
     if(objectProjection)for(const [key,value] of Object.entries(objectProjection.stats()))renderer.domElement.dataset[key]=String(value);
     const submitStart=performance.now();
     renderer.render(scene, camera);
@@ -109,7 +114,7 @@ function fit() {
   frame(props.room.width / 2, props.room.height / 2, props.room.depth / 2, props.room.width, props.room.height, props.room.depth);
 }
 function focusSelected() {
-  const o = props.objects?.find(o => o.entityId === props.selected);
+  const o = renderedObjects.value.find(o => o.entityId === props.selected);
   if (!o) { fit(); return; }
   framing = "selected";
   activeView.value = "selected";
@@ -147,7 +152,7 @@ function previewRotation(deltaDegrees: number) {
   });
 }
 function focusStage() {
-  const selectedStage = props.objects?.find(
+  const selectedStage = renderedObjects.value.find(
     (o) => o.entityId === props.selected && o.entity?.kind === "舞台",
   );
   const o = selectedStage || stageObject.value;
@@ -161,7 +166,7 @@ function focusStage() {
 }
 function focusEye() {
   if (!controls || !camera) return;
-  const entrance = props.features?.find((f) => f.kind === "ENTRANCE"),
+  const entrance = renderedFeatures.value.find((f) => f.kind === "ENTRANCE"),
     stage = stageObject.value,
     targetX = stage ? (stage.minX + stage.maxX) / 2 : props.room.width / 2,
     targetZ = stage ? (stage.minZ + stage.maxZ) / 2 : props.room.depth / 2,
@@ -301,7 +306,7 @@ function draw(reset = true) {
   const axes = new T.AxesHelper(Math.min(w, d, h) * 0.65);
   shape.add(axes);
   }
-  objectProjection!.sync(props.objects||[],props,quality.value==='standard',labelMode.value);
+  objectProjection!.sync(renderedObjects.value,props,quality.value==='standard',labelMode.value);
   objectGroups=objectProjection!.groups;
   syncFeatures();
   recordVenuePhase("projection",projectionStart,{renderToken:props.renderToken});
@@ -309,7 +314,7 @@ function draw(reset = true) {
   else {updateWallVisibility();render();}
 }
 function syncFeatures(){
-  const wanted=new Set((props.features||[]).map(f=>f.featureId));
+  const wanted=new Set(renderedFeatures.value.map(f=>f.featureId));
   for(const [id,value] of featureMeshes)if(!wanted.has(id)){featureRoot.remove(value.mesh);disposeRoomProjection(value.mesh);featureMeshes.delete(id);}
   const featureStyle: Record<SpaceFeature["kind"], { color: string; opacity: number }> = {
     ZONE: { color: "#8bbdf0", opacity: 0.18 },
@@ -318,7 +323,7 @@ function syncFeatures(){
     NO_PLACEMENT: { color: "#d56373", opacity: 0.2 },
     CHANNEL: { color: "#e0b552", opacity: 0.2 },
   };
-  for (const feature of props.features || []) {
+  for (const feature of renderedFeatures.value) {
     const key=[feature.kind,feature.x,feature.z,feature.width,feature.depth,feature.kind==='COLUMN'?props.room.height:0].join(':');
     const previous=featureMeshes.get(feature.featureId);if(previous?.key===key)continue;
     if(previous){featureRoot.remove(previous.mesh);disposeRoomProjection(previous.mesh);}
@@ -536,7 +541,7 @@ watch(
   },
 );
 watch(
-  () => [props.objects, props.features, props.selected,props.selectedIds,props.previewIds,props.renderToken],
+  () => [props.objects, props.features, props.selected,props.selectedIds,props.previewIds,props.renderToken,props.layers],
   () => {
     if (drag) cancelActiveDrag("scene-changed");
     scheduleDraw(false);
@@ -593,7 +598,7 @@ onBeforeUnmount(() => {
     renderer.domElement.remove();
   }
 });
-defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对象", focusSelected) });
+defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false), locate: () => timedView("所选对象", focusSelected) });
 </script>
 <template>
   <div
@@ -609,8 +614,8 @@ defineExpose({ cancelDrag: cancelActiveDrag, locate: () => timedView("所选对�
       <div class="view-actions" role="group" aria-label="3D观察定位">
         <button :aria-pressed="activeView === 'room'" @click="() => timedView('全场', fit)">全场</button>
         <button :aria-pressed="activeView === 'stage'" :disabled="!stageObject" @click="() => timedView('舞台', focusStage)">舞台</button>
-        <button :aria-pressed="activeView === 'selected'" :disabled="!objects?.some(o => o.entityId === selected)" @click="() => timedView('所选对象', focusSelected)">所选对象</button>
-        <button :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">入口人眼</button>
+        <button :aria-pressed="activeView === 'selected'" :disabled="!renderedObjects.some(o => o.entityId === selected)" @click="() => timedView('所选对象', focusSelected)">所选对象</button>
+        <button :disabled="!!features?.some(f=>f.kind==='ENTRANCE') && !renderedFeatures.some(f=>f.kind==='ENTRANCE')" :title="features?.some(f=>f.kind==='ENTRANCE') ? '入口隐藏时请先显示入口分类' : '未配置入口：使用示意人眼位置'" :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">入口人眼</button>
       </div>
       </Teleport>
       <button title="仅改变墙体显示；不删除空间要素或检查事实" :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>

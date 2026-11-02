@@ -38,6 +38,8 @@ import type { Component } from "vue";
 import RoomObjectsPanel from "./RoomObjectsPanel.vue";
 import VenueReviewDialog from "./VenueReviewDialog.vue";
 import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
+import VenueDisplayMenu from './VenueDisplayMenu.vue';
+import {DEFAULT_VENUE_LAYERS,objectLayer,kindLayer,objectVisible,featureVisible,type VenueLayers,type VenueLayer} from './venue-layers';
 import VenuePlan from "./VenuePlan.vue";
 import {DEFAULT_CANVAS_DISPLAY,DEFAULT_THREE_DISPLAY,type CanvasDisplay,type ThreeDisplay} from "./venue-display";
 import {
@@ -77,6 +79,7 @@ const templateStale = computed(
 function prepareTemplate(intent: TemplateIntent) {
   error.value = "";
   try {
+    if(!layers.value.tables||!layers.value.equipment)throw Error('请先在画布显示中显示桌椅与设备分类，再操作模板。');
     if (
       pending.value ||
       objectCommand.value ||
@@ -209,11 +212,12 @@ const plan = ref<InstanceType<typeof VenuePlan>>(),
 const planViewport = shallowRef<Viewport|null>(null);
 const canvasDisplay=ref<CanvasDisplay>({...DEFAULT_CANVAS_DISPLAY});
 const threeDisplay=ref<ThreeDisplay>({...DEFAULT_THREE_DISPLAY});
+const layers=ref<VenueLayers>({...DEFAULT_VENUE_LAYERS});
 const quickMore=ref<HTMLDetailsElement>();
 function closeQuickMore(){if(quickMore.value?.open){quickMore.value.open=false;quickMore.value.querySelector('summary')?.focus();}}
 function quickMenuBlur(event:FocusEvent){if(quickMore.value&&!quickMore.value.contains(event.relatedTarget as Node|null))quickMore.value.open=false;}
-const quickDisabledReason=computed(()=>!props.canEdit?'当前只读，不能修改':inputDirty.value?'请先预览或还原未处理输入':selectedSummary.value?.locked?'布局已锁定，不能移动或旋转':'');
-const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void } | null>(null);
+const quickDisabledReason=computed(()=>visibilityReason.value||(!props.canEdit?'当前只读，不能修改':inputDirty.value?'请先预览或还原未处理输入':selectedSummary.value?.locked?'布局已锁定，不能移动或旋转':''));
+const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void; stopEditing?:()=>void } | null>(null);
 const operationBusy = computed(
   () =>
     !!pending.value ||
@@ -252,9 +256,9 @@ async function returnToReport() {
   if (focused.value) toggleFocus();
   showContext('space'); await nextTick(); spacePanel.value?.focusReport();
 }
-const batchUnavailable = computed(() => !props.canEdit ? '当前只读，不能批量修改' : view.value === '3d' ? '3D多选仅观察，请返回2D' :
+const batchUnavailable = computed(() => visibilityReason.value || (!props.canEdit ? '当前只读，不能批量修改' : view.value === '3d' ? '3D多选仅观察，请返回2D' :
   props.state.objects.some(o => selectedIds.value.includes(o.entityId) && o.entity?.locked) ? '所选包含布局锁定，请取消相关选择' :
-  inputDirty.value ? '输入未预览，请先预览或还原后排列' : '');
+  inputDirty.value ? '输入未预览，请先预览或还原后排列' : ''));
 async function openBatchMove() {
   if (focused.value) toggleFocus();
   showContext('objects');
@@ -301,6 +305,24 @@ const visibleObjects = computed(
     objectProjection.value?.objects ||
     props.state.objects,
 );
+const hiddenSelection=computed(()=>visibleObjects.value.filter(o=>selectedIds.value.includes(o.entityId)&&!objectVisible(o,layers.value)));
+const visibilityReason=computed(()=>hiddenSelection.value.length?`所选含${hiddenSelection.value.length}个隐藏物品，请先显示所选分类并定位。`:'');
+function changeLayer(key:VenueLayer,show:boolean){
+  if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再调整分类。';return;}
+  plan.value?.cancelInteraction(false,'layer-change');room3D.value?.cancelDrag?.();
+  layers.value={...layers.value,[key]:show};
+  if(hiddenSelection.value.length)room3D.value?.stopEditing?.();
+  status.value='仅调整显示；选择、统计和检查事实保留。';
+}
+function revealObjectClasses(ids:readonly string[]){
+  const next={...layers.value};for(const o of visibleObjects.value)if(ids.includes(o.entityId))next[objectLayer(o)]=true;layers.value=next;
+}
+async function revealSelection(){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}revealObjectClasses(selectedIds.value);await nextTick();locateSelection();status.value='已显示所选分类并定位；未预览输入仍保留。';}
+async function revealFeature(id:string){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}const f=visibleFeatures.value.find(f=>f.featureId===id);if(!f)return;layers.value={...layers.value,[f.kind]:true};if(view.value==='3d'){view.value='2d';loadAttempt++;}await nextTick();plan.value?.locatePoint(f.x,f.z);status.value='已显示空间要素分类；修改仍须预览确认。';}
+function guardVisibleEdit(c:ObjectCommand){
+ const ids=c.type==='CreateObject'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):[c.entityId];
+ if(props.state.objects.some(o=>ids.includes(o.entityId)&&!objectVisible(o,layers.value)))throw Error('请先显示所选分类并定位，再修改隐藏物品。');
+}
 // Ephemeral observation keys identify exactly which projection is submitted, never business IDs.
 const renderKeys=new WeakMap<object,number>();let nextRenderKey=0;
 function renderKey(value:object){if(!renderKeys.has(value))renderKeys.set(value,++nextRenderKey);return renderKeys.get(value);}
@@ -396,6 +418,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
   deleteImpact.value =
     c.type === "DeleteObject" ? describeDelete(c.entityId) : "";
   try {
+    guardVisibleEdit(c);
     seatImpact.value = c.type === "ConfigureTable" ? tableSeatImpact(props.workspace, c) : null;
     if (
       !props.canEdit ||
@@ -420,6 +443,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
       status.value = "属性没有变化，无需提交；场景修订不变。";
       return;
     }
+    if(c.type==='CreateObject')layers.value={...layers.value,[objectLayer(c.object)]:true};
     const projectionStart=performance.now();
     objectOperationId.value=input?.operationId||'';
     objectProjection.value = projection;
@@ -464,7 +488,9 @@ function prepareFeature(c: SpaceFeatureCommand) {
     )
       throw Error("请先处理已有预览或检查只读状态");
     if (roomDraftDirty.value || objectDraftDirty.value) throw Error("请先预览或还原房间/物品输入，再修改空间要素");
+    if(c.type!=='CreateSpaceFeature'){const target=props.state.features?.find(f=>f.featureId===(c.type==='DeleteSpaceFeature'?c.featureId:c.feature.featureId));if(target&&!featureVisible(target,layers.value))throw Error('请先显示空间要素分类，再修改。');}
     featureProjection.value = previewSpaceFeature(props.state, c);
+    if(c.type==='CreateSpaceFeature')layers.value={...layers.value,[c.feature.kind]:true};
     featureCommand.value = c;
     if (c.type !== "DeleteSpaceFeature") selectedFeature.value = c.feature.featureId;
     status.value = "空间要素预览未提交；确认几何修订不变。";
@@ -632,7 +658,7 @@ function quickRotate(degrees: number) {
 async function locateZone(id:string){
   if(operationBusy.value||inputDirty.value||interactiveBusy.value){error.value='请先处理输入或预览，再定位分区。';return;}
   const zone=props.state.features?.find(f=>f.featureId===id&&f.kind==='ZONE');if(!zone){error.value='分区已不存在，请重新选择。';return;}
-  error.value='';
+  error.value='';layers.value={...layers.value,ZONE:true};
   if(view.value==='3d'){view.value='2d';loadAttempt++;await nextTick();}
   plan.value?.locateBounds({minX:zone.x-zone.width/2,maxX:zone.x+zone.width/2,minZ:zone.z-zone.depth/2,maxZ:zone.z+zone.depth/2});
   status.value=`已在2D定位分区“${zone.name}”；选择、几何和检查事实不变。`;
@@ -642,12 +668,12 @@ async function locateIssue(target: { objectIds: string[]; featureIds: string[]; 
   if (target.objectIds.length) {
     const ids = target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id));
     if (!ids.length) { error.value = '旧报告中的物品已不存在，请重新检查。'; return; }
-    error.value='';selectMany(ids); showContext('objects');
+    error.value='';revealObjectClasses(ids);selectMany(ids); showContext('objects');
     await nextTick(); locateSelection(); objectsPanel.value?.focusContext();
   } else if (target.featureIds.length) {
     const id = target.featureIds.find(id => props.state.features?.some(f => f.featureId === id));
     if (!id) { error.value = '旧报告中的空间要素已不存在，请重新检查。'; return; }
-    error.value='';selectedFeature.value = id; showContext('space');
+    error.value='';const feature=visibleFeatures.value.find(f=>f.featureId===id);if(feature)layers.value={...layers.value,[feature.kind]:true};selectedFeature.value = id; showContext('space');
     if (view.value === '3d') {
       view.value = '2d'; loadAttempt++; await nextTick();
       status.value = '空间要素问题已返回2D定位；3D当前仅支持对象定位。';
@@ -789,6 +815,8 @@ async function beginPlacement(p: Placement) {
     error.value = "请先确认创建房间";
     return;
   }
+  if(p.type==='copy'){const source=props.state.objects.find(o=>o.entityId===p.entityId);if(source&&!objectVisible(source,layers.value)){error.value='请先显示所选分类，再复制。';return;}}
+  else layers.value={...layers.value,[kindLayer(p.kind)]:true};
   editingMode.value = "objects";
   view.value = "2d";
   loadAttempt++;
@@ -798,6 +826,7 @@ async function beginPlacement(p: Placement) {
 function directEdit(c: VenueEdit, placement?: Placement) {
   error.value = "";
   try {
+    guardVisibleEdit(c.command);
     const next = commitVenueEdit(props.workspace, c, props.canEdit,capacity.value);
     saveWorkspace(next);
     if (c.command.type === "BatchTransformObject")
@@ -1070,7 +1099,7 @@ onBeforeUnmount(() => {
       <aside v-show="libraryOpen && !focused" id="venue-library" class="venue-library" aria-label="物品库与场景对象"></aside>
       <main class="room-workspace">
         <div class="room-toolbar">
-          <div id="venue-plan-tools" class="plan-tools-slot"></div>
+          <div class="plan-tools-slot"><div id="venue-plan-tools"></div><VenueDisplayMenu v-if="shown" :display="canvasDisplay" :layers="layers" :view="view" :disabled="operationBusy || !!placementRequest" @display="canvasDisplay=$event" @layer="changeLayer"/></div>
           <div class="room-modes view-switch" role="group" aria-label="房间视图">
             <button :aria-pressed="view === '2d'" :class="{active:view === '2d'}" @click="view = '2d'; loadAttempt++"><IconMap :size="16"/>2D</button>
             <button :disabled="!shown" :aria-pressed="view === '3d'" :class="{active:view === '3d'}" @click="enable3D"><IconCube :size="16"/>3D</button>
@@ -1110,13 +1139,13 @@ onBeforeUnmount(() => {
               ref="room3D"
               :room="shown"
               :objects="visibleObjects"
-              :display="threeDisplay" @display="threeDisplay=$event" :render-token="renderToken" :selected-ids="selectedIds" :preview-ids="previewObjectIds"
+              :layers="layers" :display="threeDisplay" @display="threeDisplay=$event" :render-token="renderToken" :selected-ids="selectedIds" :preview-ids="previewObjectIds"
               :features="visibleFeatures"
               :selected="selectedObject"
               :base-revision="state.revision"
               :activity-id="workspace.activeId"
               :workspace-revision="workspace.revision"
-              :can-edit="canEdit && !inputDirty && selectedIds.length <= 1"
+              :can-edit="canEdit && !inputDirty && !hiddenSelection.length && selectedIds.length <= 1"
               :busy="operationBusy"
               :occupied="
                 (templateProjection?.scene || state).assignments.map(
@@ -1135,7 +1164,7 @@ onBeforeUnmount(() => {
             </div>
             <VenuePlan
               v-show="view === '2d'"
-              :visible="view === '2d'" :display="canvasDisplay" @display="canvasDisplay=$event"
+              :visible="view === '2d'" :display="canvasDisplay" :layers="layers" @reveal="revealSelection"
               ref="plan"
               :room="shown"
               :state="state"
@@ -1144,7 +1173,7 @@ onBeforeUnmount(() => {
               :report="state.spaceReport"
               :selected="selectedObject"
               :selected-ids="selectedIds"
-              :can-edit="canEdit && !inputDirty" :interaction-reason="!canEdit ? '当前只读 · 可选择与定位' : inputDirty ? '输入未预览 · 先预览或还原' : ''"
+              :can-edit="canEdit && !inputDirty" :interaction-reason="visibilityReason || (!canEdit ? '当前只读 · 可选择与定位' : inputDirty ? '输入未预览 · 先预览或还原' : '')"
               :busy="
                 !!pending ||
                 !!objectCommand ||
@@ -1171,16 +1200,17 @@ onBeforeUnmount(() => {
           <strong :title="selectedSummary?.name">{{ selectedIds.length > 1 ? `已选 ${selectedIds.length} 个物品` : selectedSummary?.name }}</strong>
           <span v-if="inputDirty" class="badge warn">输入未预览</span>
           <button v-if="!parametersOpen || focused" @click="editingMode = 'objects'; toggleParameters()">编辑所选属性</button>
-          <button @click="locateSelection">定位所选</button>
+          <button v-if="hiddenSelection.length" @click="revealSelection">显示所选分类并定位</button><button v-else @click="locateSelection">定位所选</button>
+          <span v-if="hiddenSelection.length" class="badge warn">已隐藏 {{hiddenSelection.length}}</span>
           <button v-if="state.spaceReport" @click="returnToReport">{{ relatedIssueCount ? `查看相关问题 (${relatedIssueCount})` : '返回检查报告' }}</button>
           <template v-if="view === '2d' && selectedIds.length === 1">
-            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(-15)">旋转 −15°</button>
-            <button :disabled="!canEdit || inputDirty || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(15)">旋转 +15°</button>
-            <button :disabled="!canEdit || inputDirty" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
-            <details ref="quickMore" class="quick-more" @keydown.esc.stop.prevent="closeQuickMore" @focusout="quickMenuBlur"><summary>更多</summary><div class="quick-more-options"><button :disabled="!canEdit || inputDirty" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button><button @click="showContext('objects');closeQuickMore()">查看物品详情</button><small>{{selectionProtection || '删除先检查影响并生成候选；确认前不删除。'}}</small></div></details>
+            <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0 || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(-15)">旋转 −15°</button>
+            <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0 || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(15)">旋转 +15°</button>
+            <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
+            <details ref="quickMore" class="quick-more" @keydown.esc.stop.prevent="closeQuickMore" @focusout="quickMenuBlur"><summary>更多</summary><div class="quick-more-options"><button :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button><button @click="showContext('objects');closeQuickMore()">查看物品详情</button><small>{{selectionProtection || '删除先检查影响并生成候选；确认前不删除。'}}</small></div></details>
           </template>
           <template v-if="selectedIds.length > 1">
-            <button :disabled="!canEdit || view === '3d'" @click="openBatchMove">整体移动</button>
+            <button :disabled="!canEdit || hiddenSelection.length>0 || view === '3d'" @click="openBatchMove">整体移动</button>
             <details v-if="view === '2d'" ref="arrangementMenu" class="quick-arrange"><summary>排列</summary><div class="arrange-options" aria-label="快捷排列">
               <button v-for="item in [{key:'left',name:'左对齐'},{key:'right',name:'右对齐'},{key:'top',name:'上对齐'},{key:'bottom',name:'下对齐'},{key:'x',name:'横向分布'},{key:'z',name:'纵向分布'}] as const" :key="item.key" :disabled="!!batchUnavailable || (['x','z'].includes(item.key) && selectedIds.length < 3)" @click="arrangeSelection(item.key)">{{ item.name }}</button>
               <small>{{ batchUnavailable || (selectedIds.length < 3 ? '分布至少需要3个物品；对齐可用。' : '全部操作先生成候选，不直接提交。') }}</small>
@@ -1601,7 +1631,7 @@ onBeforeUnmount(() => {
         :library-open="libraryOpen && !focused"
         :observing="view === '3d'"
         :assignment-context="assignmentContext"
-        :source-summary="selectedSource"
+        :source-summary="selectedSource" :layers="layers" :hidden-count="hiddenSelection.length" @reveal="revealSelection"
         @space="editingMode = 'space'; parametersOpen = true"
         @templates="!experimental && (editingMode = 'templates', parametersOpen = true)"
         @room="editingMode = 'room'; parametersOpen = true"
@@ -1662,7 +1692,7 @@ onBeforeUnmount(() => {
 
       <SpaceFeaturesPanel ref="spacePanel"
         v-show="parametersOpen && !focused && editingMode === 'space'"
-        v-model:selected="selectedFeature"
+        v-model:selected="selectedFeature" :layers="layers" @reveal="revealFeature"
         :state="state"
         :busy="
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
@@ -2075,7 +2105,8 @@ onBeforeUnmount(() => {
 }
 
 /* Desktop layout follows concepts 12–15: library / canvas / inspector, one toolbar. */
-.plan-tools-slot { min-width:0; }
+.plan-tools-slot { min-width:0; display:flex; align-items:center; gap:3px; }
+#venue-plan-tools { min-width:0; }
 .view-switch { flex-shrink:0; }
 .room-layout-tools { flex-wrap:nowrap; margin-left:auto; gap:3px; }
 .room-layout-tools button { width:30px; height:32px; padding:0; flex-shrink:0; }

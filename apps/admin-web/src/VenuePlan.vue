@@ -2,8 +2,9 @@
 import {recordVenuePhase} from "./venue-performance";
 import {isNudgeKey,nudgeEdit,type KeyNudge} from './venue-keyboard';
 import RoomObjectGlyph from "./RoomObjectGlyph.vue";
+import {objectVisible,featureVisible,type VenueLayers} from './venue-layers';
 import {pickVenueObject} from "./venue-hit";
-import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelMode,type LabelBox} from "./venue-display";
+import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelBox} from "./venue-display";
 import {
   ref,
   useId,
@@ -66,12 +67,12 @@ const props = defineProps<{
   workspaceRevision: number;
   placement: Placement | null;
   visible: boolean;
-  display:CanvasDisplay;interactionReason?:string;
+  display:CanvasDisplay;layers:VenueLayers;interactionReason?:string;
   viewport?: Viewport | null;
 }>();
 const emit = defineEmits<{
   select: [string];
-  display:[CanvasDisplay];
+  reveal: [];
   "select-many": [string[]];
   viewport: [Viewport];
   commit: [VenueEdit, Placement?];
@@ -98,11 +99,8 @@ const labelSize = computed(
       view.value.depth / pixels.value.height,
     ) * 11,
 );
-const hovered=ref(''),displayMenu=ref<HTMLDetailsElement>();
+const hovered=ref('');
 const gridSize=computed(()=>gridStep(labelSize.value/11));
-function changeDisplay(key:'names'|'seats',event:Event){emit('display',{...props.display,[key]:(event.target as HTMLSelectElement).value as LabelMode});}
-function closeDisplay(){if(displayMenu.value?.open){displayMenu.value.open=false;displayMenu.value.querySelector('summary')?.focus();}}
-function outsideDisplay(e:PointerEvent){if(displayMenu.value?.open&&!displayMenu.value.contains(e.target as Node))displayMenu.value.open=false;}
 let labelsFrame=0;
 const labelBounds=new Map<string,{x:number;y:number;width:number;height:number}>();
 function layoutLabels(){
@@ -111,6 +109,7 @@ function layoutLabels(){
  const start=performance.now(),scale=Math.hypot(ctm.a,ctm.b),area=root.getBoundingClientRect(),entities=new Map(live.value.map(o=>[o.entityId,o.entity!]));
  const texts=Array.from(root.querySelectorAll<SVGTextElement>('text[data-label-key]')),boxes:LabelBox[]=[];
  for(const text of texts){
+  if(text.closest('[data-layer-hidden="true"]'))continue;
   const kind=text.dataset.labelKind!,mode=kind==='seat'?props.display.seats:props.display.names;
   if(mode==='hidden')continue;
   const group=text.closest<SVGGElement>('[data-entity-id]'),id=group?.dataset.entityId||'',entity=entities.get(id),feature=text.closest<SVGGElement>('[data-feature-id]');
@@ -196,6 +195,8 @@ watch(active, (b) => emit("busy", b), { immediate: true });
 const live = computed(() =>
   temporary.value ? projectEdit(props.state, temporary.value) : props.objects,
 );
+const pickable=computed(()=>live.value.filter(o=>objectVisible(o,props.layers)));
+watch(()=>props.layers,()=>{hovered.value='';cancelInteraction(false,'layer-change');});
 const boundsError = computed(
   () =>
     !!temporary.value &&
@@ -272,6 +273,7 @@ function reset() {
 }
 function locate() {
   if (!selected.value) return;
+  if(!objectVisible(selected.value,props.layers)){emit("reveal");return;}
   suspendInteraction();
   view.value = focusViewport(fit.value, selected.value);
   focusCanvas();
@@ -304,7 +306,7 @@ function showPlacement(e: PointerEvent | WheelEvent) {
     placementPoint.value,
   );
 }
-function hitAt(e:PointerEvent){const m=matrix();return pickVenueObject(live.value,point(e),Math.hypot(m.a,m.b),props.selected);}
+function hitAt(e:PointerEvent){const m=matrix();return pickVenueObject(pickable.value,point(e),Math.hypot(m.a,m.b),props.selected);}
 function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'||space.value||e.button===1?undefined:hitAt(e));}
 const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
 const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?'拖动移动 · 空格临时平移':'单击选择 · 框选多选 · 空格拖动平移');
@@ -357,6 +359,7 @@ function start(e: PointerEvent, id?: string, rotate = false) {
     emit("message", "多选包含布局锁定对象；请先取消选择或获得授权解锁。");
     return;
   }
+  if(intent.mode==='move-many' && intent.objects.some(o=>!objectVisible(o,props.layers))){emit('message','多选包含隐藏物品，请先显示所选分类再移动。');return;}
   const fence =
     intent.mode === "place"
       ? placementFence!
@@ -396,6 +399,7 @@ function end(e: PointerEvent) {
     if (marquee.value.pointerId !== e.pointerId) return;
     const r = marqueeRect.value;
     const next = props.objects
+      .filter((o) => objectVisible(o,props.layers))
       .filter((o) => o.minX >= r!.x && o.maxX <= r!.x + r!.width &&
         o.minZ >= r!.z && o.maxZ <= r!.z + r!.depth)
       .map((o) => o.entityId);
@@ -461,7 +465,7 @@ function key(e: KeyboardEvent) {
     e.preventDefault();
     if(nudge.value && nudge.value.key!==e.code)return;
     if(!nudge.value){
-      if(e.repeat||props.busy||active.value||marquee.value||!props.canEdit||!selectedObjects.value.length||selectedObjects.value.some(o=>o.entity?.locked)) {
+      if(e.repeat||props.busy||active.value||marquee.value||!props.canEdit||!selectedObjects.value.length||selectedObjects.value.some(o=>o.entity?.locked||!objectVisible(o,props.layers))) {
         emit('message',props.interactionReason||'当前无法微调；请先选择可编辑且未锁定的物品，并处理输入或预览。');return;
       }
       nudge.value={key:e.code,step:e.shiftKey?1:.1,ticks:0,objects:selectedObjects.value,activityId:props.activityId,workspaceRevision:props.workspaceRevision,revision:props.state.revision};
@@ -499,11 +503,11 @@ function documentVisibility() {
 watch(() => props.visible, visible => {
   if (!visible) suspendInteraction(); // Keep placement intent for the 2D return path.
 });
-watch(()=>[live.value,view.value,props.selected,props.selectedIds,hovered.value,props.display,labelSize.value,props.visible],()=>nextTick(scheduleLabels),{flush:'post'});
+watch(()=>[live.value,view.value,props.selected,props.selectedIds,hovered.value,props.display,props.layers,labelSize.value,props.visible],()=>nextTick(scheduleLabels),{flush:'post'});
 let resize: ResizeObserver | undefined;
 onMounted(() => {
   svg.value?.addEventListener("wheel", wheel, { passive: false });
-  window.addEventListener("pointerdown",outsideDisplay);
+
   document.fonts.ready.then(()=>{labelBounds.clear();scheduleLabels();});
   scheduleLabels();
   window.addEventListener("keydown", key);
@@ -557,7 +561,7 @@ onBeforeUnmount(() => {
   cancelInteraction(false);
   resize?.disconnect();
   cancelAnimationFrame(labelsFrame);
-  window.removeEventListener("pointerdown",outsideDisplay);
+
   svg.value?.removeEventListener("wheel", wheel);
   window.removeEventListener("keydown", key);
   window.removeEventListener("keyup", up);
@@ -604,12 +608,7 @@ onBeforeUnmount(() => {
       ><button :disabled="!selected" @click="locate">
         <IconFocusCentered :size="16" />定位选中
       </button>
-      <details ref="displayMenu" class="venue-display-menu" @keydown.esc.stop.prevent="closeDisplay"><summary>画布显示</summary><div class="venue-display-options">
-       <label>名称<select aria-label="2D名称显示" :value="display.names" @change="changeDisplay('names',$event)"><option value="auto">自动避让</option><option value="hidden">隐藏</option></select></label>
-       <label>席号<select aria-label="2D席号显示" :value="display.seats" @change="changeDisplay('seats',$event)"><option value="auto">自动避让</option><option value="hidden">隐藏</option><option value="full">全席号压力对照</option></select></label>
-       <label class="venue-grid-choice"><input type="checkbox" aria-label="显示画布网格" :checked="display.grid" @change="emit('display',{...display,grid:($event.target as HTMLInputElement).checked})"/>显示网格</label>
-       <small>只改变显示；完整名称与席位目录保留。</small>
-      </div></details>
+
     </div>
     </Teleport>
     <div
@@ -640,7 +639,7 @@ onBeforeUnmount(() => {
         :aria-label="`房间二维平面：${room.width} × ${room.depth} 米；高度 ${room.height} 米`"
         :viewBox="`${view.x} ${view.z} ${view.width} ${view.depth}`"
         class="venue-interactive-svg"
-        :data-room-meta="JSON.stringify(room)" :data-name-display="display.names" :data-seat-display="display.seats" :data-grid-display="String(display.grid)"
+        :data-layer-display="JSON.stringify(layers)" :data-room-meta="JSON.stringify(room)" :data-name-display="display.names" :data-seat-display="display.seats" :data-grid-display="String(display.grid)"
         :class="{
           'pan-tool': tool === 'pan' || space,
           'is-panning': drag?.mode === 'pan',
@@ -692,6 +691,7 @@ onBeforeUnmount(() => {
         <g
           v-for="feature in features || []"
           :key="feature.featureId"
+          v-show="featureVisible(feature,layers)" :data-layer-hidden="String(!featureVisible(feature,layers))" :aria-hidden="!featureVisible(feature,layers)"
           :data-feature-id="feature.featureId"
           :data-feature-kind="feature.kind" :data-feature-meta="JSON.stringify(feature)"
           pointer-events="none"
@@ -732,12 +732,13 @@ onBeforeUnmount(() => {
         </g>
         <g
           v-for="o in live"
-          v-memo="[o,selectedSet.has(o.entityId),previewIds.has(o.entityId),occupiedSet,boundsError]"
+          v-memo="[o,selectedSet.has(o.entityId),previewIds.has(o.entityId),occupiedSet,boundsError,layers]"
           :key="o.entityId"
+          v-show="objectVisible(o,layers)" :data-layer-hidden="String(!objectVisible(o,layers))" :aria-hidden="!objectVisible(o,layers)"
           :data-entity-id="o.entityId"
           :data-object-meta="o.entity?JSON.stringify({kind:o.entity.kind,name:o.entity.name,width:o.entity.width,depth:o.entity.depth,height:o.entity.height,source:o.entity.source,templateVersionId:o.entity.templateVersionId,configuration:o.entity.tableConfiguration,locked:o.entity.locked}):undefined"
           role="button"
-          tabindex="0"
+          :tabindex="objectVisible(o,layers)?0:-1"
           :aria-label="`选择${o.entity?.name || o.entityId}（实例${o.entityId.slice(0, 6)}）`"
           :transform="
             o.entity
@@ -766,7 +767,7 @@ onBeforeUnmount(() => {
         <g
           v-if="
             handle && selectedIds.length === 1 &&
-            selected?.entity &&
+            selected?.entity && objectVisible(selected,layers) &&
             !busy &&
             !placement &&
             canEdit &&

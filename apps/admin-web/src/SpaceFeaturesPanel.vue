@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {featureVisible,type VenueLayers} from './venue-layers';
 import { computed, reactive, ref, watch } from "vue";
 import type { RoomState, SpaceFeature, SpaceFeatureKind } from "./room-core";
 import {
@@ -12,11 +13,13 @@ import { presentSpaceIssue } from "./venue-presentation";
 
 const props = defineProps<{
   state: RoomState;
+  layers:VenueLayers;
   busy: boolean;
   canEdit: boolean;
 }>();
 const emit = defineEmits<{
   preview: [SpaceFeatureCommand];
+  reveal: [string];
   run: [];
   undo: [];
   dirty: [boolean];
@@ -53,6 +56,7 @@ const nextIssue = computed(() => {
   const issues=props.state.spaceReport?.issues || [];
   return ['FAIL','UNKNOWN'].flatMap(status=>issues.filter(i=>i.status===status && (i.objectIds.length || i.featureIds.length)))[0];
 });
+const selectedHidden=computed(()=>!!selected.value&&!featureVisible(selected.value,props.layers));
 const dirty = computed(() => JSON.stringify(draft) !== baseline.value);
 watch(dirty, value => emit('dirty',value));
 function selectFeature(id: string) {
@@ -138,7 +142,8 @@ function membership(f: SpaceFeature) {
   <aside id="space-features" class="space-panel" aria-label="空间要素与基础检查">
     <h3 ref="contextHeading" tabindex="-1">空间要素 · {{ (state.features || []).length }}</h3>
     <p>平层矩形表达；ID稳定，移动/改名不改变席位身份。检查只覆盖下方列出的SP01—04子集。</p>
-    <fieldset :disabled="busy || !canEdit || !state.room">
+    <p v-if="selectedHidden" class="subtle">所选要素已隐藏，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal',selectedId!)">显示所选要素分类并定位</button></p>
+    <fieldset :disabled="busy || !canEdit || !state.room || selectedHidden">
       <div class="feature-grid">
         <label>类型<select aria-label="空间要素类型" v-model="draft.kind" @change="draft.name = spaceFeatureKinds.find(k => k.kind === draft.kind)?.label || '空间要素'">
           <option v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind">{{ k.label }}</option>
@@ -175,7 +180,7 @@ function membership(f: SpaceFeature) {
         :class="{ active: selectedId === f.featureId }"
         :disabled="busy || dirty" @click="selectFeature(f.featureId)"
       >
-        <strong>{{ f.name }}</strong>
+        <strong>{{ f.name }}<span v-if="!featureVisible(f,layers)"> · 已隐藏</span></strong>
         <small>{{ spaceFeatureKinds.find(k => k.kind === f.kind)?.label }} · {{ f.width }}×{{ f.depth }}m · {{ f.featureId.slice(0, 6) }}<template v-if="f.kind === 'ZONE'"><br>对象 {{ membership(f)!.objects }} / 席位 {{ membership(f)!.seats }}</template></small>
       </button>
     </div>
