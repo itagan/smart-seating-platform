@@ -1,0 +1,8 @@
+{
+  "machine_name": "Mac mini",
+  "machine_model": "Mac16,10",
+  "chip_type": "Apple M4",
+  "number_processors": "proc 10:4:6:0",
+  "physical_memory": "24 GB",
+  "source": "macOS system_profiler SPHardwareDataType; serial/UUID omitted"
+}

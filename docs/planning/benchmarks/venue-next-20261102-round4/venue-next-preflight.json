@@ -1,0 +1,116 @@
+{
+  "status": "BLOCKED",
+  "scope": "仅能力预检，READY不是测试通过",
+  "profiles": [
+    {
+      "profile": "PERF-GMIX-VENUE-200",
+      "objects": 200,
+      "seats": 1724,
+      "people": 0,
+      "status": "READY",
+      "reasons": []
+    },
+    {
+      "profile": "PERF-GMAX-VENUE-200",
+      "objects": 200,
+      "seats": 4800,
+      "people": 0,
+      "status": "BLOCKED",
+      "reasons": [
+        "需显式--experimental独立空场会话，不自动提高普通容量"
+      ]
+    },
+    {
+      "profile": "PERF-GEQUIP-VENUE-200",
+      "objects": 200,
+      "seats": 0,
+      "people": 0,
+      "status": "BLOCKED",
+      "reasons": [
+        "需显式--experimental独立空场会话，不自动提高普通容量"
+      ]
+    },
+    {
+      "profile": "PERF-GMIX-VENUE-500",
+      "objects": 500,
+      "seats": 4364,
+      "people": 0,
+      "status": "BLOCKED",
+      "reasons": [
+        "需显式--experimental独立空场会话，不自动提高普通容量",
+        "当前原型上限200物品，目标500；禁止旁路上限或以渲染假数据代测"
+      ]
+    },
+    {
+      "profile": "PERF-G10R",
+      "objects": 1000,
+      "seats": 10000,
+      "people": 0,
+      "status": "BLOCKED",
+      "reasons": [
+        "需显式--experimental独立空场会话，不自动提高普通容量",
+        "当前原型上限200物品，目标1000；禁止旁路上限或以渲染假数据代测"
+      ]
+    },
+    {
+      "profile": "PERF-G10T",
+      "objects": null,
+      "seats": 10000,
+      "people": 0,
+      "status": "BLOCKED",
+      "reasons": [
+        "缺少此规模/业务的真实执行适配器与数据清单",
+        "物品实体数量尚未由实际数据清单确定"
+      ]
+    },
+    {
+      "profile": "PERF-GMIX",
+      "objects": 1003,
+      "seats": 8800,
+      "people": 0,
+      "status": "BLOCKED",
+      "reasons": [
+        "需显式--experimental独立空场会话，不自动提高普通容量",
+        "当前原型上限200物品，目标1003；禁止旁路上限或以渲染假数据代测"
+      ]
+    },
+    {
+      "profile": "PERF-B5",
+      "objects": null,
+      "seats": 5500,
+      "people": 5000,
+      "status": "BLOCKED",
+      "reasons": [
+        "缺少此规模/业务的真实执行适配器与数据清单",
+        "物品实体数量尚未由实际数据清单确定",
+        "生产名单/求解/服务/发布证据尚未接入，不能用无人员场景代测"
+      ]
+    },
+    {
+      "profile": "PERF-B10",
+      "objects": null,
+      "seats": 11000,
+      "people": 10000,
+      "status": "BLOCKED",
+      "reasons": [
+        "缺少此规模/业务的真实执行适配器与数据清单",
+        "物品实体数量尚未由实际数据清单确定",
+        "生产名单/求解/服务/发布证据尚未接入，不能用无人员场景代测"
+      ]
+    },
+    {
+      "profile": "PERF-FAIL",
+      "objects": null,
+      "seats": null,
+      "people": null,
+      "status": "BLOCKED",
+      "reasons": [
+        "缺少此规模/业务的真实执行适配器与数据清单",
+        "物品实体数量尚未由实际数据清单确定"
+      ]
+    }
+  ],
+  "runId": "venue-next-preflight",
+  "atUTC": "2026-11-02T08:01:21.983Z",
+  "policyRevision": "venue-gates-v7"
+}

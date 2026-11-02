@@ -1,0 +1,17 @@
+{
+  "status": "BLOCKED",
+  "check": "Native Chrome 125% browser zoom on the final build",
+  "observed": "Native computer-use tool repeatedly reports Mac locked; page DOM access is not accepted as native zoom evidence.",
+  "sequence": [
+    "Before performance run: native app access reported locked; requested unlock.",
+    "User replied unlocked during performance run; native UI postponed to avoid measurement interference.",
+    "After 10-process run: native app access again reported locked; requested unlock.",
+    "After report preparation: native app access still reported locked."
+  ],
+  "actualNativeZoomPercent": null,
+  "actualNativeViewport": null,
+  "nativeBrowserVersion": "UNMEASURED",
+  "screenshots": [],
+  "physicalMouseTrackpad": "UNMEASURED",
+  "scope": "Automated desktop viewports and browser-event tests are separate evidence; no native 125% PASS claimed."
+}

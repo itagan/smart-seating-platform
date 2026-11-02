@@ -1,0 +1,744 @@
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "policyRevision": "venue-gates-v7",
+  "tier": "diagnostic",
+  "scope": "本次实测环境的诊断子门禁；rAF不等于GPU呈现",
+  "measuredStatus": "PASS",
+  "status": "INCOMPLETE",
+  "checks": [
+    {
+      "id": "independent-runs",
+      "status": "PASS",
+      "detail": "10/10；冒烟及其他数据集不计入"
+    },
+    {
+      "id": "DPR1-independence",
+      "status": "PASS",
+      "detail": "5份，独立编号5个"
+    },
+    {
+      "id": "DPR2-independence",
+      "status": "PASS",
+      "detail": "5份，独立编号5个"
+    },
+    {
+      "id": "fresh-contexts",
+      "status": "PASS",
+      "detail": "每个编号使用独立新浏览器上下文"
+    },
+    {
+      "id": "fresh-processes",
+      "status": "PASS",
+      "detail": "每次全新浏览器进程，不能将同进程的5次操作当5次独立运行"
+    },
+    {
+      "id": "same-input-build",
+      "status": "PASS",
+      "detail": "同一数据hash/源码/构建/门禁版本，禁止混入旧基准"
+    },
+    {
+      "id": "same-observation-method",
+      "status": "PASS",
+      "detail": "同一schema与实际测量方法，不能混池"
+    },
+    {
+      "id": "same-render-config",
+      "status": "PASS",
+      "detail": "不同LOD/标签及资产预算不得混池"
+    },
+    {
+      "id": "same-backend",
+      "status": "PASS",
+      "detail": "原生与软件后端分别诊断"
+    },
+    {
+      "id": "DPR1/run1/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run1/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run1/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.399999618530273 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run1/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run1/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run1/frame3D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/frame3DLow",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR1/run1/selection",
+      "status": "PASS",
+      "detail": "28.300000190734863 / 上限100"
+    },
+    {
+      "id": "DPR1/run1/drag",
+      "status": "PASS",
+      "detail": "24.100000381469727 / 上限100"
+    },
+    {
+      "id": "DPR1/run1/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.59999942779541 / 上限50"
+    },
+    {
+      "id": "DPR1/run1/batch-preview-UI",
+      "status": "PASS",
+      "detail": "112.6541670000006 / 上限300"
+    },
+    {
+      "id": "DPR1/run1/first-3D-mount",
+      "status": "PASS",
+      "detail": "242.0975830000025 / 上限8000"
+    },
+    {
+      "id": "DPR1/run1/JS-heap",
+      "status": "PASS",
+      "detail": "70788348 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run2/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run2/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run2/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.600000381469727 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run2/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run2/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run2/frame3D",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run2/selection",
+      "status": "PASS",
+      "detail": "28.899999618530273 / 上限100"
+    },
+    {
+      "id": "DPR1/run2/drag",
+      "status": "PASS",
+      "detail": "23.600000381469727 / 上限100"
+    },
+    {
+      "id": "DPR1/run2/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.5 / 上限50"
+    },
+    {
+      "id": "DPR1/run2/batch-preview-UI",
+      "status": "PASS",
+      "detail": "120.49179200013168 / 上限300"
+    },
+    {
+      "id": "DPR1/run2/first-3D-mount",
+      "status": "PASS",
+      "detail": "225.65549999987707 / 上限8000"
+    },
+    {
+      "id": "DPR1/run2/JS-heap",
+      "status": "PASS",
+      "detail": "58885860 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run3/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run3/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run3/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.200000762939453 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run3/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run3/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run3/frame3D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run3/selection",
+      "status": "PASS",
+      "detail": "34.39999961853027 / 上限100"
+    },
+    {
+      "id": "DPR1/run3/drag",
+      "status": "PASS",
+      "detail": "23.300000190734863 / 上限100"
+    },
+    {
+      "id": "DPR1/run3/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.5 / 上限50"
+    },
+    {
+      "id": "DPR1/run3/batch-preview-UI",
+      "status": "PASS",
+      "detail": "114.28841699985787 / 上限300"
+    },
+    {
+      "id": "DPR1/run3/first-3D-mount",
+      "status": "PASS",
+      "detail": "247.3790830001235 / 上限8000"
+    },
+    {
+      "id": "DPR1/run3/JS-heap",
+      "status": "PASS",
+      "detail": "53726904 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run4/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run4/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run4/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.899999618530273 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run4/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run4/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run4/frame3D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR1/run4/selection",
+      "status": "PASS",
+      "detail": "29.699999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run4/drag",
+      "status": "PASS",
+      "detail": "23.5 / 上限100"
+    },
+    {
+      "id": "DPR1/run4/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.899999618530273 / 上限50"
+    },
+    {
+      "id": "DPR1/run4/batch-preview-UI",
+      "status": "PASS",
+      "detail": "114.65991699974984 / 上限300"
+    },
+    {
+      "id": "DPR1/run4/first-3D-mount",
+      "status": "PASS",
+      "detail": "239.1625840002671 / 上限8000"
+    },
+    {
+      "id": "DPR1/run4/JS-heap",
+      "status": "PASS",
+      "detail": "49359540 / 上限400000000"
+    },
+    {
+      "id": "DPR1/run5/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR1/run5/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR1/run5/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.399999618530273 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR1/run5/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR1/run5/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR1/run5/frame3D",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/frame3DLow",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR1/run5/selection",
+      "status": "PASS",
+      "detail": "29.199999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run5/drag",
+      "status": "PASS",
+      "detail": "23.699999809265137 / 上限100"
+    },
+    {
+      "id": "DPR1/run5/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.59999942779541 / 上限50"
+    },
+    {
+      "id": "DPR1/run5/batch-preview-UI",
+      "status": "PASS",
+      "detail": "115.38375000003725 / 上限300"
+    },
+    {
+      "id": "DPR1/run5/first-3D-mount",
+      "status": "PASS",
+      "detail": "241.59887500014156 / 上限8000"
+    },
+    {
+      "id": "DPR1/run5/JS-heap",
+      "status": "PASS",
+      "detail": "68760684 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run1/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run1/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run1/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.40000057220459 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run1/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run1/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run1/frame3D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/frame3DLow",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run1/selection",
+      "status": "PASS",
+      "detail": "34.5 / 上限100"
+    },
+    {
+      "id": "DPR2/run1/drag",
+      "status": "PASS",
+      "detail": "23.5 / 上限100"
+    },
+    {
+      "id": "DPR2/run1/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.600000381469727 / 上限50"
+    },
+    {
+      "id": "DPR2/run1/batch-preview-UI",
+      "status": "PASS",
+      "detail": "113.2535410001874 / 上限300"
+    },
+    {
+      "id": "DPR2/run1/first-3D-mount",
+      "status": "PASS",
+      "detail": "234.0113750002347 / 上限8000"
+    },
+    {
+      "id": "DPR2/run1/JS-heap",
+      "status": "PASS",
+      "detail": "52332072 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run2/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run2/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run2/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.800000190734863 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run2/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run2/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run2/frame3D",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/frame3DLow",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run2/selection",
+      "status": "PASS",
+      "detail": "27.800000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run2/drag",
+      "status": "PASS",
+      "detail": "23.699999809265137 / 上限100"
+    },
+    {
+      "id": "DPR2/run2/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.800000190734863 / 上限50"
+    },
+    {
+      "id": "DPR2/run2/batch-preview-UI",
+      "status": "PASS",
+      "detail": "114.05079100001603 / 上限300"
+    },
+    {
+      "id": "DPR2/run2/first-3D-mount",
+      "status": "PASS",
+      "detail": "243.14350000023842 / 上限8000"
+    },
+    {
+      "id": "DPR2/run2/JS-heap",
+      "status": "PASS",
+      "detail": "68461112 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run3/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run3/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run3/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.5 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run3/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run3/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run3/frame3D",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/frame3DLow",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run3/selection",
+      "status": "PASS",
+      "detail": "28.800000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run3/drag",
+      "status": "PASS",
+      "detail": "23.59999942779541 / 上限100"
+    },
+    {
+      "id": "DPR2/run3/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.600000381469727 / 上限50"
+    },
+    {
+      "id": "DPR2/run3/batch-preview-UI",
+      "status": "PASS",
+      "detail": "114.1547909998335 / 上限300"
+    },
+    {
+      "id": "DPR2/run3/first-3D-mount",
+      "status": "PASS",
+      "detail": "231.39112500008196 / 上限8000"
+    },
+    {
+      "id": "DPR2/run3/JS-heap",
+      "status": "PASS",
+      "detail": "50960668 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run4/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run4/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run4/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.59999942779541 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run4/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run4/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run4/frame3D",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/frame3DLow",
+      "status": "PASS",
+      "detail": "18.60000000000582 / 上限33"
+    },
+    {
+      "id": "DPR2/run4/selection",
+      "status": "PASS",
+      "detail": "33.29999923706055 / 上限100"
+    },
+    {
+      "id": "DPR2/run4/drag",
+      "status": "PASS",
+      "detail": "23.300000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run4/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.800000190734863 / 上限50"
+    },
+    {
+      "id": "DPR2/run4/batch-preview-UI",
+      "status": "PASS",
+      "detail": "112.98962500039488 / 上限300"
+    },
+    {
+      "id": "DPR2/run4/first-3D-mount",
+      "status": "PASS",
+      "detail": "244.2385419998318 / 上限8000"
+    },
+    {
+      "id": "DPR2/run4/JS-heap",
+      "status": "PASS",
+      "detail": "52122632 / 上限400000000"
+    },
+    {
+      "id": "DPR2/run5/business",
+      "status": "PASS",
+      "detail": "确认物品/ID及投影摘要、预期手势/撤销修订增量；完整席位/人员身份另由正确性门禁验证"
+    },
+    {
+      "id": "DPR2/run5/complete-identities",
+      "status": "PASS",
+      "detail": "完整entity/anchor/seat/feature清单前后稳定；空席设备不伪造人员"
+    },
+    {
+      "id": "DPR2/run5/shared-change-CPU-submit",
+      "status": "PASS",
+      "detail": "17.40000057220459 / 上限50；匹配候选token的CPU绘制提交，不是GPU呈现"
+    },
+    {
+      "id": "DPR2/run5/scene-asset-method-contract",
+      "status": "PASS",
+      "detail": "实际内容视口、场景/资产/方法指纹完整"
+    },
+    {
+      "id": "DPR2/run5/frame2D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限25"
+    },
+    {
+      "id": "DPR2/run5/frame3D",
+      "status": "PASS",
+      "detail": "18.599999999998545 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/frame3DLow",
+      "status": "PASS",
+      "detail": "18.59999999999127 / 上限33"
+    },
+    {
+      "id": "DPR2/run5/selection",
+      "status": "PASS",
+      "detail": "33.89999961853027 / 上限100"
+    },
+    {
+      "id": "DPR2/run5/drag",
+      "status": "PASS",
+      "detail": "23.300000190734863 / 上限100"
+    },
+    {
+      "id": "DPR2/run5/shared-change-rAF",
+      "status": "PASS",
+      "detail": "14.5 / 上限50"
+    },
+    {
+      "id": "DPR2/run5/batch-preview-UI",
+      "status": "PASS",
+      "detail": "114.408042000141 / 上限300"
+    },
+    {
+      "id": "DPR2/run5/first-3D-mount",
+      "status": "PASS",
+      "detail": "236.61341600026935 / 上限8000"
+    },
+    {
+      "id": "DPR2/run5/JS-heap",
+      "status": "PASS",
+      "detail": "50038204 / 上限400000000"
+    },
+    {
+      "id": "long-edit-and-switch",
+      "status": "PASS",
+      "detail": "1份达到30分钟/100次往返，不能引用其他构建的旧长测"
+    }
+  ],
+  "qualification": [
+    {
+      "id": "primary-device",
+      "status": "INCOMPLETE",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "status": "INCOMPLETE",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "status": "INCOMPLETE",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "status": "INCOMPLETE",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "status": "INCOMPLETE",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "status": "INCOMPLETE",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ],
+  "runId": "venue-next-replay-diagnostic",
+  "atUTC": "2026-11-02T08:01:22.082Z"
+}

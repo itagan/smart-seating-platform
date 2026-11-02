@@ -1,0 +1,202 @@
+
+> admin-web@0.0.0 test:gate
+> node scripts/run-venue-gates.mjs --profile PERF-GMIX-VENUE-200 --backend software --labels full --canvas-labels full --device-id macmini-m4-24-local --quick
+
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "status": "INCOMPLETE",
+  "phase": "executing",
+  "expectedObjects": 200,
+  "backend": "software",
+  "tier": "diagnostic",
+  "labels": "full",
+  "buildSHA256": "6f948aef5e2ae59a53f7c1a9bb027b09a148155136c15d498333af81d1a02514"
+}
+[WebServer] (node:91767) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 2 tests using 1 worker
+
+(node:91769) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 e2e/budget.bench.ts:109:3 › budget 200 objects DPR1 run1 baseline (58.4s)
+  ✓  2 e2e/budget.bench.ts:109:3 › budget 200 objects DPR2 run1 baseline (60.0s)
+
+  2 passed (2.0m)
+{
+  "profile": "PERF-GMIX-VENUE-200",
+  "policyRevision": "venue-gates-v7",
+  "tier": "diagnostic",
+  "scope": "本次实测环境的诊断子门禁；rAF不等于GPU呈现",
+  "measuredStatus": "FAIL",
+  "status": "FAIL",
+  "checks": [
+    {
+      "id": "independent-runs",
+      "status": "INCOMPLETE",
+      "detail": "0/10；冒烟及其他数据集不计入"
+    },
+    {
+      "id": "DPR1-independence",
+      "status": "INCOMPLETE",
+      "detail": "0份，独立编号0个"
+    },
+    {
+      "id": "DPR2-independence",
+      "status": "INCOMPLETE",
+      "detail": "0份，独立编号0个"
+    },
+    {
+      "id": "fresh-contexts",
+      "status": "INCOMPLETE",
+      "detail": "每个编号使用独立新浏览器上下文"
+    },
+    {
+      "id": "fresh-processes",
+      "status": "INCOMPLETE",
+      "detail": "每次全新浏览器进程，不能将同进程的5次操作当5次独立运行"
+    },
+    {
+      "id": "same-input-build",
+      "status": "INCOMPLETE",
+      "detail": "同一数据hash/源码/构建/门禁版本，禁止混入旧基准"
+    },
+    {
+      "id": "same-render-config",
+      "status": "INCOMPLETE",
+      "detail": "不同LOD/标签及资产预算不得混池"
+    },
+    {
+      "id": "same-backend",
+      "status": "INCOMPLETE",
+      "detail": "原生与软件后端分别诊断"
+    },
+    {
+      "id": "long-edit-and-switch",
+      "status": "INCOMPLETE",
+      "detail": "0份达到30分钟/100次往返，不能引用其他构建的旧长测"
+    },
+    {
+      "id": "short/DPR1/frame2D",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 16.700000000000728 / 上限25；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/frame3D",
+      "status": "FAIL",
+      "detail": "短测p95 116.70000000000073 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/frame3DLow",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 16.799999999995634 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/selection",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 31.59999942779541 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/drag",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 22.100000381469727 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/batch-preview-UI",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 116.46075000000201 / 上限300；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/shared-change-rAF",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 13.09999942779541 / 上限50；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/JS-heap",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 63782808 / 上限400000000；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR1/shared-change-CPU-submit",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 16.399999618530273 / 上限50；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/frame2D",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 16.799999999999272 / 上限25；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/frame3D",
+      "status": "FAIL",
+      "detail": "短测p95 133.40000000000146 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/frame3DLow",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 16.80000000000291 / 上限33；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/selection",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 29 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/drag",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 21.699999809265137 / 上限100；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/batch-preview-UI",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 117.39395800000057 / 上限300；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/shared-change-rAF",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 13.90000057220459 / 上限50；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/JS-heap",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 53307788 / 上限400000000；未超标不等于正式通过"
+    },
+    {
+      "id": "short/DPR2/shared-change-CPU-submit",
+      "status": "INCOMPLETE",
+      "detail": "短测p95 17.40000057220459 / 上限50；未超标不等于正式通过"
+    }
+  ],
+  "qualification": [
+    {
+      "id": "primary-device",
+      "status": "INCOMPLETE",
+      "detail": "主编辑设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "compatibility-device",
+      "status": "INCOMPLETE",
+      "detail": "兼容设备/DPR1及2各5次原生GPU证据"
+    },
+    {
+      "id": "identity-protection",
+      "status": "INCOMPLETE",
+      "detail": "完整身份/危险修改/锁定/旧候选/历史隔离"
+    },
+    {
+      "id": "presented-feedback",
+      "status": "INCOMPLETE",
+      "detail": "真实共享变更反馈及呈现证据，非rAF代理"
+    },
+    {
+      "id": "cold-ready",
+      "status": "INCOMPLETE",
+      "detail": "冷数据入口及可操作证据"
+    },
+    {
+      "id": "resource-recovery",
+      "status": "INCOMPLETE",
+      "detail": "30分钟/100往返的资源趋势、显存及故障恢复"
+    }
+  ]
+}
