@@ -672,7 +672,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false),
   font-size: 12px;
   flex-shrink: 0;
 }
-.room-three-tools button { min-height: 30px; font-size: 12px; }
+.room-three-tools button { min-height: 32px; font-size: 12px; }
 .view-actions { display: flex; gap: 6px; }
 .edit-actions { display: flex; gap: 6px; }
 .view-status { flex-basis: 100%; margin: 0; color: #526275; }

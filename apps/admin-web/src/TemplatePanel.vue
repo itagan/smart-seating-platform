@@ -359,7 +359,7 @@ function upgrade() {
 }
 .template-panel button {
   font-size: 12px;
-  min-height: 34px;
+  min-height: 32px;
   margin: 4px 0;
 }
 .template-panel summary {

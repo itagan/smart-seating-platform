@@ -140,6 +140,13 @@ function membership(f: SpaceFeature) {
     seats: objects.reduce((n, o) => n + (o.entity?.seats.length || 0), 0),
   };
 }
+// 切换类型仅在名称为空或仍是默认名时跟随默认名，不覆盖用户已输入的名称。
+function syncFeatureName() {
+  const next = spaceFeatureKinds.find(k => k.kind === draft.kind)?.label || '空间要素';
+  const current = draft.name.trim();
+  const defaults = new Set(spaceFeatureKinds.map(k => k.label).concat(['空间要素']));
+  if (!current || defaults.has(current)) draft.name = next;
+}
 </script>
 <template>
   <aside id="space-features" class="space-panel" aria-label="空间要素与基础检查">
@@ -148,7 +155,7 @@ function membership(f: SpaceFeature) {
     <p v-if="selectedHidden" class="subtle">所选要素已隐藏，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal',selectedId!)">显示所选要素分类并定位</button></p>
     <fieldset :disabled="busy || !canEdit || !state.room || selectedHidden">
       <div class="feature-grid">
-        <label>类型<select aria-label="空间要素类型" v-model="draft.kind" @change="draft.name = spaceFeatureKinds.find(k => k.kind === draft.kind)?.label || '空间要素'">
+        <label>类型<select aria-label="空间要素类型" v-model="draft.kind" @change="syncFeatureName">
           <option v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind">{{ k.label }}</option>
         </select></label>
         <label>名称<input aria-label="空间要素名称" v-model="draft.name" maxlength="40" /></label>
@@ -232,14 +239,14 @@ function membership(f: SpaceFeature) {
 .space-panel fieldset, .feature-grid { display: grid; gap: 7px; min-width: 0; }
 .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .space-panel label { min-width: 0; display: grid; gap: 3px; font-size: 11px; color: #334156; }
-.space-panel input, .space-panel select { min-width: 0; width: 100%; min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
-.space-panel button { min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; }
-.space-panel .primary { background: #1769ed; border-color: #1769ed; color: #fff; }
+.space-panel input, .space-panel select { min-width: 0; width: 100%; min-height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
+.space-panel button { min-height: 32px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; }
+.space-panel .primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .space-panel .danger { color: #a4162a; border-color: #d69aa5; }
 .space-panel .full { width: 100%; margin-top: 6px; }
 .feature-list { display: grid; gap: 6px; }
 .feature-list button { display: grid; text-align: left; padding: 7px; }
-.feature-list button.active { border-color: #1769ed; box-shadow: inset 0 0 0 1px #1769ed; }
+.feature-list button.active { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
 .feature-list small { color: #526275; }
 .report-overview { display:grid; gap:5px; padding:9px; background:#f1f6ff; border:1px solid #d7e4f7; border-radius:6px; font-size:12px; }
 .report-overview span { color:#526275; }

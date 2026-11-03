@@ -4,7 +4,7 @@ import { nextTick, watch } from 'vue';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import 'element-plus/es/components/dialog/style/css';
 
-const props = defineProps<{ open: boolean; title: string; returnFocusSelector?:string }>();
+const props = defineProps<{ open: boolean; title: string; returnFocusSelector?:string; wide?:boolean }>();
 const emit = defineEmits<{ cancel: [] }>();
 let trigger: HTMLElement | null = null;
 // Capture before the parent disables the preview trigger for the pending command.
@@ -43,7 +43,7 @@ async function restoreFocus() {
       :model-value="open"
       :title="title"
       class="venue-review-dialog"
-      width="min(560px, calc(100vw - 32px))"
+      :width="wide ? 'min(720px, calc(100vw - 32px))' : 'min(560px, calc(100vw - 32px))'"
       append-to-body
       align-center
       :lock-scroll="false"

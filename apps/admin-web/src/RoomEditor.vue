@@ -1329,7 +1329,7 @@ onBeforeUnmount(() => {
           <div><dt>Ctrl/⌘＋Z</dt><dd>取消进行中的手势；无待处理输入和候选时撤销上一次共享提交。</dd></div>
           <div><dt>Ctrl/⌘＋D</dt><dd>从当前单个可编辑物品进入复制放置；复制产生新身份，不携带人员或锁定。</dd></div>
           <div><dt>Delete</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
-          <div><dt>Enter / 空格（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时旋转+15°并生成可撤销提交。</dd></div>
+          <div><dt>Enter（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时，Enter 或空格旋转+15°并生成可撤销提交。空格按住始终是画布平移。</dd></div>
         </dl>
       </div>
       <template #footer><button @click="shortcutHelpOpen=false">关闭快捷键说明</button></template>
@@ -1358,6 +1358,7 @@ onBeforeUnmount(() => {
     <VenueReviewDialog
       :open="layoutDialogOpen"
       title="标准会议布局"
+      wide
       return-focus-selector=".room-editor button[data-layout-entry]"
       @cancel="layoutDialogOpen = false"
     >
@@ -1451,7 +1452,10 @@ onBeforeUnmount(() => {
       <main class="room-workspace">
         <div class="room-toolbar">
           <div class="plan-tools-slot"><div id="venue-plan-tools"></div><VenueDisplayMenu v-if="shown" :display="canvasDisplay" :layers="layers" :view="view" :disabled="operationBusy || !!placementRequest" @display="canvasDisplay=$event" @layer="changeLayer"/></div>
-          <button data-layout-entry class="layout-entry" :disabled="!!layoutEntryUnavailable" :title="layoutEntryUnavailable || '生成紧凑、均衡、宽松三档标准会议布局'" @click="openLayoutDialog">标准会议布局</button>
+          <span class="layout-entry-wrap" :title="layoutEntryUnavailable || '生成紧凑、均衡、宽松三档标准会议布局'">
+            <button data-layout-entry class="layout-entry" :disabled="!!layoutEntryUnavailable" @click="openLayoutDialog">标准会议布局</button>
+            <span v-if="layoutEntryUnavailable" class="sr-only" role="status">标准会议布局不可用：{{ layoutEntryUnavailable }}</span>
+          </span>
           <div class="room-modes view-switch" role="group" aria-label="房间视图">
             <button :aria-pressed="view === '2d'" :class="{active:view === '2d'}" @click="view = '2d'; loadAttempt++"><IconMap :size="16"/>2D</button>
             <button :disabled="!shown" :aria-pressed="view === '3d'" :class="{active:view === '3d'}" @click="enable3D"><IconCube :size="16"/>3D</button>
@@ -1472,10 +1476,11 @@ onBeforeUnmount(() => {
           <button v-if="!parametersOpen || focused" @click="toggleParameters">编辑所选属性</button>
         </div>
         <div class="inventory-bar" aria-label="已确认场景统计">
+          <span v-if="!experimental" class="activity-chip" role="status" :title="`当前活动：${activeActivity(props.workspace).name || '未命名'}；会话内草稿，刷新清空，不表示持久化保存`">活动 {{ activeActivity(props.workspace).name || '未命名' }} · 会话草稿</span>
           <span class="revision-state">{{ operationBusy ? '待确认' : state.room ? '已确认' : '空场' }} · 修订 {{ state.revision }}</span>
           <strong>{{ inventory.items }} 个物品 · {{ inventory.seats }} 业务席位</strong>
           <span>{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
-          <button @click="editingMode = 'space'; parametersOpen = true">{{ !state.spaceReport ? '空间检查未执行' : spaceReportStale(state) ? '检查过期 · 需重检' : '查看空间检查' }}</button>
+          <button @click="showContext('space')">{{ !state.spaceReport ? '空间检查未执行' : spaceReportStale(state) ? '检查过期 · 需重检' : '查看空间检查' }}</button>
         </div>
         <div class="canvas-layout" :class="{ 'view-3d': view === '3d' }">
         <div class="room-stage">
@@ -1513,7 +1518,9 @@ onBeforeUnmount(() => {
               @failed="fail3D"
             />
             <div v-else-if="view === '3d'" class="room-empty" role="status">
-              正在载入房间 3D 视图…
+              <IconCube :size="38" />
+              <h3>正在载入房间 3D 视图</h3>
+              <p>首次载入需下载渲染模块；载入失败会自动返回 2D 并保留当前视口、选择与输入。</p>
             </div>
             <VenuePlan
               v-show="view === '2d'"
@@ -1561,6 +1568,7 @@ onBeforeUnmount(() => {
           <template v-if="view === '2d' && selectedIds.length === 1">
             <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0 || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(-15)">旋转 −15°</button>
             <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0 || selectedSummary?.locked" :title="quickDisabledReason" @click="quickRotate(15)">旋转 +15°</button>
+            <span v-if="quickDisabledReason && canEdit" class="shortcut-state" data-quick-state="rotate-reason">{{ quickDisabledReason }}</span>
             <button :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="beginPlacement({type:'copy',entityId:selectedObject,token:newId()})">复制</button>
             <button data-quick-action="array" :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="openArrayDialog">阵列</button>
             <details ref="quickMore" class="quick-more" @keydown.esc.stop.prevent="closeQuickMore" @focusout="quickMenuBlur"><summary>更多</summary><div class="quick-more-options"><button :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="prepareObject({type:'DeleteObject',baseRevision:state.revision,entityId:selectedObject})">删除预览</button><button @click="showContext('objects');closeQuickMore()">查看物品详情</button><small>{{selectionProtection || '删除先检查影响并生成候选；确认前不删除。'}}</small></div></details>
@@ -1622,7 +1630,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
           <div v-if="error && !infoOpen && !pending && !templateCommand" class="alert danger editor-error" role="alert"><span>{{ error }}</span><div v-if="currentOperationError" class="error-navigation"><button v-if="currentOperationError.field" :disabled="operationBusy || !canEdit || hiddenSelection.length>0" @click="focusOperationError">{{view==='3d'?'返回2D修改相关字段':'修改相关字段'}}</button><button v-if="errorObjects.length" :disabled="!canLocateError" @click="locateOperationError">定位问题物品（{{errorObjects.length}}）</button><small v-if="!canLocateError">先处理输入或候选，再切换问题选择。</small></div></div>
-          <span v-if="inventoryDelta" class="badge warn preview-delta">{{ inventoryDelta }}</span>
+          <span v-if="inventoryDelta && !objectCommand" class="badge warn preview-delta">{{ inventoryDelta }}</span>
         <div v-if="featureCommand && featureProjection" class="room-review" aria-label="空间要素操作预览">
           <h3>空间要素变更预览 · 未确认</h3>
           <p>
@@ -1659,19 +1667,7 @@ onBeforeUnmount(() => {
           </p>
           <h3>对象变更预览 · 未确认</h3>
           <p>
-            {{
-              {
-                CreateObject: "添加对象",
-                CreateVenueLayout: "生成标准会议布局",
-                TransformObject: "修改对象",
-                ConfigureTable: "配置桌型与席位",
-                CopyObject: "复制对象",
-                DeleteObject: "删除对象",
-                ArrangeObjects: "生成对象阵列",
-                BatchTransformObject: "批量移动或排布",
-              }[objectCommand.type]
-            }}
-            · 对象 {{ state.objects.length }} →
+            对象 {{ state.objects.length }} →
             {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
           </p>
           <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；行沿+Z、列沿+X，坐标间距X {{objectCommand.spacingX}} / Z {{objectCommand.spacingZ}} 米；来源及既有物品身份保留。</p>
@@ -1713,7 +1709,7 @@ onBeforeUnmount(() => {
           </div>
           </template>
         <div v-if="seatImpact" class="seat-impact" aria-label="席位配置影响">
-          <h3>{{ seatImpact.name }} · 席位影响{{ objectCommand ? '预览未确认' : '检查未通过，确认布局不变' }}</h3>
+          <h3>{{ seatImpact.name }} · 席位影响{{ objectCommand ? ' · 预览未确认' : ' · 检查未通过，确认布局不变' }}</h3>
           <p>{{ configurationLabel(seatImpact.before) }} → {{ configurationLabel(seatImpact.after) }}</p>
           <p>新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席。{{ seatImpact.layoutLocked ? '布局已锁定。' : '' }}{{ seatImpact.ruleReferenced ? 'VIP桌组规则引用保留，候选需重验。' : '' }}已发布快照不变。</p>
           <details :open="!objectCommand">
@@ -2014,6 +2010,7 @@ onBeforeUnmount(() => {
             !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'room'"
+          :class="{ active: editingMode === 'room' }"
           @click="showContext('room')"
         >
           房间尺寸</button
@@ -2022,6 +2019,7 @@ onBeforeUnmount(() => {
             !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'objects'"
+          :class="{ active: editingMode === 'objects' }"
           @click="showContext('objects')"
         >
           对象编排
@@ -2031,6 +2029,7 @@ onBeforeUnmount(() => {
             !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'space'"
+          :class="{ active: editingMode === 'space' }"
           @click="showContext('space')"
         >
           空间要素
@@ -2040,6 +2039,7 @@ onBeforeUnmount(() => {
             experimental || !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
           "
           :aria-pressed="editingMode === 'templates'"
+          :class="{ active: editingMode === 'templates' }"
           :title="experimental?'实验模式仅布场，模板操作在普通会话使用':''"
           @click="showContext('templates')"
         >
@@ -2086,27 +2086,24 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   min-width: 0;
 }
-.room-heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
+.activity-chip {
+  flex-shrink: 0;
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: #35506c;
+  background: #f1f5fb;
+  border: 1px solid #dbe5f2;
+  border-radius: 4px;
+  padding: 3px 7px;
+  cursor: help;
 }
-.room-heading h2 {
-  margin: 0;
-  font-size: 16px;
-}
-.activity-picker {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-}
-.activity-picker select {
-  max-width: 180px;
-  min-height: 32px;
-  font-size: 12px;
+.layout-entry-wrap {
+  display: inline-flex;
+  flex-shrink: 0;
+  cursor: help;
 }
 .room-layout-tools {
   display: flex;
@@ -2136,7 +2133,7 @@ onBeforeUnmount(() => {
 }
 .room-information a {
   margin-left: 8px;
-  color: #1769ed;
+  color: var(--blue);
 }
 .room-status {
   padding: 4px 0 8px;
@@ -2160,9 +2157,9 @@ onBeforeUnmount(() => {
 .venue-library { grid-area:library; overflow:auto; min-height:0; border-right:1px solid #dde5ef; }
 .room-grid > :deep(.objects-panel), .room-grid > :deep(.space-panel), .room-grid > :deep(.template-panel) { grid-area:inspector; border-left:1px solid #dde5ef; border-right:0; min-width:0; }
 .inventory-bar { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; font-size:12px; margin-top:8px; }
-.inventory-bar button { margin-left:auto; font-size:12px; min-height:30px; }
+.inventory-bar button { margin-left:auto; font-size:12px; min-height:32px; }
 .selection-shortcuts { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px; padding:8px; border-top:1px solid #dde5ef; font-size:12px; }
-.selection-shortcuts strong { max-width:180px; overflow-wrap:anywhere; }
+.selection-shortcuts strong { max-width:180px; overflow-wrap:anywhere; pointer-events:auto; cursor:help; }
 .selection-shortcuts button { font-size:12px; min-height:32px; }
 .canvas-intent { display:grid; grid-template-columns:auto; gap:2px; min-width:132px; max-width:230px; padding:5px 7px; border:1px solid #c9dcf7; border-radius:6px; background:#f7fbff; line-height:1.35; pointer-events:none; }
 .canvas-intent strong { font-size:11px; color:#17457f; white-space:nowrap; }
@@ -2181,13 +2178,13 @@ onBeforeUnmount(() => {
 .arrange-dialog .selection-summary { padding:7px 8px; border:1px solid #dbe5f2; border-radius:6px; background:#f8fbff; color:#35506c; }
 .arrange-dialog > p { color:#56647a; line-height:1.6; }
 .arrange-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:12px 0; }
-.arrange-actions button { min-height:34px; }
+.arrange-actions button { min-height:32px; }
 .arrange-dialog .subtle { font-size:11px; color:#56647a; }
 .layout-blueprint-dialog { display:grid; gap:12px; }
 .layout-inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; align-items:end; }
 .layout-inputs label { display:grid; gap:4px; font-size:12px; color:#35506c; }
 .stage-option { grid-template-columns:auto auto; align-items:center; min-height:34px; }
-.layout-plan-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.layout-plan-list { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .layout-plan-card { display:grid; align-content:start; gap:8px; padding:10px; border:1px solid #dbe5f2; border-radius:8px; background:#f8fbff; }
 .layout-plan-card[data-can-generate="false"] { background:#fff8f8; border-color:#f0b8bec6; }
 .layout-plan-card header { display:flex; justify-content:space-between; gap:6px; align-items:baseline; }
@@ -2208,8 +2205,9 @@ onBeforeUnmount(() => {
 .layout-entry:disabled { color:#7b8798; background:#f3f5f8; border-color:#d8e0ea; }
 .editor-status { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:#56647a; font-size:11px; padding-top:8px; }
 .status-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; min-width:160px; }
-.error-navigation{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;}
-.editor-error { max-height:150px; overflow:auto; overflow-wrap:anywhere; flex-shrink:0; margin:4px 0; padding:8px; font-size:12px; }
+.error-navigation{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.editor-error { display:block; max-height:150px; overflow:auto; overflow-wrap:anywhere; flex-shrink:0; margin:4px 0; padding:8px; font-size:12px; }
+.editor-error > span { display:block; }
 .room-review { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 12px; }
 .room-review > * { grid-column:1; }
 .room-review > .room-actions { grid-column:2; grid-row:1 / span 4; align-self:start; margin:0; padding:0; position:sticky; top:0; background:#eef5ff; }
@@ -2221,8 +2219,8 @@ onBeforeUnmount(() => {
 .candidate-conclusion.is-stale { border-color:#f0b8bec6; background:#fff5f6; color:#7b2733; }
 .candidate-conclusion.is-stale strong { color:#a22633; }
 @media (max-width:1100px) { .room-review { display:block; } .room-review > .room-actions { position:sticky; bottom:-10px; padding:8px 0; } }
-.room-editor :focus-visible { outline:2px solid #1769ed; outline-offset:2px; }
-.room-editor input { caret-color:#1769ed; }
+.room-editor :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.room-editor input { caret-color:var(--blue); }
 @media (min-width:761px) and (max-width:1100px) {
   .room-grid { grid-template-columns:190px minmax(0,1fr) 260px; }
   .room-grid.parameters-hidden { grid-template-columns:190px minmax(0,1fr); }
@@ -2283,7 +2281,7 @@ onBeforeUnmount(() => {
 }
 .room-properties button {
   font-size: 12px;
-  min-height: 34px;
+  min-height: 32px;
 }
 .room-coordinate-details {
   margin-top: 16px;
@@ -2328,12 +2326,12 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .room-modes .active {
-  color: #1769ed;
+  color: var(--blue);
   background: #eef5ff;
   border-color: #9ebff0;
 }
 .room-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 6px; font-size: 12px; overflow-wrap: anywhere; flex-shrink: 0; }
-.room-selection button { min-height: 30px; font-size: 12px; }
+.room-selection button { min-height: 32px; font-size: 12px; }
 .room-stage {
   flex: 1 1 240px;
   min-height: 160px;
@@ -2419,7 +2417,7 @@ onBeforeUnmount(() => {
   margin-top: 8px;
 }
 .room-actions button {
-  min-height: 34px;
+  min-height: 32px;
   font-size: 12px;
 }
 .room-debug {
@@ -2589,7 +2587,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .quick-more{position:relative;font-size:12px;flex-shrink:0;}
 .quick-more>summary{cursor:pointer;padding:5px 7px;line-height:20px;}
-.quick-more-options{position:absolute;right:0;top:calc(100% + 6px);width:220px;max-width:calc(100vw - 48px);padding:8px;background:white;border:1px solid #dbe3ef;border-radius:7px;box-shadow:0 6px 18px #17233d12;display:grid;gap:7px;}
+.quick-more-options{position:absolute;right:0;top:calc(100% + 6px);width:220px;max-width:calc(100vw - 48px);padding:8px;background:white;border:1px solid #dbe3ef;border-radius:6px;box-shadow:0 6px 18px #17233d12;display:grid;gap:7px;}
 .selection-shortcuts .quick-more-options button{text-align:left;}
 .quick-more-options small{color:#56647a;line-height:1.5;overflow-wrap:anywhere;}
 .shortcut-state{font-size:11px;color:#56647a;padding:3px 5px;background:#f1f4f8;border-radius:4px;white-space:nowrap;}

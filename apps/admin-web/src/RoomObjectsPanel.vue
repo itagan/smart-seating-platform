@@ -364,7 +364,7 @@ async function arrange() {
           </fieldset>
         </template>
         <template v-else>
-          <h3>对象列表 · {{ state.objects.length }}</h3>
+          <h3>场景对象 · {{ state.objects.length }}</h3>
           <label>分区筛选<select aria-label="对象分区筛选" v-model="zoneId"><option value="">全部分区</option><option v-for="zone in zones" :key="zone.featureId" :value="zone.featureId">{{zone.name}}</option></select></label>
           <button class="full" :disabled="busy||!selectedZone" @click="emit('locate-zone',zoneId)">定位所选分区</button>
           <p class="filter-note">{{filteredObjects.length}} 个匹配；按已确认占地相交筛选，不改变分区归属或画布内容。<template v-if="outsideSelection">另有 {{outsideSelection}} 个已选物品在当前筛选外。</template></p>
@@ -578,7 +578,7 @@ async function arrange() {
 .objects-panel button {
   font-size: 12px;
   margin: 4px 0;
-  min-height: 34px;
+  min-height: 32px;
 }
 .objects-panel .repeat-option { flex-direction: row; align-items: center; }
 .objects-panel .repeat-option input { width: auto; min-height: auto; }
@@ -651,7 +651,7 @@ async function arrange() {
   min-width: 56px;
   min-height: 28px;
   border: 1px solid #9ebff0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: #eef5ff;
   color: #17457f;
   font-weight: 600;
@@ -676,14 +676,14 @@ async function arrange() {
 
 .resource-content { padding: 12px; font-size: 12px; }
 .resource-content label { display: grid; gap: 6px; margin-block: 8px; }
-.resource-content input:not([type=checkbox]), .resource-content select { width:100%; min-width:0; min-height:34px; padding:6px; }
+.resource-content input:not([type=checkbox]), .resource-content select { width:100%; min-width:0; min-height:32px; padding:6px; }
 .resource-content fieldset { border:0; padding:0; margin:12px 0; }
 .resource-content p, .resource-content small { color:#56647a; line-height:1.6; }
 .resource-content h3 { font-size:14px; margin:20px 0 8px; }
 .resource-content button { font-size:12px; min-height:32px; }
 .resource-tabs { display:flex; gap:4px; border-bottom:1px solid #dde5ef; padding-bottom:8px; }
 .resource-tabs button { flex:1; }
-[aria-pressed=true] { background:#eef5ff; border-color:#1769ed; color:#115bc9; }
+[aria-pressed=true] { background:#eef5ff; border-color:var(--blue); color:#115bc9; }
 .catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .catalog-item { text-align:left; display:grid; padding:8px; gap:3px; min-width:0; }
 .catalog-item svg { width:100%; height:44px; fill:#edf2f8; stroke:#4d6386; stroke-width:1.5; }
@@ -703,11 +703,11 @@ async function arrange() {
 .venue-context-nav :deep(button) { min-height:28px; padding:4px 7px; font-size:11px; }
 .resource-tabs { gap:0; padding-bottom:0; }
 .resource-tabs button { border:0; border-radius:0; background:white; padding:8px 0; border-bottom:2px solid transparent; font-size:13px; }
-.resource-tabs button[aria-pressed=true] { border-bottom-color:#1769ed; color:#1769ed; }
+.resource-tabs button[aria-pressed=true] { border-bottom-color:var(--blue); color:var(--blue); }
 .catalog-grid { gap:8px; }
 .catalog-item { border:1px solid #dde5ef; border-radius:6px; padding:8px; justify-content:stretch; min-height:112px; }
 .catalog-item svg { height:38px; }
-.catalog-item[aria-pressed=true] { border-color:#1769ed; background:#f1f6ff; }
+.catalog-item[aria-pressed=true] { border-color:var(--blue); background:#f1f6ff; }
 .catalog-source { font-size:10px; margin:6px 0; }
 .objects-panel .property-section { margin:14px 0 10px; font-size:13px; color:#17233d; }
 @media (min-width:761px) {
@@ -715,7 +715,7 @@ async function arrange() {
   .objects-panel h3 { margin:0 0 10px; font-size:16px; }
   .objects-panel > .context-notice { font-size:11px; padding:6px 8px; margin-bottom:14px; }
   .objects-panel fieldset > label, .objects-panel details > label { display:grid; grid-template-columns:78px minmax(0,1fr); align-items:center; gap:8px; margin-bottom:10px; }
-  .objects-panel input, .objects-panel select { min-height:34px; }
+  .objects-panel input, .objects-panel select { min-height:32px; }
   .objects-panel details > label:first-of-type { margin-top:10px; }
   .objects-panel summary { font-weight:600; }
   .objects-panel .batch-grid label { display:grid; grid-template-columns:1fr; }

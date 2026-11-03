@@ -172,7 +172,7 @@ const batchDelta = computed(() => {
 const featureVisual = {
   ZONE: { fill: "#dff0ff", stroke: "#5f8fb4", label: "分区" },
   ENTRANCE: { fill: "#e8f7ee", stroke: "#16835b", label: "入口" },
-  COLUMN: { fill: "#d8dcE5", stroke: "#5b6473", label: "柱体" },
+  COLUMN: { fill: "#d8dce5", stroke: "#5b6473", label: "柱体" },
   NO_PLACEMENT: { fill: "#ffe9ec", stroke: "#c83242", label: "禁放" },
   CHANNEL: { fill: "#fff6dd", stroke: "#b7791f", label: "通道" },
 } as const;
@@ -578,9 +578,9 @@ onBeforeUnmount(() => {
     <Teleport defer to="#venue-plan-tools">
     <div v-show="visible" class="venue-plan-tools">
       <div class="room-modes" role="group" aria-label="画布工具">
-        <button :aria-pressed="tool === 'select'" @click="chooseTool('select')">
+        <button :aria-pressed="tool === 'select'" :class="{active:tool==='select'}" @click="chooseTool('select')">
           <IconPointer :size="16" />选择</button
-        ><button :aria-pressed="tool === 'pan'" @click="chooseTool('pan')">
+        ><button :aria-pressed="tool === 'pan'" :class="{active:tool==='pan'}" @click="chooseTool('pan')">
           <IconHandStop :size="16" />平移
         </button>
       </div>
@@ -741,6 +741,7 @@ onBeforeUnmount(() => {
             'venue-object-secondary': selectedSet.has(o.entityId)&&props.selected!==o.entityId,
             'venue-object-preview': previewIds.has(o.entityId),
             'venue-object-hovered':hovered===o.entityId,
+            'venue-object-locked': !!o.entity?.locked,
           }"
 
           @keydown.enter.stop.prevent="!busy && emit('select', o.entityId)"
@@ -787,7 +788,7 @@ onBeforeUnmount(() => {
             :y1="worldPoint(selected.entity,0,-selected.entity.depth/2).z"
             :x2="handle.x"
             :y2="handle.z"
-            stroke="#1769ed"
+            class="venue-rotation-arm"
             stroke-width="1.5" vector-effect="non-scaling-stroke"
             pointer-events="none"
           />
@@ -797,9 +798,7 @@ onBeforeUnmount(() => {
             :cy="handle.z"
             :r="labelSize / 11 * 8"
             fill="#fff"
-            stroke="#1769ed"
             stroke-width="1.5" vector-effect="non-scaling-stroke"
-            style="cursor: crosshair"
           />
         </g>
       </svg>
@@ -812,21 +811,16 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
-.venue-pointer-hint{position:absolute;bottom:38px;left:12px;z-index:3;font-size:11px;line-height:1.5;padding:4px 7px;color:#56647a;background:#ffffffed;border-radius:4px;pointer-events:none;}
+.venue-pointer-hint{position:absolute;bottom:38px;left:12px;z-index:3;max-width:min(460px,90%);font-size:11px;line-height:1.5;padding:5px 8px;color:#56647a;background:#f7fbfff2;border:1px solid #c9dcf7;border-radius:6px;box-shadow:0 4px 12px #1732580b;pointer-events:none;}
 .venue-interactive-svg.is-readonly{cursor:default;}
-.venue-display-menu{position:relative;font-size:12px;flex-shrink:0;}
-.venue-display-menu>summary{cursor:pointer;padding:7px 9px;border:1px solid #dbe3ef;border-radius:6px;background:white;}
-.venue-display-menu[open]>summary{color:#1769ed;background:#edf4ff;}
-.venue-display-options{position:absolute;right:0;top:calc(100% + 8px);z-index:30;width:220px;padding:12px;background:white;border:1px solid #dbe3ef;border-radius:8px;box-shadow:0 6px 18px #17233d12;display:grid;gap:12px;}
-.venue-display-options label{display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.venue-display-options select{max-width:155px;font:inherit;padding:5px;border:1px solid #ccd7e6;border-radius:4px;}
-.venue-display-options .venue-grid-choice{justify-content:flex-start;}
-.venue-display-options small{color:#56647a;line-height:1.5;}
 .venue-feature-label{font-size:var(--venue-label-size);fill:#344866;visibility:hidden;paint-order:stroke;stroke:white;stroke-width:3px;vector-effect:non-scaling-stroke;}
 .venue-object-hovered :deep(ellipse),.venue-object-hovered :deep(rect){stroke:#2b7fff;stroke-width:1.7;}
 .venue-object-primary{filter:drop-shadow(0 0 2px #1769ed4d);}
 .venue-object-secondary{filter:drop-shadow(0 0 1px #7d9fd433);}
 .venue-object-preview :deep(rect[fill="none"]),.venue-object-preview :deep(ellipse){stroke-dasharray:.16 .1;}
+.venue-rotation-arm{stroke:var(--blue);}
+.venue-rotation-knob{stroke:var(--blue);cursor:grab;}
+.venue-rotation-knob:active{cursor:grabbing;}
 .venue-rotation-knob:hover,.venue-rotation-knob:focus-visible{stroke:#0f56c3;stroke-width:2;fill:#eaf3ff;}
 
 .venue-plan-editor {
@@ -848,7 +842,7 @@ onBeforeUnmount(() => {
   background: #fff;
 }
 .venue-plan-tools button {
-  min-height: 30px;
+  min-height: 32px;
   font-size: 12px;
   padding: 4px 8px;
 }
@@ -874,6 +868,9 @@ onBeforeUnmount(() => {
 .venue-interactive-svg [data-entity-id] {
   cursor: move;
 }
+.venue-interactive-svg [data-entity-id].venue-object-locked {
+  cursor: default;
+}
 .venue-interactive-svg.pan-tool,
 .venue-interactive-svg.pan-tool [data-entity-id] {
   cursor: grab;
@@ -889,7 +886,7 @@ onBeforeUnmount(() => {
 }
 .venue-marquee {
   fill: rgba(23, 105, 237, 0.08);
-  stroke: #1769ed;
+  stroke: var(--blue);
   stroke-width: 0.045;
   stroke-dasharray: 0.14 0.1;
 }
@@ -913,7 +910,7 @@ onBeforeUnmount(() => {
 }
 .venue-space-markers .marker-halo {
   fill: rgba(23, 105, 237, 0.1);
-  stroke: #1769ed;
+  stroke: var(--blue);
   stroke-width: 0.055;
 }
 .venue-coordinate-label {
@@ -939,7 +936,10 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   font-size: 12px;
   padding: 6px 10px;
-  background: #eff5ff;
+  background: #f7fbff;
+  border: 1px solid #c9dcf7;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px #1732580b;
 }
 .venue-gesture-state strong {
   color: #b02c3a;
@@ -958,8 +958,9 @@ onBeforeUnmount(() => {
 .venue-plan-tools { border:0; border-radius:6px; padding:0; background:transparent; gap:3px; flex-wrap:nowrap; }
 .venue-plan-tools button { padding:4px 7px; }
 .venue-plan-tools .room-modes { display:flex; gap:0; }
+.venue-plan-tools .room-modes button.active { color:var(--blue); background:#eef5ff; border-color:#9ebff0; }
 .venue-zoom { font-size:11px; min-width:32px; }
-.venue-plan-help { position:absolute; bottom:4px; left:6px; padding:0; border:0; z-index:2; max-width:min(440px,90%); background:#ffffffed; border-radius:4px; }
+.venue-plan-help { position:absolute; bottom:4px; left:6px; padding:0; border:1px solid #dbe3ef; z-index:2; max-width:min(440px,90%); background:#f7fbfff2; border-radius:6px; }
 .venue-plan-help summary { font-size:11px; padding:3px 6px; cursor:pointer; color:#64748b; }
 .venue-plan-help p { padding:4px 8px; margin:0; line-height:1.6; }
 .venue-gesture-state { bottom:28px; }
