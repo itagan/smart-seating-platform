@@ -191,6 +191,31 @@ test("existing unlocked zero-seat equipment is reused in place", () => {
   expect(blocked.every(p => !p.canGenerate && p.risks.includes("既有固定设备已锁定，不能用于标准会议布局"))).toBe(true);
 });
 
+test("candidate precheck blocks existing equipment that occupies a channel", () => {
+  const base = room(30, 24);
+  const screen = createObject("大屏", "fixed-screen", 15, 2);
+  screen.entity!.name = "占道大屏";
+  const withScreen = commitObject(base, {
+    type: "CreateObject", baseRevision: base.revision, object: screen,
+  }, true);
+  const channel = feature("CHANNEL", "front-channel", 15, 2, 10, 1);
+  const plans = venueLayoutPlans(withScreen.room!, {
+    kind: "BOARDROOM", targetAttendance: 7, includeStage: false,
+  }, 200, {
+    features: [channel],
+    objects: withScreen.objects,
+    direction: "AUTO",
+  });
+  expect(plans.every(p => p.precheck.status === "FAIL")).toBe(true);
+  expect(plans.every(p => p.precheck.issues.some(issue =>
+    issue.checkId === "SP03" && issue.status === "FAIL" && issue.featureIds.includes(channel.featureId),
+  ))).toBe(true);
+  expect(plans.every(p => !p.canGenerate && p.risks.some(risk => risk.includes("SP03")))).toBe(true);
+
+  const plan = plans.find(p => p.density === "BALANCED")!, c = command(withScreen, plan);
+  expect(() => previewObject({ ...withScreen, features: [channel] }, c)).toThrow("预检失败");
+});
+
 test("standard layouts are rejected outside an unbound scene or with unsupported existing equipment", () => {
   const empty = room(), plan = venueLayoutPlans(empty.room!, { kind: "U_SHAPE", targetAttendance: 8, includeStage: false })[0],
     guarded = command(empty, plan);

@@ -1379,6 +1379,15 @@ onBeforeUnmount(() => {
               <div><dt>空间约束</dt><dd>{{layout.spaceSummary.availableBounds ? `${layout.spaceSummary.targetRegionLabel} · 可用 X ${layout.spaceSummary.availableBounds.minX.toFixed(1)}—${layout.spaceSummary.availableBounds.maxX.toFixed(1)} / Z ${layout.spaceSummary.availableBounds.minZ.toFixed(1)}—${layout.spaceSummary.availableBounds.maxZ.toFixed(1)} 米；避让 ${layout.spaceSummary.avoidedFeatureCount} 项` : `${layout.spaceSummary.targetRegionLabel}无可用范围` }}</dd></div>
               <div><dt>前方</dt><dd>{{venueLayoutDirectionLabels[layout.direction]}}{{layout.directionSource === 'USER' ? ' · 手动选择' : layout.directionSource === 'EXISTING_EQUIPMENT' ? ' · 依既有大屏/舞台' : layout.directionSource === 'ENTRANCE' ? ' · 依入口对侧' : ' · 默认北'}}</dd></div>
               <div><dt>固定设备</dt><dd>{{layout.spaceSummary.fixedEquipmentSummary}}</dd></div>
+              <div><dt>预检</dt><dd :data-precheck-status="layout.precheck.status">{{layout.precheck.status === 'PASS' ? 'SP01—04受限通过' : layout.precheck.status === 'UNKNOWN' ? 'SP01—04存在未知项' : 'SP01—04失败，禁止生成'}}</dd></div>
+              <details v-if="layout.precheck.issues.length" class="layout-precheck"><summary>查看预检建议与定位身份</summary>
+                <p v-for="issue in layout.precheck.issues" :key="`${issue.checkId}-${issue.title}`">
+                  <strong>{{issue.checkId}} · {{issue.status === 'PASS' ? '通过' : issue.status === 'UNKNOWN' ? '未知' : '失败'}}</strong>
+                  {{issue.title}}：{{issue.detail}}
+                  <small v-if="issue.objectIds.length">对象：{{issue.objectIds.join('、')}}</small>
+                  <small v-if="issue.featureIds.length">要素：{{issue.featureIds.join('、')}}</small>
+                </p>
+              </details>
               <div v-if="layout.spaceSummary.blockingFeature"><dt>阻断要素</dt><dd>{{layout.spaceSummary.blockingFeature.name}} · {{layout.spaceSummary.blockingFeature.featureId}}</dd></div>
             </dl>
             <p v-for="risk in layout.risks" :key="risk" class="layout-risk">{{risk}}</p>
@@ -2148,6 +2157,10 @@ onBeforeUnmount(() => {
 .layout-plan-card dd { margin:0; overflow-wrap:anywhere; }
 .layout-plan-card button { min-height:32px; }
 .layout-risk { margin:0; color:#8a3b46; font-size:11px; line-height:1.45; }
+.layout-precheck { grid-column:1 / -1; font-size:11px; color:#526275; }
+.layout-precheck summary { cursor:pointer; color:#17457f; }
+.layout-precheck p { margin:4px 0 0; display:grid; gap:2px; line-height:1.45; }
+.layout-precheck small { overflow-wrap:anywhere; }
 .layout-blueprint-dialog > .subtle { font-size:11px; color:#56647a; line-height:1.55; }
 .layout-entry { flex-shrink:0; min-height:32px; font-size:12px; color:#17457f; background:#eef5ff; border-color:#9ebff0; }
 .layout-entry:disabled { color:#7b8798; background:#f3f5f8; border-color:#d8e0ea; }

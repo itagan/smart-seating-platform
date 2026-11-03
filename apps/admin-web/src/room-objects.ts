@@ -14,6 +14,7 @@ import {
   type TableConfiguration,
 } from "./room-core";
 import { featureBounds, intersects } from "./space-feature-rules";
+import { runSpaceChecks } from "./space-features";
 export const objectKinds: ObjectKind[] = [
   "圆桌",
   "长桌",
@@ -339,6 +340,16 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
         `标准会议布局会占用${[...new Set(featureCollisions.map(({feature}) => `${feature.name}（${feature.featureId.slice(0, 8)}）`))].join("、")}；请调整空间要素或换一档方案`,
         "INVALID",
         featureCollisions.map(({object}) => object.entityId),
+      );
+    const precheckFailures = runSpaceChecks({ ...state, objects })
+      .issues.filter(issue =>
+        issue.status === "FAIL" && ["SP01", "SP02", "SP03", "SP04"].includes(issue.checkId),
+      );
+    if (precheckFailures.length)
+      throw new VenueOperationError(
+        `标准会议布局预检失败：${precheckFailures.map(issue => `${issue.checkId} ${issue.title}`).join("；")}；请调整目标区域、朝向或密度后重新生成`,
+        "INVALID",
+        precheckFailures.flatMap(issue => issue.objectIds.filter(id => c.objects.some(object => object.entityId === id))),
       );
   } else if (c.type === "CreateObject") {
     const known = [

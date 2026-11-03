@@ -88,6 +88,7 @@ test('standard layout reads an existing column and generates an avoiding candida
   const compact=page.locator('.layout-plan-card[data-density="COMPACT"]');
   await expect(compact).toContainText('空间约束');
   await expect(compact).toContainText('避让 1 项');
+  await expect(compact).toContainText('SP01—04存在未知项');
   await expect(page.locator('.layout-plan-card[data-density="SPACIOUS"] button')).toBeDisabled();
   await compact.getByRole('button',{name:'生成紧凑预览',exact:true}).click();
   await expect(page.locator('.room-review[aria-label="对象操作预览"]')).toContainText('生成标准会议布局');
@@ -97,6 +98,32 @@ test('standard layout reads an existing column and generates an avoiding candida
   await page.getByRole('button',{name:'空间检查未执行',exact:true}).click();
   await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
   await expect(page.locator('.check-result[data-check-id="SP02"]')).toHaveClass(/pass/);
+  expect(errors).toEqual([]);
+});
+
+test('standard layout precheck locates fixed equipment occupying a channel', async ({page}) => {
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('console',message=>{ if(message.type()==='error') errors.push(message.text()); });
+  await createRoom(page,30,24);
+  await addObject(page,'大屏',15,2);
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await page.getByLabel('空间要素类型',{exact:true}).selectOption('CHANNEL');
+  await page.getByLabel('空间要素名称',{exact:true}).fill('前区主通道');
+  for(const [name,value] of [['要素中心X','15'],['要素中心Z','2'],['要素宽X','10'],['要素深Z','1'],['通道最小净宽','.8'],['通道阈值来源','场务合成测试阈值']] as const)
+    await page.getByLabel(name,{exact:true}).fill(value);
+  await page.getByRole('button',{name:'预览新增要素',exact:true}).click();
+  await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
+
+  await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
+  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'董事会长桌'});
+  await page.getByLabel('目标人数',{exact:true}).fill('7');
+  const card=page.locator('.layout-plan-card[data-density="BALANCED"]');
+  await expect(card).toContainText('SP01—04失败，禁止生成');
+  await expect(card).toContainText('SP03 主通道冲突');
+  await expect(card.getByRole('button',{name:'生成均衡预览',exact:true})).toBeDisabled();
+  await card.locator('.layout-precheck summary').click();
+  await expect(card.locator('.layout-precheck')).toContainText('要素：');
   expect(errors).toEqual([]);
 });
 

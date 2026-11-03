@@ -2,7 +2,8 @@
 import { bounded, createObject } from "./room-objects";
 import { configuredEntity } from "./table-configuration";
 import { featureBounds, intersects } from "./space-feature-rules";
-import type { ObjectKind, Room, RoomObject, SpaceFeature, TableConfiguration } from "./room-core";
+import { runSpaceChecks } from "./space-features";
+import type { ObjectKind, Room, RoomObject, SpaceCheckIssue, SpaceFeature, TableConfiguration } from "./room-core";
 
 export const venueLayoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER"] as const;
 export type VenueLayoutKind = (typeof venueLayoutKinds)[number];
@@ -56,6 +57,10 @@ export type VenueLayoutPlan = {
   directionSource: "USER" | "EXISTING_EQUIPMENT" | "ENTRANCE" | "DEFAULT";
   reusedEquipmentIds: readonly string[];
   newItemCount: number;
+  precheck: {
+    status: "PASS" | "UNKNOWN" | "FAIL";
+    issues: readonly SpaceCheckIssue[];
+  };
   spaceSummary: {
     targetRegionLabel: string;
     availableBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
@@ -235,6 +240,35 @@ function transformSpec(
   return spec;
 }
 
+function lightweightPrecheck(
+  room: Room,
+  features: readonly SpaceFeature[],
+  fixedObjects: readonly RoomObject[],
+  projectedObjects: readonly RoomObject[],
+) {
+  const issues = runSpaceChecks({
+    room,
+    objects: [...structuredClone(fixedObjects), ...structuredClone(projectedObjects)],
+    bindings: [],
+    features,
+    revision: -1,
+    assignments: [],
+    usedEntityIds: [],
+    usedSeatIds: [],
+    usedFeatureIds: [],
+    history: [],
+  }).issues.filter(issue =>
+    issue.checkId === "SP01" || issue.checkId === "SP02" ||
+    issue.checkId === "SP03" || issue.checkId === "SP04",
+  );
+  return {
+    status: issues.some(issue => issue.status === "FAIL") ? "FAIL" as const
+      : issues.some(issue => issue.status === "UNKNOWN") ? "UNKNOWN" as const
+      : "PASS" as const,
+    issues,
+  };
+}
+
 function equipmentSpecs(area: Area, density: VenueLayoutDensity, kind: VenueLayoutKind, includeStage: boolean) {
   const p = densityPresets[density], x = round(area.minX + area.width / 2);
   const specs: VenueLayoutObjectSpec[] = [
@@ -377,6 +411,7 @@ function plan(
   } : null;
   const conflicts = constraints.filter(feature => projected.some(o => intersects(featureBounds(feature), o)));
   const fixedConflicts = fixed.objects.filter(object => projected.some(o => intersects(object, o)));
+  const precheck = lightweightPrecheck(room, features, fixed.objects, projected);
   const searchEnvelope = target ? featureBounds(target) : {
     minX: p.margin, maxX: room.width - p.margin, minZ: p.margin, maxZ: room.depth - p.margin,
   };
@@ -392,9 +427,12 @@ function plan(
     ...fixedConflicts.map(object => `新增对象会与既有${object.entity!.name || object.entityId}冲突`),
     ...!fixed.ok ? [fixed.issue] : [],
     ...extraEquipment.map(object => `既有${object.entity!.kind}不用于当前会议形式，请先手动处理`),
+    ...precheck.issues.filter(issue => issue.status === "FAIL")
+      .map(issue => `预检${issue.checkId}失败：${issue.title}——${issue.detail}`),
   ];
   const canGenerate = fits && fitsRegion && meetsTarget && capacityOk && !!area &&
     !conflicts.length && !fixedConflicts.length && fixed.ok && !extraEquipment.length;
+  const precheckCanGenerate = precheck.status !== "FAIL";
   return {
     layoutId: `${input.kind}:${density}`, kind: input.kind, density,
     label: `${venueLayoutKindLabels[input.kind]} · ${p.label}`,
@@ -402,8 +440,10 @@ function plan(
     newItemCount: specs.length, tableCount: tableSpecs.length,
     equipmentCount: equipment.length + reused.length,
     seatCount: seats, meetsTarget, capacityOk, fitsRoom: fits,
-    canGenerate, bounds, risks, direction: resolvedDirection.direction,
+    canGenerate: canGenerate && precheckCanGenerate,
+    bounds, risks, direction: resolvedDirection.direction,
     directionSource: resolvedDirection.source, reusedEquipmentIds: reused.map(object => object.entityId),
+    precheck,
     spaceSummary: {
       targetRegionLabel: target ? `分区 · ${target.name}` : "自动最大可用区域",
       availableBounds: area ? {
