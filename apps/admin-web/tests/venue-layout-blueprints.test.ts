@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { commitRoom, emptyRoomState, syntheticRoom, undoRoom } from "../src/room-core";
+import { commitRoom, emptyRoomState, syntheticRoom, undoRoom, type SpaceFeature } from "../src/room-core";
 import { commitObject, createObject, previewObject } from "../src/room-objects";
 import {
   materializeVenueLayoutPlan,
@@ -29,6 +29,13 @@ function command(s: ReturnType<typeof room>, plan: VenueLayoutPlan) {
       () => `entity-${++entity}`,
       () => `anchor-${++anchor}`,
     ),
+  };
+}
+
+function feature(kind: SpaceFeature["kind"], id: string, x: number, z: number, width: number, depth: number): SpaceFeature {
+  return {
+    featureId: id, kind, name: `${kind}-${id}`, x, z, width, depth,
+    source: "USER_UNVERIFIED", ...(kind === "CHANNEL" ? { minimumWidth: 1, thresholdSource: "测试阈值" } : {}),
   };
 }
 
@@ -91,6 +98,35 @@ test("small rooms and capacity overruns expose blocked proposals instead of part
   expect(overLimit.every(p => !p.capacityOk && !p.canGenerate)).toBe(true);
 });
 
+test("space features participate in proposals and shared-command occupancy guards", () => {
+  const s = room(24, 16);
+  const column = feature("COLUMN", "column-center", 12, 8, 1, 1);
+  const withFeature = { ...s, features: [column] };
+  const plans = venueLayoutPlans(s.room!, {
+    kind: "CLASSROOM", targetAttendance: 24, includeStage: false,
+  }, 200, { features: [column] });
+  expect(plans[0].canGenerate).toBe(true);
+  expect(plans.slice(1).every(p => !p.canGenerate)).toBe(true);
+  expect(plans.every(p => p.spaceSummary.avoidedFeatureCount === 1)).toBe(true);
+  for (const plan of plans) {
+    expect(plan.bounds!.maxX).toBeLessThan(column.x);
+    expect(plan.spaceSummary.availableBounds).toBeTruthy();
+  }
+
+  const ideal = venueLayoutPlans(s.room!, {
+    kind: "CLASSROOM", targetAttendance: 24, includeStage: false,
+  })[0];
+  expect(() => previewObject(withFeature, { ...command(s, ideal), baseRevision: withFeature.revision }))
+    .toThrow("占用");
+
+  const narrowZone = feature("ZONE", "zone-a", 3.5, 8, 5, 14);
+  const zonePlans = venueLayoutPlans(s.room!, {
+    kind: "CLASSROOM", targetAttendance: 24, includeStage: false,
+  }, 200, { features: [narrowZone], targetFeatureId: narrowZone.featureId });
+  expect(zonePlans.every(p => !p.canGenerate)).toBe(true);
+  expect(zonePlans.every(p => p.risks.some(risk => risk.includes("未满足")))).toBe(true);
+});
+
 test("standard layouts are rejected outside an empty unbound scene", () => {
   const empty = room(), plan = venueLayoutPlans(empty.room!, { kind: "U_SHAPE", targetAttendance: 8, includeStage: false })[0],
     guarded = command(empty, plan);
@@ -101,8 +137,6 @@ test("standard layouts are rejected outside an empty unbound scene", () => {
     .toThrow("空场");
   const withAssignment = { ...empty, assignments: [{ personId: "p", seatId: "s", locked: false }] };
   expect(() => previewObject(withAssignment, guarded)).toThrow("空场");
-  const withFeature = { ...empty, features: [{} as never] };
-  expect(() => previewObject(withFeature, guarded)).toThrow("空场");
   const withBinding = { ...empty, bindings: [{} as never] };
   expect(() => previewObject(withBinding, guarded)).toThrow("空场");
   expect(() => previewObject(empty, { ...guarded, baseRevision: empty.revision + 1 })).toThrow("过期");

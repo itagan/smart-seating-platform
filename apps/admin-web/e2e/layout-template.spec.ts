@@ -66,6 +66,40 @@ test('standard layout keeps equipment semantics separate from business seats', a
   expect(kinds.filter((kind:string)=>kind==='大屏')).toHaveLength(1);
 });
 
+test('standard layout reads an existing column and generates an avoiding candidate', async ({page}) => {
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('console',message=>{ if(message.type()==='error') errors.push(message.text()); });
+  await createRoom(page,24,16);
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();
+  await page.getByLabel('空间要素类型',{exact:true}).selectOption('COLUMN');
+  await page.getByLabel('空间要素名称',{exact:true}).fill('现有结构柱');
+  for(const [name,value] of [['要素中心X','12'],['要素中心Z','8'],['要素宽X','1'],['要素深Z','1']] as const)
+    await page.getByLabel(name,{exact:true}).fill(value);
+  await page.getByRole('button',{name:'预览新增要素',exact:true}).click();
+  await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
+
+  const entry=page.getByRole('button',{name:'标准会议布局',exact:true});
+  await expect(entry).toBeEnabled();
+  const canvas=await page.locator('.room-stage').boundingBox();
+  await entry.click();
+  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'课桌式'});
+  await page.getByLabel('目标人数',{exact:true}).fill('24');
+  const compact=page.locator('.layout-plan-card[data-density="COMPACT"]');
+  await expect(compact).toContainText('空间约束');
+  await expect(compact).toContainText('避让 1 项');
+  await expect(page.locator('.layout-plan-card[data-density="SPACIOUS"] button')).toBeDisabled();
+  await compact.getByRole('button',{name:'生成紧凑预览',exact:true}).click();
+  await expect(page.locator('.room-review[aria-label="对象操作预览"]')).toContainText('生成标准会议布局');
+  expect(await page.locator('.room-stage').boundingBox()).toEqual(canvas);
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await expect(page.locator('.inventory-bar')).toContainText('5 个物品 · 24 业务席位');
+  await page.getByRole('button',{name:'空间检查未执行',exact:true}).click();
+  await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
+  await expect(page.locator('.check-result[data-check-id="SP02"]')).toHaveClass(/pass/);
+  expect(errors).toEqual([]);
+});
+
 test('standard layout proposals stay reachable across desktop and compact viewports', async ({page}) => {
   for (const [width,height] of [[1280,720],[1366,768],[1440,900],[1920,1080],[1024,640]]) {
     await page.setViewportSize({width,height});

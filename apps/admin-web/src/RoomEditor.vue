@@ -216,6 +216,7 @@ const inventoryDelta = computed(() => {
 });
 const assignmentContext = computed(() => !!activeActivity(props.workspace).operations || props.state.assignments.length > 0);
 const layoutTarget = computed(() => Number(layoutTargetText.value));
+const layoutZones = computed(() => (props.state.features || []).filter(feature => feature.kind === "ZONE"));
 const layoutErrorMessage = computed(() => {
   if (!props.state.room) return "";
   if (!Number.isInteger(layoutTarget.value) || layoutTarget.value < 2 || layoutTarget.value > 2000)
@@ -229,7 +230,10 @@ const layoutPlans = computed<VenueLayoutPlan[] | null>(() => {
       kind: layoutKind.value,
       targetAttendance: layoutTarget.value,
       includeStage: layoutIncludeStage.value,
-    }, capacityLimit(capacity.value));
+    }, capacityLimit(capacity.value), {
+      features: props.state.features || [],
+      targetFeatureId: layoutTargetFeatureId.value || undefined,
+    });
   } catch {
     return null;
   }
@@ -241,7 +245,6 @@ const layoutEntryUnavailable = computed(() => {
     return "请先处理已有预览或放置";
   if (inputDirty.value) return "请先预览或还原未处理输入";
   if (props.state.objects.length) return "标准会议布局仅支持无物品空场";
-  if ((props.state.features || []).length) return "标准会议布局暂不支持已有空间要素";
   if (props.state.assignments.length) return "标准会议布局不支持已有分配";
   if (props.state.bindings.length) return "标准会议布局仅支持无模板绑定空场";
   return "";
@@ -325,6 +328,7 @@ const layoutDialogOpen = ref(false);
 const layoutKind = ref<VenueLayoutKind>("THEATER");
 const layoutTargetText = ref("48");
 const layoutIncludeStage = ref(false);
+const layoutTargetFeatureId = ref("");
 const locatedIssueKey = ref("");
 const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
 async function returnToReport() {
@@ -1321,6 +1325,12 @@ onBeforeUnmount(() => {
           <label>目标人数
             <input v-model="layoutTargetText" inputmode="numeric" aria-label="目标人数" />
           </label>
+          <label>目标分区
+            <select v-model="layoutTargetFeatureId" aria-label="目标分区">
+              <option value="">自动最大可用区域</option>
+              <option v-for="zone in layoutZones" :key="zone.featureId" :value="zone.featureId">{{zone.name}}</option>
+            </select>
+          </label>
           <label v-if="layoutKind === 'CLASSROOM' || layoutKind === 'THEATER'" class="stage-option">
             <input v-model="layoutIncludeStage" type="checkbox" />
             包含舞台
@@ -1337,6 +1347,8 @@ onBeforeUnmount(() => {
               <div><dt>物品</dt><dd>{{layout.itemCount}}（桌组 {{layout.tableCount}} / 设备 {{layout.equipmentCount}}）</dd></div>
               <div><dt>业务席位</dt><dd>{{layout.seatCount}}</dd></div>
               <div><dt>预计占用</dt><dd>{{layout.bounds ? `X ${layout.bounds.minX.toFixed(1)}—${layout.bounds.maxX.toFixed(1)} / Z ${layout.bounds.minZ.toFixed(1)}—${layout.bounds.maxZ.toFixed(1)} 米` : '无可用对象'}}</dd></div>
+              <div><dt>空间约束</dt><dd>{{layout.spaceSummary.availableBounds ? `${layout.spaceSummary.targetRegionLabel} · 可用 X ${layout.spaceSummary.availableBounds.minX.toFixed(1)}—${layout.spaceSummary.availableBounds.maxX.toFixed(1)} / Z ${layout.spaceSummary.availableBounds.minZ.toFixed(1)}—${layout.spaceSummary.availableBounds.maxZ.toFixed(1)} 米；避让 ${layout.spaceSummary.avoidedFeatureCount} 项` : `${layout.spaceSummary.targetRegionLabel}无可用范围` }}</dd></div>
+              <div v-if="layout.spaceSummary.blockingFeature"><dt>阻断要素</dt><dd>{{layout.spaceSummary.blockingFeature.name}} · {{layout.spaceSummary.blockingFeature.featureId}}</dd></div>
             </dl>
             <p v-for="risk in layout.risks" :key="risk" class="layout-risk">{{risk}}</p>
             <button class="primary" :disabled="!layout.canGenerate" @click="previewLayout(layout, layout.density)">生成{{layout.label.split(' · ')[1]}}预览</button>
@@ -2090,7 +2102,7 @@ onBeforeUnmount(() => {
 .arrange-actions button { min-height:34px; }
 .arrange-dialog .subtle { font-size:11px; color:#56647a; }
 .layout-blueprint-dialog { display:grid; gap:12px; }
-.layout-inputs { display:grid; grid-template-columns:1fr 96px auto; gap:8px; align-items:end; }
+.layout-inputs { display:grid; grid-template-columns:minmax(0,1fr) 96px minmax(140px,1fr) auto; gap:8px; align-items:end; }
 .layout-inputs label { display:grid; gap:4px; font-size:12px; color:#35506c; }
 .stage-option { grid-template-columns:auto auto; align-items:center; min-height:34px; }
 .layout-plan-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }

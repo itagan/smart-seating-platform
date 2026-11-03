@@ -1,7 +1,8 @@
 /** Session-only standard meeting layout proposals. No UI, renderer or persistence. */
 import { bounded, createObject } from "./room-objects";
 import { configuredEntity } from "./table-configuration";
-import type { ObjectKind, Room, RoomObject, TableConfiguration } from "./room-core";
+import { featureBounds, intersects } from "./space-feature-rules";
+import type { ObjectKind, Room, RoomObject, SpaceFeature, TableConfiguration } from "./room-core";
 
 export const venueLayoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER"] as const;
 export type VenueLayoutKind = (typeof venueLayoutKinds)[number];
@@ -12,6 +13,11 @@ export type VenueLayoutInput = {
   kind: VenueLayoutKind;
   targetAttendance: number;
   includeStage: boolean;
+};
+
+export type VenueLayoutSpaceContext = {
+  features?: readonly SpaceFeature[];
+  targetFeatureId?: string;
 };
 
 export type VenueLayoutObjectSpec = {
@@ -41,6 +47,12 @@ export type VenueLayoutPlan = {
   canGenerate: boolean;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   risks: string[];
+  spaceSummary: {
+    targetRegionLabel: string;
+    availableBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
+    avoidedFeatureCount: number;
+    blockingFeature: { featureId: string; name: string; kind: SpaceFeature["kind"] } | null;
+  };
 };
 
 const densityPresets = {
@@ -58,45 +70,107 @@ export const venueLayoutKindLabels: Record<VenueLayoutKind, string> = {
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+type Area = { minX: number; minZ: number; width: number; depth: number };
+
+const layoutBlockingFeatureKinds: readonly SpaceFeature["kind"][] = [
+  "COLUMN", "NO_PLACEMENT", "CHANNEL", "ENTRANCE",
+];
+
+function largestAvailableArea(
+  room: Room,
+  features: readonly SpaceFeature[],
+  targetFeatureId?: string,
+): Area | null {
+  const target = features.find(f => f.featureId === targetFeatureId && f.kind === "ZONE");
+  const blockers = features.filter(f => layoutBlockingFeatureKinds.includes(f.kind));
+  const limit = target ? featureBounds(target) : { minX: 0, maxX: room.width, minZ: 0, maxZ: room.depth };
+  const step = .25;
+  const columns = Math.max(1, Math.floor(room.width / step));
+  const rows = Math.max(1, Math.floor(room.depth / step));
+  const free: number[][] = Array.from({ length: rows }, () => Array(columns).fill(1));
+  for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
+    const cell = {
+      minX: column * step,
+      maxX: Math.min(room.width, (column + 1) * step),
+      minZ: row * step,
+      maxZ: Math.min(room.depth, (row + 1) * step),
+    };
+    if (cell.maxX <= limit.minX + .001 || cell.minX >= limit.maxX - .001 ||
+      cell.maxZ <= limit.minZ + .001 || cell.minZ >= limit.maxZ - .001) {
+      free[row][column] = 0;
+      continue;
+    }
+    const clipped = {
+      minX: Math.max(limit.minX, cell.minX),
+      maxX: Math.min(limit.maxX, cell.maxX),
+      minZ: Math.max(limit.minZ, cell.minZ),
+      maxZ: Math.min(limit.maxZ, cell.maxZ),
+    };
+    if (blockers.some(feature => intersects(featureBounds(feature), clipped))) free[row][column] = 0;
+  }
+  let best = { row0: 0, row1: -1, column0: 0, column1: -1, area: 0 };
+  const heights = Array(columns).fill(0);
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++)
+      heights[column] = free[row][column] ? heights[column] + 1 : 0;
+    for (let left = 0; left < columns; left++) {
+      let height = heights[left];
+      for (let right = left; right < columns && height > 0; right++) {
+        height = Math.min(height, heights[right]);
+        const area = height * (right - left + 1);
+        if (area > best.area)
+          best = { row0: row - height + 1, row1: row, column0: left, column1: right, area };
+      }
+    }
+  }
+  if (best.area <= 0) return null;
+  const bounds = {
+    minX: Math.max(limit.minX, best.column0 * step),
+    maxX: Math.min(limit.maxX, (best.column1 + 1) * step),
+    minZ: Math.max(limit.minZ, best.row0 * step),
+    maxZ: Math.min(limit.maxZ, (best.row1 + 1) * step),
+  };
+  return { ...bounds, width: bounds.maxX - bounds.minX, depth: bounds.maxZ - bounds.minZ };
+}
 function validateInput(input: VenueLayoutInput) {
   if (!venueLayoutKinds.includes(input.kind)) throw Error("未支持的会议形式");
   if (!Number.isInteger(input.targetAttendance) || input.targetAttendance < 2 || input.targetAttendance > 2000)
     throw Error("目标人数须为2—2000的整数");
 }
 
-function equipmentSpecs(room: Room, density: VenueLayoutDensity, kind: VenueLayoutKind, includeStage: boolean) {
-  const p = densityPresets[density], x = round(room.width / 2);
+function equipmentSpecs(area: Area, density: VenueLayoutDensity, kind: VenueLayoutKind, includeStage: boolean) {
+  const p = densityPresets[density], x = round(area.minX + area.width / 2);
   const specs: VenueLayoutObjectSpec[] = [
-    { key: "screen", kind: "大屏", name: "主大屏", x, z: round(p.margin + .15), rotationY: 0 },
+    { key: "screen", kind: "大屏", name: "主大屏", x, z: round(area.minZ + p.margin + .15), rotationY: 0 },
   ];
   if (kind === "THEATER")
-    specs.push({ key: "podium", kind: "讲台", name: "主讲台", x: round(x + (includeStage ? 4.1 : 3.3)), z: round(p.margin + 1), rotationY: 0 });
+    specs.push({ key: "podium", kind: "讲台", name: "主讲台", x: round(x + (includeStage ? 4.1 : 3.3)), z: round(area.minZ + p.margin + 1), rotationY: 0 });
   if (includeStage)
-    specs.push({ key: "stage", kind: "舞台", name: "主舞台", x, z: round(p.margin + 1.5), rotationY: 0 });
+    specs.push({ key: "stage", kind: "舞台", name: "主舞台", x, z: round(area.minZ + p.margin + 1.5), rotationY: 0 });
   return specs;
 }
 
-function boardSpec(room: Room, density: VenueLayoutDensity, target: number): VenueLayoutObjectSpec {
+function boardSpec(area: Area, density: VenueLayoutDensity, target: number): VenueLayoutObjectSpec {
   const p = densityPresets[density];
   const seatsA = Math.max(1, Math.min(12, Math.ceil(target / 2)));
   const seatsB = Math.max(1, Math.min(12, Math.floor(target / 2)));
   const width = round(clamp(Math.max(seatsA, seatsB) * p.boardSeatPitch, 1.8, 8));
-  const availableDepth = room.depth - p.margin * 2 - p.frontZone;
-  const x = round(room.width / 2);
-  const z = round(p.margin + p.frontZone + Math.max(availableDepth, 0) / 2);
+  const availableDepth = area.depth - p.margin * 2 - p.frontZone;
+  const x = round(area.minX + area.width / 2);
+  const z = round(area.minZ + p.margin + p.frontZone + Math.max(availableDepth, 0) / 2);
   return {
     key: "board-table", kind: "长桌", name: "董事会长桌", x, z, rotationY: 0,
     tableConfiguration: { width, depth: p.boardDepth, seatsA, seatsB, numberPrefix: "", numberStart: 1 },
   };
 }
 
-function gridSpecs(room: Room, density: VenueLayoutDensity, kind: "CLASSROOM" | "THEATER", target: number, includeStage: boolean) {
+function gridSpecs(area: Area, density: VenueLayoutDensity, kind: "CLASSROOM" | "THEATER", target: number, includeStage: boolean) {
   const p = densityPresets[density], spacing = kind === "CLASSROOM" ? p.classroom : p.theater;
   const seatsPerUnit = kind === "CLASSROOM" ? 6 : 12;
   const needed = Math.ceil(target / seatsPerUnit);
-  const frontStart = p.margin + (includeStage ? 3 : p.frontZone);
-  const availableWidth = room.width - p.margin * 2;
-  const availableDepth = room.depth - frontStart - p.margin;
+  const frontStart = area.minZ + p.margin + (includeStage ? 3 : p.frontZone);
+  const availableWidth = area.width - p.margin * 2;
+  const availableDepth = area.minZ + area.depth - frontStart - p.margin;
   const footprintWidth = 5.4, footprintDepth = 2.6;
   const maxColumns = availableWidth >= footprintWidth ? Math.floor((availableWidth - footprintWidth) / spacing.x) + 1 : 0;
   const maxRows = availableDepth >= footprintDepth ? Math.floor((availableDepth - footprintDepth) / spacing.z) + 1 : 0;
@@ -107,7 +181,7 @@ function gridSpecs(room: Room, density: VenueLayoutDensity, kind: "CLASSROOM" | 
   if (columns > 0 && rows > 0) {
     const gridWidth = (columns - 1) * spacing.x + footprintWidth;
     const gridDepth = (rows - 1) * spacing.z + footprintDepth;
-    const startX = p.margin + Math.max(0, availableWidth - gridWidth) / 2 + footprintWidth / 2;
+    const startX = area.minX + p.margin + Math.max(0, availableWidth - gridWidth) / 2 + footprintWidth / 2;
     const startZ = frontStart + Math.max(0, availableDepth - gridDepth) / 2 + footprintDepth / 2;
     for (let i = 0; i < units; i++) {
       const row = Math.floor(i / columns), column = i % columns;
@@ -143,19 +217,32 @@ function projectSpecs(specs: readonly VenueLayoutObjectSpec[]) {
   });
 }
 
-function plan(room: Room, input: VenueLayoutInput, density: VenueLayoutDensity, objectLimit: number): VenueLayoutPlan {
+function plan(
+  room: Room,
+  input: VenueLayoutInput,
+  density: VenueLayoutDensity,
+  objectLimit: number,
+  context: VenueLayoutSpaceContext,
+): VenueLayoutPlan {
   const p = densityPresets[density];
+  const features = context.features || [];
+  const constraints = features.filter(f => layoutBlockingFeatureKinds.includes(f.kind));
+  const target = features.find(f => f.featureId === context.targetFeatureId && f.kind === "ZONE");
+  const area = largestAvailableArea(room, features, context.targetFeatureId);
   let tableSpecs: VenueLayoutObjectSpec[] = [], needed = 1;
-  if (input.kind === "BOARDROOM") tableSpecs = [boardSpec(room, density, input.targetAttendance)];
+  if (!area) tableSpecs = [];
+  else if (input.kind === "BOARDROOM") tableSpecs = [boardSpec(area, density, input.targetAttendance)];
   else if (input.kind === "U_SHAPE") {
-    const availableDepth = room.depth - p.margin * 2 - p.frontZone;
-    tableSpecs = [{ key: "u-table", kind: "U 型", name: "U 型会议桌", x: round(room.width / 2), z: round(p.margin + p.frontZone + Math.max(availableDepth, 0) / 2), rotationY: 0 }];
+    const availableDepth = area.depth - p.margin * 2 - p.frontZone;
+    tableSpecs = [{ key: "u-table", kind: "U 型", name: "U 型会议桌", x: round(area.minX + area.width / 2), z: round(area.minZ + p.margin + p.frontZone + Math.max(availableDepth, 0) / 2), rotationY: 0 }];
   } else {
-    const grid = gridSpecs(room, density, input.kind, input.targetAttendance, input.includeStage);
+    const grid = gridSpecs(area, density, input.kind, input.targetAttendance, input.includeStage);
     tableSpecs = grid.specs;
     needed = grid.needed;
   }
-  const equipment = equipmentSpecs(room, density, input.kind, input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"));
+  const equipment = area
+    ? equipmentSpecs(area, density, input.kind, input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"))
+    : [];
   const specs = [...tableSpecs, ...equipment];
   const projected = projectSpecs(specs);
   const seats = projected.reduce((n, o) => n + (o.entity?.seats.length || 0), 0);
@@ -167,24 +254,49 @@ function plan(room: Room, input: VenueLayoutInput, density: VenueLayoutDensity, 
     minX: Math.min(...projected.map(o => o.minX)), maxX: Math.max(...projected.map(o => o.maxX)),
     minZ: Math.min(...projected.map(o => o.minZ)), maxZ: Math.max(...projected.map(o => o.maxZ)),
   } : null;
+  const conflicts = constraints.filter(feature => projected.some(o => intersects(featureBounds(feature), o)));
+  const searchEnvelope = target ? featureBounds(target) : {
+    minX: p.margin, maxX: room.width - p.margin, minZ: p.margin, maxZ: room.depth - p.margin,
+  };
+  const firstBlocker = conflicts[0] ||
+    constraints.find(feature => intersects(featureBounds(feature), searchEnvelope)) || null;
   const risks = [
     ...!fits ? ["对象或席位代理超出房间边界"] : [],
     ...!meetsTarget ? [`当前方案${seats}席，未满足目标${input.targetAttendance}人`] : [],
     ...!capacityOk ? [`对象数${itemCount}超过当前上限${objectLimit}`] : [],
+    ...!area ? [`${target ? `目标分区“${target.name}”` : "房间"}内没有可用的0.25米无冲突矩形`] : [],
+    ...conflicts.map(feature => `生成对象会占用${feature.name}（${feature.featureId.slice(0, 8)}）`),
   ];
+  const canGenerate = fits && meetsTarget && capacityOk && !!area && !conflicts.length;
   return {
     layoutId: `${input.kind}:${density}`, kind: input.kind, density,
     label: `${venueLayoutKindLabels[input.kind]} · ${p.label}`,
     targetAttendance: input.targetAttendance, objects: specs, itemCount,
     tableCount: tableSpecs.length, equipmentCount: equipment.length,
     seatCount: seats, meetsTarget, capacityOk, fitsRoom: fits,
-    canGenerate: fits && meetsTarget && capacityOk, bounds, risks,
+    canGenerate, bounds, risks,
+    spaceSummary: {
+      targetRegionLabel: target ? `分区 · ${target.name}` : "自动最大可用区域",
+      availableBounds: area ? {
+        minX: round(area.minX), maxX: round(area.minX + area.width),
+        minZ: round(area.minZ), maxZ: round(area.minZ + area.depth),
+      } : null,
+      avoidedFeatureCount: constraints.length,
+      blockingFeature: firstBlocker ? {
+        featureId: firstBlocker.featureId, name: firstBlocker.name, kind: firstBlocker.kind,
+      } : null,
+    },
   };
 }
 
-export function venueLayoutPlans(room: Room, input: VenueLayoutInput, objectLimit = 200): VenueLayoutPlan[] {
+export function venueLayoutPlans(
+  room: Room,
+  input: VenueLayoutInput,
+  objectLimit = 200,
+  context: VenueLayoutSpaceContext = {},
+): VenueLayoutPlan[] {
   validateInput(input);
-  return venueLayoutDensities.map(density => plan(room, input, density, objectLimit));
+  return venueLayoutDensities.map(density => plan(room, input, density, objectLimit, context));
 }
 
 export function materializeVenueLayoutPlan(

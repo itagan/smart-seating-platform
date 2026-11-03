@@ -13,6 +13,7 @@ import {
   type ObjectKind,
   type TableConfiguration,
 } from "./room-core";
+import { featureBounds, intersects } from "./space-feature-rules";
 export const objectKinds: ObjectKind[] = [
   "圆桌",
   "长桌",
@@ -230,11 +231,10 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     if (
       !state.room ||
       state.objects.length ||
-      (state.features || []).length ||
       state.assignments.length ||
       state.bindings.length
     )
-      throw new VenueOperationError("标准会议布局仅支持无物品、无空间要素、无分配的空场", "INVALID");
+      throw new VenueOperationError("标准会议布局仅支持无物品、无分配、无模板绑定的空场", "INVALID");
     if (
       c.layoutId !== `${c.layoutKind}:${c.density}` ||
       !layoutKinds.includes(c.layoutKind) ||
@@ -292,6 +292,19 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     )
       throw new VenueOperationError("标准会议布局对象组合、锁定状态或席位数不合法", "INVALID", c.objects.map(o => o.entityId));
     objects = c.objects.map(o => bounded(o.entityId, structuredClone(o.entity!)));
+    const occupiedFeatures = (state.features || []).filter(f =>
+      ["COLUMN", "NO_PLACEMENT", "CHANNEL", "ENTRANCE"].includes(f.kind),
+    );
+    const featureCollisions = occupiedFeatures.flatMap(feature =>
+      c.objects.filter(o => intersects(featureBounds(feature), o))
+        .map(o => ({ feature, object: o })),
+    );
+    if (featureCollisions.length)
+      throw new VenueOperationError(
+        `标准会议布局会占用${[...new Set(featureCollisions.map(({feature}) => `${feature.name}（${feature.featureId.slice(0, 8)}）`))].join("、")}；请调整空间要素或换一档方案`,
+        "INVALID",
+        featureCollisions.map(({object}) => object.entityId),
+      );
   } else if (c.type === "CreateObject") {
     const known = [
       ...state.objects,
