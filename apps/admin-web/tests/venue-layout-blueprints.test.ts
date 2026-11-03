@@ -1,0 +1,128 @@
+import { expect, test } from "vitest";
+import { commitRoom, emptyRoomState, syntheticRoom, undoRoom } from "../src/room-core";
+import { commitObject, createObject, previewObject } from "../src/room-objects";
+import {
+  materializeVenueLayoutPlan,
+  venueLayoutPlans,
+  type VenueLayoutPlan,
+} from "../src/venue-layout-blueprints";
+
+function room(width = 18, depth = 12.5) {
+  const base = syntheticRoom("layout-room");
+  return commitRoom(emptyRoomState(), {
+    type: "ConfigureRoom", baseRevision: 0,
+    room: { ...base, width, depth },
+  }, true);
+}
+
+function command(s: ReturnType<typeof room>, plan: VenueLayoutPlan) {
+  let entity = 0, anchor = 0;
+  return {
+    type: "CreateVenueLayout" as const,
+    baseRevision: s.revision,
+    layoutId: plan.layoutId,
+    layoutKind: plan.kind,
+    density: plan.density,
+    targetAttendance: plan.targetAttendance,
+    objects: materializeVenueLayoutPlan(
+      plan,
+      () => `entity-${++entity}`,
+      () => `anchor-${++anchor}`,
+    ),
+  };
+}
+
+test("four standard meeting layouts generate three inspected density proposals", () => {
+  const cases = [
+    { kind: "BOARDROOM" as const, targetAttendance: 7, tables: 1, equipment: 1, seats: 7 },
+    { kind: "U_SHAPE" as const, targetAttendance: 8, tables: 1, equipment: 1, seats: 8 },
+    { kind: "CLASSROOM" as const, targetAttendance: 24, tables: 4, equipment: 1, seats: 24 },
+    { kind: "THEATER" as const, targetAttendance: 48, tables: 4, equipment: 2, seats: 48 },
+  ];
+  for (const item of cases) {
+    const plans = venueLayoutPlans(room(30, 24).room!, { ...item, includeStage: false });
+    expect(plans.map(p => p.density)).toEqual(["COMPACT", "BALANCED", "SPACIOUS"]);
+    for (const plan of plans) {
+      expect(plan.tableCount).toBe(item.tables);
+      expect(plan.equipmentCount).toBe(item.equipment);
+      expect(plan.seatCount).toBe(item.seats);
+      expect(plan.meetsTarget).toBe(true);
+      expect(plan.fitsRoom).toBe(true);
+      expect(plan.canGenerate).toBe(true);
+      expect(plan.bounds).toBeTruthy();
+    }
+  }
+});
+
+test("layout materialization creates fresh object and seat identities and commits one undoable revision", () => {
+  const s = room(30, 24),
+    plan = venueLayoutPlans(s.room!, { kind: "THEATER", targetAttendance: 48, includeStage: true })
+      .find(p => p.density === "BALANCED")!,
+    c = command(s, plan),
+    before = JSON.stringify(s),
+    projection = previewObject(s, c);
+  expect(JSON.stringify(s)).toBe(before);
+  expect(projection.objects).toHaveLength(plan.itemCount);
+  expect(projection.objects.flatMap(o => o.entity?.seats || [])).toHaveLength(48);
+  expect(projection.assignments).toEqual([]);
+  expect(projection.objects.every(o => !o.entity?.locked)).toBe(true);
+  const entityIds = projection.objects.map(o => o.entityId),
+    seatIds = projection.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []);
+  expect(new Set(entityIds).size).toBe(entityIds.length);
+  expect(new Set(seatIds).size).toBe(seatIds.length);
+
+  const next = commitObject(s, c, true);
+  expect(next.revision).toBe(s.revision + 1);
+  expect(next.history).toHaveLength(s.history.length + 1);
+  expect(next.objects.map(o => o.entityId)).toEqual(entityIds);
+  expect(next.usedEntityIds).toEqual(entityIds);
+  const undone = undoRoom(next, true);
+  expect(undone.objects).toEqual([]);
+  expect(undone.usedEntityIds).toEqual(entityIds);
+  expect(() => commitObject(undone, { ...c, baseRevision: undone.revision }, true)).toThrow("身份");
+});
+
+test("small rooms and capacity overruns expose blocked proposals instead of partial layouts", () => {
+  const small = venueLayoutPlans(room(4, 3).room!, { kind: "THEATER", targetAttendance: 48, includeStage: false });
+  expect(small.every(p => !p.canGenerate)).toBe(true);
+  expect(small.every(p => p.risks.length > 0)).toBe(true);
+
+  const overLimit = venueLayoutPlans(room(180, 180).room!, { kind: "CLASSROOM", targetAttendance: 2000, includeStage: false });
+  expect(overLimit.every(p => !p.capacityOk && !p.canGenerate)).toBe(true);
+});
+
+test("standard layouts are rejected outside an empty unbound scene", () => {
+  const empty = room(), plan = venueLayoutPlans(empty.room!, { kind: "U_SHAPE", targetAttendance: 8, includeStage: false })[0],
+    guarded = command(empty, plan);
+  const withObject = commitObject(empty, {
+    type: "CreateObject", baseRevision: empty.revision, object: createObject("讲台", "existing"),
+  }, true);
+  expect(() => previewObject(withObject, { ...guarded, baseRevision: withObject.revision }))
+    .toThrow("空场");
+  const withAssignment = { ...empty, assignments: [{ personId: "p", seatId: "s", locked: false }] };
+  expect(() => previewObject(withAssignment, guarded)).toThrow("空场");
+  const withFeature = { ...empty, features: [{} as never] };
+  expect(() => previewObject(withFeature, guarded)).toThrow("空场");
+  const withBinding = { ...empty, bindings: [{} as never] };
+  expect(() => previewObject(withBinding, guarded)).toThrow("空场");
+  expect(() => previewObject(empty, { ...guarded, baseRevision: empty.revision + 1 })).toThrow("过期");
+  const duplicate = { ...guarded, objects: [...guarded.objects, guarded.objects[0]] };
+  expect(() => previewObject(empty, duplicate)).toThrow("身份");
+});
+
+test("layout commands cannot smuggle locks or unsupported equipment combinations", () => {
+  const s = room(30, 24),
+    plan = venueLayoutPlans(s.room!, { kind: "CLASSROOM", targetAttendance: 24, includeStage: false })[0],
+    c = command(s, plan);
+  const locked = structuredClone(c);
+  locked.objects[0].entity!.locked = true;
+  expect(() => previewObject(s, locked)).toThrow("组合、锁定状态或席位数不合法");
+  const unexpectedEquipment = structuredClone(c);
+  unexpectedEquipment.objects.push({
+    ...unexpectedEquipment.objects.at(-1)!,
+    entityId: "unexpected-podium",
+  });
+  unexpectedEquipment.objects.at(-1)!.entity!.kind = "讲台";
+  unexpectedEquipment.objects.at(-1)!.entity!.name = "额外讲台";
+  expect(() => previewObject(s, unexpectedEquipment)).toThrow("组合、锁定状态或席位数不合法");
+});

@@ -131,7 +131,7 @@ export function changedTransform(o: RoomObject, c: ObjectCommand) {
         Math.abs(Math.atan2(Math.sin(current.rotationY - m.rotationY), Math.cos(current.rotationY - m.rotationY))) > 1e-9 ||
         current.name !== m.name;
     });
-  if (c.type === "ArrangeObjects") return true;
+  if (c.type === "ArrangeObjects" || c.type === "CreateVenueLayout") return true;
   if (c.type === "ConfigureTable" && o.entity) return JSON.stringify(tableConfiguration(o.entity)) !== JSON.stringify(c.configuration);
   return (
     c.type !== "TransformObject" ||
@@ -153,6 +153,7 @@ export function projectEdit(
   c: ObjectCommand,
 ): readonly RoomObject[] {
   if (c.type === "CreateObject") return [...state.objects, c.object];
+  if (c.type === "CreateVenueLayout") return [...state.objects, ...c.objects];
   if (c.type === "BatchTransformObject") {
     const moves = new Map(c.moves.map(m => [m.entityId, m]));
     return state.objects.map(o => {

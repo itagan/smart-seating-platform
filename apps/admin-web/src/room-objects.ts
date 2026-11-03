@@ -26,6 +26,14 @@ export const objectKinds: ObjectKind[] = [
 export type ObjectCommand = { baseRevision: number } & (
   | { type: "CreateObject"; object: RoomObject }
   | {
+      type: "CreateVenueLayout";
+      layoutId: string;
+      layoutKind: "BOARDROOM" | "U_SHAPE" | "CLASSROOM" | "THEATER";
+      density: "COMPACT" | "BALANCED" | "SPACIOUS";
+      targetAttendance: number;
+      objects: RoomObject[];
+    }
+  | {
       type: "TransformObject";
       entityId: string;
       x: number;
@@ -216,7 +224,75 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
   if (c.baseRevision !== state.revision)
     throw new VenueOperationError("对象输入修订已过期，请按当前修订重新预览","STALE");
   let objects = structuredClone(state.objects) as RoomObject[];
-  if (c.type === "CreateObject") {
+  if (c.type === "CreateVenueLayout") {
+    const layoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER"];
+    const densities = ["COMPACT", "BALANCED", "SPACIOUS"];
+    if (
+      !state.room ||
+      state.objects.length ||
+      (state.features || []).length ||
+      state.assignments.length ||
+      state.bindings.length
+    )
+      throw new VenueOperationError("标准会议布局仅支持无物品、无空间要素、无分配的空场", "INVALID");
+    if (
+      c.layoutId !== `${c.layoutKind}:${c.density}` ||
+      !layoutKinds.includes(c.layoutKind) ||
+      !densities.includes(c.density) ||
+      !Number.isInteger(c.targetAttendance) ||
+      c.targetAttendance < 2 ||
+      c.targetAttendance > 2000 ||
+      !c.objects.length
+    )
+      throw new VenueOperationError("标准会议布局输入不合法", "INVALID");
+    if (state.objects.length + c.objects.length > capacityLimit(policy))
+      throw new VenueOperationError(capacityMessage(policy), "CAPACITY");
+    const knownEntityIds = new Set([
+      ...state.usedEntityIds,
+      ...state.objects.map(o => o.entityId),
+      ...state.history.flatMap(h => h.objects.map(o => o.entityId)),
+    ]);
+    const knownSeatIds = new Set([
+      ...(state.usedSeatIds || []),
+      ...state.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []),
+      ...state.history.flatMap(h => h.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || [])),
+    ]);
+    const entityIds = new Set(c.objects.map(o => o.entityId));
+    const seatIds = c.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []);
+    if (
+      entityIds.size !== c.objects.length ||
+      c.objects.some(o => knownEntityIds.has(o.entityId)) ||
+      seatIds.length !== new Set(seatIds).size ||
+      seatIds.some(id => knownSeatIds.has(id))
+    )
+      throw new VenueOperationError("标准会议布局对象或席位身份已使用", "INVALID", c.objects.map(o => o.entityId));
+    if (c.objects.some(o => !o.entity || o.entity.seats.some(s => s.seatId !== `${o.entityId}:${s.anchorId}`)))
+      throw new VenueOperationError("标准会议布局席位身份来源不合法", "INVALID", c.objects.map(o => o.entityId));
+    const entities = c.objects.map(o => o.entity!);
+    const tableKind = c.layoutKind === "BOARDROOM" ? "长桌" : c.layoutKind === "U_SHAPE" ? "U 型" : c.layoutKind === "CLASSROOM" ? "课桌式" : "剧院式";
+    const tables = entities.filter(e => e.kind === tableKind);
+    const equipment = entities.filter(e => ["舞台", "大屏", "讲台"].includes(e.kind));
+    const seats = entities.reduce((n, e) => n + e.seats.length, 0);
+    const expectedShape =
+      c.layoutKind === "BOARDROOM" ? tables.length === 1 && entities.filter(e => e.kind === "大屏").length === 1 && equipment.length === 1 :
+      c.layoutKind === "U_SHAPE" ? tables.length === 1 && entities.filter(e => e.kind === "大屏").length === 1 && equipment.length === 1 :
+      c.layoutKind === "CLASSROOM" ? entities.filter(e => e.kind === "大屏").length === 1 && entities.filter(e => e.kind === "讲台").length === 0 && tables.length > 0 :
+      entities.filter(e => e.kind === "大屏").length === 1 && entities.filter(e => e.kind === "讲台").length === 1 && tables.length > 0;
+    const expectedSeats =
+      c.layoutKind === "BOARDROOM" ? c.targetAttendance :
+      c.layoutKind === "U_SHAPE" ? 8 :
+      c.layoutKind === "CLASSROOM" ? tables.length * 6 : tables.length * 12;
+    if (
+      !expectedShape ||
+      entities.length !== tables.length + equipment.length ||
+      entities.some(e => e.locked || e.seats.some(s => s.locked)) ||
+      seats !== expectedSeats ||
+      seats < c.targetAttendance ||
+      (c.layoutKind === "U_SHAPE" && c.targetAttendance > 8)
+    )
+      throw new VenueOperationError("标准会议布局对象组合、锁定状态或席位数不合法", "INVALID", c.objects.map(o => o.entityId));
+    objects = c.objects.map(o => bounded(o.entityId, structuredClone(o.entity!)));
+  } else if (c.type === "CreateObject") {
     const known = [
       ...state.objects,
       ...state.history.flatMap((h) => h.objects),

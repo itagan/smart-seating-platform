@@ -190,6 +190,15 @@ function changeActivity(id: string) {
 }
 import { protectedExample, type ObjectCommand } from "./room-objects";
 import {
+  materializeVenueLayoutPlan,
+  venueLayoutKindLabels,
+  venueLayoutKinds,
+  venueLayoutPlans,
+  type VenueLayoutDensity,
+  type VenueLayoutKind,
+  type VenueLayoutPlan,
+} from "./venue-layout-blueprints";
+import {
   commitSpaceFeature,
   previewSpaceFeature,
   runSpaceChecks,
@@ -206,6 +215,59 @@ const inventoryDelta = computed(() => {
   return `候选预计：物品 ${after.items - before.items >= 0 ? '+' : ''}${after.items - before.items} / 席位 ${after.seats - before.seats >= 0 ? '+' : ''}${after.seats - before.seats}`;
 });
 const assignmentContext = computed(() => !!activeActivity(props.workspace).operations || props.state.assignments.length > 0);
+const layoutTarget = computed(() => Number(layoutTargetText.value));
+const layoutErrorMessage = computed(() => {
+  if (!props.state.room) return "";
+  if (!Number.isInteger(layoutTarget.value) || layoutTarget.value < 2 || layoutTarget.value > 2000)
+    return "目标人数须为2—2000的整数。";
+  return "";
+});
+const layoutPlans = computed<VenueLayoutPlan[] | null>(() => {
+  if (!props.state.room || layoutErrorMessage.value) return null;
+  try {
+    return venueLayoutPlans(props.state.room, {
+      kind: layoutKind.value,
+      targetAttendance: layoutTarget.value,
+      includeStage: layoutIncludeStage.value,
+    }, capacityLimit(capacity.value));
+  } catch {
+    return null;
+  }
+});
+const layoutEntryUnavailable = computed(() => {
+  if (!props.state.room) return "先确认房间后再使用标准会议布局";
+  if (!props.canEdit) return "当前只读，不能生成布局";
+  if (pending.value || objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value)
+    return "请先处理已有预览或放置";
+  if (inputDirty.value) return "请先预览或还原未处理输入";
+  if (props.state.objects.length) return "标准会议布局仅支持无物品空场";
+  if ((props.state.features || []).length) return "标准会议布局暂不支持已有空间要素";
+  if (props.state.assignments.length) return "标准会议布局不支持已有分配";
+  if (props.state.bindings.length) return "标准会议布局仅支持无模板绑定空场";
+  return "";
+});
+function openLayoutDialog() {
+  if (layoutEntryUnavailable.value) {
+    error.value = layoutEntryUnavailable.value;
+    return;
+  }
+  error.value = "";
+  layoutDialogOpen.value = true;
+}
+function previewLayout(layout: VenueLayoutPlan, density: VenueLayoutDensity) {
+  if (!layout.canGenerate) return;
+  layoutDialogOpen.value = false;
+  const objects = materializeVenueLayoutPlan(layout, () => crypto.randomUUID(), () => crypto.randomUUID());
+  void prepareObject({
+    type: "CreateVenueLayout",
+    baseRevision: props.state.revision,
+    layoutId: layout.layoutId,
+    layoutKind: layout.kind,
+    density,
+    targetAttendance: layout.targetAttendance,
+    objects,
+  });
+}
 const editingMode = ref("room"),
   selectedObject = ref(""),
   selectedIds = ref<string[]>([]);
@@ -259,6 +321,10 @@ const objectsPanel = ref<InstanceType<typeof RoomObjectsPanel>>();
 const spacePanel = ref<InstanceType<typeof SpaceFeaturesPanel>>();
 const objectCancelButton = ref<HTMLButtonElement>();
 const arrangeDialogOpen = ref(false);
+const layoutDialogOpen = ref(false);
+const layoutKind = ref<VenueLayoutKind>("THEATER");
+const layoutTargetText = ref("48");
+const layoutIncludeStage = ref(false);
 const locatedIssueKey = ref("");
 const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
 async function returnToReport() {
@@ -337,7 +403,7 @@ function revealObjectClasses(ids:readonly string[]){
 async function revealSelection(){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}revealObjectClasses(selectedIds.value);await nextTick();locateSelection();status.value='已显示所选分类并定位；未预览输入仍保留。';}
 async function revealFeature(id:string){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}const f=visibleFeatures.value.find(f=>f.featureId===id);if(!f)return;layers.value={...layers.value,[f.kind]:true};if(view.value==='3d'){view.value='2d';loadAttempt++;}await nextTick();plan.value?.locatePoint(f.x,f.z);status.value='已显示空间要素分类；修改仍须预览确认。';}
 function guardVisibleEdit(c:ObjectCommand){
- const ids=c.type==='CreateObject'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):[c.entityId];
+ const ids=c.type==='CreateObject'||c.type==='CreateVenueLayout'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):[c.entityId];
  if(props.state.objects.some(o=>ids.includes(o.entityId)&&!objectVisible(o,layers.value)))throw Error('请先显示所选分类并定位，再修改隐藏物品。');
 }
 // Ephemeral observation keys identify exactly which projection is submitted, never business IDs.
@@ -349,7 +415,7 @@ const renderToken=computed(()=>{
 });
 const previewObjectIds=computed(()=>{
  const c=objectCommand.value;if(!c)return templateProjection.value?.scene.objects.map(o=>o.entityId)||[];
- return c.type==='CreateObject'?[c.object.entityId]:c.type==='CopyObject'?[c.newId]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
+ return c.type==='CreateObject'?[c.object.entityId]:c.type==='CreateVenueLayout'?c.objects.map(o=>o.entityId):c.type==='CopyObject'?[c.newId]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
 });
 const visibleFeatures = computed(
   () =>
@@ -365,6 +431,8 @@ const reviewObject = computed(() => {
   const id =
     c.type === "CreateObject"
       ? c.object.entityId
+      : c.type === "CreateVenueLayout"
+        ? ""
       : c.type === "CopyObject"
         ? c.newId
         : c.type === "BatchTransformObject"
@@ -378,7 +446,8 @@ const candidateAffectedCount = computed(() => {
   const c=objectCommand.value;
   if(!c)return 0;
   if(c.type==='BatchTransformObject')return c.moves.length;
-  if(c.type==='ArrangeObjects')return c.rows*c.columns;
+ if(c.type==='ArrangeObjects')return c.rows*c.columns;
+ if(c.type==='CreateVenueLayout')return c.objects.length;
   return 1;
 });
 const candidateInventoryDelta = computed(() => {
@@ -402,6 +471,10 @@ const candidateDetails = computed(() => {
   if(c.type==='ArrangeObjects')return objectProjection.value?.objects
     .filter(o=>o.entityId===c.entityId||c.newIds.includes(o.entityId))
     .map(o=>({name:o.entity?.name||o.entityId,id:o.entityId,detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米${o.entityId===c.entityId?' · 来源':''}`}))||[];
+  if(c.type==='CreateVenueLayout')return objectProjection.value?.objects.map(o=>({
+    name:o.entity?.name||o.entityId,id:o.entityId,
+    detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米 · ${o.entity?.seats.length||0}席 · ${o.entity?.seats.length?'桌组':'设备'}`
+  }))||[];
   const id=c.type==='CreateObject'?c.object.entityId:c.type==='CopyObject'?c.newId:c.entityId;
   const projected=objectProjection.value?.objects.find(o=>o.entityId===id)||props.state.objects.find(o=>o.entityId===id);
   return [{name:projected?.entity?.name||id,id,detail:`X ${projected?.entity?.x} / Z ${projected?.entity?.z} 米 · ${projected?.entity?.seats.length||0} 席`}];
@@ -446,6 +519,7 @@ function applySelection(ids: string[]) {
 function commandLabel(c: ObjectCommand) {
   return {
     CreateObject: "添加对象",
+    CreateVenueLayout: "生成标准会议布局",
     TransformObject: "修改对象",
     ConfigureTable: "配置桌型与席位",
     CopyObject: "复制对象",
@@ -478,7 +552,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     )
       throw Error("请先处理房间预览或检查只读状态");
     if (roomDraftDirty.value || featureDraftDirty.value) throw Error("请先预览或还原房间/空间要素输入，再修改物品");
-    if (objectDraftDirty.value && ["CreateObject", "ArrangeObjects", "DeleteObject"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列或删除物品");
+    if (objectDraftDirty.value && ["CreateObject", "CreateVenueLayout", "ArrangeObjects", "DeleteObject"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列或删除物品");
     const request = edit ?? editFence(props.workspace, c);
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
@@ -493,6 +567,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
       return;
     }
     if(c.type==='CreateObject')layers.value={...layers.value,[objectLayer(c.object)]:true};
+    if(c.type==='CreateVenueLayout')layers.value={...layers.value,tables:true,equipment:true};
     const projectionStart=performance.now();
     objectOperationId.value=input?.operationId||'';
     objectProjection.value = projection;
@@ -607,6 +682,8 @@ async function confirmObject() {
     const nextSelection =
       c.type === "CreateObject"
         ? c.object.entityId
+        : c.type === "CreateVenueLayout"
+          ? c.objects.map(o => o.entityId)
         : c.type === "CopyObject"
           ? c.newId
           : c.type === "DeleteObject"
@@ -910,6 +987,8 @@ function directEdit(c: VenueEdit, placement?: Placement) {
     saveWorkspace(next);
     if (c.command.type === "BatchTransformObject")
       applySelection(c.command.moves.map((m) => m.entityId));
+    else if (c.command.type === "CreateVenueLayout")
+      applySelection(c.command.objects.map(o => o.entityId));
     else
       applySelection(
         c.command.type === "CreateObject"
@@ -1226,6 +1305,47 @@ onBeforeUnmount(() => {
       </div>
       <template #footer><button @click="arrangeDialogOpen=false">取消排列</button></template>
     </VenueReviewDialog>
+    <VenueReviewDialog
+      :open="layoutDialogOpen"
+      title="标准会议布局"
+      return-focus-selector=".room-editor button[data-layout-entry]"
+      @cancel="layoutDialogOpen = false"
+    >
+      <div class="layout-blueprint-dialog">
+        <div class="layout-inputs">
+          <label>会议形式
+            <select v-model="layoutKind" aria-label="会议形式">
+              <option v-for="kind in venueLayoutKinds" :key="kind" :value="kind">{{venueLayoutKindLabels[kind]}}</option>
+            </select>
+          </label>
+          <label>目标人数
+            <input v-model="layoutTargetText" inputmode="numeric" aria-label="目标人数" />
+          </label>
+          <label v-if="layoutKind === 'CLASSROOM' || layoutKind === 'THEATER'" class="stage-option">
+            <input v-model="layoutIncludeStage" type="checkbox" />
+            包含舞台
+          </label>
+        </div>
+        <p v-if="layoutErrorMessage" class="alert danger" role="alert">{{layoutErrorMessage}}</p>
+        <div v-else-if="layoutPlans" class="layout-plan-list" aria-label="三档布局方案">
+          <article v-for="layout in layoutPlans" :key="layout.layoutId" class="layout-plan-card" :data-density="layout.density" :data-can-generate="layout.canGenerate">
+            <header>
+              <strong>{{layout.label}}</strong>
+              <span>{{layout.meetsTarget ? `满足 ${layout.targetAttendance} 人` : `未满足 ${layout.targetAttendance} 人`}}</span>
+            </header>
+            <dl>
+              <div><dt>物品</dt><dd>{{layout.itemCount}}（桌组 {{layout.tableCount}} / 设备 {{layout.equipmentCount}}）</dd></div>
+              <div><dt>业务席位</dt><dd>{{layout.seatCount}}</dd></div>
+              <div><dt>预计占用</dt><dd>{{layout.bounds ? `X ${layout.bounds.minX.toFixed(1)}—${layout.bounds.maxX.toFixed(1)} / Z ${layout.bounds.minZ.toFixed(1)}—${layout.bounds.maxZ.toFixed(1)} 米` : '无可用对象'}}</dd></div>
+            </dl>
+            <p v-for="risk in layout.risks" :key="risk" class="layout-risk">{{risk}}</p>
+            <button class="primary" :disabled="!layout.canGenerate" @click="previewLayout(layout, layout.density)">生成{{layout.label.split(' · ')[1]}}预览</button>
+          </article>
+        </div>
+        <p class="subtle">间距与留白为工程合成预设，非净距或安全标准；生成后仍是普通对象，需显式执行基础空间检查。确认前不写入场景修订。</p>
+      </div>
+      <template #footer><button @click="layoutDialogOpen=false">关闭方案选择</button></template>
+    </VenueReviewDialog>
 
 
 
@@ -1237,6 +1357,7 @@ onBeforeUnmount(() => {
       <main class="room-workspace">
         <div class="room-toolbar">
           <div class="plan-tools-slot"><div id="venue-plan-tools"></div><VenueDisplayMenu v-if="shown" :display="canvasDisplay" :layers="layers" :view="view" :disabled="operationBusy || !!placementRequest" @display="canvasDisplay=$event" @layer="changeLayer"/></div>
+          <button data-layout-entry class="layout-entry" :disabled="!!layoutEntryUnavailable" :title="layoutEntryUnavailable || '生成紧凑、均衡、宽松三档标准会议布局'" @click="openLayoutDialog">标准会议布局</button>
           <div class="room-modes view-switch" role="group" aria-label="房间视图">
             <button :aria-pressed="view === '2d'" :class="{active:view === '2d'}" @click="view = '2d'; loadAttempt++"><IconMap :size="16"/>2D</button>
             <button :disabled="!shown" :aria-pressed="view === '3d'" :class="{active:view === '3d'}" @click="enable3D"><IconCube :size="16"/>3D</button>
@@ -1447,6 +1568,7 @@ onBeforeUnmount(() => {
             {{
               {
                 CreateObject: "添加对象",
+                CreateVenueLayout: "生成标准会议布局",
                 TransformObject: "修改对象",
                 ConfigureTable: "配置桌型与席位",
                 CopyObject: "复制对象",
@@ -1459,6 +1581,7 @@ onBeforeUnmount(() => {
             {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
           </p>
           <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；行沿+Z、列沿+X，坐标间距X {{objectCommand.spacingX}} / Z {{objectCommand.spacingZ}} 米；来源及既有物品身份保留。</p>
+          <p v-if="objectCommand.type === 'CreateVenueLayout'">目标 {{objectCommand.targetAttendance}} 人；将生成 {{objectCommand.objects.length}} 个普通桌组/设备对象。设备不产生席位；确认后可继续单独或批量编辑，生成成功不代表空间检查合格。</p>
           <details v-if="candidateDetails.length" class="candidate-details"><summary>完整对象清单与稳定身份</summary><p v-for="item in candidateDetails" :key="item.id">{{ item.name }} · {{ item.id }} · {{ item.detail }}</p></details>
           <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
           <p v-if="objectCommand.type === 'DeleteObject'">
@@ -1966,6 +2089,25 @@ onBeforeUnmount(() => {
 .arrange-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:12px 0; }
 .arrange-actions button { min-height:34px; }
 .arrange-dialog .subtle { font-size:11px; color:#56647a; }
+.layout-blueprint-dialog { display:grid; gap:12px; }
+.layout-inputs { display:grid; grid-template-columns:1fr 96px auto; gap:8px; align-items:end; }
+.layout-inputs label { display:grid; gap:4px; font-size:12px; color:#35506c; }
+.stage-option { grid-template-columns:auto auto; align-items:center; min-height:34px; }
+.layout-plan-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.layout-plan-card { display:grid; align-content:start; gap:8px; padding:10px; border:1px solid #dbe5f2; border-radius:8px; background:#f8fbff; }
+.layout-plan-card[data-can-generate="false"] { background:#fff8f8; border-color:#f0b8bec6; }
+.layout-plan-card header { display:flex; justify-content:space-between; gap:6px; align-items:baseline; }
+.layout-plan-card header strong { color:#17457f; }
+.layout-plan-card header span { font-size:11px; color:#56647a; }
+.layout-plan-card dl { margin:0; display:grid; gap:5px; font-size:12px; color:#415a77; }
+.layout-plan-card dl > div { display:grid; grid-template-columns:56px minmax(0,1fr); gap:5px; }
+.layout-plan-card dt { color:#56647a; }
+.layout-plan-card dd { margin:0; overflow-wrap:anywhere; }
+.layout-plan-card button { min-height:32px; }
+.layout-risk { margin:0; color:#8a3b46; font-size:11px; line-height:1.45; }
+.layout-blueprint-dialog > .subtle { font-size:11px; color:#56647a; line-height:1.55; }
+.layout-entry { flex-shrink:0; min-height:32px; font-size:12px; color:#17457f; background:#eef5ff; border-color:#9ebff0; }
+.layout-entry:disabled { color:#7b8798; background:#f3f5f8; border-color:#d8e0ea; }
 .editor-status { display:flex; gap:12px; align-items:center; flex-wrap:wrap; color:#56647a; font-size:11px; padding-top:8px; }
 .status-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:1; min-width:160px; }
 .error-navigation{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px;}

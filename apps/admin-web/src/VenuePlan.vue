@@ -149,6 +149,8 @@ const previewIds = computed(() => {
   return new Set(
     c.type === "CreateObject"
       ? [c.object.entityId]
+      : c.type === "CreateVenueLayout"
+        ? c.objects.map(o => o.entityId)
       : c.type === "CopyObject"
         ? [c.newId]
         : c.type === "BatchTransformObject"

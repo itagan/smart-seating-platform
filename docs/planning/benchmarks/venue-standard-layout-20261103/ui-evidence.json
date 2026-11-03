@@ -1,0 +1,215 @@
+{
+  "date": "2026-11-03",
+  "url": "http://127.0.0.1:4173/",
+  "browser": "156.0.8078.4",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "dpr": 1
+  },
+  "room": {
+    "width": 30,
+    "depth": 24,
+    "height": 4.5
+  },
+  "targetAttendance": 48,
+  "density": "BALANCED",
+  "includeStage": true,
+  "cards": [
+    {
+      "density": "COMPACT",
+      "canGenerate": "true",
+      "text": "剧院式 · 紧凑满足 48 人物品7（桌组 4 / 设备 3）业务席位48预计占用X 6.1—24.5 / Z 1.0—14.4 米生成紧凑预览"
+    },
+    {
+      "density": "BALANCED",
+      "canGenerate": "true",
+      "text": "剧院式 · 均衡满足 48 人物品7（桌组 4 / 设备 3）业务席位48预计占用X 5.5—25.1 / Z 1.5—14.4 米生成均衡预览"
+    },
+    {
+      "density": "SPACIOUS",
+      "canGenerate": "true",
+      "text": "剧院式 · 宽松满足 48 人物品7（桌组 4 / 设备 3）业务席位48预计占用X 4.9—25.7 / Z 2.0—14.4 米生成宽松预览"
+    }
+  ],
+  "candidateBox": {
+    "x": 220,
+    "y": 149.59375,
+    "width": 936,
+    "height": 714.40625
+  },
+  "confirmedBox": {
+    "x": 220,
+    "y": 149.59375,
+    "width": 936,
+    "height": 714.40625
+  },
+  "candidateIds": [
+    "7ba56d6e-34d4-44ed-8881-bfa19ca4c33a",
+    "96e51f8e-dcab-44bf-ad54-1c560246d389",
+    "91f31fe6-f1d8-4531-89b1-21d87987ef39",
+    "8b2a2864-7a40-43fe-8e99-f6af82a7185c",
+    "2e61600e-1a69-4ede-8565-1738b2c5b6cb",
+    "39b987e3-bd85-477f-bb92-c85397c7ebbf",
+    "ffc26543-e30b-470c-a69e-16293d3868cc"
+  ],
+  "regeneratedIds": [
+    "d0b0b9e0-8867-428d-bc4a-ad945d9cc98b",
+    "92a8cf0d-32e5-4a5a-b5db-43dc5f060eee",
+    "fcaa9678-4285-4c23-8f2b-73c9ff1dd195",
+    "850d9c84-f619-46b4-9dd1-d584f68d5ec1",
+    "81064298-84a1-4676-aab6-ea8a96ac16a7",
+    "4c4648b9-a49d-416c-8196-341db1fea2fd",
+    "e2fc650b-da9b-47a7-9567-16005289e46e"
+  ],
+  "identityRegenerated": true,
+  "revisionAfter3DRoundTrip": "已确认 · 修订 2",
+  "inventory": "已确认 · 修订 2\n7 个物品 · 48 业务席位\n4 桌组 · 3 设备 · 0 空间要素\n空间检查未执行",
+  "manifest": {
+    "room": {
+      "roomId": "65fd7e4d-9f82-48a5-848a-3015a1025de1",
+      "name": "合成会议厅",
+      "width": 30,
+      "depth": 24,
+      "height": 4.5,
+      "source": "SYNTHETIC",
+      "sourceDetail": "R7 工程合成样板；尺寸为虚构参数，非实测场地",
+      "templateVersionId": "synthetic-room-v1",
+      "coordinateSystem": "Y_UP_METERS",
+      "origin": "NORTHWEST_FLOOR"
+    },
+    "objects": [
+      {
+        "id": "d0b0b9e0-8867-428d-bc4a-ad945d9cc98b",
+        "meta": {
+          "kind": "剧院式",
+          "name": "剧院式 R01C01",
+          "width": 4,
+          "depth": 1.2,
+          "height": 0.9,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-剧院式-v1",
+          "locked": false
+        }
+      },
+      {
+        "id": "92a8cf0d-32e5-4a5a-b5db-43dc5f060eee",
+        "meta": {
+          "kind": "剧院式",
+          "name": "剧院式 R01C02",
+          "width": 4,
+          "depth": 1.2,
+          "height": 0.9,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-剧院式-v1",
+          "locked": false
+        }
+      },
+      {
+        "id": "fcaa9678-4285-4c23-8f2b-73c9ff1dd195",
+        "meta": {
+          "kind": "剧院式",
+          "name": "剧院式 R01C03",
+          "width": 4,
+          "depth": 1.2,
+          "height": 0.9,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-剧院式-v1",
+          "locked": false
+        }
+      },
+      {
+        "id": "850d9c84-f619-46b4-9dd1-d584f68d5ec1",
+        "meta": {
+          "kind": "剧院式",
+          "name": "剧院式 R01C04",
+          "width": 4,
+          "depth": 1.2,
+          "height": 0.9,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-剧院式-v1",
+          "locked": false
+        }
+      },
+      {
+        "id": "81064298-84a1-4676-aab6-ea8a96ac16a7",
+        "meta": {
+          "kind": "大屏",
+          "name": "主大屏",
+          "width": 4,
+          "depth": 0.3,
+          "height": 2.5,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-大屏-v1",
+          "locked": false
+        }
+      },
+      {
+        "id": "4c4648b9-a49d-416c-8196-341db1fea2fd",
+        "meta": {
+          "kind": "讲台",
+          "name": "主讲台",
+          "width": 0.8,
+          "depth": 0.6,
+          "height": 1.2,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-讲台-v1",
+          "locked": false
+        }
+      },
+      {
+        "id": "e2fc650b-da9b-47a7-9567-16005289e46e",
+        "meta": {
+          "kind": "舞台",
+          "name": "主舞台",
+          "width": 6,
+          "depth": 2,
+          "height": 0.4,
+          "source": "SYNTHETIC",
+          "templateVersionId": "synthetic-舞台-v1",
+          "locked": false
+        }
+      }
+    ]
+  },
+  "consoleErrors": [],
+  "native125": {
+    "browser": "Chrome independent tab",
+    "viewport": {
+      "width": 1267,
+      "height": 702,
+      "dpr": 2.5
+    },
+    "room": {
+      "width": 30,
+      "depth": 24,
+      "height": 4.5
+    },
+    "targetAttendance": 48,
+    "density": "BALANCED",
+    "includeStage": true,
+    "dialogEscapeFocus": "layout-entry",
+    "candidateBox": {
+      "x": 220,
+      "y": 149,
+      "width": 910.4,
+      "height": 472.6
+    },
+    "cancelledBox": {
+      "x": 220,
+      "y": 149,
+      "width": 910.4,
+      "height": 472.6
+    },
+    "canvasStableForCandidateAndCancel": true,
+    "stateAfterCancel": {
+      "objects": 0,
+      "revision": 1
+    },
+    "consoleErrors": [],
+    "screenshots": [
+      "../../../design/screenshots/venue-standard-layout-native125-proposals.png",
+      "../../../design/screenshots/venue-standard-layout-native125-candidate.png"
+    ]
+  }
+}
