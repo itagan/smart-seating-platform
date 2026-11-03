@@ -1,0 +1,295 @@
+{
+  "runId": "venue-polish-r4-200-native-final",
+  "count": 10,
+  "summary": {
+    "1": {
+      "2D帧rAF": {
+        "min": 67.6,
+        "p50": 68.6,
+        "p95": 68.7,
+        "max": 68.7,
+        "n": 5
+      },
+      "标准3D帧rAF": {
+        "min": 17.6,
+        "p50": 18.6,
+        "p95": 18.6,
+        "max": 18.6,
+        "n": 5
+      },
+      "低配3D帧rAF": {
+        "min": 17.6,
+        "p50": 18.6,
+        "p95": 18.6,
+        "max": 18.6,
+        "n": 5
+      },
+      "选择反馈rAF": {
+        "min": 28.4,
+        "p50": 30.5,
+        "p95": 34.5,
+        "max": 34.5,
+        "n": 5
+      },
+      "拖动反馈rAF": {
+        "min": 23.7,
+        "p50": 24.3,
+        "p95": 25.3,
+        "max": 25.3,
+        "n": 5
+      },
+      "共享变更rAF": {
+        "min": 14.9,
+        "p50": 15.1,
+        "p95": 15.6,
+        "max": 15.6,
+        "n": 5
+      },
+      "候选CPU绘制提交": {
+        "min": 17.7,
+        "p50": 17.9,
+        "p95": 18.4,
+        "max": 18.4,
+        "n": 5
+      },
+      "批量预览UI往返": {
+        "min": 174.4,
+        "p50": 210.2,
+        "p95": 270.9,
+        "max": 270.9,
+        "n": 5
+      },
+      "3D几何首屏": {
+        "min": 234.1,
+        "p50": 241.3,
+        "p95": 382.2,
+        "max": 382.2,
+        "n": 5
+      },
+      "GC后JS堆": {
+        "min": 27894168,
+        "p50": 27998204,
+        "p95": 30599444,
+        "max": 30599444,
+        "n": 5
+      }
+    },
+    "2": {
+      "2D帧rAF": {
+        "min": 67.6,
+        "p50": 68.5,
+        "p95": 68.7,
+        "max": 68.7,
+        "n": 5
+      },
+      "标准3D帧rAF": {
+        "min": 17.6,
+        "p50": 18.5,
+        "p95": 18.6,
+        "max": 18.6,
+        "n": 5
+      },
+      "低配3D帧rAF": {
+        "min": 17.6,
+        "p50": 18.5,
+        "p95": 18.6,
+        "max": 18.6,
+        "n": 5
+      },
+      "选择反馈rAF": {
+        "min": 29.8,
+        "p50": 32.8,
+        "p95": 34.7,
+        "max": 34.7,
+        "n": 5
+      },
+      "拖动反馈rAF": {
+        "min": 23.6,
+        "p50": 24,
+        "p95": 25.1,
+        "max": 25.1,
+        "n": 5
+      },
+      "共享变更rAF": {
+        "min": 15,
+        "p50": 15.4,
+        "p95": 15.5,
+        "max": 15.5,
+        "n": 5
+      },
+      "候选CPU绘制提交": {
+        "min": 17.8,
+        "p50": 18.2,
+        "p95": 18.4,
+        "max": 18.4,
+        "n": 5
+      },
+      "批量预览UI往返": {
+        "min": 174.1,
+        "p50": 193.9,
+        "p95": 232.1,
+        "max": 232.1,
+        "n": 5
+      },
+      "3D几何首屏": {
+        "min": 245,
+        "p50": 255.5,
+        "p95": 265.3,
+        "max": 265.3,
+        "n": 5
+      },
+      "GC后JS堆": {
+        "min": 27919640,
+        "p50": 28009928,
+        "p95": 28084580,
+        "max": 28084580,
+        "n": 5
+      }
+    }
+  },
+  "environment": {
+    "deviceID": "macmini-m4-24-local",
+    "os": "darwin 25.6.0",
+    "node": "v22.22.1",
+    "chip": "Apple M4",
+    "memoryBytes": 25769803776,
+    "browser": "156.0.8078.4",
+    "actualViewport": {
+      "width": 1440,
+      "height": 900,
+      "dpr": 1,
+      "visualScale": 1,
+      "outerWidth": 1442,
+      "outerHeight": 960
+    },
+    "webgl": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+    }
+  },
+  "fingerprints": {
+    "sourceSHA256": "b487010f8ae973c4fcea55a5b88d1e6011f427ff424b76b446f2a5486ea0d473",
+    "buildIndexSHA256": "1f41909ae984e37339b807695bda1fd947fa6f8583e18f8adf22725eeb2b2bee",
+    "fixtureSHA256": "815bbd60e39c86d70ca6d4fe0d34d080d9cc7ca977ebdba880569c6a1a87cd00",
+    "assetSHA256": "c2ca2f4bcd7cae1da39d14dff765ed3daa2718495a90976b67afd37e4f7c1dcc",
+    "methodSHA256": "236da1518af4791761d9be97ab7732dd3a1e52cd3ef73220d1e1b9965464d30c",
+    "renderConfigSHA256": "66768dbc79786515c08794180cd636cf42008ef4f59382c9fcd4c7ea4451713e",
+    "gatePolicySHA256": "5561d7d81ed567ad4239535768ec40c1845bee918f7234130a2750ddab156720",
+    "baseCommit": "678afe74133f047b0cd0c153e06eda364045b9c5"
+  },
+  "longRun": {
+    "requestedDurationMs": 1800000,
+    "elapsedMs": 1801381.503125,
+    "cycles": 1238,
+    "switches": 100,
+    "nudgeCancels": 50,
+    "layerToggles": 8,
+    "hiddenViewPairs": 4,
+    "checkpointCount": 29,
+    "heapBeforeAfterGC": 27673048,
+    "heapAfterAfterGC": 30599444,
+    "lastProcessRSS": [
+      {
+        "pid": 76424,
+        "ppid": 76417,
+        "rssKiB": 205392,
+        "role": "browser"
+      },
+      {
+        "pid": 76434,
+        "ppid": 76424,
+        "rssKiB": 162000,
+        "role": "gpu-process"
+      },
+      {
+        "pid": 76435,
+        "ppid": 76424,
+        "rssKiB": 79520,
+        "role": "utility"
+      },
+      {
+        "pid": 76437,
+        "ppid": 76424,
+        "rssKiB": 60160,
+        "role": "utility"
+      },
+      {
+        "pid": 76440,
+        "ppid": 76424,
+        "rssKiB": 114304,
+        "role": "renderer"
+      },
+      {
+        "pid": 76441,
+        "ppid": 76424,
+        "rssKiB": 74176,
+        "role": "renderer"
+      },
+      {
+        "pid": 76442,
+        "ppid": 76424,
+        "rssKiB": 598848,
+        "role": "renderer"
+      }
+    ],
+    "lastCheckpointMemory": {
+      "at": "2026-11-03T07:41:31.081Z",
+      "heap": 42069548,
+      "nodes": 58331,
+      "listeners": 576,
+      "processRSS": [
+        {
+          "pid": 76424,
+          "ppid": 76417,
+          "rssKiB": 203728,
+          "role": "browser"
+        },
+        {
+          "pid": 76434,
+          "ppid": 76424,
+          "rssKiB": 161744,
+          "role": "gpu-process"
+        },
+        {
+          "pid": 76435,
+          "ppid": 76424,
+          "rssKiB": 79488,
+          "role": "utility"
+        },
+        {
+          "pid": 76437,
+          "ppid": 76424,
+          "rssKiB": 60160,
+          "role": "utility"
+        },
+        {
+          "pid": 76440,
+          "ppid": 76424,
+          "rssKiB": 114304,
+          "role": "renderer"
+        },
+        {
+          "pid": 76441,
+          "ppid": 76424,
+          "rssKiB": 74176,
+          "role": "renderer"
+        },
+        {
+          "pid": 76442,
+          "ppid": 76424,
+          "rssKiB": 729248,
+          "role": "renderer"
+        }
+      ],
+      "processRSSObservation": {
+        "status": "MEASURED",
+        "method": "Unix ps RSS (KiB); ancestry from actual browser PID"
+      }
+    }
+  },
+  "presentation": {
+    "status": "UNMEASURED",
+    "reason": "CPU绘制提交不等于GPU实际呈现；本采集器没有可信的呈现事件关联"
+  }
+}

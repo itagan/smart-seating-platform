@@ -1,0 +1,23 @@
+{
+  "atLocal": "2026-11-03T16:10:00+08:00",
+  "url": "http://127.0.0.1:4173/",
+  "browser": "Chrome 156 (native controls, not Playwright viewport scaling)",
+  "buildIndexSHA256": "1f41909ae984e37339b807695bda1fd947fa6f8583e18f8adf22725eeb2b2bee",
+  "method": "Chrome menu 100% -> 110% -> 125%; page metrics read from live tab after zoom",
+  "viewport": {"width": 1267, "height": 658, "devicePixelRatio": 1.25, "scrollWidth": 1267},
+  "checks": [
+    "room preview dialog visible without root horizontal overflow",
+    "confirm-room and cancel-room controls visible and clickable",
+    "cancel returned to the create-room entry without a revision commit",
+    "console error/warning list was empty"
+  ],
+  "evidence": [
+    "../../design/images/venue-polish-20261103-native125-menu.jpg",
+    "../../design/images/venue-polish-20261103-native125-room-dialog.jpg"
+  ],
+  "limitations": [
+    "local UI proof only; not mixed into the formal performance pool",
+    "automated element clicks after native zoom are not physical mouse/trackpad evidence",
+    "not a production or full-device qualification"
+  ]
+}

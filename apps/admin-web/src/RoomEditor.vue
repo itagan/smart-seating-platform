@@ -1947,7 +1947,7 @@ onBeforeUnmount(() => {
 .selection-shortcuts { display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px; padding:8px; border-top:1px solid #dde5ef; font-size:12px; }
 .selection-shortcuts strong { max-width:180px; overflow-wrap:anywhere; }
 .selection-shortcuts button { font-size:12px; min-height:32px; }
-.canvas-intent { display:grid; grid-template-columns:auto; gap:2px; min-width:132px; max-width:230px; padding:5px 7px; border:1px solid #c9dcf7; border-radius:6px; background:#f7fbff; line-height:1.35; }
+.canvas-intent { display:grid; grid-template-columns:auto; gap:2px; min-width:132px; max-width:230px; padding:5px 7px; border:1px solid #c9dcf7; border-radius:6px; background:#f7fbff; line-height:1.35; pointer-events:none; }
 .canvas-intent strong { font-size:11px; color:#17457f; white-space:nowrap; }
 .canvas-intent small { color:#56647a; font-size:10px; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 .canvas-intent[data-tone="blocked"] { border-color:#f0b8bec6; background:#fff5f6; }
@@ -2316,6 +2316,10 @@ onBeforeUnmount(() => {
 .canvas-layout { position:relative; flex:1 1 0; min-height:0; margin-top:6px; }
 .canvas-layout > .room-stage { width:100%; height:100%; min-height:0; margin:0; }
 .canvas-layout > .selection-shortcuts { position:absolute; z-index:12; top:12px; right:12px; margin:0; max-width:calc(100% - 24px); justify-content:flex-start; flex-wrap:wrap; }
+.canvas-layout > .selection-shortcuts { pointer-events:none; }
+.canvas-layout > .selection-shortcuts > button,
+.canvas-layout > .selection-shortcuts summary,
+.canvas-layout > .selection-shortcuts .quick-more-options button { pointer-events:auto; }
 .canvas-layout.view-3d > .selection-shortcuts { top:60px; }
 .canvas-layout > .canvas-intent.standalone { top:12px; right:12px; }
 .canvas-layout.view-3d > .canvas-intent.standalone { top:60px; }

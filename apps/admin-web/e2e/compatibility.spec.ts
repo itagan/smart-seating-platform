@@ -45,10 +45,18 @@ test('200-object budget rejects object 201 and oversized array without partial c
   await expect(page.locator('.editor-error')).toContainText('200');
   await page.screenshot({path:testInfo.outputPath('budget-201-rejected.png')});
   await selectObject(page);
-  await page.getByText(/批量布场与编辑 · 已选/).click();
+  await expect(page.locator('.canvas-layout > .selection-shortcuts')).toBeVisible();
+  const target=objects(page).nth(3).locator('rect,ellipse').first();
+  await target.click();
+  await expect(objects(page).nth(3)).toHaveClass(/venue-object-primary/);
+  const arrayDialog=page.getByRole('dialog',{name:'阵列预览与容量核对'});
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'阵列',exact:true}).click();
+  await expect(arrayDialog).toBeVisible();
   await page.getByLabel('阵列行数',{exact:true}).fill('1');await page.getByLabel('阵列列数',{exact:true}).fill('2');
   await expect(page.locator('.array-summary')).toContainText('超过200对象上限');
   await expect(page.getByRole('button',{name:'预览生成阵列',exact:true})).toBeDisabled();
+  await arrayDialog.getByRole('button',{name:'取消阵列',exact:true}).click();
+  await expect(arrayDialog).toBeHidden();
   expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('data-entity-id')))).toEqual(ids);
   expect(await revision(page)).toBe(before);
   // A rejected create must leave the normal edit/review path recoverable.
