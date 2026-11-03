@@ -1,6 +1,27 @@
 import { expect, test } from '@playwright/test';
 import { confirmObject, createRoom, objects, revision, selectObject, undo, addObject } from './helpers';
 
+async function addFeature(
+  page: import('@playwright/test').Page,
+  feature: {
+    kind: string; name: string; x: number; z: number; width: number; depth: number;
+    minimumWidth?: number; thresholdSource?: string;
+  },
+) {
+  await page.getByRole('button', { name: '空间要素', exact: true }).click();
+  await page.getByLabel('空间要素类型', { exact: true }).selectOption(feature.kind);
+  await page.getByLabel('空间要素名称', { exact: true }).fill(feature.name);
+  for (const [name, value] of [
+    ['要素中心X', feature.x], ['要素中心Z', feature.z],
+    ['要素宽X', feature.width], ['要素深Z', feature.depth],
+    ['通道最小净宽', feature.minimumWidth], ['通道阈值来源', feature.thresholdSource],
+  ] as const) {
+    if (value !== undefined) await page.getByLabel(name, { exact: true }).fill(String(value));
+  }
+  await page.getByRole('button', { name: '预览新增要素', exact: true }).click();
+  await page.getByRole('button', { name: '确认空间要素操作', exact: true }).click();
+}
+
 test('standard meeting layout compares proposals, cancels, commits and undoes as one operation', async ({page}) => {
   const errors:string[]=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -155,6 +176,105 @@ test('standard layout reuses existing unlocked equipment without moving it', asy
   await expect(page.locator('.inventory-bar')).toContainText('1 桌组 · 1 设备');
   expect(await objects(page).first().getAttribute('data-entity-id')).toBe(screenId);
   expect(await objects(page).first().boundingBox()).toEqual(screenBox);
+  expect(errors).toEqual([]);
+});
+
+test('real-space standard layout completes target-zone, repair and 3D review', async ({page}) => {
+  test.setTimeout(120000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  await createRoom(page, 30, 24);
+  await addFeature(page, { kind: 'ZONE', name: 'target-zone', x: 15, z: 14, width: 20, depth: 12 });
+  await addFeature(page, { kind: 'CHANNEL', name: 'front-channel', x: 15, z: 2, width: 20, depth: 1, minimumWidth: .8, thresholdSource: '场务合成测试阈值' });
+  await addFeature(page, { kind: 'COLUMN', name: 'side-column', x: 28, z: 14, width: 1, depth: 1 });
+  await addFeature(page, { kind: 'ENTRANCE', name: 'north-entrance', x: 5, z: .25, width: 2, depth: .5 });
+
+  const entry = page.getByRole('button', { name: '标准会议布局', exact: true });
+  const saveEvidence = process.env.VENUE_E2E_EVIDENCE === '1'
+    ? (name: string) => page.screenshot({ path: `../../docs/design/screenshots/${name}.png`, fullPage: true })
+    : () => Promise.resolve();
+  await entry.click();
+  await page.getByLabel('会议形式', { exact: true }).selectOption({ label: '课桌式' });
+  await page.getByLabel('目标人数', { exact: true }).fill('24');
+  await page.getByLabel('目标分区', { exact: true }).selectOption({ label: 'target-zone' });
+  await expect(page.getByLabel('前方方向', { exact: true })).toHaveValue('AUTO');
+
+  const compact = page.locator('.layout-plan-card[data-density="COMPACT"]');
+  const balanced = page.locator('.layout-plan-card[data-density="BALANCED"]');
+  await expect(compact).toContainText('target-zone');
+  await expect(compact).toContainText('避让 3 项');
+  await expect(compact).toContainText('南 · 依入口对侧');
+  await expect(compact).toContainText('SP01—04受限通过');
+  await expect(compact).toContainText('无既有固定设备');
+  await expect(balanced.getByRole('button', { name: '生成均衡预览', exact: true })).toBeEnabled();
+  await saveEvidence('venue-real-space-complex-proposals');
+
+  const canvas = await page.locator('.room-stage').boundingBox();
+  await balanced.getByRole('button', { name: '生成均衡预览', exact: true }).click();
+  await page.getByRole('dialog').waitFor({ state: 'hidden' });
+  const review = page.locator('.room-review[aria-label="对象操作预览"]');
+  await expect(review).toContainText('生成标准会议布局');
+  await saveEvidence('venue-real-space-complex-candidate');
+  const cancelledIds = await objects(page).evaluateAll(nodes => nodes.map(node => node.getAttribute('data-entity-id')));
+  expect(cancelledIds).toHaveLength(5);
+  expect(await page.locator('.room-stage').boundingBox()).toEqual(canvas);
+  await page.getByRole('button', { name: '取消对象预览', exact: true }).click();
+  await expect(objects(page)).toHaveCount(0);
+
+  await entry.click();
+  await balanced.getByRole('button', { name: '生成均衡预览', exact: true }).click();
+  const confirmedIds = await objects(page).evaluateAll(nodes => nodes.map(node => node.getAttribute('data-entity-id')));
+  expect(confirmedIds).toHaveLength(5);
+  expect(new Set(confirmedIds).size).toBe(5);
+  expect(confirmedIds).not.toEqual(cancelledIds);
+  await page.getByRole('button', { name: '确认对象操作', exact: true }).click();
+  await expect(page.locator('.inventory-bar')).toContainText('5 个物品 · 24 业务席位');
+  await expect(page.locator('.inventory-bar')).toContainText('4 空间要素');
+
+  const screenIndex = await objects(page).evaluateAll(nodes => nodes.findIndex(node =>
+    JSON.parse(node.getAttribute('data-object-meta') || '{}').kind === '大屏'));
+  expect(screenIndex).toBeGreaterThanOrEqual(0);
+  await selectObject(page, screenIndex);
+  const screenX = await page.getByLabel('对象 X', { exact: true }).inputValue();
+  const screenZ = await page.getByLabel('对象 Z', { exact: true }).inputValue();
+  await page.getByLabel('对象 X', { exact: true }).fill('15');
+  await page.getByLabel('对象 Z', { exact: true }).fill('2');
+  await page.getByRole('button', { name: '预览对象修改', exact: true }).click();
+  await confirmObject(page);
+
+  await page.getByRole('button', { name: '空间检查未执行', exact: true }).click();
+  await page.getByRole('button', { name: '执行 / 重新检查', exact: true }).click();
+  const channelIssue = page.locator('.check-result[data-check-id="SP03"]');
+  await expect(channelIssue).toHaveAttribute('data-check-status', 'FAIL');
+  await expect(channelIssue).toContainText('front-channel');
+  await saveEvidence('venue-real-space-complex-check-fail');
+  await page.getByRole('button', { name: '定位首个问题', exact: true }).click();
+  await expect(page.getByLabel('对象 X', { exact: true })).toBeVisible();
+
+  await page.getByLabel('对象 X', { exact: true }).fill(screenX);
+  await page.getByLabel('对象 Z', { exact: true }).fill(screenZ);
+  await page.getByRole('button', { name: '预览对象修改', exact: true }).click();
+  await confirmObject(page);
+  await page.getByRole('button', { name: /查看相关问题|返回检查报告/ }).click();
+  await expect(page.getByLabel('检查摘要', { exact: true })).toContainText('上次检查已过期');
+  await page.getByRole('button', { name: '执行 / 重新检查', exact: true }).click();
+  await expect(channelIssue).toHaveAttribute('data-check-status', 'PASS');
+
+  const seatIds = await objects(page).locator('[data-seat-id]').evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('data-seat-id')));
+  const reviewedRevision = await revision(page);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(page.locator('.room-three canvas')).toBeVisible();
+  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-visible-feature-count', '4');
+  await saveEvidence('venue-real-space-complex-3d');
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  expect(await revision(page)).toBe(reviewedRevision);
+  expect(await objects(page).locator('[data-seat-id]').evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('data-seat-id')))).toEqual(seatIds);
   expect(errors).toEqual([]);
 });
 

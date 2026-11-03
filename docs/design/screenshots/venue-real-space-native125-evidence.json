@@ -1,0 +1,69 @@
+{
+  "capturedAt": "2026-11-04T00:00:00+08:00",
+  "source": "native Chrome UI on http://127.0.0.1:4173/",
+  "browser": "Google Chrome",
+  "zoom": "native 125%",
+  "metrics": {
+    "devicePixelRatio": 1.25,
+    "cssViewport": {
+      "width": 1414,
+      "height": 658
+    },
+    "visualViewport": {
+      "width": 1414.4,
+      "height": 657.6,
+      "scale": 1
+    }
+  },
+  "sample": {
+    "room": "30x24m synthetic room",
+    "features": [
+      {
+        "kind": "ZONE",
+        "name": "target-zone",
+        "x": 15,
+        "z": 14,
+        "width": 20,
+        "depth": 12
+      },
+      {
+        "kind": "CHANNEL",
+        "name": "front-channel",
+        "x": 15,
+        "z": 2,
+        "width": 20,
+        "depth": 1
+      },
+      {
+        "kind": "COLUMN",
+        "name": "side-column",
+        "x": 28,
+        "z": 14,
+        "width": 1,
+        "depth": 1
+      },
+      {
+        "kind": "ENTRANCE",
+        "name": "north-entrance",
+        "x": 5,
+        "z": 0.25,
+        "width": 2,
+        "depth": 0.5
+      }
+    ],
+    "kind": "CLASSROOM",
+    "targetAttendance": 24
+  },
+  "observations": [
+    "Three proposal cards and all three density preview actions were visible and reachable.",
+    "Target ZONE and direction controls were selectable; compact precheck details were expandable.",
+    "Close button and Esc hid the dialog; focus returned to the visible standard layout entry button.",
+    "No browser console error was observed during the native dialog path."
+  ],
+  "limitations": [
+    "This is a single native Chrome 125% UI review, not the complete desktop matrix.",
+    "Automated UI input was used for setup; native zoom itself was active in Chrome and measured through devicePixelRatio and CSS viewport.",
+    "Not a physical mouse/trackpad or full hardware input qualification."
+  ],
+  "screenshot": "venue-real-space-native125-proposals.jpg"
+}

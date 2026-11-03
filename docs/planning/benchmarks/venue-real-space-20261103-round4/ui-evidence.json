@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "at": "2026-11-04T00:00:00+08:00",
+  "baseCommit": "2d4e4a6ee48bc79163ad9a46a4a4ee34130315ce",
+  "browser": "Chromium 156 via Playwright",
+  "viewport": {
+    "width": 1440,
+    "height": 900,
+    "devicePixelRatio": 1
+  },
+  "sample": {
+    "room": [
+      30,
+      24,
+      4.5
+    ],
+    "features": [
+      "ZONE target-zone",
+      "CHANNEL front-channel",
+      "COLUMN side-column",
+      "ENTRANCE north-entrance"
+    ],
+    "kind": "CLASSROOM",
+    "targetAttendance": 24
+  },
+  "journey": [
+    "create four space features through UI",
+    "select target ZONE and AUTO direction",
+    "compare compact/balanced/spacious prechecks",
+    "cancel candidate and re-preview",
+    "commit 5 objects / 24 seats",
+    "move generated screen into channel",
+    "explicit SP03 check FAIL",
+    "locate object and restore position",
+    "observe stale report and explicitly recheck PASS",
+    "3D observation and return 2D"
+  ],
+  "assertions": {
+    "candidateObjectCount": 5,
+    "cancelledIdsFresh": true,
+    "confirmedIdsFresh": true,
+    "inventory": "5 items / 24 seats / 4 features",
+    "sp03AfterRepair": "PASS",
+    "featureCount3D": 4,
+    "revisionAndSeatIdsPreservedAcross3D": true,
+    "consoleErrors": []
+  },
+  "screenshots": [
+    "venue-real-space-complex-proposals.png",
+    "venue-real-space-complex-candidate.png",
+    "venue-real-space-complex-check-fail.png",
+    "venue-real-space-complex-3d.png"
+  ],
+  "limitations": [
+    "Automated Playwright input; physical mouse/trackpad not covered.",
+    "Single 1440x900 Chromium journey, not the complete desktop matrix.",
+    "Native125 evidence is separate in docs/design/screenshots/venue-real-space-native125-evidence.json."
+  ]
+}

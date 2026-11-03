@@ -216,6 +216,40 @@ test("candidate precheck blocks existing equipment that occupies a channel", () 
   expect(() => previewObject({ ...withScreen, features: [channel] }, c)).toThrow("预检失败");
 });
 
+test("common meeting-room and complex hall scenarios receive viable proposals", () => {
+  const cases = [
+    { room: [8, 6], kind: "BOARDROOM" as const, target: 8, includeStage: false },
+    { room: [12, 8], kind: "U_SHAPE" as const, target: 8, includeStage: false },
+    { room: [18, 12], kind: "CLASSROOM" as const, target: 12, includeStage: false },
+    { room: [24, 16], kind: "THEATER" as const, target: 48, includeStage: true },
+  ];
+  for (const item of cases) {
+    const plans = venueLayoutPlans(room(item.room[0], item.room[1]).room!, {
+      ...item,
+      targetAttendance: item.target,
+    });
+    expect(plans[0].canGenerate, `${item.kind}@${item.room.join("x")}`).toBe(true);
+    expect(plans[0].precheck.status).toBe("UNKNOWN");
+  }
+
+  const hall = room(30, 24), zone = feature("ZONE", "target-zone", 15, 14, 20, 12),
+    channel = feature("CHANNEL", "front-channel", 15, 2, 20, 1),
+    column = feature("COLUMN", "side-column", 28, 14, 1, 1),
+    entrance = feature("ENTRANCE", "north-entrance", 5, .25, 2, .5);
+  const plans = venueLayoutPlans(hall.room!, {
+    kind: "CLASSROOM", targetAttendance: 24, includeStage: false,
+  }, 200, {
+    features: [zone, channel, column, entrance],
+    targetFeatureId: zone.featureId,
+    direction: "AUTO",
+  });
+  expect(plans[0].direction).toBe("SOUTH");
+  expect(plans[0].spaceSummary.targetRegionLabel).toContain("target-zone");
+  expect(plans[0].canGenerate).toBe(true);
+  expect(plans[0].precheck.status).toBe("PASS");
+  expect(plans[1].canGenerate || plans[2].canGenerate).toBe(true);
+});
+
 test("standard layouts are rejected outside an unbound scene or with unsupported existing equipment", () => {
   const empty = room(), plan = venueLayoutPlans(empty.room!, { kind: "U_SHAPE", targetAttendance: 8, includeStage: false })[0],
     guarded = command(empty, plan);
