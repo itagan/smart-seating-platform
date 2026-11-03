@@ -196,10 +196,13 @@ import {
   venueLayoutKindLabels,
   venueLayoutKinds,
   venueLayoutPlans,
+  banquetSeatOptions,
+  workshopSeatOptions,
   type VenueLayoutDensity,
   type VenueLayoutDirection,
   type VenueLayoutKind,
   type VenueLayoutPlan,
+  type WorkshopTableKind,
 } from "./venue-layout-blueprints";
 import {
   commitSpaceFeature,
@@ -246,6 +249,10 @@ const layoutPlans = computed<VenueLayoutPlan[] | null>(() => {
       kind: layoutKind.value,
       targetAttendance: layoutTarget.value,
       includeStage: layoutIncludeStage.value,
+      unitSeatCount: layoutKind.value === "BANQUET" || layoutKind.value === "WORKSHOP"
+        ? Number(layoutUnitSeatCount.value)
+        : undefined,
+      workshopTableKind: layoutKind.value === "WORKSHOP" ? layoutWorkshopTableKind.value : undefined,
     }, capacityLimit(capacity.value), {
       features: props.state.features || [],
       objects: props.state.objects,
@@ -286,6 +293,8 @@ function previewLayout(layout: VenueLayoutPlan, density: VenueLayoutDensity) {
     layoutKind: layout.kind,
     density,
     targetAttendance: layout.targetAttendance,
+    unitSeatCount: layout.kind === "BANQUET" || layout.kind === "WORKSHOP" ? Number(layoutUnitSeatCount.value) : undefined,
+    workshopTableKind: layout.kind === "WORKSHOP" ? layoutWorkshopTableKind.value : undefined,
     targetFeatureId: layoutTargetFeatureId.value || undefined,
     direction: layoutDirection.value,
     reusedEquipmentIds: [...layout.reusedEquipmentIds],
@@ -349,8 +358,23 @@ const layoutDialogOpen = ref(false);
 const layoutKind = ref<VenueLayoutKind>("THEATER");
 const layoutTargetText = ref("48");
 const layoutIncludeStage = ref(false);
+const layoutUnitSeatCount = ref(10);
+const layoutWorkshopTableKind = ref<WorkshopTableKind>("长桌");
 const layoutTargetFeatureId = ref("");
 const layoutDirection = ref<VenueLayoutDirection>("AUTO");
+watch(layoutKind, kind => {
+  if (kind === "BANQUET" && ![6, 8, 10, 12].includes(layoutUnitSeatCount.value))
+    layoutUnitSeatCount.value = 10;
+  if (kind === "WORKSHOP") {
+    if (layoutWorkshopTableKind.value === "课桌式")
+      layoutUnitSeatCount.value = 6;
+    else if (![6, 8, 10, 12].includes(layoutUnitSeatCount.value))
+      layoutUnitSeatCount.value = 8;
+  }
+});
+watch(layoutWorkshopTableKind, kind => {
+  if (kind === "课桌式") layoutUnitSeatCount.value = 6;
+});
 const locatedIssueKey = ref("");
 const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
 async function returnToReport() {
@@ -1347,6 +1371,24 @@ onBeforeUnmount(() => {
           <label>目标人数
             <input v-model="layoutTargetText" inputmode="numeric" aria-label="目标人数" />
           </label>
+          <label v-if="layoutKind === 'BANQUET'">每桌席数
+            <select v-model="layoutUnitSeatCount" aria-label="每桌席数">
+              <option v-for="seats in banquetSeatOptions" :key="seats" :value="seats">{{seats}}席</option>
+            </select>
+          </label>
+          <template v-else-if="layoutKind === 'WORKSHOP'">
+            <label>分组桌型
+              <select v-model="layoutWorkshopTableKind" aria-label="分组桌型">
+                <option value="长桌">长桌</option>
+                <option value="课桌式">课桌式</option>
+              </select>
+            </label>
+            <label>每组席数
+              <select v-model="layoutUnitSeatCount" aria-label="每组席数" :disabled="layoutWorkshopTableKind === '课桌式'">
+                <option v-for="seats in workshopSeatOptions" :key="seats" :value="seats">{{seats}}席</option>
+              </select>
+            </label>
+          </template>
           <label>目标分区
             <select v-model="layoutTargetFeatureId" aria-label="目标分区">
               <option value="">自动最大可用区域</option>
@@ -1360,7 +1402,7 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <label v-if="layoutKind === 'CLASSROOM' || layoutKind === 'THEATER'" class="stage-option">
+          <label v-if="['CLASSROOM', 'THEATER', 'BANQUET', 'WORKSHOP'].includes(layoutKind)" class="stage-option">
             <input v-model="layoutIncludeStage" type="checkbox" />
             包含舞台
           </label>

@@ -15,7 +15,11 @@ function room(width = 18, depth = 12.5) {
   }, true);
 }
 
-function command(s: ReturnType<typeof room>, plan: VenueLayoutPlan) {
+function command(
+  s: ReturnType<typeof room>,
+  plan: VenueLayoutPlan,
+  options: { unitSeatCount?: number; workshopTableKind?: "长桌" | "课桌式" } = {},
+) {
   let entity = 0, anchor = 0;
   return {
     type: "CreateVenueLayout" as const,
@@ -24,6 +28,7 @@ function command(s: ReturnType<typeof room>, plan: VenueLayoutPlan) {
     layoutKind: plan.kind,
     density: plan.density,
     targetAttendance: plan.targetAttendance,
+    ...options,
     direction: plan.direction,
     reusedEquipmentIds: [...plan.reusedEquipmentIds],
     objects: materializeVenueLayoutPlan(
@@ -248,6 +253,81 @@ test("common meeting-room and complex hall scenarios receive viable proposals", 
   expect(plans[0].canGenerate).toBe(true);
   expect(plans[0].precheck.status).toBe("PASS");
   expect(plans[1].canGenerate || plans[2].canGenerate).toBe(true);
+});
+
+test("banquet round-table proposals preserve a central aisle and capacity limits", () => {
+  const s = room(30, 24);
+  const plans = venueLayoutPlans(s.room!, {
+    kind: "BANQUET", targetAttendance: 120, includeStage: true, unitSeatCount: 10,
+  });
+  expect(plans.map(p => p.density)).toEqual(["COMPACT", "BALANCED", "SPACIOUS"]);
+  for (const plan of plans) {
+    expect(plan.canGenerate).toBe(true);
+    expect(plan.tableCount).toBe(12);
+    expect(plan.equipmentCount).toBe(2);
+    expect(plan.seatCount).toBe(120);
+    const tables = plan.objects.filter(object => object.kind === "圆桌");
+    expect(tables.every(table => table.tableConfiguration?.seatsA === 10)).toBe(true);
+  }
+
+  let entity = 0, anchor = 0;
+  const balanced = plans.find(plan => plan.density === "BALANCED")!;
+  const projected = balanced.objects.map(spec => {
+    const object = materializeVenueLayoutPlan(
+      { ...balanced, objects: [spec], newItemCount: 1 },
+      () => `entity-${++entity}`, () => `anchor-${++anchor}`,
+    )[0];
+    return object;
+  });
+  const roundBounds = projected
+    .filter(object => object.entity?.kind === "圆桌")
+    .map(({ minX, maxX }) => ({ minX, maxX }))
+    .sort((a, b) => a.minX - b.minX);
+  const widestAisle = Math.max(...roundBounds.slice(1).map((bounds, index) =>
+    bounds.minX - roundBounds[index].maxX,
+  ));
+  expect(widestAisle).toBeGreaterThanOrEqual(1);
+
+  const overLimit = venueLayoutPlans(room(180, 180).room!, {
+    kind: "BANQUET", targetAttendance: 2000, includeStage: true, unitSeatCount: 10,
+  }, 200);
+  expect(overLimit.every(plan => !plan.capacityOk && !plan.canGenerate)).toBe(true);
+});
+
+test("workshop proposals support configurable long tables and fixed classroom units", () => {
+  const s = room(30, 24);
+  const longPlans = venueLayoutPlans(s.room!, {
+    kind: "WORKSHOP", targetAttendance: 24, includeStage: true,
+    unitSeatCount: 8, workshopTableKind: "长桌",
+  });
+  expect(longPlans.every(plan => plan.canGenerate && plan.tableCount === 3 && plan.seatCount === 24)).toBe(true);
+  expect(longPlans.every(plan => plan.objects.filter(object => object.kind === "长桌")
+    .every(table => table.tableConfiguration?.seatsA === 4 && table.tableConfiguration?.seatsB === 4))).toBe(true);
+
+  const classroomPlans = venueLayoutPlans(s.room!, {
+    kind: "WORKSHOP", targetAttendance: 18, includeStage: false,
+    unitSeatCount: 6, workshopTableKind: "课桌式",
+  });
+  expect(classroomPlans.every(plan => plan.canGenerate && plan.tableCount === 3 && plan.seatCount === 18)).toBe(true);
+  expect(() => venueLayoutPlans(s.room!, {
+    kind: "WORKSHOP", targetAttendance: 18, includeStage: false,
+    unitSeatCount: 8, workshopTableKind: "课桌式",
+  })).toThrow("课桌式分组固定为6席");
+
+  const plan = longPlans.find(plan => plan.density === "BALANCED")!;
+  const c = command(s, plan, { unitSeatCount: 8, workshopTableKind: "长桌" });
+  const next = commitObject(s, c, true);
+  expect(next.objects).toHaveLength(5);
+  expect(next.objects.flatMap(object => object.entity?.seats || [])).toHaveLength(24);
+  expect(undoRoom(next, true).objects).toHaveLength(0);
+  expect(() => previewObject(s, {
+    ...c, unitSeatCount: 6, objects: c.objects.map(object => ({
+      ...object,
+      entity: {
+        ...object.entity!, seats: object.entity!.seats.slice(6),
+      },
+    })),
+  })).toThrow("对象组合、锁定状态或席位数不合法");
 });
 
 test("standard layouts are rejected outside an unbound scene or with unsupported existing equipment", () => {

@@ -30,9 +30,11 @@ export type ObjectCommand = { baseRevision: number } & (
   | {
       type: "CreateVenueLayout";
       layoutId: string;
-      layoutKind: "BOARDROOM" | "U_SHAPE" | "CLASSROOM" | "THEATER";
+      layoutKind: "BOARDROOM" | "U_SHAPE" | "CLASSROOM" | "THEATER" | "BANQUET" | "WORKSHOP";
       density: "COMPACT" | "BALANCED" | "SPACIOUS";
       targetAttendance: number;
+      unitSeatCount?: number;
+      workshopTableKind?: "长桌" | "课桌式";
       targetFeatureId?: string;
       direction: "AUTO" | "NORTH" | "EAST" | "SOUTH" | "WEST";
       reusedEquipmentIds: string[];
@@ -230,7 +232,7 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     throw new VenueOperationError("对象输入修订已过期，请按当前修订重新预览","STALE");
   let objects = structuredClone(state.objects) as RoomObject[];
   if (c.type === "CreateVenueLayout") {
-    const layoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER"];
+    const layoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER", "BANQUET", "WORKSHOP"];
     const densities = ["COMPACT", "BALANCED", "SPACIOUS"];
     if (
       !state.room ||
@@ -246,6 +248,13 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
       !Number.isInteger(c.targetAttendance) ||
       c.targetAttendance < 2 ||
       c.targetAttendance > 2000 ||
+      (c.layoutKind === "BANQUET" && ![6, 8, 10, 12].includes(c.unitSeatCount ?? -1)) ||
+      (
+        c.layoutKind === "WORKSHOP" &&
+        ((c.workshopTableKind !== "长桌" && c.workshopTableKind !== "课桌式") ||
+          ![6, 8, 10, 12].includes(c.unitSeatCount ?? -1) ||
+          (c.workshopTableKind === "课桌式" && c.unitSeatCount !== 6))
+      ) ||
       !["AUTO", "NORTH", "EAST", "SOUTH", "WEST"].includes(c.direction) ||
       (c.targetFeatureId !== undefined && !(state.features || []).some(f => f.featureId === c.targetFeatureId && f.kind === "ZONE")) ||
       new Set(c.reusedEquipmentIds).size !== c.reusedEquipmentIds.length ||
@@ -276,16 +285,27 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     if (c.objects.some(o => !o.entity || o.entity.seats.some(s => s.seatId !== `${o.entityId}:${s.anchorId}`)))
       throw new VenueOperationError("标准会议布局席位身份来源不合法", "INVALID", c.objects.map(o => o.entityId));
     const entities = c.objects.map(o => o.entity!);
-    const tableKind = c.layoutKind === "BOARDROOM" ? "长桌" : c.layoutKind === "U_SHAPE" ? "U 型" : c.layoutKind === "CLASSROOM" ? "课桌式" : "剧院式";
+    const tableKind = c.layoutKind === "BOARDROOM"
+      ? "长桌"
+      : c.layoutKind === "U_SHAPE"
+        ? "U 型"
+        : c.layoutKind === "CLASSROOM"
+          ? "课桌式"
+          : c.layoutKind === "THEATER"
+            ? "剧院式"
+            : c.layoutKind === "BANQUET"
+              ? "圆桌"
+              : c.workshopTableKind!;
     const tables = entities.filter(e => e.kind === tableKind);
     const equipment = entities.filter(e => ["舞台", "大屏", "讲台"].includes(e.kind));
     const existingEntities = state.objects.map(o => o.entity!);
     const allTables = [...existingEntities, ...entities].filter(e => e.kind === tableKind);
     const allEquipment = [...existingEntities, ...entities].filter(e => ["舞台", "大屏", "讲台"].includes(e.kind));
+    const hasStage = c.objects.some(o => o.entity?.kind === "舞台") || existingEntities.some(e => e.kind === "舞台");
     const desiredEquipmentKinds = c.layoutKind === "THEATER"
-      ? ["大屏", "讲台", ...((c.objects.some(o => o.entity?.kind === "舞台") || existingEntities.some(e => e.kind === "舞台")) ? ["舞台"] : [])]
-      : c.layoutKind === "CLASSROOM"
-        ? ["大屏", ...(c.objects.some(o => o.entity?.kind === "舞台") || existingEntities.some(e => e.kind === "舞台") ? ["舞台"] : [])]
+      ? ["大屏", "讲台", ...(hasStage ? ["舞台"] : [])]
+      : ["CLASSROOM", "BANQUET", "WORKSHOP"].includes(c.layoutKind)
+        ? ["大屏", ...(hasStage ? ["舞台"] : [])]
         : ["大屏"];
     const expectedReused = state.objects
       .filter(o => desiredEquipmentKinds.includes(o.entity!.kind))
@@ -294,14 +314,21 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     const expectedShape =
       c.layoutKind === "BOARDROOM" ? allTables.length === 1 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.length === 1 :
       c.layoutKind === "U_SHAPE" ? allTables.length === 1 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.length === 1 :
-      c.layoutKind === "CLASSROOM" ? allTables.length > 0 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 0 :
-      allTables.length > 0 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 1;
+      c.layoutKind === "CLASSROOM"
+        ? allTables.length > 0 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 0
+        : c.layoutKind === "BANQUET" || c.layoutKind === "WORKSHOP"
+          ? allTables.length > 0 && allTables.every(e => e.seats.length === c.unitSeatCount) && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 0
+          : allTables.length > 0 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 1;
     if (allEquipment.filter(e => e.kind === "舞台").length > 1)
       throw new VenueOperationError("标准会议布局最多复用或生成一个舞台", "INVALID", c.objects.map(o => o.entityId));
     const expectedSeats =
       c.layoutKind === "BOARDROOM" ? c.targetAttendance :
       c.layoutKind === "U_SHAPE" ? 8 :
-      c.layoutKind === "CLASSROOM" ? allTables.length * 6 : allTables.length * 12;
+      c.layoutKind === "CLASSROOM"
+        ? allTables.length * 6
+        : c.layoutKind === "THEATER"
+          ? allTables.length * 12
+          : allTables.length * (c.unitSeatCount ?? 0);
     if (
       !expectedShape ||
       entities.length !== tables.length + equipment.length ||

@@ -5,18 +5,23 @@ import { featureBounds, intersects } from "./space-feature-rules";
 import { runSpaceChecks } from "./space-features";
 import type { ObjectKind, Room, RoomObject, SpaceCheckIssue, SpaceFeature, TableConfiguration } from "./room-core";
 
-export const venueLayoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER"] as const;
+export const venueLayoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER", "BANQUET", "WORKSHOP"] as const;
 export type VenueLayoutKind = (typeof venueLayoutKinds)[number];
 export const venueLayoutDensities = ["COMPACT", "BALANCED", "SPACIOUS"] as const;
 export type VenueLayoutDensity = (typeof venueLayoutDensities)[number];
 export const venueLayoutDirections = ["AUTO", "NORTH", "EAST", "SOUTH", "WEST"] as const;
 export type VenueLayoutDirection = (typeof venueLayoutDirections)[number];
 export type ResolvedVenueLayoutDirection = Exclude<VenueLayoutDirection, "AUTO">;
+export type WorkshopTableKind = "长桌" | "课桌式";
+export const banquetSeatOptions = [6, 8, 10, 12] as const;
+export const workshopSeatOptions = [6, 8, 10, 12] as const;
 
 export type VenueLayoutInput = {
   kind: VenueLayoutKind;
   targetAttendance: number;
   includeStage: boolean;
+  unitSeatCount?: number;
+  workshopTableKind?: WorkshopTableKind;
 };
 
 export type VenueLayoutSpaceContext = {
@@ -71,9 +76,9 @@ export type VenueLayoutPlan = {
 };
 
 const densityPresets = {
-  COMPACT: { label: "紧凑", margin: 1, frontZone: 2, classroom: { x: 4.6, z: 2.4 }, theater: { x: 4.6, z: 2.2 }, boardSeatPitch: .7, boardDepth: .8 },
-  BALANCED: { label: "均衡", margin: 1.5, frontZone: 2.5, classroom: { x: 5, z: 2.8 }, theater: { x: 5, z: 2.6 }, boardSeatPitch: .8, boardDepth: 1 },
-  SPACIOUS: { label: "宽松", margin: 2, frontZone: 3, classroom: { x: 5.4, z: 3.2 }, theater: { x: 5.4, z: 3 }, boardSeatPitch: 1, boardDepth: 1.2 },
+  COMPACT: { label: "紧凑", margin: 1, frontZone: 2, classroom: { x: 4.6, z: 2.4 }, theater: { x: 4.6, z: 2.2 }, banquet: { x: 3.6, z: 3.4, aisle: 1.6 }, workshop: { x: 5.4, z: 3.6 }, boardSeatPitch: .7, boardDepth: .8 },
+  BALANCED: { label: "均衡", margin: 1.5, frontZone: 2.5, classroom: { x: 5, z: 2.8 }, theater: { x: 5, z: 2.6 }, banquet: { x: 4, z: 3.8, aisle: 2 }, workshop: { x: 5.8, z: 4 }, boardSeatPitch: .8, boardDepth: 1 },
+  SPACIOUS: { label: "宽松", margin: 2, frontZone: 3, classroom: { x: 5.4, z: 3.2 }, theater: { x: 5.4, z: 3 }, banquet: { x: 4.4, z: 4.2, aisle: 2.4 }, workshop: { x: 6.2, z: 4.4 }, boardSeatPitch: 1, boardDepth: 1.2 },
 } as const;
 
 export const venueLayoutKindLabels: Record<VenueLayoutKind, string> = {
@@ -81,6 +86,8 @@ export const venueLayoutKindLabels: Record<VenueLayoutKind, string> = {
   U_SHAPE: "U 型",
   CLASSROOM: "课桌式",
   THEATER: "剧院式",
+  BANQUET: "宴会圆桌",
+  WORKSHOP: "分组研讨",
 };
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -159,6 +166,18 @@ function validateInput(input: VenueLayoutInput) {
   if (!venueLayoutKinds.includes(input.kind)) throw Error("未支持的会议形式");
   if (!Number.isInteger(input.targetAttendance) || input.targetAttendance < 2 || input.targetAttendance > 2000)
     throw Error("目标人数须为2—2000的整数");
+  if (input.kind === "BANQUET" && !(banquetSeatOptions as readonly number[]).includes(input.unitSeatCount ?? 10))
+    throw Error("宴会圆桌每桌席数须为6、8、10或12");
+  if (input.kind === "WORKSHOP") {
+    const tableKind = input.workshopTableKind || "长桌";
+    const seats = input.unitSeatCount ?? 8;
+    if (tableKind !== "长桌" && tableKind !== "课桌式")
+      throw Error("分组研讨仅支持长桌或课桌式");
+    if (tableKind === "课桌式" && seats !== 6)
+      throw Error("课桌式分组固定为6席");
+    if (!(workshopSeatOptions as readonly number[]).includes(seats))
+      throw Error("分组研讨每组席数须为6、8、10或12");
+  }
 }
 
 function resolveDirection(
@@ -329,6 +348,110 @@ function gridSpecs(area: Area, density: VenueLayoutDensity, kind: "CLASSROOM" | 
   return { specs, needed, created: specs.length };
 }
 
+function banquetSpecs(
+  area: Area,
+  density: VenueLayoutDensity,
+  target: number,
+  seatsPerTable: number,
+): VenueLayoutObjectSpec[] {
+  const p = densityPresets[density].banquet;
+  const diameter = seatsPerTable <= 6 ? 1.4 : seatsPerTable <= 8 ? 1.6 : seatsPerTable <= 10 ? 1.8 : 2;
+  const footprint = diameter + .6;
+  const needed = Math.ceil(target / seatsPerTable);
+  const frontStart = area.minZ + densityPresets[density].margin + densityPresets[density].frontZone;
+  const margin = densityPresets[density].margin;
+  const availableWidth = area.width - margin * 2;
+  const availableDepth = area.minZ + area.depth - frontStart - margin;
+  const sideWidth = (availableWidth - p.aisle) / 2;
+  const columnsPerSide = sideWidth >= footprint
+    ? Math.floor((sideWidth - footprint) / p.x) + 1
+    : 0;
+  const rows = availableDepth >= footprint
+    ? Math.floor((availableDepth - footprint) / p.z) + 1
+    : 0;
+  const centerX = area.minX + area.width / 2;
+  const columns = [
+    ...Array.from({ length: columnsPerSide }, (_, i) =>
+      round(centerX - p.aisle / 2 - footprint / 2 - i * p.x)),
+    ...Array.from({ length: columnsPerSide }, (_, i) =>
+      round(centerX + p.aisle / 2 + footprint / 2 + i * p.x)),
+  ].sort((a, b) => a - b);
+  const units = Math.min(needed, columns.length * rows);
+  if (!units) return [];
+  const gridDepth = (Math.ceil(units / columns.length) - 1) * p.z + footprint;
+  const startZ = frontStart + Math.max(0, availableDepth - gridDepth) / 2 + footprint / 2;
+  return Array.from({ length: units }, (_, index) => {
+    const row = Math.floor(index / columns.length), column = index % columns.length;
+    return {
+      key: `banquet-${row + 1}-${column + 1}`,
+      kind: "圆桌" as const,
+      name: `宴会圆桌 B${String(index + 1).padStart(2, "0")}`,
+      x: columns[column],
+      z: round(startZ + row * p.z),
+      rotationY: 0,
+      tableConfiguration: {
+        width: diameter, depth: diameter, seatsA: seatsPerTable, seatsB: 0,
+        numberPrefix: "B", numberStart: 1,
+      },
+    };
+  });
+}
+
+function workshopSpecs(
+  area: Area,
+  density: VenueLayoutDensity,
+  target: number,
+  seatsPerGroup: number,
+  tableKind: WorkshopTableKind,
+): VenueLayoutObjectSpec[] {
+  const preset = densityPresets[density];
+  const p = preset.workshop;
+  const needed = Math.ceil(target / seatsPerGroup);
+  const frontStart = area.minZ + preset.margin + preset.frontZone;
+  const margin = preset.margin;
+  const availableWidth = area.width - margin * 2;
+  const availableDepth = area.minZ + area.depth - frontStart - margin;
+  const footprintWidth = tableKind === "课桌式" ? 5.4 : Math.min(8, Math.max(2.4, seatsPerGroup / 2 * preset.boardSeatPitch + .4));
+  const footprintDepth = tableKind === "课桌式" ? 2.6 : preset.boardDepth + .6;
+  const spacingX = Math.max(p.x, footprintWidth);
+  const spacingZ = Math.max(p.z, footprintDepth);
+  const columns = availableWidth >= footprintWidth
+    ? Math.floor((availableWidth - footprintWidth) / spacingX) + 1
+    : 0;
+  const rows = availableDepth >= footprintDepth
+    ? Math.floor((availableDepth - footprintDepth) / spacingZ) + 1
+    : 0;
+  const units = Math.min(needed, columns * rows);
+  if (!units) return [];
+  const gridWidth = (columns - 1) * spacingX + footprintWidth;
+  const gridDepth = (Math.ceil(units / columns) - 1) * spacingZ + footprintDepth;
+  const startX = area.minX + margin + Math.max(0, availableWidth - gridWidth) / 2 + footprintWidth / 2;
+  const startZ = frontStart + Math.max(0, availableDepth - gridDepth) / 2 + footprintDepth / 2;
+  return Array.from({ length: units }, (_, index) => {
+    const row = Math.floor(index / columns), column = index % columns;
+    const x = round(startX + column * spacingX), z = round(startZ + row * spacingZ);
+    if (tableKind === "课桌式")
+      return {
+        key: `workshop-classroom-${row + 1}-${column + 1}`,
+        kind: "课桌式" as const,
+        name: `研讨课桌 G${String(index + 1).padStart(2, "0")}`,
+        x, z, rotationY: 0,
+      };
+    const halfSeats = seatsPerGroup / 2;
+    return {
+      key: `workshop-long-${row + 1}-${column + 1}`,
+      kind: "长桌" as const,
+      name: `研讨长桌 G${String(index + 1).padStart(2, "0")}`,
+      x, z, rotationY: 0,
+      tableConfiguration: {
+        width: round(footprintWidth), depth: preset.boardDepth,
+        seatsA: halfSeats, seatsB: halfSeats,
+        numberPrefix: "G", numberStart: 1,
+      },
+    };
+  });
+}
+
 function objectForSpec(spec: VenueLayoutObjectSpec, entityId: string, allocateAnchor: (slot: string) => string): RoomObject {
   const base = createObject(spec.kind, entityId, spec.x, spec.z).entity!;
   base.name = spec.name;
@@ -363,7 +486,7 @@ function plan(
   const fixedByKind = new Map(fixed.objects.map(object => [object.entity!.kind, object]));
   const desiredEquipmentKinds: ObjectKind[] = ["大屏"];
   if (input.kind === "THEATER") desiredEquipmentKinds.push("讲台");
-  if (input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"))
+  if (input.includeStage && ["CLASSROOM", "THEATER", "BANQUET", "WORKSHOP"].includes(input.kind))
     desiredEquipmentKinds.push("舞台");
   const reused = desiredEquipmentKinds
     .map(kind => fixedByKind.get(kind))
@@ -384,20 +507,39 @@ function plan(
   else if (input.kind === "U_SHAPE") {
     const availableDepth = localArea.depth - p.margin * 2 - p.frontZone;
     tableSpecs = [{ key: "u-table", kind: "U 型", name: "U 型会议桌", x: round(localArea.width / 2), z: round(p.margin + p.frontZone + Math.max(availableDepth, 0) / 2), rotationY: 0 }];
+  } else if (input.kind === "BANQUET") {
+    tableSpecs = banquetSpecs(localArea, density, input.targetAttendance, input.unitSeatCount ?? 10);
+    needed = Math.ceil(input.targetAttendance / (input.unitSeatCount ?? 10));
+  } else if (input.kind === "WORKSHOP") {
+    tableSpecs = workshopSpecs(
+      localArea, density, input.targetAttendance,
+      input.unitSeatCount ?? 8, input.workshopTableKind || "长桌",
+    );
+    needed = Math.ceil(input.targetAttendance / (input.unitSeatCount ?? 8));
   } else {
     const grid = gridSpecs(localArea, density, input.kind, input.targetAttendance, input.includeStage);
     tableSpecs = grid.specs;
     needed = grid.needed;
   }
   const equipment = localArea
-    ? equipmentSpecs(localArea, density, input.kind, input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"))
+    ? equipmentSpecs(localArea, density, input.kind, input.includeStage && ["CLASSROOM", "THEATER", "BANQUET", "WORKSHOP"].includes(input.kind))
       .filter(spec => !fixedByKind.has(spec.kind))
     : [];
   const specs = [...tableSpecs, ...equipment]
     .map(spec => area ? transformSpec(spec, area, resolvedDirection.direction) : spec);
   const projected = projectSpecs(specs);
   const seats = projected.reduce((n, o) => n + (o.entity?.seats.length || 0), 0);
-  const expectedSeats = input.kind === "BOARDROOM" ? Math.min(24, input.targetAttendance) : input.kind === "U_SHAPE" ? 8 : needed * (input.kind === "CLASSROOM" ? 6 : 12);
+  const expectedSeats = input.kind === "BOARDROOM"
+    ? Math.min(24, input.targetAttendance)
+    : input.kind === "U_SHAPE"
+      ? 8
+      : input.kind === "CLASSROOM"
+        ? needed * 6
+        : input.kind === "THEATER"
+          ? needed * 12
+          : input.kind === "BANQUET"
+            ? needed * (input.unitSeatCount ?? 10)
+            : needed * (input.unitSeatCount ?? 8);
   const meetsTarget = seats >= input.targetAttendance && seats === expectedSeats;
   const fits = projected.every(o => o.minX >= 0 && o.minZ >= 0 && o.maxX <= room.width && o.maxZ <= room.depth && o.topY <= room.height);
   const fitsRegion = !!area && projected.every(o =>
