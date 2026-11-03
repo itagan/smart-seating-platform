@@ -32,6 +32,9 @@ export type ObjectCommand = { baseRevision: number } & (
       layoutKind: "BOARDROOM" | "U_SHAPE" | "CLASSROOM" | "THEATER";
       density: "COMPACT" | "BALANCED" | "SPACIOUS";
       targetAttendance: number;
+      targetFeatureId?: string;
+      direction: "AUTO" | "NORTH" | "EAST" | "SOUTH" | "WEST";
+      reusedEquipmentIds: string[];
       objects: RoomObject[];
     }
   | {
@@ -230,11 +233,11 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     const densities = ["COMPACT", "BALANCED", "SPACIOUS"];
     if (
       !state.room ||
-      state.objects.length ||
+      state.objects.some(o => !o.entity || !["舞台", "大屏", "讲台"].includes(o.entity.kind) || o.entity.locked || o.entity.seats.length) ||
       state.assignments.length ||
       state.bindings.length
     )
-      throw new VenueOperationError("标准会议布局仅支持无物品、无分配、无模板绑定的空场", "INVALID");
+      throw new VenueOperationError("标准会议布局仅支持无桌椅、无分配、无模板绑定，且既有物品须为未锁定0席舞台/大屏/讲台", "INVALID");
     if (
       c.layoutId !== `${c.layoutKind}:${c.density}` ||
       !layoutKinds.includes(c.layoutKind) ||
@@ -242,6 +245,9 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
       !Number.isInteger(c.targetAttendance) ||
       c.targetAttendance < 2 ||
       c.targetAttendance > 2000 ||
+      !["AUTO", "NORTH", "EAST", "SOUTH", "WEST"].includes(c.direction) ||
+      (c.targetFeatureId !== undefined && !(state.features || []).some(f => f.featureId === c.targetFeatureId && f.kind === "ZONE")) ||
+      new Set(c.reusedEquipmentIds).size !== c.reusedEquipmentIds.length ||
       !c.objects.length
     )
       throw new VenueOperationError("标准会议布局输入不合法", "INVALID");
@@ -272,26 +278,55 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     const tableKind = c.layoutKind === "BOARDROOM" ? "长桌" : c.layoutKind === "U_SHAPE" ? "U 型" : c.layoutKind === "CLASSROOM" ? "课桌式" : "剧院式";
     const tables = entities.filter(e => e.kind === tableKind);
     const equipment = entities.filter(e => ["舞台", "大屏", "讲台"].includes(e.kind));
+    const existingEntities = state.objects.map(o => o.entity!);
+    const allTables = [...existingEntities, ...entities].filter(e => e.kind === tableKind);
+    const allEquipment = [...existingEntities, ...entities].filter(e => ["舞台", "大屏", "讲台"].includes(e.kind));
+    const desiredEquipmentKinds = c.layoutKind === "THEATER"
+      ? ["大屏", "讲台", ...((c.objects.some(o => o.entity?.kind === "舞台") || existingEntities.some(e => e.kind === "舞台")) ? ["舞台"] : [])]
+      : c.layoutKind === "CLASSROOM"
+        ? ["大屏", ...(c.objects.some(o => o.entity?.kind === "舞台") || existingEntities.some(e => e.kind === "舞台") ? ["舞台"] : [])]
+        : ["大屏"];
+    const expectedReused = state.objects
+      .filter(o => desiredEquipmentKinds.includes(o.entity!.kind))
+      .map(o => o.entityId);
     const seats = entities.reduce((n, e) => n + e.seats.length, 0);
     const expectedShape =
-      c.layoutKind === "BOARDROOM" ? tables.length === 1 && entities.filter(e => e.kind === "大屏").length === 1 && equipment.length === 1 :
-      c.layoutKind === "U_SHAPE" ? tables.length === 1 && entities.filter(e => e.kind === "大屏").length === 1 && equipment.length === 1 :
-      c.layoutKind === "CLASSROOM" ? entities.filter(e => e.kind === "大屏").length === 1 && entities.filter(e => e.kind === "讲台").length === 0 && tables.length > 0 :
-      entities.filter(e => e.kind === "大屏").length === 1 && entities.filter(e => e.kind === "讲台").length === 1 && tables.length > 0;
+      c.layoutKind === "BOARDROOM" ? allTables.length === 1 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.length === 1 :
+      c.layoutKind === "U_SHAPE" ? allTables.length === 1 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.length === 1 :
+      c.layoutKind === "CLASSROOM" ? allTables.length > 0 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 0 :
+      allTables.length > 0 && allEquipment.filter(e => e.kind === "大屏").length === 1 && allEquipment.filter(e => e.kind === "讲台").length === 1;
+    if (allEquipment.filter(e => e.kind === "舞台").length > 1)
+      throw new VenueOperationError("标准会议布局最多复用或生成一个舞台", "INVALID", c.objects.map(o => o.entityId));
     const expectedSeats =
       c.layoutKind === "BOARDROOM" ? c.targetAttendance :
       c.layoutKind === "U_SHAPE" ? 8 :
-      c.layoutKind === "CLASSROOM" ? tables.length * 6 : tables.length * 12;
+      c.layoutKind === "CLASSROOM" ? allTables.length * 6 : allTables.length * 12;
     if (
       !expectedShape ||
       entities.length !== tables.length + equipment.length ||
+      existingEntities.some(e => !desiredEquipmentKinds.includes(e.kind)) ||
+      c.reusedEquipmentIds.length !== expectedReused.length ||
+      c.reusedEquipmentIds.some((id, index) => id !== expectedReused[index]) ||
       entities.some(e => e.locked || e.seats.some(s => s.locked)) ||
       seats !== expectedSeats ||
       seats < c.targetAttendance ||
       (c.layoutKind === "U_SHAPE" && c.targetAttendance > 8)
     )
       throw new VenueOperationError("标准会议布局对象组合、锁定状态或席位数不合法", "INVALID", c.objects.map(o => o.entityId));
-    objects = c.objects.map(o => bounded(o.entityId, structuredClone(o.entity!)));
+    objects = [
+      ...state.objects,
+      ...c.objects.map(o => bounded(o.entityId, structuredClone(o.entity!))),
+    ];
+    const fixedCollisions = state.objects.flatMap(existing =>
+      c.objects.filter(newObject => intersects(existing, newObject))
+        .map(newObject => ({ existing, newObject })),
+    );
+    if (fixedCollisions.length)
+      throw new VenueOperationError(
+        `标准会议布局新增对象会占用既有${[...new Set(fixedCollisions.map(({existing}) => existing.entity?.name || existing.entityId))].join("、")}；模板不移动既有设备`,
+        "INVALID",
+        fixedCollisions.map(({newObject}) => newObject.entityId),
+      );
     const occupiedFeatures = (state.features || []).filter(f =>
       ["COLUMN", "NO_PLACEMENT", "CHANNEL", "ENTRANCE"].includes(f.kind),
     );

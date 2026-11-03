@@ -191,10 +191,13 @@ function changeActivity(id: string) {
 import { protectedExample, type ObjectCommand } from "./room-objects";
 import {
   materializeVenueLayoutPlan,
+  venueLayoutDirectionLabels,
+  venueLayoutDirections,
   venueLayoutKindLabels,
   venueLayoutKinds,
   venueLayoutPlans,
   type VenueLayoutDensity,
+  type VenueLayoutDirection,
   type VenueLayoutKind,
   type VenueLayoutPlan,
 } from "./venue-layout-blueprints";
@@ -217,6 +220,19 @@ const inventoryDelta = computed(() => {
 const assignmentContext = computed(() => !!activeActivity(props.workspace).operations || props.state.assignments.length > 0);
 const layoutTarget = computed(() => Number(layoutTargetText.value));
 const layoutZones = computed(() => (props.state.features || []).filter(feature => feature.kind === "ZONE"));
+const layoutFixedEquipmentIssue = computed(() => {
+  const equipmentKinds = new Set<string>();
+  for (const object of props.state.objects) {
+    const entity = object.entity;
+    if (!entity || !["舞台", "大屏", "讲台"].includes(entity.kind))
+      return "标准会议布局仅支持复用舞台、大屏、讲台；既有桌椅请先手动处理";
+    if (entity.locked) return "既有固定设备已锁定，不能用于标准会议布局";
+    if (entity.seats.length) return "既有固定设备产生席位，不能作为模板设备复用";
+    if (equipmentKinds.has(entity.kind)) return `同类既有设备“${entity.kind}”超过1个，请先手动处理`;
+    equipmentKinds.add(entity.kind);
+  }
+  return "";
+});
 const layoutErrorMessage = computed(() => {
   if (!props.state.room) return "";
   if (!Number.isInteger(layoutTarget.value) || layoutTarget.value < 2 || layoutTarget.value > 2000)
@@ -232,7 +248,9 @@ const layoutPlans = computed<VenueLayoutPlan[] | null>(() => {
       includeStage: layoutIncludeStage.value,
     }, capacityLimit(capacity.value), {
       features: props.state.features || [],
+      objects: props.state.objects,
       targetFeatureId: layoutTargetFeatureId.value || undefined,
+      direction: layoutDirection.value,
     });
   } catch {
     return null;
@@ -244,7 +262,7 @@ const layoutEntryUnavailable = computed(() => {
   if (pending.value || objectCommand.value || featureCommand.value || templateCommand.value || interactiveBusy.value)
     return "请先处理已有预览或放置";
   if (inputDirty.value) return "请先预览或还原未处理输入";
-  if (props.state.objects.length) return "标准会议布局仅支持无物品空场";
+  if (layoutFixedEquipmentIssue.value) return layoutFixedEquipmentIssue.value;
   if (props.state.assignments.length) return "标准会议布局不支持已有分配";
   if (props.state.bindings.length) return "标准会议布局仅支持无模板绑定空场";
   return "";
@@ -268,6 +286,9 @@ function previewLayout(layout: VenueLayoutPlan, density: VenueLayoutDensity) {
     layoutKind: layout.kind,
     density,
     targetAttendance: layout.targetAttendance,
+    targetFeatureId: layoutTargetFeatureId.value || undefined,
+    direction: layoutDirection.value,
+    reusedEquipmentIds: [...layout.reusedEquipmentIds],
     objects,
   });
 }
@@ -329,6 +350,7 @@ const layoutKind = ref<VenueLayoutKind>("THEATER");
 const layoutTargetText = ref("48");
 const layoutIncludeStage = ref(false);
 const layoutTargetFeatureId = ref("");
+const layoutDirection = ref<VenueLayoutDirection>("AUTO");
 const locatedIssueKey = ref("");
 const relatedIssueCount = computed(() => props.state.spaceReport?.issues.filter(i=>i.status!=='PASS' && i.objectIds.some(id=>selectedIds.value.includes(id))).length || 0);
 async function returnToReport() {
@@ -477,7 +499,7 @@ const candidateDetails = computed(() => {
     .map(o=>({name:o.entity?.name||o.entityId,id:o.entityId,detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米${o.entityId===c.entityId?' · 来源':''}`}))||[];
   if(c.type==='CreateVenueLayout')return objectProjection.value?.objects.map(o=>({
     name:o.entity?.name||o.entityId,id:o.entityId,
-    detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米 · ${o.entity?.seats.length||0}席 · ${o.entity?.seats.length?'桌组':'设备'}`
+    detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米 · ${o.entity?.seats.length||0}席 · ${o.entity?.seats.length?'桌组':'设备'}${c.reusedEquipmentIds.includes(o.entityId)?' · 既有复用，不移动':''}`
   }))||[];
   const id=c.type==='CreateObject'?c.object.entityId:c.type==='CopyObject'?c.newId:c.entityId;
   const projected=objectProjection.value?.objects.find(o=>o.entityId===id)||props.state.objects.find(o=>o.entityId===id);
@@ -1331,6 +1353,13 @@ onBeforeUnmount(() => {
               <option v-for="zone in layoutZones" :key="zone.featureId" :value="zone.featureId">{{zone.name}}</option>
             </select>
           </label>
+          <label>前方方向
+            <select v-model="layoutDirection" aria-label="前方方向">
+              <option v-for="direction in venueLayoutDirections" :key="direction" :value="direction">
+                {{direction === 'AUTO' ? '自动' : venueLayoutDirectionLabels[direction]}}
+              </option>
+            </select>
+          </label>
           <label v-if="layoutKind === 'CLASSROOM' || layoutKind === 'THEATER'" class="stage-option">
             <input v-model="layoutIncludeStage" type="checkbox" />
             包含舞台
@@ -1348,6 +1377,8 @@ onBeforeUnmount(() => {
               <div><dt>业务席位</dt><dd>{{layout.seatCount}}</dd></div>
               <div><dt>预计占用</dt><dd>{{layout.bounds ? `X ${layout.bounds.minX.toFixed(1)}—${layout.bounds.maxX.toFixed(1)} / Z ${layout.bounds.minZ.toFixed(1)}—${layout.bounds.maxZ.toFixed(1)} 米` : '无可用对象'}}</dd></div>
               <div><dt>空间约束</dt><dd>{{layout.spaceSummary.availableBounds ? `${layout.spaceSummary.targetRegionLabel} · 可用 X ${layout.spaceSummary.availableBounds.minX.toFixed(1)}—${layout.spaceSummary.availableBounds.maxX.toFixed(1)} / Z ${layout.spaceSummary.availableBounds.minZ.toFixed(1)}—${layout.spaceSummary.availableBounds.maxZ.toFixed(1)} 米；避让 ${layout.spaceSummary.avoidedFeatureCount} 项` : `${layout.spaceSummary.targetRegionLabel}无可用范围` }}</dd></div>
+              <div><dt>前方</dt><dd>{{venueLayoutDirectionLabels[layout.direction]}}{{layout.directionSource === 'USER' ? ' · 手动选择' : layout.directionSource === 'EXISTING_EQUIPMENT' ? ' · 依既有大屏/舞台' : layout.directionSource === 'ENTRANCE' ? ' · 依入口对侧' : ' · 默认北'}}</dd></div>
+              <div><dt>固定设备</dt><dd>{{layout.spaceSummary.fixedEquipmentSummary}}</dd></div>
               <div v-if="layout.spaceSummary.blockingFeature"><dt>阻断要素</dt><dd>{{layout.spaceSummary.blockingFeature.name}} · {{layout.spaceSummary.blockingFeature.featureId}}</dd></div>
             </dl>
             <p v-for="risk in layout.risks" :key="risk" class="layout-risk">{{risk}}</p>
@@ -1593,7 +1624,7 @@ onBeforeUnmount(() => {
             {{ objectProjection?.objects.length }}；{{ assignmentContext ? `${state.assignments.length} 个已加载人员分配保持。` : '未加载分配上下文；不推断已分配人数。' }}
           </p>
           <p v-if="objectCommand.type === 'ArrangeObjects'">阵列共 {{ objectCommand.rows * objectCommand.columns }} 个（含来源1个），新增 {{ objectCommand.newIds.length }} 个；行沿+Z、列沿+X，坐标间距X {{objectCommand.spacingX}} / Z {{objectCommand.spacingZ}} 米；来源及既有物品身份保留。</p>
-          <p v-if="objectCommand.type === 'CreateVenueLayout'">目标 {{objectCommand.targetAttendance}} 人；将生成 {{objectCommand.objects.length}} 个普通桌组/设备对象。设备不产生席位；确认后可继续单独或批量编辑，生成成功不代表空间检查合格。</p>
+          <p v-if="objectCommand.type === 'CreateVenueLayout'">目标 {{objectCommand.targetAttendance}} 人；将新增 {{objectCommand.objects.length}} 个普通桌组/设备对象{{objectCommand.reusedEquipmentIds.length ? `，复用既有设备 ${objectCommand.reusedEquipmentIds.length} 个且不移动` : ''}}。设备不产生席位；确认后可继续单独或批量编辑，生成成功不代表空间检查合格。</p>
           <details v-if="candidateDetails.length" class="candidate-details"><summary>完整对象清单与稳定身份</summary><p v-for="item in candidateDetails" :key="item.id">{{ item.name }} · {{ item.id }} · {{ item.detail }}</p></details>
           <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
           <p v-if="objectCommand.type === 'DeleteObject'">
@@ -2102,7 +2133,7 @@ onBeforeUnmount(() => {
 .arrange-actions button { min-height:34px; }
 .arrange-dialog .subtle { font-size:11px; color:#56647a; }
 .layout-blueprint-dialog { display:grid; gap:12px; }
-.layout-inputs { display:grid; grid-template-columns:minmax(0,1fr) 96px minmax(140px,1fr) auto; gap:8px; align-items:end; }
+.layout-inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; align-items:end; }
 .layout-inputs label { display:grid; gap:4px; font-size:12px; color:#35506c; }
 .stage-option { grid-template-columns:auto auto; align-items:center; min-height:34px; }
 .layout-plan-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }

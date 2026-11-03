@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createRoom, objects, revision, undo, addObject } from './helpers';
+import { confirmObject, createRoom, objects, revision, selectObject, undo, addObject } from './helpers';
 
 test('standard meeting layout compares proposals, cancels, commits and undoes as one operation', async ({page}) => {
   const errors:string[]=[];
@@ -45,9 +45,9 @@ test('standard meeting layout compares proposals, cancels, commits and undoes as
   await expect(page.locator('.inventory-bar')).toContainText('0 个物品 · 0 业务席位');
   await expect(entry).toBeEnabled();
 
-  await addObject(page,'讲台',15,4);
+  await addObject(page,'圆桌',15,4);
   await expect(entry).toBeDisabled();
-  await expect(entry).toHaveAttribute('title','标准会议布局仅支持无物品空场');
+  await expect(entry).toHaveAttribute('title','标准会议布局仅支持复用舞台、大屏、讲台；既有桌椅请先手动处理');
   expect(errors).toEqual([]);
 });
 
@@ -97,6 +97,37 @@ test('standard layout reads an existing column and generates an avoiding candida
   await page.getByRole('button',{name:'空间检查未执行',exact:true}).click();
   await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();
   await expect(page.locator('.check-result[data-check-id="SP02"]')).toHaveClass(/pass/);
+  expect(errors).toEqual([]);
+});
+
+test('standard layout reuses existing unlocked equipment without moving it', async ({page}) => {
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('console',message=>{ if(message.type()==='error') errors.push(message.text()); });
+  await createRoom(page,30,24);
+  await addObject(page,'大屏',15,3);
+  await selectObject(page);
+  await page.getByLabel('对象角度',{exact:true}).fill('-90');
+  await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
+  await confirmObject(page);
+  const screenId=await objects(page).first().getAttribute('data-entity-id');
+  const screenBox=await objects(page).first().boundingBox();
+
+  await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
+  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'董事会长桌'});
+  await page.getByLabel('目标人数',{exact:true}).fill('7');
+  const balanced=page.locator('.layout-plan-card[data-density="BALANCED"]');
+  await expect(balanced).toContainText('前方');
+  await expect(balanced).toContainText('东 · 依既有大屏/舞台');
+  await expect(balanced).toContainText('复用既有设备1个');
+  await balanced.getByRole('button',{name:'生成均衡预览',exact:true}).click();
+  await expect(page.locator('.room-review[aria-label="对象操作预览"]')).toContainText('新增 1 个普通桌组/设备对象');
+  await expect(page.locator('.room-review[aria-label="对象操作预览"]')).toContainText('复用既有设备 1 个且不移动');
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await expect(page.locator('.inventory-bar')).toContainText('2 个物品 · 7 业务席位');
+  await expect(page.locator('.inventory-bar')).toContainText('1 桌组 · 1 设备');
+  expect(await objects(page).first().getAttribute('data-entity-id')).toBe(screenId);
+  expect(await objects(page).first().boundingBox()).toEqual(screenBox);
   expect(errors).toEqual([]);
 });
 

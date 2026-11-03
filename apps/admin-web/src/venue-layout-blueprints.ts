@@ -8,6 +8,9 @@ export const venueLayoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER"]
 export type VenueLayoutKind = (typeof venueLayoutKinds)[number];
 export const venueLayoutDensities = ["COMPACT", "BALANCED", "SPACIOUS"] as const;
 export type VenueLayoutDensity = (typeof venueLayoutDensities)[number];
+export const venueLayoutDirections = ["AUTO", "NORTH", "EAST", "SOUTH", "WEST"] as const;
+export type VenueLayoutDirection = (typeof venueLayoutDirections)[number];
+export type ResolvedVenueLayoutDirection = Exclude<VenueLayoutDirection, "AUTO">;
 
 export type VenueLayoutInput = {
   kind: VenueLayoutKind;
@@ -17,7 +20,9 @@ export type VenueLayoutInput = {
 
 export type VenueLayoutSpaceContext = {
   features?: readonly SpaceFeature[];
+  objects?: readonly RoomObject[];
   targetFeatureId?: string;
+  direction?: VenueLayoutDirection;
 };
 
 export type VenueLayoutObjectSpec = {
@@ -47,11 +52,16 @@ export type VenueLayoutPlan = {
   canGenerate: boolean;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   risks: string[];
+  direction: ResolvedVenueLayoutDirection;
+  directionSource: "USER" | "EXISTING_EQUIPMENT" | "ENTRANCE" | "DEFAULT";
+  reusedEquipmentIds: readonly string[];
+  newItemCount: number;
   spaceSummary: {
     targetRegionLabel: string;
     availableBounds: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
     avoidedFeatureCount: number;
     blockingFeature: { featureId: string; name: string; kind: SpaceFeature["kind"] } | null;
+    fixedEquipmentSummary: string;
   };
 };
 
@@ -75,10 +85,15 @@ type Area = { minX: number; minZ: number; width: number; depth: number };
 const layoutBlockingFeatureKinds: readonly SpaceFeature["kind"][] = [
   "COLUMN", "NO_PLACEMENT", "CHANNEL", "ENTRANCE",
 ];
+const equipmentKinds: readonly ObjectKind[] = ["舞台", "大屏", "讲台"];
+export const venueLayoutDirectionLabels: Record<ResolvedVenueLayoutDirection, string> = {
+  NORTH: "北", EAST: "东", SOUTH: "南", WEST: "西",
+};
 
 function largestAvailableArea(
   room: Room,
   features: readonly SpaceFeature[],
+  fixedObjects: readonly RoomObject[],
   targetFeatureId?: string,
 ): Area | null {
   const target = features.find(f => f.featureId === targetFeatureId && f.kind === "ZONE");
@@ -106,7 +121,10 @@ function largestAvailableArea(
       minZ: Math.max(limit.minZ, cell.minZ),
       maxZ: Math.min(limit.maxZ, cell.maxZ),
     };
-    if (blockers.some(feature => intersects(featureBounds(feature), clipped))) free[row][column] = 0;
+    if (
+      blockers.some(feature => intersects(featureBounds(feature), clipped)) ||
+      fixedObjects.some(object => intersects(object, clipped))
+    ) free[row][column] = 0;
   }
   let best = { row0: 0, row1: -1, column0: 0, column1: -1, area: 0 };
   const heights = Array(columns).fill(0);
@@ -136,6 +154,85 @@ function validateInput(input: VenueLayoutInput) {
   if (!venueLayoutKinds.includes(input.kind)) throw Error("未支持的会议形式");
   if (!Number.isInteger(input.targetAttendance) || input.targetAttendance < 2 || input.targetAttendance > 2000)
     throw Error("目标人数须为2—2000的整数");
+}
+
+function resolveDirection(
+  room: Room,
+  context: VenueLayoutSpaceContext,
+): { direction: ResolvedVenueLayoutDirection; source: VenueLayoutPlan["directionSource"] } {
+  const direction = context.direction || "AUTO";
+  if (!venueLayoutDirections.includes(direction)) throw Error("未支持的前方方向");
+  if (direction !== "AUTO") return { direction, source: "USER" };
+  const preferred = (context.objects || []).find(o =>
+    o.entity && ["大屏", "舞台"].includes(o.entity.kind),
+  )?.entity;
+  if (preferred) {
+    const angle = Math.atan2(
+      Math.sin(preferred.rotationY),
+      Math.cos(preferred.rotationY),
+    );
+    if (Math.abs(angle) < .01) return { direction: "NORTH", source: "EXISTING_EQUIPMENT" };
+    if (Math.abs(angle - Math.PI / 2) < .01) return { direction: "WEST", source: "EXISTING_EQUIPMENT" };
+    if (Math.abs(Math.abs(angle) - Math.PI) < .01) return { direction: "SOUTH", source: "EXISTING_EQUIPMENT" };
+    if (Math.abs(angle + Math.PI / 2) < .01) return { direction: "EAST", source: "EXISTING_EQUIPMENT" };
+  }
+  const entrance = (context.features || []).find(f => f.kind === "ENTRANCE");
+  if (entrance) {
+    const b = featureBounds(entrance);
+    if (Math.abs(b.minZ) <= .05) return { direction: "SOUTH", source: "ENTRANCE" };
+    if (Math.abs(b.maxZ - room.depth) <= .05) return { direction: "NORTH", source: "ENTRANCE" };
+    if (Math.abs(b.minX) <= .05) return { direction: "EAST", source: "ENTRANCE" };
+    if (Math.abs(b.maxX - room.width) <= .05) return { direction: "WEST", source: "ENTRANCE" };
+  }
+  return { direction: "NORTH", source: "DEFAULT" };
+}
+
+function fixedEquipmentInventory(context: VenueLayoutSpaceContext) {
+  const result: { ok: boolean; issue: string; objects: RoomObject[] } = {
+    ok: true, issue: "", objects: [],
+  };
+  const kinds = new Set<ObjectKind>();
+  for (const object of context.objects || []) {
+    const entity = object.entity;
+    if (!entity || !equipmentKinds.includes(entity.kind)) {
+      result.ok = false;
+      result.issue = "标准会议布局仅支持复用舞台、大屏或讲台；既有桌椅请先手动处理";
+      continue;
+    }
+    if (entity.locked || entity.seats.some(seat => seat.locked)) {
+      result.ok = false;
+      result.issue = "既有固定设备已锁定，不能用于标准会议布局";
+      continue;
+    }
+    if (entity.seats.length) {
+      result.ok = false;
+      result.issue = "既有固定设备产生席位，不能作为模板设备复用";
+      continue;
+    }
+    if (kinds.has(entity.kind)) {
+      result.ok = false;
+      result.issue = `同类既有设备“${entity.kind}”超过1个，请先手动处理`;
+      continue;
+    }
+    kinds.add(entity.kind);
+    result.objects.push(object);
+  }
+  return result;
+}
+
+function transformSpec(
+  spec: VenueLayoutObjectSpec,
+  area: Area,
+  direction: ResolvedVenueLayoutDirection,
+): VenueLayoutObjectSpec {
+  const maxX = area.minX + area.width, maxZ = area.minZ + area.depth;
+  if (direction === "SOUTH")
+    return { ...spec, x: round(maxX - spec.x), z: round(maxZ - spec.z), rotationY: Math.PI };
+  if (direction === "EAST")
+    return { ...spec, x: round(maxX - spec.z), z: round(area.minZ + spec.x), rotationY: -Math.PI / 2 };
+  if (direction === "WEST")
+    return { ...spec, x: round(area.minX + spec.z), z: round(maxZ - spec.x), rotationY: Math.PI / 2 };
+  return spec;
 }
 
 function equipmentSpecs(area: Area, density: VenueLayoutDensity, kind: VenueLayoutKind, includeStage: boolean) {
@@ -228,33 +325,58 @@ function plan(
   const features = context.features || [];
   const constraints = features.filter(f => layoutBlockingFeatureKinds.includes(f.kind));
   const target = features.find(f => f.featureId === context.targetFeatureId && f.kind === "ZONE");
-  const area = largestAvailableArea(room, features, context.targetFeatureId);
+  const fixed = fixedEquipmentInventory(context);
+  const fixedByKind = new Map(fixed.objects.map(object => [object.entity!.kind, object]));
+  const desiredEquipmentKinds: ObjectKind[] = ["大屏"];
+  if (input.kind === "THEATER") desiredEquipmentKinds.push("讲台");
+  if (input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"))
+    desiredEquipmentKinds.push("舞台");
+  const reused = desiredEquipmentKinds
+    .map(kind => fixedByKind.get(kind))
+    .filter((object): object is RoomObject => !!object);
+  const extraEquipment = fixed.objects.filter(object =>
+    !desiredEquipmentKinds.includes(object.entity!.kind),
+  );
+  const resolvedDirection = resolveDirection(room, context);
+  const area = largestAvailableArea(room, features, fixed.objects, context.targetFeatureId);
+  const localArea: Area | null = area ? {
+    minX: 0, minZ: 0,
+    width: resolvedDirection.direction === "EAST" || resolvedDirection.direction === "WEST" ? area.depth : area.width,
+    depth: resolvedDirection.direction === "EAST" || resolvedDirection.direction === "WEST" ? area.width : area.depth,
+  } : null;
   let tableSpecs: VenueLayoutObjectSpec[] = [], needed = 1;
-  if (!area) tableSpecs = [];
-  else if (input.kind === "BOARDROOM") tableSpecs = [boardSpec(area, density, input.targetAttendance)];
+  if (!localArea) tableSpecs = [];
+  else if (input.kind === "BOARDROOM") tableSpecs = [boardSpec(localArea, density, input.targetAttendance)];
   else if (input.kind === "U_SHAPE") {
-    const availableDepth = area.depth - p.margin * 2 - p.frontZone;
-    tableSpecs = [{ key: "u-table", kind: "U 型", name: "U 型会议桌", x: round(area.minX + area.width / 2), z: round(area.minZ + p.margin + p.frontZone + Math.max(availableDepth, 0) / 2), rotationY: 0 }];
+    const availableDepth = localArea.depth - p.margin * 2 - p.frontZone;
+    tableSpecs = [{ key: "u-table", kind: "U 型", name: "U 型会议桌", x: round(localArea.width / 2), z: round(p.margin + p.frontZone + Math.max(availableDepth, 0) / 2), rotationY: 0 }];
   } else {
-    const grid = gridSpecs(area, density, input.kind, input.targetAttendance, input.includeStage);
+    const grid = gridSpecs(localArea, density, input.kind, input.targetAttendance, input.includeStage);
     tableSpecs = grid.specs;
     needed = grid.needed;
   }
-  const equipment = area
-    ? equipmentSpecs(area, density, input.kind, input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"))
+  const equipment = localArea
+    ? equipmentSpecs(localArea, density, input.kind, input.includeStage && (input.kind === "CLASSROOM" || input.kind === "THEATER"))
+      .filter(spec => !fixedByKind.has(spec.kind))
     : [];
-  const specs = [...tableSpecs, ...equipment];
+  const specs = [...tableSpecs, ...equipment]
+    .map(spec => area ? transformSpec(spec, area, resolvedDirection.direction) : spec);
   const projected = projectSpecs(specs);
   const seats = projected.reduce((n, o) => n + (o.entity?.seats.length || 0), 0);
   const expectedSeats = input.kind === "BOARDROOM" ? Math.min(24, input.targetAttendance) : input.kind === "U_SHAPE" ? 8 : needed * (input.kind === "CLASSROOM" ? 6 : 12);
   const meetsTarget = seats >= input.targetAttendance && seats === expectedSeats;
   const fits = projected.every(o => o.minX >= 0 && o.minZ >= 0 && o.maxX <= room.width && o.maxZ <= room.depth && o.topY <= room.height);
-  const itemCount = specs.length, capacityOk = itemCount <= objectLimit;
+  const fitsRegion = !!area && projected.every(o =>
+    o.minX >= area.minX - .001 && o.maxX <= area.minX + area.width + .001 &&
+    o.minZ >= area.minZ - .001 && o.maxZ <= area.minZ + area.depth + .001,
+  );
+  const itemCount = specs.length + reused.length, capacityOk = itemCount <= objectLimit;
   const bounds = projected.length ? {
     minX: Math.min(...projected.map(o => o.minX)), maxX: Math.max(...projected.map(o => o.maxX)),
     minZ: Math.min(...projected.map(o => o.minZ)), maxZ: Math.max(...projected.map(o => o.maxZ)),
   } : null;
   const conflicts = constraints.filter(feature => projected.some(o => intersects(featureBounds(feature), o)));
+  const fixedConflicts = fixed.objects.filter(object => projected.some(o => intersects(object, o)));
   const searchEnvelope = target ? featureBounds(target) : {
     minX: p.margin, maxX: room.width - p.margin, minZ: p.margin, maxZ: room.depth - p.margin,
   };
@@ -262,19 +384,26 @@ function plan(
     constraints.find(feature => intersects(featureBounds(feature), searchEnvelope)) || null;
   const risks = [
     ...!fits ? ["对象或席位代理超出房间边界"] : [],
+    ...!fitsRegion && area ? ["固定桌型或设备预设无法放入当前可用区域，模板不会自动缩小"] : [],
     ...!meetsTarget ? [`当前方案${seats}席，未满足目标${input.targetAttendance}人`] : [],
     ...!capacityOk ? [`对象数${itemCount}超过当前上限${objectLimit}`] : [],
     ...!area ? [`${target ? `目标分区“${target.name}”` : "房间"}内没有可用的0.25米无冲突矩形`] : [],
     ...conflicts.map(feature => `生成对象会占用${feature.name}（${feature.featureId.slice(0, 8)}）`),
+    ...fixedConflicts.map(object => `新增对象会与既有${object.entity!.name || object.entityId}冲突`),
+    ...!fixed.ok ? [fixed.issue] : [],
+    ...extraEquipment.map(object => `既有${object.entity!.kind}不用于当前会议形式，请先手动处理`),
   ];
-  const canGenerate = fits && meetsTarget && capacityOk && !!area && !conflicts.length;
+  const canGenerate = fits && fitsRegion && meetsTarget && capacityOk && !!area &&
+    !conflicts.length && !fixedConflicts.length && fixed.ok && !extraEquipment.length;
   return {
     layoutId: `${input.kind}:${density}`, kind: input.kind, density,
     label: `${venueLayoutKindLabels[input.kind]} · ${p.label}`,
     targetAttendance: input.targetAttendance, objects: specs, itemCount,
-    tableCount: tableSpecs.length, equipmentCount: equipment.length,
+    newItemCount: specs.length, tableCount: tableSpecs.length,
+    equipmentCount: equipment.length + reused.length,
     seatCount: seats, meetsTarget, capacityOk, fitsRoom: fits,
-    canGenerate, bounds, risks,
+    canGenerate, bounds, risks, direction: resolvedDirection.direction,
+    directionSource: resolvedDirection.source, reusedEquipmentIds: reused.map(object => object.entityId),
     spaceSummary: {
       targetRegionLabel: target ? `分区 · ${target.name}` : "自动最大可用区域",
       availableBounds: area ? {
@@ -282,6 +411,9 @@ function plan(
         minZ: round(area.minZ), maxZ: round(area.minZ + area.depth),
       } : null,
       avoidedFeatureCount: constraints.length,
+      fixedEquipmentSummary: !fixed.ok ? fixed.issue : extraEquipment.length
+        ? `既有设备包含当前形式不需要的${extraEquipment.map(object => object.entity!.kind).join("、")}`
+        : reused.length ? `复用既有设备${reused.length}个：${reused.map(object => `${object.entity!.name || object.entityId}（${object.entityId.slice(0, 8)}）`).join("、")}` : "无既有固定设备复用",
       blockingFeature: firstBlocker ? {
         featureId: firstBlocker.featureId, name: firstBlocker.name, kind: firstBlocker.kind,
       } : null,
@@ -313,6 +445,6 @@ export function materializeVenueLayoutPlan(
   });
   const seatIds = objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []);
   if (seatIds.length !== new Set(seatIds).size) throw Error("模板席位身份重复");
-  if (objects.length !== layout.itemCount) throw Error("模板对象清单不一致");
+  if (objects.length !== layout.newItemCount) throw Error("模板对象清单不一致");
   return objects;
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { commitRoom, emptyRoomState, syntheticRoom, undoRoom, type SpaceFeature } from "../src/room-core";
-import { commitObject, createObject, previewObject } from "../src/room-objects";
+import { bounded, commitObject, createObject, previewObject } from "../src/room-objects";
 import {
   materializeVenueLayoutPlan,
   venueLayoutPlans,
@@ -24,6 +24,8 @@ function command(s: ReturnType<typeof room>, plan: VenueLayoutPlan) {
     layoutKind: plan.kind,
     density: plan.density,
     targetAttendance: plan.targetAttendance,
+    direction: plan.direction,
+    reusedEquipmentIds: [...plan.reusedEquipmentIds],
     objects: materializeVenueLayoutPlan(
       plan,
       () => `entity-${++entity}`,
@@ -127,18 +129,80 @@ test("space features participate in proposals and shared-command occupancy guard
   expect(zonePlans.every(p => p.risks.some(risk => risk.includes("未满足")))).toBe(true);
 });
 
-test("standard layouts are rejected outside an empty unbound scene", () => {
+test("layout direction follows existing equipment or the entrance side", () => {
+  const s = room(30, 24);
+  const entrance = feature("ENTRANCE", "north-entrance", 15, .25, 2, .5);
+  const entrancePlans = venueLayoutPlans(s.room!, {
+    kind: "CLASSROOM", targetAttendance: 12, includeStage: false,
+  }, 200, { features: [entrance], direction: "AUTO" });
+  expect(entrancePlans.every(p => p.direction === "SOUTH" && p.directionSource === "ENTRANCE")).toBe(true);
+
+  const manual = venueLayoutPlans(s.room!, {
+    kind: "CLASSROOM", targetAttendance: 12, includeStage: false,
+  }, 200, { direction: "WEST" });
+  expect(manual.every(p => p.direction === "WEST" && p.directionSource === "USER")).toBe(true);
+  expect(manual.every(p => p.objects.some(object => Math.abs(object.rotationY - Math.PI / 2) < .001))).toBe(true);
+});
+
+test("existing unlocked zero-seat equipment is reused in place", () => {
+  const base = room(30, 24);
+  const screen = createObject("大屏", "existing-screen", 15, 3);
+  screen.entity!.rotationY = -Math.PI / 2;
+  screen.entity!.name = "已安装主屏";
+  const boundedScreen = bounded("existing-screen", screen.entity!);
+  const withScreen = commitObject(base, {
+    type: "CreateObject", baseRevision: base.revision, object: boundedScreen,
+  }, true);
+  const plans = venueLayoutPlans(withScreen.room!, {
+    kind: "BOARDROOM", targetAttendance: 7, includeStage: false,
+  }, 200, {
+    features: withScreen.features || [],
+    objects: withScreen.objects,
+    direction: "AUTO",
+  });
+  expect(plans.every(p => p.direction === "EAST" && p.directionSource === "EXISTING_EQUIPMENT")).toBe(true);
+  expect(plans.map(p => [...p.reusedEquipmentIds])).toEqual([
+    ["existing-screen"], ["existing-screen"], ["existing-screen"],
+  ]);
+  expect(plans.every(p => p.newItemCount === 1 && p.itemCount === 2)).toBe(true);
+  const plan = plans.find(p => p.density === "BALANCED")!,
+    c = command(withScreen, plan);
+  const projection = previewObject(withScreen, c);
+  expect(projection.objects).toHaveLength(2);
+  const unchanged = projection.objects.find(o => o.entityId === "existing-screen");
+  expect(unchanged?.entity?.x).toBe(15);
+  expect(unchanged?.entity?.z).toBe(3);
+  expect(unchanged?.entity?.rotationY).toBe(-Math.PI / 2);
+  expect(() => previewObject(withScreen, { ...c, reusedEquipmentIds: [] })).toThrow("对象组合");
+
+  const next = commitObject(withScreen, c, true);
+  expect(next.objects).toHaveLength(2);
+  expect(next.revision).toBe(withScreen.revision + 1);
+  const undone = undoRoom(next, true);
+  expect(undone.objects.map(o => o.entityId)).toEqual(["existing-screen"]);
+  expect(undone.usedEntityIds).toContain("existing-screen");
+  expect(undone.usedEntityIds).toContain("entity-1");
+
+  const locked = structuredClone(withScreen);
+  locked.objects[0].entity!.locked = true;
+  const blocked = venueLayoutPlans(locked.room!, {
+    kind: "BOARDROOM", targetAttendance: 7, includeStage: false,
+  }, 200, { objects: locked.objects, direction: "AUTO" });
+  expect(blocked.every(p => !p.canGenerate && p.risks.includes("既有固定设备已锁定，不能用于标准会议布局"))).toBe(true);
+});
+
+test("standard layouts are rejected outside an unbound scene or with unsupported existing equipment", () => {
   const empty = room(), plan = venueLayoutPlans(empty.room!, { kind: "U_SHAPE", targetAttendance: 8, includeStage: false })[0],
     guarded = command(empty, plan);
   const withObject = commitObject(empty, {
     type: "CreateObject", baseRevision: empty.revision, object: createObject("讲台", "existing"),
   }, true);
   expect(() => previewObject(withObject, { ...guarded, baseRevision: withObject.revision }))
-    .toThrow("空场");
+    .toThrow("对象组合");
   const withAssignment = { ...empty, assignments: [{ personId: "p", seatId: "s", locked: false }] };
-  expect(() => previewObject(withAssignment, guarded)).toThrow("空场");
+  expect(() => previewObject(withAssignment, guarded)).toThrow("无分配");
   const withBinding = { ...empty, bindings: [{} as never] };
-  expect(() => previewObject(withBinding, guarded)).toThrow("空场");
+  expect(() => previewObject(withBinding, guarded)).toThrow("无模板绑定");
   expect(() => previewObject(empty, { ...guarded, baseRevision: empty.revision + 1 })).toThrow("过期");
   const duplicate = { ...guarded, objects: [...guarded.objects, guarded.objects[0]] };
   expect(() => previewObject(empty, duplicate)).toThrow("身份");
