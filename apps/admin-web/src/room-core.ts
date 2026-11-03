@@ -340,6 +340,55 @@ export function undoRoom(state: RoomState, canEdit: boolean,policy:CapacityPolic
     });
   return next;
 }
+/**
+ * Redo the geometry captured by a previous undo. Mirrors `undoRoom`: allocation
+ * stays permanent within a binding and locks stay current business facts; the
+ * caller owns invalidating the redo stack whenever a new edit commits.
+ */
+export function redoRoom(
+  state: RoomState,
+  next: RoomGeometry,
+  canEdit: boolean,
+  policy: CapacityPolicy = STANDARD_CAPACITY,
+): RoomState {
+  if (!canEdit) throw Error("当前演示角色只读，不能重做");
+  const restored = structuredClone(next);
+  if (restored.objects.length > capacityLimit(policy))
+    throw Error(capacityMessage(policy));
+  for (const binding of restored.bindings) {
+    const current = state.bindings.find(
+      (b) => b.id === binding.id && b.templateId === binding.templateId,
+    );
+    if (current) binding.itemIds = { ...current.itemIds, ...binding.itemIds };
+  }
+  if (!restored.room && state.objects.length)
+    throw Error("已有对象时不能重做撤场，请先处理对象");
+  for (const o of restored.objects) {
+    const current = state.objects.find(
+      (n) => n.entityId === o.entityId,
+    )?.entity;
+    if (!o.entity || !current) continue;
+    o.entity.locked = current.locked;
+    for (const seat of o.entity.seats) {
+      const now = current.seats.find((s) => s.seatId === seat.seatId);
+      if (now) seat.locked = now.locked;
+    }
+  }
+  protectGeometry(state, restored.objects);
+  const result = {
+    ...state,
+    ...restored,
+    revision: state.revision + 1,
+    history: [...state.history, geometrySnapshot(state)],
+  };
+  if (result.room)
+    previewRoom(result, {
+      type: "ConfigureRoom",
+      baseRevision: result.revision,
+      room: result.room,
+    });
+  return result;
+}
 export function protectGeometry(
   state: RoomState,
   nextObjects: readonly RoomObject[],

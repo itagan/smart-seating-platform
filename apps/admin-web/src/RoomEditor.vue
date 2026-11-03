@@ -16,6 +16,7 @@ import {
   IconCube,
   IconMap,
   IconArrowBackUp,
+  IconArrowForwardUp,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconMaximize,
@@ -30,9 +31,12 @@ import {
   previewRoom,
   commitRoom,
   undoRoom,
+  redoRoom,
+  geometrySnapshot,
   roomCheckLabel,
   type RoomState,
   type RoomCommand,
+  type RoomGeometry,
   type SpaceCheckIssue,
 } from "./room-core";
 import { confirmedInventory } from "./venue-presentation";
@@ -113,6 +117,7 @@ function confirmTemplate() {
     if (!templateCommand.value) return;
     const c = templateCommand.value,
       next = commitTemplate(props.workspace, c, props.canEdit);
+    redoStack.value = [];
     saveWorkspace(next);
     templateCommand.value = null;
     templateProjection.value = null;
@@ -136,7 +141,7 @@ function protectSource(id: string) {
       throw Error("请先处理预览");
     if (inputDirty.value) throw Error("请先处理未预览输入");
     const next = protectTemplateInstance(props.workspace, id, props.canEdit);
-    saveWorkspace(next);
+    applyWorkspace(next);
     status.value = "已载入1个本地合成人员与锁定；仅供模板保护验证。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -676,7 +681,7 @@ function confirmFeature() {
     if (!featureCommand.value) return;
     const c = featureCommand.value,
       next = commitSpaceFeature(props.state, c, props.canEdit);
-    saveScene(next);
+    applyScene(next);
     featureCommand.value = null;
     featureProjection.value = null;
     selectedFeature.value = c.type === "DeleteSpaceFeature" ? "" : c.feature.featureId;
@@ -743,7 +748,7 @@ async function confirmObject() {
               : c.type === "BatchTransformObject"
                 ? c.moves.map((m) => m.entityId)
                 : c.entityId;
-    saveWorkspace(nextWorkspace);
+    applyWorkspace(nextWorkspace);
     applySelection(Array.isArray(nextSelection)
       ? nextSelection
       : nextSelection
@@ -785,7 +790,7 @@ function loadProtected() {
   try {
     if (operationBusy.value || interactiveBusy.value || inputDirty.value) throw Error("请先处理已有输入或预览");
     const next = protectedExample(props.state, props.canEdit);
-    saveScene(next);
+    applyScene(next);
     error.value = "";
     selectedObject.value = next.objects[0].entityId;
     applySelection([next.objects[0].entityId]);
@@ -898,6 +903,51 @@ function saveScene(s: RoomState) {
   if (props.saveScene) props.saveScene(s);
   else emit("commit", s);
 }
+// 重做栈：撤销时压入被替换的几何；任何新的场景提交都使其失效（applyScene）。
+// historyLength 是撤销前的历史长度，重做要求当前历史恰好少一层，防止场景被外部替换后误恢复。
+type RedoEntry = { geometry: RoomGeometry; historyLength: number };
+// shallowRef：条目保持原始对象，避免深层响应式代理进入 structuredClone。
+const redoStack = shallowRef<RedoEntry[]>([]);
+function applyScene(s: RoomState) {
+  redoStack.value = [];
+  saveScene(s);
+}
+function applyWorkspace(w: TemplateWorkspace) {
+  redoStack.value = [];
+  saveWorkspace(w);
+}
+function redo() {
+  error.value = "";
+  try {
+    if (
+      pending.value ||
+      objectCommand.value ||
+      featureCommand.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
+      throw Error("请先确认或取消预览");
+    if (inputDirty.value) throw Error("请先处理未预览输入，再重做");
+    const entry = redoStack.value.at(-1);
+    if (!entry) return;
+    if (props.state.history.length !== entry.historyLength - 1) {
+      redoStack.value = [];
+      throw Error("场景已在撤销后发生变化，无法重做；请继续新的编辑");
+    }
+    const next = redoRoom(props.state, entry.geometry, props.canEdit, capacity.value);
+    redoStack.value = redoStack.value.slice(0, -1);
+    saveScene(next);
+    status.value = "已重做上次撤销的场景操作，并生成新的本地修订。";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+watch(
+  () => props.workspace.activeId,
+  () => {
+    redoStack.value = [];
+  },
+);
 function saveWorkspace(w: TemplateWorkspace) {
   if (props.saveWorkspace) props.saveWorkspace(w);
   else emit("workspace", w);
@@ -982,7 +1032,11 @@ function escapeFocus(e: KeyboardEvent) {
       return;
     }
     if (plan.value?.cancelInteraction()) return;
-    undo();
+    if (e.shiftKey) redo();
+    else undo();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    redo();
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
     e.preventDefault();
     if (selectedObject.value && selectedIds.value.length === 1)
@@ -1034,7 +1088,7 @@ function directEdit(c: VenueEdit, placement?: Placement) {
   try {
     guardVisibleEdit(c.command);
     const next = commitVenueEdit(props.workspace, c, props.canEdit,capacity.value);
-    saveWorkspace(next);
+    applyWorkspace(next);
     if (c.command.type === "BatchTransformObject")
       applySelection(c.command.moves.map((m) => m.entityId));
     else if (c.command.type === "CreateVenueLayout")
@@ -1178,7 +1232,7 @@ function confirm() {
   try {
     if (!pending.value) return;
     const next = commitRoom(props.state, pending.value, props.canEdit);
-    saveScene(next);
+    applyScene(next);
     pending.value = null;
     editingMode.value = "objects";
     status.value = `房间已确认到本地原型 · 修订 ${next.revision}，刷新将重置。`;
@@ -1209,7 +1263,12 @@ function undo() {
     )
       throw Error("请先确认或取消预览");
     if (inputDirty.value) throw Error("请先处理未预览输入，再撤销");
-    saveScene(undoRoom(props.state, props.canEdit,capacity.value));
+    const next = undoRoom(props.state, props.canEdit, capacity.value);
+    redoStack.value = [
+      ...redoStack.value,
+      { geometry: geometrySnapshot(props.state), historyLength: props.state.history.length },
+    ];
+    saveScene(next);
     status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -1309,7 +1368,7 @@ onBeforeUnmount(() => {
             (!pending && !objectCommand && !templateCommand) || !canEdit
           "
           @click="
-            saveScene({ ...state, revision: state.revision + 1 });
+            applyScene({ ...state, revision: state.revision + 1 });
             status = '演示：房间修订变化，几何未变。';
           "
         >
@@ -1327,6 +1386,7 @@ onBeforeUnmount(() => {
           <div><dt>空格（按住）</dt><dd>在2D画布临时切换为平移；不影响业务修订。</dd></div>
           <div><dt>Esc</dt><dd>逐层取消手势、放置、冲突或候选；无编辑状态时退出专注或清空选择。</dd></div>
           <div><dt>Ctrl/⌘＋Z</dt><dd>取消进行中的手势；无待处理输入和候选时撤销上一次共享提交。</dd></div>
+          <div><dt>Ctrl/⌘＋Shift＋Z 或 Ctrl/⌘＋Y</dt><dd>重做上次撤销的场景操作；新的确认或手势提交会使重做失效。</dd></div>
           <div><dt>Ctrl/⌘＋D</dt><dd>从当前单个可编辑物品进入复制放置；复制产生新身份，不携带人员或锁定。</dd></div>
           <div><dt>Delete</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
           <div><dt>Enter（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时，Enter 或空格旋转+15°并生成可撤销提交。空格按住始终是画布平移。</dd></div>
@@ -1467,6 +1527,7 @@ onBeforeUnmount(() => {
             <button aria-label="场景说明" title="场景说明" :aria-expanded="infoOpen" aria-controls="room-information" @click="infoOpen = !infoOpen"><IconInfoCircle :size="17"/></button>
             <button :aria-label="focused ? '退出专注' : '专注画布'" :title="focused ? '退出专注' : '专注画布'" :aria-pressed="focused" @click="toggleFocus"><component :is="focused ? IconMinimize : IconMaximize" :size="17"/></button>
             <button aria-label="撤销上次场景操作" title="撤销上次场景操作" :disabled="!canEdit || operationBusy || inputDirty || !state.history.length" @click="undo"><IconArrowBackUp :size="17"/></button>
+            <button aria-label="重做上次撤销的场景操作" title="重做上次撤销的场景操作" :disabled="!canEdit || operationBusy || inputDirty || !redoStack.length" @click="redo"><IconArrowForwardUp :size="17"/></button>
           </div>
         </div>
         <div v-if="selectedSummary" class="room-selection sr-only" aria-label="当前对象状态">
