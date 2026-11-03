@@ -2104,6 +2104,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   flex-shrink: 0;
   cursor: help;
+  position: relative;
+  z-index: 2;
 }
 .room-layout-tools {
   display: flex;
