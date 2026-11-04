@@ -621,6 +621,9 @@ defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false),
     class="room-three"
     :class="{ 'compact-tools': !!toolbarTarget }"
     :data-selected-entity-id="selected || undefined"
+    :data-selected-seat-id="selectedSeat || undefined"
+    :data-disabled-seat-count="disabled?.length || 0"
+    :data-reserved-seat-count="reserved?.length || 0"
     role="group"
     :aria-label="`房间三维线框：${room.width} × ${room.depth} × ${room.height} 米`"
   >

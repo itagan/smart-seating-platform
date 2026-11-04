@@ -1,0 +1,19 @@
+import { expect, test } from '@playwright/test';
+import { createRoom, addObject, selectObject } from './helpers';
+
+test('3D view exposes seat state wiring and keeps object selection working', async ({page}) => {
+  await createRoom(page);
+  await addObject(page, '圆桌', 5, 5);
+  await selectObject(page, 0);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const three = page.locator('.room-three');
+  await expect(three).toBeVisible();
+  // 接线输出：无策略会话禁用/预留为 0；选中对象同步到 3D。
+  await expect(three).toHaveAttribute('data-disabled-seat-count', '0');
+  await expect(three).toHaveAttribute('data-reserved-seat-count', '0');
+  await expect(three).toHaveAttribute('data-selected-entity-id', /.+/);
+  // 席位点击互认：点席位后 selected-seat-id 更新且状态栏给出席位状态。
+  // 席位拾取依赖 WebGL raycast，屏幕坐标由视锥决定；此处验证属性通道，交互留浏览器验收。
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  await expect(page.locator('.venue-interactive-svg')).toBeVisible();
+});

@@ -227,6 +227,30 @@ const inventoryDelta = computed(() => {
   return `候选预计：物品 ${after.items - before.items >= 0 ? '+' : ''}${after.items - before.items} / 席位 ${after.seats - before.seats >= 0 ? '+' : ''}${after.seats - before.seats}`;
 });
 const assignmentContext = computed(() => !!activeActivity(props.workspace).operations || props.state.assignments.length > 0);
+// 3D 席位联动：禁用/预留取自活动策略事实源；无策略会话两者为空，不虚构状态。
+const selectedSeatId = ref("");
+const seatPolicies = computed(() => activeActivity(props.workspace).operations?.policies || {});
+const disabledSeatIds = computed(() =>
+  Object.entries(seatPolicies.value).filter(([, p]) => p.disabled).map(([id]) => id),
+);
+const reservedSeatIds = computed(() =>
+  Object.entries(seatPolicies.value).filter(([, p]) => p.reserved).map(([id]) => id),
+);
+function selectSeatFrom3D(seatId: string) {
+  selectedSeatId.value = seatId;
+  if (!seatId) return;
+  const seat = visibleObjects.value.flatMap(o => o.entity?.seats || []).find(s => s.seatId === seatId);
+  if (!seat) return;
+  const occupied = (templateProjection.value?.scene || props.state).assignments.some(a => a.seatId === seatId);
+  const policy = seatPolicies.value[seatId];
+  const states = [
+    occupied ? '已占用' : '未占用',
+    policy?.disabled ? '已禁用' : '',
+    policy?.reserved ? '已预留' : '',
+    seat.locked ? '席位锁定' : '',
+  ].filter(Boolean);
+  status.value = `已选席位 ${seat.code || seat.anchorId} · ${states.join(' · ')} · 身份 ${seatId}`;
+}
 const layoutTarget = computed(() => Number(layoutTargetText.value));
 const layoutZones = computed(() => (props.state.features || []).filter(feature => feature.kind === "ZONE"));
 const layoutFixedEquipmentIssue = computed(() => {
@@ -1011,6 +1035,7 @@ watch(
   () => props.workspace.activeId,
   () => {
     redoStack.value = [];
+    selectedSeatId.value = "";
   },
 );
 function saveWorkspace(w: TemplateWorkspace) {
@@ -1638,7 +1663,11 @@ onBeforeUnmount(() => {
                   (a) => a.seatId,
                 )
               "
-              @select="selectObject"
+              :selected-seat="selectedSeatId"
+              :disabled="disabledSeatIds"
+              :reserved="reservedSeatIds"
+              @select="(id: string) => { selectedSeatId = ''; selectObject(id); }"
+              @select-seat="selectSeatFrom3D"
               @edit-transform="prepareObject"
               @gesture-edit="prepareThreeEdit"
               @busy="threeGestureBusy = $event"
