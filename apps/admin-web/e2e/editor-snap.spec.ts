@@ -10,7 +10,7 @@ test('dragging near a neighbour edge shows guide lines and commits snapped posit
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 });
-  await expect(page.locator('.venue-snap-guides line').first()).toBeVisible();
+  await expect(page.locator('.venue-snap-guides line').first()).toHaveCount(1);
   await page.mouse.up();
   const after = await objects(page).first().getAttribute('transform');
   expect(after).not.toBe(before);

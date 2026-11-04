@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { confirmObject, createRoom, objects, revision, selectObject, undo, addObject } from './helpers';
+import { confirmObject, createRoom, objects, revision, selectObject, undo, addObject, pickOption } from './helpers';
 
 async function addFeature(
   page: import('@playwright/test').Page,
@@ -31,7 +31,7 @@ test('standard meeting layout compares proposals, cancels, commits and undoes as
   await expect(entry).toBeEnabled();
   const canvas=await page.locator('.room-stage').boundingBox(), beforeRevision=await revision(page);
   await entry.click();
-  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'剧院式'});
+  await pickOption(page, '会议形式', '剧院式');
   await page.getByLabel('目标人数',{exact:true}).fill('48');
   await expect(page.getByLabel('三档布局方案',{exact:true}).locator('.layout-plan-card')).toHaveCount(3);
   await expect(page.locator('.layout-plan-card[data-density="BALANCED"]')).toContainText('满足 48 人');
@@ -77,7 +77,7 @@ test('standard meeting layout compares proposals, cancels, commits and undoes as
 test('standard layout keeps equipment semantics separate from business seats', async ({page}) => {
   await createRoom(page,18,12.5);
   await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
-  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'董事会长桌'});
+  await pickOption(page, '会议形式', '董事会长桌');
   await page.getByLabel('目标人数',{exact:true}).fill('7');
   await page.getByRole('button',{name:'生成均衡预览',exact:true}).click();
   await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
@@ -101,10 +101,12 @@ test('banquet round-table template reserves an aisle and keeps equipment zero-se
 
   await createRoom(page, 30, 24);
   await page.getByRole('button', { name: '标准会议布局', exact: true }).click();
-  await page.getByLabel('会议形式', { exact: true }).selectOption({ label: '宴会圆桌' });
+  await pickOption(page, '会议形式', '宴会圆桌');
   await page.getByLabel('目标人数', { exact: true }).fill('80');
-  await page.getByLabel('每桌席数', { exact: true }).selectOption('10');
-  await page.getByLabel('包含舞台', { exact: true }).check();
+  await pickOption(page, '每桌席数', '10席');
+  // ElCheckbox 原生 input 不可见；点击可见标签切换。
+  await page.getByText('包含舞台', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: '包含舞台' })).toBeChecked();
   const balanced = page.locator('.layout-plan-card[data-density="BALANCED"]');
   await expect(balanced).toContainText('满足 80 人');
   await expect(balanced).toContainText('物品10（桌组 8 / 设备 2）');
@@ -140,9 +142,9 @@ test('workshop template supports long-table groups and fixed classroom seats', a
 
   await createRoom(page, 30, 24);
   await page.getByRole('button', { name: '标准会议布局', exact: true }).click();
-  await page.getByLabel('会议形式', { exact: true }).selectOption({ label: '分组研讨' });
-  await page.getByLabel('分组桌型', { exact: true }).selectOption({ label: '长桌' });
-  await page.getByLabel('每组席数', { exact: true }).selectOption('8');
+  await pickOption(page, '会议形式', '分组研讨');
+  await pickOption(page, '分组桌型', '长桌');
+  await pickOption(page, '每组席数', '8席');
   await page.getByLabel('目标人数', { exact: true }).fill('24');
   const balanced = page.locator('.layout-plan-card[data-density="BALANCED"]');
   await expect(balanced).toContainText('物品4（桌组 3 / 设备 1）');
@@ -151,10 +153,10 @@ test('workshop template supports long-table groups and fixed classroom seats', a
   await page.getByRole('button', { name: '取消对象预览', exact: true }).click();
   await expect(objects(page)).toHaveCount(0);
   await page.getByRole('button', { name: '标准会议布局', exact: true }).click();
-  await page.getByLabel('分组桌型', { exact: true }).selectOption({ label: '课桌式' });
+  await pickOption(page, '分组桌型', '课桌式');
   await page.getByLabel('目标人数', { exact: true }).fill('18');
-  await expect(page.getByLabel('每组席数', { exact: true })).toBeDisabled();
-  await expect(page.getByLabel('每组席数', { exact: true })).toHaveValue('6');
+  await expect(page.getByRole('combobox', { name: '每组席数', exact: true })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: '每组席数', exact: true }).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]')).toContainText('6席');
   await page.locator('.layout-plan-card[data-density="BALANCED"]')
     .getByRole('button', { name: '生成均衡预览', exact: true }).click();
   await page.getByRole('button', { name: '确认对象操作', exact: true }).click();
@@ -185,7 +187,7 @@ test('standard layout reads an existing column and generates an avoiding candida
   await expect(entry).toBeEnabled();
   const canvas=await page.locator('.room-stage').boundingBox();
   await entry.click();
-  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'课桌式'});
+  await pickOption(page, '会议形式', '课桌式');
   await page.getByLabel('目标人数',{exact:true}).fill('24');
   const compact=page.locator('.layout-plan-card[data-density="COMPACT"]');
   await expect(compact).toContainText('空间约束');
@@ -218,7 +220,7 @@ test('standard layout precheck locates fixed equipment occupying a channel', asy
   await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
 
   await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
-  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'董事会长桌'});
+  await pickOption(page, '会议形式', '董事会长桌');
   await page.getByLabel('目标人数',{exact:true}).fill('7');
   const card=page.locator('.layout-plan-card[data-density="BALANCED"]');
   await expect(card).toContainText('SP01—04失败，禁止生成');
@@ -243,7 +245,7 @@ test('standard layout reuses existing unlocked equipment without moving it', asy
   const screenBox=await objects(page).first().boundingBox();
 
   await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
-  await page.getByLabel('会议形式',{exact:true}).selectOption({label:'董事会长桌'});
+  await pickOption(page, '会议形式', '董事会长桌');
   await page.getByLabel('目标人数',{exact:true}).fill('7');
   const balanced=page.locator('.layout-plan-card[data-density="BALANCED"]');
   await expect(balanced).toContainText('前方');
@@ -279,10 +281,10 @@ test('real-space standard layout completes target-zone, repair and 3D review', a
     ? (name: string) => page.screenshot({ path: `../../docs/design/screenshots/${name}.png`, fullPage: true })
     : () => Promise.resolve();
   await entry.click();
-  await page.getByLabel('会议形式', { exact: true }).selectOption({ label: '课桌式' });
+  await pickOption(page, '会议形式', '课桌式');
   await page.getByLabel('目标人数', { exact: true }).fill('24');
-  await page.getByLabel('目标分区', { exact: true }).selectOption({ label: 'target-zone' });
-  await expect(page.getByLabel('前方方向', { exact: true })).toHaveValue('AUTO');
+  await pickOption(page, '目标分区', 'target-zone');
+  await expect(page.getByRole('combobox', { name: '前方方向', exact: true }).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]')).toContainText('自动');
 
   const compact = page.locator('.layout-plan-card[data-density="COMPACT"]');
   const balanced = page.locator('.layout-plan-card[data-density="BALANCED"]');
@@ -364,9 +366,9 @@ test('standard layout proposals stay reachable across desktop and compact viewpo
     await page.setViewportSize({width,height});
     await createRoom(page,30,24);
     await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
-    await page.getByLabel('会议形式',{exact:true}).selectOption({label:'宴会圆桌'});
+    await pickOption(page, '会议形式', '宴会圆桌');
     await page.getByLabel('目标人数',{exact:true}).fill('48');
-    await page.getByLabel('每桌席数',{exact:true}).selectOption('12');
+    await pickOption(page, '每桌席数', '12席');
     const cards=page.getByLabel('三档布局方案',{exact:true}).locator('.layout-plan-card');
     await expect(cards).toHaveCount(3);
     for (const density of ['紧凑','均衡','宽松'])

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { configurationLabel } from "./table-configuration";
+import { ElSelect, ElOption } from "./ep";
 import { computed, ref, watch } from "vue";
 import {
   bindingSummary,
@@ -130,10 +131,10 @@ function upgrade() {
       <summary>保存当前配置</summary>
       <fieldset :disabled="busy || !canEdit">
         <label
-          >新模板类别<select aria-label="新模板类别" v-model="saveKind">
-            <option value="VENUE">场馆布局</option>
-            <option value="TABLE">桌型配置</option>
-          </select></label
+          >新模板类别<ElSelect aria-label="新模板类别" v-model="saveKind">
+            <ElOption value="VENUE" label="场馆布局" />
+            <ElOption value="TABLE" label="桌型配置" />
+          </ElSelect></label
         ><label
           >模板名称<input
             aria-label="模板名称"
@@ -164,22 +165,19 @@ function upgrade() {
     </details>
     <h3>固定版本 · {{ workspace.templates.length }}</h3>
     <label
-      >选择模板版本<select
+      >选择模板版本<ElSelect
         aria-label="模板版本"
         v-model="selectedVersion"
         :disabled="busy"
       >
-        <option value="">请选择固定版本</option>
-        <option
+        <ElOption value="" label="请选择固定版本" />
+        <ElOption
           v-for="v in workspace.templates"
           :key="v.versionId"
           :value="v.versionId"
-        >
-          {{ v.kind === "VENUE" ? "场馆" : "桌型" }} · {{ v.name }} · v{{
-            v.version
-          }}
-        </option>
-      </select></label
+          :label="`${v.kind === 'VENUE' ? '场馆' : '桌型'} · ${v.name} · v${v.version}`"
+        />
+      </ElSelect></label
     >
     <p v-if="!workspace.templates.length">
       暂无模板。先确认房间或桌组，再保存第一个版本。
@@ -239,16 +237,18 @@ function upgrade() {
     </p>
     <template v-else
       ><label
-        >操作来源<select
+        >操作来源<ElSelect
           aria-label="实例模板来源"
           v-model="bindingId"
           :disabled="busy"
         >
-          <option v-for="b in state.bindings" :key="b.id" :value="b.id">
-            {{ sourceName(b.versionId) }} · {{ bindingSummary(b) }}
-            {{b.scope==='TABLE' ? ` · ${state.objects.find(o=>o.entityId===b.itemIds[b.keys[0]])?.entity?.name || '已删除实例'}（${b.itemIds[b.keys[0]]?.slice(0,6)}）` : ''}}
-          </option>
-        </select></label
+          <ElOption
+            v-for="b in state.bindings"
+            :key="b.id"
+            :value="b.id"
+            :label="`${sourceName(b.versionId)} · ${bindingSummary(b)}${b.scope === 'TABLE' ? ` · ${state.objects.find(o => o.entityId === b.itemIds[b.keys[0]])?.entity?.name || '已删除实例'}（${b.itemIds[b.keys[0]]?.slice(0, 6)}）` : ''}`"
+          />
+        </ElSelect></label
       >
       <template v-if="binding"
         ><p>

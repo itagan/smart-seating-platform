@@ -61,10 +61,7 @@ async function restoreFocus() {
 
 <style>
 .el-dialog.venue-review-dialog {
-  --el-color-primary: #1769ed;
   --el-dialog-padding-primary: 20px;
-  --el-text-color-primary: #17233d;
-  --el-text-color-regular: #56647a;
   display: flex;
   flex-direction: column;
   max-height: calc(100dvh - 48px);

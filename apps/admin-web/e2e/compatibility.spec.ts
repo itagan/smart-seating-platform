@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { budgetFixture } from './fixtures';
-import { createRoom, objects, selectObject, revision, library, world, undo, surface } from './helpers';
+import { pickOption, createRoom, objects, selectObject, revision, library, world, undo, surface } from './helpers';
 
 test('explicit protected sample preserves assignment through move/copy/undo and blocks delete', async ({page}) => {
   await createRoom(page);
@@ -38,7 +38,7 @@ test('200-object budget rejects object 201 and oversized array without partial c
   await budgetFixture(page,200);
   const ids=await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('data-entity-id'))),before=await revision(page);
   await library(page);
-  await page.getByLabel('添加对象类型',{exact:true}).selectOption({label:'讲台'});
+  await pickOption(page, '添加对象类型', '讲台');
   if(!await page.getByLabel('添加 X',{exact:true}).isVisible()) await page.getByText('按坐标添加 讲台',{exact:true}).click();
   await page.getByLabel('添加 X',{exact:true}).fill('85');await page.getByLabel('添加 Z',{exact:true}).fill('65');
   await page.getByRole('button',{name:'按坐标预览添加',exact:true}).click();

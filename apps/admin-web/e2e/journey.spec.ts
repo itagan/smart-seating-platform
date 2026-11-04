@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {createRoom,addObject,selectObject,objects,revision,library,surface,undo} from './helpers';
+import { pickOption,createRoom,addObject,selectObject,objects,revision,library,surface,undo} from './helpers';
 test('empty venue journey configures seats, batches, repairs and reviews without a roster',async({page})=>{
   test.setTimeout(90000);
   const errors:string[]=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
@@ -19,7 +19,7 @@ test('empty venue journey configures seats, batches, repairs and reviews without
   await page.getByRole('button',{name:'取消对象预览',exact:true}).click();expect(await revision(page)).toBe(before);
   await page.getByRole('button',{name:'预览整体移动',exact:true}).click();await page.getByRole('button',{name:'确认对象操作',exact:true}).click();expect(await revision(page)).toBe(before+1);await undo(page);
   // Explicitly define a blocked channel in the synthetic room, then follow the repair loop.
-  await page.getByRole('button',{name:'空间要素',exact:true}).click();await page.getByLabel('空间要素类型',{exact:true}).selectOption('CHANNEL');
+  await page.getByRole('button',{name:'空间要素',exact:true}).click();await pickOption(page, '空间要素类型', '主通道');
   for(const [name,value] of [['空间要素名称','舞台前测试通道'],['要素中心X','15'],['要素中心Z','2'],['要素宽X','20'],['要素深Z','1'],['通道最小净宽','0.8']] as const)await page.getByLabel(name,{exact:true}).fill(value);
   await page.getByRole('button',{name:'预览新增要素',exact:true}).click();await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
   await page.getByRole('button',{name:'执行 / 重新检查',exact:true}).click();const issue=page.locator('.check-result[data-check-id="SP03"]');await expect(issue).toHaveAttribute('data-check-status','FAIL');

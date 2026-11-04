@@ -46,6 +46,7 @@ import RoomObjectsPanel from "./RoomObjectsPanel.vue";
 import VenueReviewDialog from "./VenueReviewDialog.vue";
 import SpaceFeaturesPanel from "./SpaceFeaturesPanel.vue";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
+import { ElSelect, ElOption, ElCheckbox } from './ep';
 import {DEFAULT_VENUE_LAYERS,objectLayer,kindLayer,objectVisible,featureVisible,type VenueLayers,type VenueLayer} from './venue-layers';
 import VenuePlan from "./VenuePlan.vue";
 import {deriveVenueIntent} from "./venue-intent";
@@ -1517,47 +1518,44 @@ onBeforeUnmount(() => {
       <div class="layout-blueprint-dialog">
         <div class="layout-inputs">
           <label>会议形式
-            <select v-model="layoutKind" aria-label="会议形式">
-              <option v-for="kind in venueLayoutKinds" :key="kind" :value="kind">{{venueLayoutKindLabels[kind]}}</option>
-            </select>
+            <ElSelect v-model="layoutKind" aria-label="会议形式">
+              <ElOption v-for="kind in venueLayoutKinds" :key="kind" :value="kind" :label="venueLayoutKindLabels[kind]" />
+            </ElSelect>
           </label>
           <label>目标人数
             <input v-model="layoutTargetText" inputmode="numeric" aria-label="目标人数" />
           </label>
           <label v-if="layoutKind === 'BANQUET'">每桌席数
-            <select v-model="layoutUnitSeatCount" aria-label="每桌席数">
-              <option v-for="seats in banquetSeatOptions" :key="seats" :value="seats">{{seats}}席</option>
-            </select>
+            <ElSelect v-model="layoutUnitSeatCount" aria-label="每桌席数">
+              <ElOption v-for="seats in banquetSeatOptions" :key="seats" :value="seats" :label="`${seats}席`" />
+            </ElSelect>
           </label>
           <template v-else-if="layoutKind === 'WORKSHOP'">
             <label>分组桌型
-              <select v-model="layoutWorkshopTableKind" aria-label="分组桌型">
-                <option value="长桌">长桌</option>
-                <option value="课桌式">课桌式</option>
-              </select>
+              <ElSelect v-model="layoutWorkshopTableKind" aria-label="分组桌型">
+                <ElOption value="长桌" label="长桌" />
+                <ElOption value="课桌式" label="课桌式" />
+              </ElSelect>
             </label>
             <label>每组席数
-              <select v-model="layoutUnitSeatCount" aria-label="每组席数" :disabled="layoutWorkshopTableKind === '课桌式'">
-                <option v-for="seats in workshopSeatOptions" :key="seats" :value="seats">{{seats}}席</option>
-              </select>
+              <ElSelect v-model="layoutUnitSeatCount" aria-label="每组席数" :disabled="layoutWorkshopTableKind === '课桌式'">
+                <ElOption v-for="seats in workshopSeatOptions" :key="seats" :value="seats" :label="`${seats}席`" />
+              </ElSelect>
             </label>
           </template>
           <label>目标分区
-            <select v-model="layoutTargetFeatureId" aria-label="目标分区">
-              <option value="">自动最大可用区域</option>
-              <option v-for="zone in layoutZones" :key="zone.featureId" :value="zone.featureId">{{zone.name}}</option>
-            </select>
+            <ElSelect v-model="layoutTargetFeatureId" aria-label="目标分区">
+              <ElOption value="" label="自动最大可用区域" />
+              <ElOption v-for="zone in layoutZones" :key="zone.featureId" :value="zone.featureId" :label="zone.name" />
+            </ElSelect>
           </label>
           <label>前方方向
-            <select v-model="layoutDirection" aria-label="前方方向">
-              <option v-for="direction in venueLayoutDirections" :key="direction" :value="direction">
-                {{direction === 'AUTO' ? '自动' : venueLayoutDirectionLabels[direction]}}
-              </option>
-            </select>
+            <ElSelect v-model="layoutDirection" aria-label="前方方向">
+              <ElOption v-for="direction in venueLayoutDirections" :key="direction" :value="direction" :label="direction === 'AUTO' ? '自动' : venueLayoutDirectionLabels[direction]" />
+            </ElSelect>
           </label>
           <label v-if="['CLASSROOM', 'THEATER', 'BANQUET', 'WORKSHOP'].includes(layoutKind)" class="stage-option">
-            <input v-model="layoutIncludeStage" type="checkbox" />
-            包含舞台
+            <ElCheckbox v-model="layoutIncludeStage" label="包含舞台" />
           </label>
         </div>
         <p v-if="layoutErrorMessage" class="alert danger" role="alert">{{layoutErrorMessage}}</p>

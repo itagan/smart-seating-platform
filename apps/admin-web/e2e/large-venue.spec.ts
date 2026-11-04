@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {largeFixture} from './fixtures';
 test.use({actionTimeout:15000});
-import {objects,selectObject,confirmObject,revision,undo} from './helpers';
+import { pickOption,objects,selectObject,confirmObject,revision,undo} from './helpers';
 test('experimental entry is independent, unknown profiles block and exit protects input',async({page,context})=>{
  await page.goto('/');await page.getByRole('button',{name:'打开大场实验入口',exact:true}).click();
  const popupPromise=context.waitForEvent('page');await page.getByRole('link',{name:'500物品混排 · PERF-GMIX-VENUE-500',exact:true}).click();const lab=await popupPromise;
@@ -20,7 +20,7 @@ for(const [profile,count,seats] of [['PERF-GMIX-VENUE-500',500,4364],['PERF-G10R
   test.setTimeout(360000);await largeFixture(page,profile);if(seats===0){for(const index of [0,10,20]){await objects(page).nth(index).locator('rect,ellipse').first().click();await expect(objects(page).nth(index)).toHaveClass(/venue-object-selected/);}await selectObject(page);await expect(page.getByLabel('桌型长度或直径',{exact:true})).toHaveCount(0);await expect(objects(page).locator('circle')).toHaveCount(0);await expect(page.locator('.inventory-bar')).toContainText('0 桌组 · 200 设备');}await expect(page.locator('.inventory-bar')).toContainText(`${seats} 业务席位`);
   const ids=await objects(page).evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-entity-id')));const rev=await revision(page);const canvasHeight=await page.locator('.room-stage').evaluate(el=>el.clientHeight);
   await selectObject(page);await page.getByRole('button',{name:'复制',exact:true}).click();await page.keyboard.press('Escape');expect(await revision(page)).toBe(rev);
-  await page.getByRole('button',{name:'物品库',exact:true}).click();await page.getByLabel('添加对象类型',{exact:true}).selectOption({label:'讲台'});if(!await page.getByLabel('添加 X',{exact:true}).isVisible())await page.getByText('按坐标添加 讲台',{exact:true}).click();
+  await page.getByRole('button',{name:'物品库',exact:true}).click();await pickOption(page, '添加对象类型', '讲台');if(!await page.getByLabel('添加 X',{exact:true}).isVisible())await page.getByText('按坐标添加 讲台',{exact:true}).click();
   await page.getByLabel('添加 X',{exact:true}).fill('100');await page.getByLabel('添加 Z',{exact:true}).fill('8');await page.getByRole('button',{name:'按坐标预览添加',exact:true}).click();
   await expect(page.getByRole('alert').filter({hasText:`最多${count}`})).toBeVisible();expect(await revision(page)).toBe(rev);await expect(objects(page)).toHaveCount(count);
   await selectObject(page);await page.getByLabel('对象 X',{exact:true}).fill('7');await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
@@ -37,7 +37,7 @@ test('maximum supported round tables retain 4800 unique Chinese codes across ada
  const codes=await objects(page).locator('text:not(.venue-object-label)').allTextContents();expect(codes).toHaveLength(4800);expect(new Set(codes).size).toBe(4800);expect(codes.every(s=>s.startsWith('会场礼宾中文席'))).toBe(true);
  const r=await revision(page);await selectObject(page);await page.getByRole('button',{name:'3D',exact:true}).click();await expect(page.locator('.room-three canvas')).toBeVisible({timeout:30000});
  await expect.poll(()=>page.locator('.room-three canvas').getAttribute('data-label-count')).not.toBe('0');
- await page.locator('.three-view-details summary').click();await page.getByLabel('3D标签显示',{exact:true}).selectOption('full');
+ await page.locator('.three-view-details summary').click();await pickOption(page, '3D标签显示', '全席号压力对照');
  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-label-count','4800',{timeout:30000});await expect(page.locator('.room-three canvas')).toHaveAttribute('data-atlas-codes','4800');
  await page.locator('.three-view-details summary').click();await page.screenshot({path:'test-results/venue-maximum-unique-full.png'});
  await page.locator('.three-view-details summary').click();await page.getByRole('button',{name:'切换低配',exact:true}).click();await expect(page.locator('.room-three canvas')).toHaveAttribute('data-label-count','0');

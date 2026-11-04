@@ -14,6 +14,29 @@
   --bg: #f7f9fc;
   --red: #c83242;
   --green: #087a48;
+  /* Element Plus token bridge: EP components follow the app palette. */
+  --el-color-primary: var(--blue);
+  --el-color-primary-light-3: #4a8cf2;
+  --el-color-primary-light-5: #79acf5;
+  --el-color-primary-light-7: #a9cbf9;
+  --el-color-primary-light-8: #c3dbfb;
+  --el-color-primary-light-9: #eef5ff;
+  --el-color-primary-dark-2: #115bc9;
+  --el-color-danger: #c83242;
+  --el-color-warning: #b7791f;
+  --el-color-success: #087a48;
+  --el-color-info: #586a84;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-border-color: #d0dbea;
+  --el-border-color-light: #dce4f0;
+  --el-border-color-lighter: #e2eaf3;
+  --el-text-color-primary: #17233d;
+  --el-text-color-regular: #40546e;
+  --el-text-color-secondary: #586a84;
+  --el-fill-color-light: #f1f5fb;
+  --el-fill-color-lighter: #f7f9fc;
+  --el-font-size-base: 13px;
 }
 * {
   box-sizing: border-box;

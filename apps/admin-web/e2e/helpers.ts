@@ -20,7 +20,7 @@ export async function library(page: Page) {
 }
 export async function addObject(page: Page, kind = '圆桌', x = 5, z = 5) {
   await library(page);
-  await page.getByLabel('添加对象类型', { exact: true }).selectOption({ label: kind });
+  await pickOption(page, '添加对象类型', kind);
   if (!await page.getByLabel('添加 X', { exact: true }).isVisible())
     await page.getByText(`按坐标添加 ${kind}`, { exact: true }).click();
   await page.getByLabel('添加 X', { exact: true }).fill(String(x));
@@ -60,4 +60,16 @@ export async function array(page: Page, rows: number, columns: number, spacingX:
     await page.getByLabel(label, { exact: true }).fill(String(value));
   await page.getByRole('button', { name: '预览生成阵列', exact: true }).click();
   await confirmObject(page);
+}
+
+/** Element Plus select：click 触发下拉后点选 option（teleport 到 body）。 */
+export async function pickOption(page: Page, label: string, option: string | { label: string }) {
+  const text = typeof option === 'string' ? option : option.label;
+  // EP select 的内部 input 因布局过渡对 Playwright 不稳定；点击其 wrapper 触发下拉。
+  const combo = page.getByRole('combobox', { name: label, exact: true });
+  await combo.locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+  // dropdown 可能存在隐藏克隆节点；只点可见实例。
+  const opt = page.getByRole('option', { name: text, exact: true }).locator('visible=true');
+  await opt.click();
+  await expect(opt).toHaveCount(0);
 }

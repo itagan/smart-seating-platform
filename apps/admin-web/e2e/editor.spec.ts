@@ -57,7 +57,9 @@ test('room dialog keyboard, cancel and confirm are distinct', async ({page}) => 
 
 test('continuous placement, move, rotate, copy and undo use one history', async ({page}) => {
   await createRoom(page);
-  await page.getByLabel('连续放置同类对象',{exact:true}).check();
+  // ElCheckbox 原生 input 隐藏：点击可见标签切换。
+  await page.getByText('连续放置同类对象',{exact:true}).click();
+  await expect(page.getByRole('checkbox',{name:'连续放置同类对象'})).toBeChecked();
   await page.getByRole('button',{name:'在画布放置',exact:true}).click();
   for (const [x,z] of [[5,5],[11,5]]) { const p=await world(page,x,z); await page.mouse.click(p.x,p.y); }
   await surface(page).press('Escape');

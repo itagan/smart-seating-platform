@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {objectVisible,featureVisible,type VenueLayers} from './venue-layers';
+import { ElSelect, ElOption } from './ep';
 import {DEFAULT_THREE_DISPLAY,type ThreeDisplay} from "./venue-display";
 import {recordVenuePhase,venueCommandSequence} from "./venue-performance";
 import {disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
@@ -652,7 +653,7 @@ defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false),
       </div>
       <span v-if="toolbarTarget" class="three-mode-summary" :title="objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品'">{{ objectEditMode ? '单对象编辑 · 相机暂停 · 0.1米步长' : '观察只读 · 拖动移动相机' }} · {{ backendInfo.kind==='software' ? '软件后端，建议低配 · ' : '' }}{{ objects?.find(o=>o.entityId === selected)?.entity?.name || '未选中物品' }}</span>
       <span v-else>{{ objectEditMode ? "3D编辑中 · 相机拖动暂停 · 拖动对象地面移动 · ±15°生成预览" : "观察只读 · 拖动环视 · 右键平移 · 滚轮缩放 · 点选仅同步选择；返回 2D 继续编排" }}</span>
-      <details v-if="toolbarTarget" ref="observeDetails" class="three-view-details" @keydown.esc.stop.prevent="closeObserveDetails"><summary>观察状态与操作说明</summary><label>标签显示<select aria-label="3D标签显示" v-model="labelMode"><option value="adaptive">自适应 · 最多{{ renderBudget.visibleTextLimit }}</option><option value="full">全席号压力对照</option></select></label><p class="backend-info">{{backendInfo.kind==='software'?'检测到软件渲染，建议手动切换低配；标准档失败仍保留。':backendInfo.kind==='unknown'?'后端未知，不宣称已使用原生GPU。':'浏览器报告的渲染后端（不等于设备资格通过）：'}} {{backendInfo.renderer}}</p><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，高亮所选对象；青色物品为待确认候选，占用/锁定事实以属性为准。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
+      <details v-if="toolbarTarget" ref="observeDetails" class="three-view-details" @keydown.esc.stop.prevent="closeObserveDetails"><summary>观察状态与操作说明</summary><label>标签显示<ElSelect aria-label="3D标签显示" v-model="labelMode"><ElOption value="adaptive" :label="`自适应 · 最多${renderBudget.visibleTextLimit}`" /><ElOption value="full" label="全席号压力对照" /></ElSelect></label><p class="backend-info">{{backendInfo.kind==='software'?'检测到软件渲染，建议手动切换低配；标准档失败仍保留。':backendInfo.kind==='unknown'?'后端未知，不宣称已使用原生GPU。':'浏览器报告的渲染后端（不等于设备资格通过）：'}} {{backendInfo.renderer}}</p><p>低配不显示席号；标签/裁剪不改变业务席位、选择和检查事实。</p><p>{{ objectEditMode ? "拖动对象地面移动，±15°生成预览，确认/取消沿用共享出口。" : "拖动环视、右键平移、滚轮缩放；点选仅同步选择。" }}</p><p>近墙隐藏仅改变显示，不删除空间要素或检查事实；多选仍仅观察，高亮所选对象；青色物品为待确认候选，占用/锁定事实以属性为准。</p><p>{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p></details>
       <p v-else class="view-status" role="status">{{ viewTiming || "低模室内环境 · 视图状态不改变场景修订" }}</p>
       <p v-if="objectEditMode" class="view-status" role="status">{{ editStatus }}</p>
     </div>

@@ -1,9 +1,9 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createRoom,addObject,revision,library} from './helpers';
+import { pickOption,createRoom,addObject,revision,library} from './helpers';
 async function problem(page:Page){
   await createRoom(page);await addObject(page,'舞台',9,2);
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
-  await page.getByLabel('空间要素类型',{exact:true}).selectOption('CHANNEL');
+  await pickOption(page, '空间要素类型', '主通道');
   await page.getByLabel('空间要素名称',{exact:true}).fill('测试主通道');
   for(const [name,value] of [['要素中心X','9'],['要素中心Z','2'],['要素宽X','14'],['要素深Z','1'],['通道最小净宽','0.8'],['通道阈值来源','场务录入测试阈值 · 非认证']] as const)
     await page.getByLabel(name,{exact:true}).fill(value);
@@ -82,7 +82,8 @@ for(const width of [1280,1024]) {
     await page.getByLabel('空间要素名称',{exact:true}).fill('北侧主入口与较长名称');
     const panel=(await page.locator('.space-panel').boundingBox())!;
     for(const label of ['空间要素类型','空间要素名称','要素中心X','要素中心Z','要素宽X','要素深Z']){
-      const control=page.getByLabel(label,{exact:true}),rect=(await control.boundingBox())!;
+      // EP select 的 aria-label 同时出现在 combobox input 与 teleport 的 listbox 上；取控件本体。
+      const control=(label==='空间要素类型'?page.getByRole('combobox',{name:label,exact:true}):page.getByLabel(label,{exact:true})),rect=(await control.boundingBox())!;
       await expect(control).toBeInViewport({ratio:1});
       expect(rect.x).toBeGreaterThanOrEqual(panel.x);
       expect(rect.x+rect.width).toBeLessThanOrEqual(panel.x+panel.width-8);

@@ -14,6 +14,7 @@ import { configurableTable, tableConfiguration, tableSlots } from "./table-confi
 import { reconcileObjectInput } from "./venue-presentation";
 import {describeSelectionComposition,selectionComposition} from "./venue-selection-summary";
 import { changedTransform, type Placement } from "./venue-editing";
+import { ElSelect, ElOption } from './ep';
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
   state: RoomState;
@@ -353,9 +354,9 @@ async function arrange() {
           </template>
           <p v-if="!presets.some(e => e.kind.includes(search))">没有匹配的物品</p>
           <fieldset :disabled="busy || !canEdit || observing">
-            <label>对象类型<select aria-label="添加对象类型" v-model="kind"><option v-for="k in objectKinds" :key="k">{{ k }}</option></select></label>
+            <label>对象类型<ElSelect aria-label="添加对象类型" v-model="kind"><ElOption v-for="k in objectKinds" :key="k" :value="k" :label="k" /></ElSelect></label>
             <button class="primary full" :disabled="!state.room" @click="emit('place', {type:'create',kind,token:newId(),repeat})">在画布放置</button>
-            <label class="repeat-option"><input type="checkbox" v-model="repeat" />连续放置同类对象</label>
+            <ElCheckbox v-model="repeat" class="repeat-option" aria-label="连续放置同类对象">连续放置同类对象</ElCheckbox>
             <details><summary>按坐标添加 {{ kind }}</summary>
               <label>添加 X（米）<input aria-label="添加 X" type="number" step=".1" v-model.number="addPosition.x" /></label>
               <label>添加 Z（米）<input aria-label="添加 Z" type="number" step=".1" v-model.number="addPosition.z" /></label>
@@ -365,7 +366,7 @@ async function arrange() {
         </template>
         <template v-else>
           <h3>场景对象 · {{ state.objects.length }}</h3>
-          <label>分区筛选<select aria-label="对象分区筛选" v-model="zoneId"><option value="">全部分区</option><option v-for="zone in zones" :key="zone.featureId" :value="zone.featureId">{{zone.name}}</option></select></label>
+          <label>分区筛选<ElSelect aria-label="对象分区筛选" v-model="zoneId"><ElOption value="" label="全部分区" /><ElOption v-for="zone in zones" :key="zone.featureId" :value="zone.featureId" :label="zone.name" /></ElSelect></label>
           <button class="full" :disabled="busy||!selectedZone" @click="emit('locate-zone',zoneId)">定位所选分区</button>
           <p class="filter-note">{{filteredObjects.length}} 个匹配；按已确认占地相交筛选，不改变分区归属或画布内容。<template v-if="outsideSelection">另有 {{outsideSelection}} 个已选物品在当前筛选外。</template></p>
           <div class="selection-tools"><button :disabled="busy || !state.objects.length" @click="setSelection(filteredObjects.map(o=>o.entityId))">全选搜索结果</button><button :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button></div>

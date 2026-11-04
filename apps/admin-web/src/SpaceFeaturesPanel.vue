@@ -10,6 +10,7 @@ import {
 } from "./space-features";
 
 import { presentSpaceIssue } from "./venue-presentation";
+import { ElSelect, ElOption } from './ep';
 import {spaceIssueKey} from "./venue-space-review";
 
 const props = defineProps<{
@@ -155,19 +156,19 @@ function syncFeatureName() {
     <p v-if="selectedHidden" class="subtle">所选要素已隐藏，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal',selectedId!)">显示所选要素分类并定位</button></p>
     <fieldset :disabled="busy || !canEdit || !state.room || selectedHidden">
       <div class="feature-grid">
-        <label>类型<select aria-label="空间要素类型" v-model="draft.kind" @change="syncFeatureName">
-          <option v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind">{{ k.label }}</option>
-        </select></label>
+        <label>类型<ElSelect aria-label="空间要素类型" v-model="draft.kind" @change="syncFeatureName">
+          <ElOption v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind" :label="k.label" />
+        </ElSelect></label>
         <label>名称<input aria-label="空间要素名称" v-model="draft.name" maxlength="40" /></label>
         <label>中心X（米）<input aria-label="要素中心X" type="number" step=".1" v-model.number="draft.x" /></label>
         <label>中心Z（米）<input aria-label="要素中心Z" type="number" step=".1" v-model.number="draft.z" /></label>
         <label>宽X（米）<input aria-label="要素宽X" type="number" min=".2" step=".1" v-model.number="draft.width" /></label>
         <label>深Z（米）<input aria-label="要素深Z" type="number" min=".2" step=".1" v-model.number="draft.depth" /></label>
       </div>
-      <label>来源<select aria-label="空间要素来源" v-model="draft.source">
-        <option value="USER_UNVERIFIED">用户录入 · 待核验</option>
-        <option value="SYNTHETIC">工程合成 · 非实测</option>
-      </select></label>
+      <label>来源<ElSelect aria-label="空间要素来源" v-model="draft.source">
+        <ElOption value="USER_UNVERIFIED" label="用户录入 · 待核验" />
+        <ElOption value="SYNTHETIC" label="工程合成 · 非实测" />
+      </ElSelect></label>
       <template v-if="draft.kind === 'CHANNEL'">
         <label>最小净宽阈值（米）<input aria-label="通道最小净宽" type="number" min=".2" step=".05" v-model.number="draft.minimumWidth" /></label>
         <label>阈值来源<input aria-label="通道阈值来源" v-model="draft.thresholdSource" maxlength="120" /></label>
