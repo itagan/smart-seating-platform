@@ -852,6 +852,29 @@ function locateSelection() {
 function quickRotate(degrees: number) {
   plan.value?.step(degrees);
 }
+// 画布右键菜单动作分发：复用与快捷条/面板一致的既有入口与守卫。
+function handleContextAction({ action, entityId }: { action: string; entityId: string }) {
+  error.value = '';
+  try {
+    if (action === 'copy') {
+      beginPlacement({ type: 'copy', entityId, token: newId() });
+    } else if (action === 'rotate+') {
+      quickRotate(15);
+    } else if (action === 'rotate-') {
+      quickRotate(-15);
+    } else if (action === 'delete') {
+      prepareObject({ type: 'DeleteObject', baseRevision: props.state.revision, entityId });
+    } else if (action === 'batch-delete') {
+      prepareObject({ type: 'BatchDeleteObjects', baseRevision: props.state.revision, entityIds: [...selectedIds.value] });
+    } else if (action === 'arrange') {
+      arrangeDialogOpen.value = true;
+    } else if (action === 'properties') {
+      showContext('objects');
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
 // 多选批量旋转：复用 BatchTransformObject 的逐对象 rotationY，一次候选一次修订。
 function quickRotateMany(degrees: number) {
   error.value = '';
@@ -1640,6 +1663,7 @@ onBeforeUnmount(() => {
               :selected="selectedObject"
               :selected-ids="selectedIds"
               :can-edit="canEdit && !inputDirty" :interaction-reason="visibilityReason || (!canEdit ? '当前只读 · 可选择与定位' : inputDirty ? '输入未预览 · 先预览或还原' : '')"
+              :context-editable="canEdit && !inputDirty" @context-action="handleContextAction"
               :busy="
                 !!pending ||
                 !!objectCommand ||

@@ -71,6 +71,7 @@ const props = defineProps<{
   visible: boolean;
   display:CanvasDisplay;layers:VenueLayers;interactionReason?:string;
   viewport?: Viewport | null;
+  contextEditable?: boolean;
 }>();
 const emit = defineEmits<{
   select: [string];
@@ -81,6 +82,7 @@ const emit = defineEmits<{
   busy: [boolean];
   "placement-end": [];
   message: [string];
+  "context-action": [{ action: string; entityId: string }];
 }>();
 const svg = ref<SVGSVGElement>(),
   host = ref<HTMLElement>(),
@@ -429,6 +431,66 @@ function end(e: PointerEvent) {
     emit("message", "放置尚未确认，请单击画布创建；Esc取消。");
   }
 }
+// 画布对象右键菜单：只负责打开/关闭与动作分发，业务校验沿用 RoomEditor 守卫。
+const CONTEXT_ACTIONS_SINGLE = [
+  { action: "copy", label: "复制" },
+  { action: "rotate+", label: "旋转 +15°" },
+  { action: "rotate-", label: "旋转 −15°" },
+  { action: "delete", label: "删除预览" },
+  { action: "properties", label: "查看属性" },
+] as const;
+const CONTEXT_ACTIONS_MANY = [
+  { action: "arrange", label: "排列与分布…" },
+  { action: "batch-delete", label: "批量删除预览" },
+  { action: "properties", label: "批量属性" },
+] as const;
+type ContextMenuState = { x: number; y: number; entityId: string; many: boolean };
+const contextMenu = shallowRef<ContextMenuState | null>(null);
+const contextMenuRoot = ref<HTMLElement>();
+const contextActions = computed(() =>
+  contextMenu.value?.many ? CONTEXT_ACTIONS_MANY : CONTEXT_ACTIONS_SINGLE,
+);
+function contextDisabled(action: string) {
+  if (props.busy || !props.contextEditable) return true;
+  if (contextMenu.value?.many) return false;
+  const o = props.objects.find(n => n.entityId === contextMenu.value?.entityId);
+  return (action === "copy" || action === "rotate+" || action === "rotate-" || action === "delete") && !!o?.entity?.locked;
+}
+function openContextMenu(e: MouseEvent) {
+  const previous = contextMenu.value;
+  contextMenu.value = null;
+  if (props.busy) return;
+  const id = hitAt(e as unknown as PointerEvent);
+  if (!id || !host.value) return;
+  const many = selectedSet.value.has(id) && props.selectedIds.length > 1;
+  if (!selectedSet.value.has(id) || (previous && !previous.many && previous.entityId !== id))
+    emit("select", id);
+  const rect = host.value.getBoundingClientRect();
+  contextMenu.value = {
+    x: Math.max(4, Math.min(e.clientX - rect.left, rect.width - 176)),
+    y: Math.max(4, Math.min(e.clientY - rect.top, rect.height - 200)),
+    entityId: id,
+    many,
+  };
+  nextTick(() => contextMenuRoot.value?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }));
+}
+function closeContextMenu(backFocus = false) {
+  if (!contextMenu.value) return;
+  contextMenu.value = null;
+  if (backFocus) svg.value?.focus({ preventScroll: true });
+}
+function runContextAction(action: string) {
+  const target = contextMenu.value;
+  closeContextMenu(true);
+  if (target) emit("context-action", { action, entityId: target.entityId });
+}
+function contextOutside(e: PointerEvent) {
+  if (contextMenu.value && !contextMenuRoot.value?.contains(e.target as Node)) closeContextMenu();
+}
+function contextMenuFocusout(e: FocusEvent) {
+  if (contextMenu.value && !contextMenuRoot.value?.contains(e.relatedTarget as Node | null)) closeContextMenu();
+}
+watch(() => props.viewport, () => closeContextMenu());
 function step(degrees: number) {
   if (!selected.value?.entity || props.busy || active.value || !props.canEdit)
     return;
@@ -514,6 +576,7 @@ onMounted(() => {
   window.addEventListener("blur", blur);
   window.addEventListener("focusin",focusChanged);
   window.addEventListener("resize",windowResize);
+  window.addEventListener("pointerdown", contextOutside, true);
   document.addEventListener("visibilitychange", documentVisibility);
   resize = new ResizeObserver((entries) => {
     const r = entries[0]?.contentRect;
@@ -567,6 +630,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("blur", blur);
   window.removeEventListener("focusin",focusChanged);
   window.removeEventListener("resize",windowResize);
+  window.removeEventListener("pointerdown", contextOutside, true);
   document.removeEventListener("visibilitychange", documentVisibility);
   emit("busy", false);
 });
@@ -652,7 +716,7 @@ onBeforeUnmount(() => {
         @pointerup="end"
         @pointercancel="cancelInteraction(true,'pointercancel')"
         @lostpointercapture="(drag || marquee) && cancelInteraction(true,'lostpointercapture')"
-        @contextmenu.prevent
+        @contextmenu.prevent="openContextMenu"
       >
         <defs><pattern :id="gridId" patternUnits="userSpaceOnUse" :width="gridSize" :height="gridSize"><rect :width="gridSize" :height="gridSize" fill="#fbfdff"/><path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#e4ebf4" stroke-width=".6" vector-effect="non-scaling-stroke"/></pattern></defs>
         <rect
@@ -806,13 +870,40 @@ onBeforeUnmount(() => {
       </svg>
     </div>
     <div v-if="!placement && !drag && !nudge" class="venue-pointer-hint" role="status">{{pointerHint}}</div>
+    <div
+      v-if="contextMenu"
+      ref="contextMenuRoot"
+      class="venue-context-menu"
+      role="menu"
+      :aria-label="contextMenu.many ? '多选对象操作菜单' : '对象操作菜单'"
+      :data-context-entity="contextMenu.entityId"
+      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+      @keydown.esc.stop.prevent="closeContextMenu(true)"
+      @focusout="contextMenuFocusout"
+    >
+      <button
+        v-for="a in contextActions"
+        :key="a.action"
+        type="button"
+        role="menuitem"
+        :data-context-action="a.action"
+        :disabled="contextDisabled(a.action)"
+        @click="runContextAction(a.action)"
+      >{{ a.label }}</button>
+      <small v-if="contextMenu.many">对已选 {{ selectedIds.length }} 个对象生效；确认前不提交。</small>
+    </div>
     <details class="venue-plan-help"><summary>操作帮助</summary><p>
-      拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · Esc逐层取消 · Ctrl/⌘
+      拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘
       Z撤销。布局几何与人员分配分离；空间问题以检查报告为准，未执行不显示合格。
     </p></details>
   </section>
 </template>
 <style scoped>
+.venue-context-menu{position:absolute;z-index:24;min-width:150px;max-width:220px;padding:5px;display:grid;gap:2px;background:white;border:1px solid #dbe3ef;border-radius:6px;box-shadow:0 6px 18px #17233d12;}
+.venue-context-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:30px;padding:5px 8px;font-size:12px;margin:0;}
+.venue-context-menu button:hover:not(:disabled),.venue-context-menu button:focus-visible{background:#eef5ff;color:var(--blue);}
+.venue-context-menu button:disabled{color:#9aa7b8;cursor:not-allowed;}
+.venue-context-menu small{color:#56647a;padding:3px 6px;line-height:1.5;}
 .venue-pointer-hint{position:absolute;bottom:38px;left:12px;z-index:3;max-width:min(460px,90%);font-size:11px;line-height:1.5;padding:5px 8px;color:#56647a;background:#f7fbfff2;border:1px solid #c9dcf7;border-radius:6px;box-shadow:0 4px 12px #1732580b;pointer-events:none;}
 .venue-interactive-svg.is-readonly{cursor:default;}
 .venue-feature-label{font-size:var(--venue-label-size);fill:#344866;visibility:hidden;paint-order:stroke;stroke:white;stroke-width:3px;vector-effect:non-scaling-stroke;}
