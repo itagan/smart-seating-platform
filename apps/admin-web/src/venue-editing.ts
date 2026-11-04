@@ -179,6 +179,10 @@ export function projectEdit(
     }
     return result;
   }
+  if (c.type === "BatchDeleteObjects") {
+    const ids = new Set(c.entityIds);
+    return state.objects.filter((o) => !ids.has(o.entityId));
+  }
   const original = state.objects.find((o) => o.entityId === c.entityId);
   if (!original?.entity) return state.objects;
   if (c.type === "TransformObject")

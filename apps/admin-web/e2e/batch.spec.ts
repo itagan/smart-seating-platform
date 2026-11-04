@@ -90,3 +90,32 @@ test('read-only disables quick mutations but never traps an existing candidate',
   expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')))).toEqual(before);
   await expect(page.locator('.selection-shortcuts').getByRole('button',{name:'整体移动',exact:true})).toBeDisabled();
 });
+
+test('multi rotate previews and commits one batch candidate and undoes as one operation',async({page})=>{
+  await mixed(page); const rev=await revision(page);
+  const before=await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')));
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'旋转 +15°',exact:true}).click();
+  await expect(page.locator('.candidate-conclusion')).toContainText('影响 2 个物品');
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await expect.poll(()=>revision(page)).toBe(rev+1);
+  expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')))).not.toEqual(before);
+  await undo(page);
+  expect(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('transform')))).toEqual(before);
+});
+test('batch delete previews aggregate impact and removes all selected in one undoable revision',async({page})=>{
+  await createRoom(page);
+  for (const [x,z] of [[5,5],[9,5],[13,5]] as const) await addObject(page,'圆桌',x,z);
+  await library(page);
+  await page.getByRole('button',{name:'场景对象',exact:true}).click();
+  for (let i=0;i<2;i++) await page.locator('.selection-list input[type=checkbox]').nth(i).check();
+  await expect(page.locator('.selection-shortcuts')).toContainText('已选 3 个物品');
+  const rev=await revision(page);
+  await page.locator('.selection-shortcuts').getByRole('button',{name:'批量删除预览',exact:true}).click();
+  await expect(page.locator('.candidate-conclusion')).toContainText('批量删除对象');
+  await expect(page.locator('[aria-label="对象操作预览"]')).toContainText('合计移除');
+  await page.getByRole('button',{name:'确认对象操作',exact:true}).click();
+  await expect(objects(page)).toHaveCount(0);
+  await expect.poll(()=>revision(page)).toBe(rev+1);
+  await undo(page);
+  await expect(objects(page)).toHaveCount(3);
+});

@@ -408,3 +408,29 @@ test('locked batch errors expose the stable source identity without a partial mo
   expect(()=>commitObject(s,c,true)).toThrow(/已锁定.*locked-table/);
   expect(JSON.stringify(s)).toBe(before);
 });
+
+test('batch delete removes every selected object in one revision and rejects bad inputs', () => {
+  let s=add(room(),'one');
+  s=commitObject(s,{type:'CreateObject',baseRevision:s.revision,object:createObject('长桌','two',10,8)},true);
+  const ids=s.objects.map(o=>o.entityId), before=JSON.stringify(s);
+  const next=commitObject(s,{type:'BatchDeleteObjects',baseRevision:s.revision,entityIds:ids},true);
+  expect(next.objects).toHaveLength(0);
+  expect(next.revision).toBe(s.revision+1);
+  expect(JSON.stringify(s)).toBe(before);
+  expect(()=>previewObject(s,{type:'BatchDeleteObjects',baseRevision:s.revision,entityIds:[ids[0]!,'missing']})).toThrow('不存在');
+  expect(()=>previewObject(s,{type:'BatchDeleteObjects',baseRevision:s.revision,entityIds:[ids[0]!,ids[0]!]})).toThrow('重复');
+  expect(()=>previewObject(s,{type:'BatchDeleteObjects',baseRevision:s.revision,entityIds:[]})).toThrow('不能为空');
+  const undone=undoRoom(next,true);
+  expect(undone.objects.map(o=>o.entityId)).toEqual(ids);
+});
+test('batch delete is blocked whole by locked objects or assigned seats', () => {
+  let s=add(room(),'one');
+  s=commitObject(s,{type:'CreateObject',baseRevision:s.revision,object:createObject('长桌','two',10,8)},true);
+  const ids=s.objects.map(o=>o.entityId);
+  const locked=structuredClone(s) as typeof s;
+  locked.objects[0].entity!.locked=true;
+  expect(()=>commitObject(locked,{type:'BatchDeleteObjects',baseRevision:locked.revision,entityIds:ids},true)).toThrow(/已锁定.*one/);
+  const seatId=s.objects[0].entity!.seats[0]!.seatId;
+  const assigned={...s,assignments:[{personId:'p1',seatId,locked:false}]};
+  expect(()=>commitObject(assigned,{type:'BatchDeleteObjects',baseRevision:assigned.revision,entityIds:ids},true)).toThrow('不能删除已分配');
+});

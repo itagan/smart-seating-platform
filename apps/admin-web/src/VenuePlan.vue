@@ -155,9 +155,11 @@ const previewIds = computed(() => {
         ? [c.newId]
         : c.type === "BatchTransformObject"
           ? c.moves.map((m) => m.entityId)
-          : c.type === "ArrangeObjects"
-            ? [c.entityId, ...c.newIds]
-            : [c.entityId],
+          : c.type === "BatchDeleteObjects"
+            ? c.entityIds
+            : c.type === "ArrangeObjects"
+              ? [c.entityId, ...c.newIds]
+              : [c.entityId],
   );
 });
 const batchDelta = computed(() => {

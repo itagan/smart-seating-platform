@@ -57,6 +57,7 @@ export type ObjectCommand = { baseRevision: number } & (
     }
   | { type: "ConfigureTable"; entityId: string; configuration: TableConfiguration; newAnchorIds: Record<string, string> }
   | { type: "DeleteObject"; entityId: string }
+  | { type: "BatchDeleteObjects"; entityIds: string[] }
   | {
       type: "BatchTransformObject";
       moves: {
@@ -421,6 +422,13 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
             name: m.name,
           });
     });
+  } else if (c.type === "BatchDeleteObjects") {
+    const ids = new Set(c.entityIds);
+    if (!c.entityIds.length || ids.size !== c.entityIds.length)
+      throw Error("批量删除对象不能为空或重复");
+    if (c.entityIds.some((id) => !objects.some((n) => n.entityId === id)))
+      throw Error("批量删除对象不存在或不可编辑");
+    objects = objects.filter((n) => !ids.has(n.entityId));
   } else {
     const o = objects.find((o) => o.entityId === c.entityId);
     if (!o?.entity) throw Error("对象不存在或不可编辑");

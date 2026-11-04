@@ -58,6 +58,7 @@ import {
   editFence,
   isEditStale,
   changedTransform,
+  normalizeAngle,
   tableSeatImpact,
   type VenueEdit,
   type Placement,
@@ -458,7 +459,7 @@ function revealObjectClasses(ids:readonly string[]){
 async function revealSelection(){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}revealObjectClasses(selectedIds.value);await nextTick();locateSelection();status.value='已显示所选分类并定位；未预览输入仍保留。';}
 async function revealFeature(id:string){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}const f=visibleFeatures.value.find(f=>f.featureId===id);if(!f)return;layers.value={...layers.value,[f.kind]:true};if(view.value==='3d'){view.value='2d';loadAttempt++;}await nextTick();plan.value?.locatePoint(f.x,f.z);status.value='已显示空间要素分类；修改仍须预览确认。';}
 function guardVisibleEdit(c:ObjectCommand){
- const ids=c.type==='CreateObject'||c.type==='CreateVenueLayout'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):[c.entityId];
+ const ids=c.type==='CreateObject'||c.type==='CreateVenueLayout'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='BatchDeleteObjects'?c.entityIds:[c.entityId];
  if(props.state.objects.some(o=>ids.includes(o.entityId)&&!objectVisible(o,layers.value)))throw Error('请先显示所选分类并定位，再修改隐藏物品。');
 }
 // Ephemeral observation keys identify exactly which projection is submitted, never business IDs.
@@ -470,7 +471,7 @@ const renderToken=computed(()=>{
 });
 const previewObjectIds=computed(()=>{
  const c=objectCommand.value;if(!c)return templateProjection.value?.scene.objects.map(o=>o.entityId)||[];
- return c.type==='CreateObject'?[c.object.entityId]:c.type==='CreateVenueLayout'?c.objects.map(o=>o.entityId):c.type==='CopyObject'?[c.newId]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
+ return c.type==='CreateObject'?[c.object.entityId]:c.type==='CreateVenueLayout'?c.objects.map(o=>o.entityId):c.type==='CopyObject'?[c.newId]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='BatchDeleteObjects'?c.entityIds:c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
 });
 const visibleFeatures = computed(
   () =>
@@ -490,7 +491,7 @@ const reviewObject = computed(() => {
         ? ""
       : c.type === "CopyObject"
         ? c.newId
-        : c.type === "BatchTransformObject"
+        : c.type === "BatchTransformObject" || c.type === "BatchDeleteObjects"
           ? ""
           : c.entityId;
   return (
@@ -501,6 +502,7 @@ const candidateAffectedCount = computed(() => {
   const c=objectCommand.value;
   if(!c)return 0;
   if(c.type==='BatchTransformObject')return c.moves.length;
+ if(c.type==='BatchDeleteObjects')return c.entityIds.length;
  if(c.type==='ArrangeObjects')return c.rows*c.columns;
  if(c.type==='CreateVenueLayout')return c.objects.length;
   return 1;
@@ -516,12 +518,24 @@ const candidateDeltaText = computed(() => {
   const sign=(n:number)=>`${n>=0?'+':''}${n}`;
   return `物品 ${sign(d.items)} / 业务席位 ${sign(d.seats)}`;
 });
+const batchDeleteImpact = computed(() => {
+  const c = objectCommand.value;
+  if (!c || c.type !== 'BatchDeleteObjects') return '';
+  const objects = props.state.objects.filter(o => c.entityIds.includes(o.entityId));
+  const seats = objects.flatMap(o => o.entity?.seats || []);
+  const assigned = props.state.assignments.filter(a => seats.some(s => s.seatId === a.seatId));
+  return `合计移除 ${seats.length} 席${assignmentContext.value ? `，涉及 ${assigned.length} 个已加载分配` : '；分配上下文未加载'}；任一对象锁定或有分配/席位引用都会整批拒绝，不会自动迁移。`;
+});
 const candidateDetails = computed(() => {
   const c=objectCommand.value;
   if(!c)return [];
   if(c.type==='BatchTransformObject')return c.moves.map(move=>{
     const source=props.state.objects.find(o=>o.entityId===move.entityId);
     return {name:source?.entity?.name||move.entityId,id:move.entityId,detail:`X ${move.x} / Z ${move.z} 米`};
+  });
+  if(c.type==='BatchDeleteObjects')return c.entityIds.map(id=>{
+    const source=props.state.objects.find(o=>o.entityId===id);
+    return {name:source?.entity?.name||id,id,detail:`删除 · ${source?.entity?.seats.length||0} 席`};
   });
   if(c.type==='ArrangeObjects')return objectProjection.value?.objects
     .filter(o=>o.entityId===c.entityId||c.newIds.includes(o.entityId))
@@ -579,6 +593,7 @@ function commandLabel(c: ObjectCommand) {
     ConfigureTable: "配置桌型与席位",
     CopyObject: "复制对象",
     DeleteObject: "删除对象",
+    BatchDeleteObjects: "批量删除对象",
     ArrangeObjects: "生成对象阵列",
     BatchTransformObject: "批量移动或排布",
   }[c.type];
@@ -607,7 +622,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     )
       throw Error("请先处理房间预览或检查只读状态");
     if (roomDraftDirty.value || featureDraftDirty.value) throw Error("请先预览或还原房间/空间要素输入，再修改物品");
-    if (objectDraftDirty.value && ["CreateObject", "CreateVenueLayout", "ArrangeObjects", "DeleteObject"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列或删除物品");
+    if (objectDraftDirty.value && ["CreateObject", "CreateVenueLayout", "ArrangeObjects", "DeleteObject", "BatchDeleteObjects"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列或删除物品");
     const request = edit ?? editFence(props.workspace, c);
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
@@ -747,7 +762,9 @@ async function confirmObject() {
               ? [c.entityId, ...c.newIds]
               : c.type === "BatchTransformObject"
                 ? c.moves.map((m) => m.entityId)
-                : c.entityId;
+                : c.type === "BatchDeleteObjects"
+                  ? []
+                  : c.entityId;
     applyWorkspace(nextWorkspace);
     applySelection(Array.isArray(nextSelection)
       ? nextSelection
@@ -834,6 +851,31 @@ function locateSelection() {
 }
 function quickRotate(degrees: number) {
   plan.value?.step(degrees);
+}
+// 多选批量旋转：复用 BatchTransformObject 的逐对象 rotationY，一次候选一次修订。
+function quickRotateMany(degrees: number) {
+  error.value = '';
+  try {
+    if (view.value !== '2d') throw Error('批量旋转在 2D 画布使用；请返回 2D 或单选后编辑。');
+    if (!props.canEdit || inputDirty.value || hiddenSelection.value.length)
+      throw Error(quickDisabledReason.value || '当前不能批量旋转');
+    const objects = visibleObjects.value.filter(o => selectedIds.value.includes(o.entityId) && o.entity);
+    if (!objects.length) return;
+    if (objects.some(o => o.entity!.locked)) throw Error('所选包含布局锁定对象，不能批量旋转');
+    prepareObject({
+      type: 'BatchTransformObject',
+      baseRevision: props.state.revision,
+      moves: objects.map(o => ({
+        entityId: o.entityId,
+        name: o.entity!.name,
+        x: o.entity!.x,
+        z: o.entity!.z,
+        rotationY: normalizeAngle(o.entity!.rotationY + (degrees * Math.PI) / 180),
+      })),
+    });
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
 }
 async function locateZone(id:string){
   if(operationBusy.value||inputDirty.value||interactiveBusy.value){error.value='请先处理输入或预览，再定位分区。';return;}
@@ -1099,7 +1141,9 @@ function directEdit(c: VenueEdit, placement?: Placement) {
           ? [c.command.object.entityId]
           : c.command.type === "CopyObject"
             ? [c.command.newId]
-            : [c.command.entityId],
+            : c.command.type === "BatchDeleteObjects"
+              ? []
+              : [c.command.entityId],
       );
     status.value = `已提交场景修订 ${activeActivity(next).scene.revision} · 一次操作可撤销`;
     if (placement?.repeat) placementRequest.value = { ...placement, token: crypto.randomUUID() };
@@ -1636,7 +1680,10 @@ onBeforeUnmount(() => {
           </template>
           <template v-if="selectedIds.length > 1">
             <button :disabled="!canEdit || hiddenSelection.length>0 || view === '3d'" @click="openBatchMove">整体移动</button>
+            <button v-if="view === '2d'" data-quick-action="batch-rotate" :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="quickRotateMany(-15)">旋转 −15°</button>
+            <button v-if="view === '2d'" data-quick-action="batch-rotate" :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="quickRotateMany(15)">旋转 +15°</button>
             <button v-if="view === '2d'" data-quick-action="arrange" @click="arrangeDialogOpen=true">排列</button>
+            <button v-if="view === '2d'" data-quick-action="batch-delete" :disabled="!canEdit || inputDirty || hiddenSelection.length>0" @click="prepareObject({type:'BatchDeleteObjects',baseRevision:state.revision,entityIds:[...selectedIds]})">批量删除预览</button>
             <button @click="showContext('objects')">批量属性</button>
           </template>
           <span v-if="!canEdit || (view === '3d' && !threeEditing)" class="shortcut-state">只读</span><span v-else-if="selectedSummary?.locked" class="shortcut-state">布局锁定</span>
@@ -1737,6 +1784,9 @@ onBeforeUnmount(() => {
           <p v-if="seatImpact">新增 {{ seatImpact.added.length }} / 保留 {{ seatImpact.retained.length }} / 移除 {{ seatImpact.removed.length }} 席；存续身份和人员分配保持，已发布快照不变。</p>
           <p v-if="objectCommand.type === 'DeleteObject'">
             {{ deleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
+          </p>
+          <p v-if="objectCommand.type === 'BatchDeleteObjects'">
+            {{ batchDeleteImpact }}确认后按当前状态执行，可通过合法撤销恢复。
           </p>
           <p v-if="objectCommand.type === 'CopyObject'">
             副本生成全新对象与席位身份，不复制人员分配或锁定。
