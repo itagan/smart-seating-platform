@@ -51,7 +51,9 @@ import {
   beginGesture,
   updateGesture,
   finishGesture,
+  computeSnapGuides,
   type VenueGesture,
+  type SnapGuide,
 } from "./venue-gesture";
 const gridId = `venue-grid-${useId()}`;
 const props = defineProps<{
@@ -185,6 +187,7 @@ const nudge=shallowRef<KeyNudge|null>(null);
 let nudgeSize={width:0,height:0};
 const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
+  snapLines = ref<readonly SnapGuide[]>([]),
   placementPoint = ref<Point | null>(null);
 let placementFence: {
   activityId: string;
@@ -248,6 +251,7 @@ function cancelInteraction(message = true, reason = "external") {
   const has = !!drag.value || !!nudge.value || !!props.placement || !!marquee.value;
   release();
   placementPoint.value = null;
+  snapLines.value = [];
   if (props.placement) emit("placement-end");
   if(has)recordVenuePhase("gesture-cancel",performance.now(),{reason});
   if (has && message) emit("message", "已结束本次手势；已确认对象保留，未提交影像已丢弃。");
@@ -310,7 +314,7 @@ function showPlacement(e: PointerEvent | WheelEvent) {
 function hitAt(e:PointerEvent){const m=matrix();return pickVenueObject(pickable.value,point(e),Math.hypot(m.a,m.b),props.selected);}
 function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'||space.value||e.button===1?undefined:hitAt(e));}
 const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
-const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?'拖动移动 · 空格临时平移':'单击选择 · 框选多选 · 空格拖动平移');
+const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?'拖动移动 · 对齐吸附 · Alt临时关闭':'单击选择 · 框选多选 · 空格拖动平移');
 function start(e: PointerEvent, id?: string, rotate = false) {
   if(nudge.value)cancelInteraction(true,'pointer-start');
   if (drag.value || e.button > 1) return;
@@ -369,7 +373,19 @@ function start(e: PointerEvent, id?: string, rotate = false) {
           workspaceRevision: props.workspaceRevision,
           revision: props.state.revision,
         };
-  drag.value = beginGesture(intent, e, matrix(), view.value, fence);
+  // 吸附参考：以手势起点的其他可见对象与房间线为固定参考；阈值随缩放换算约 6px。
+  const snapInput =
+    intent.mode === "move" || intent.mode === "move-many"
+      ? {
+          guides: computeSnapGuides(
+            props.objects.filter(o => objectVisible(o, props.layers)),
+            intent.mode === "move" ? [intent.object.entityId] : props.selectedIds,
+            props.room,
+          ),
+          threshold: 6 / Math.max(1e-6, fit.value.width / pixels.value.width),
+        }
+      : undefined;
+  drag.value = beginGesture(intent, e, matrix(), view.value, fence, snapInput);
   svg.value?.setPointerCapture(e.pointerId);
   if (intent.mode === "place") showPlacement(e);
 }
@@ -384,9 +400,10 @@ function move(e: PointerEvent) {
     showPlacement(e);
     return;
   }
-  const projection = updateGesture(drag.value, e);
+  const projection = updateGesture(drag.value, e, e.altKey);
   if (!projection) return;
   drag.value = projection.gesture;
+  snapLines.value = projection.snapLines || [];
   if (drag.value.mode === "pan") view.value = projection.view;
   else temporary.value = projection.command;
 }
@@ -415,8 +432,9 @@ function end(e: PointerEvent) {
     else emit("select", "");
     return;
   }
-  const completed = finishGesture(drag.value, e);
+  const completed = finishGesture(drag.value, e, e.altKey);
   if (!completed) return; // An unrelated release must not place or finish anything.
+  snapLines.value = [];
   const mode = completed.gesture.mode;
   if (mode === "pan") view.value = completed.view;
   release(); // Clear/capture release before emitting: one completed gesture only.
@@ -832,6 +850,19 @@ onBeforeUnmount(() => {
           class="venue-marquee"
           pointer-events="none"
         />
+        <g v-if="snapLines.length" class="venue-snap-guides" pointer-events="none" aria-hidden="true">
+          <line
+            v-for="(guide, i) in snapLines"
+            :key="`${guide.axis}-${guide.value}-${i}`"
+            :data-snap-axis="guide.axis"
+            :data-snap-value="guide.value"
+            :data-snap-kind="guide.kind"
+            :x1="guide.axis === 'x' ? guide.value : 0"
+            :y1="guide.axis === 'x' ? 0 : guide.value"
+            :x2="guide.axis === 'x' ? guide.value : room.width"
+            :y2="guide.axis === 'x' ? room.depth : guide.value"
+          />
+        </g>
         <g
           v-if="
             handle && selectedIds.length === 1 &&
@@ -982,6 +1013,11 @@ onBeforeUnmount(() => {
   stroke: var(--blue);
   stroke-width: 0.045;
   stroke-dasharray: 0.14 0.1;
+}
+.venue-snap-guides line {
+  stroke: #7c3aed;
+  stroke-width: 0.04;
+  stroke-dasharray: 0.18 0.12;
 }
 .venue-space-markers line {
   stroke: #c83242;
