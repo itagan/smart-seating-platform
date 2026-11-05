@@ -14,7 +14,7 @@ import { configurableTable, tableConfiguration, tableSlots } from "./table-confi
 import { reconcileObjectInput } from "./venue-presentation";
 import {describeSelectionComposition,selectionComposition} from "./venue-selection-summary";
 import { changedTransform, type Placement } from "./venue-editing";
-import { ElSelect, ElOption } from './ep';
+import { ElSelect, ElOption, ElCheckbox } from './ep';
 import type { RoomState, ObjectKind, TableConfiguration } from "./room-core";
 const props = defineProps<{
   state: RoomState;
@@ -686,11 +686,16 @@ async function arrange() {
 .resource-tabs button { flex:1; }
 [aria-pressed=true] { background:#eef5ff; border-color:var(--blue); color:#115bc9; }
 .catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-.catalog-item { text-align:left; display:grid; padding:8px; gap:3px; min-width:0; }
+.catalog-item { text-align:left; display:grid; padding:8px; gap:3px; min-width:0; white-space:normal; }
 .catalog-item svg { width:100%; height:44px; fill:#edf2f8; stroke:#4d6386; stroke-width:1.5; }
 .catalog-item strong { font-size:13px; }
-.catalog-item small { font-size:11px; overflow-wrap:anywhere; }
+.catalog-item small { font-size:11px; overflow-wrap:anywhere; line-height:1.3; }
 .resource-content .repeat-option { display:flex; flex-direction:row; align-items:center; gap:6px; }
+/* 目录卡片文本可换行（全局 button 的 nowrap 会继承进卡片），尺寸串允许断行；下拉占满整行。 */
+.catalog-item { white-space:normal; }
+.catalog-item small { font-size:10.5px; line-height:1.3; }
+.catalog-item svg { height:34px; }
+.resource-content .el-select { width:100%; }
 .resource-content .selection-tools { display:flex; flex-wrap:wrap; gap:6px; }
 .resource-content .selection-list label { padding:8px 4px; border-bottom:1px solid #e7edf5; }
 .resource-content .selection-list span { min-width:0; display:grid; }

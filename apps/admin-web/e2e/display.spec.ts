@@ -17,3 +17,26 @@ test('selected and rotated names stay upright with >=11 CSS px text and actual n
  for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];expect(a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y).toBe(false);}
  expect(boxes.every(b=>b.h>=10.5)).toBe(true);await page.screenshot({path:'test-results/venue-display-auto.png'});
 });
+
+test('room scale ticks toggle renders meter ticks and labels without changing geometry',async({page})=>{
+ await createRoom(page);await addObject(page,'圆桌',5,5);
+ const svg=page.locator('.venue-interactive-svg');
+ await expect(svg).toHaveAttribute('data-scale-display','false');
+ await expect(page.locator('.venue-axis-ticks')).toHaveCount(0);
+ await page.locator('.venue-display-menu summary').click();
+ await page.getByText('显示房间刻度',{exact:true}).click();
+ await expect(svg).toHaveAttribute('data-scale-display','true');
+ const ticks=page.locator('.venue-axis-ticks line');
+ await expect.poll(()=>ticks.count()).toBeGreaterThan(20);
+ // 主刻度带米数标注（0 与 18 必在），文字随缩放保持屏幕恒定由 CSS 变量承担。
+ await expect(svg.locator('.venue-axis-ticks text',{hasText:'18'})).toHaveCount(1);
+ const width=await svg.evaluate(n=>(n as SVGSVGElement).viewBox.baseVal.width),rev=await revision(page);
+ await page.getByRole('button',{name:'放大画布',exact:true}).click();
+ await expect(svg.locator('.venue-axis-ticks text').first()).toHaveCSS('font-size',/(1[01])(\.\d+)?px/);
+ await page.getByRole('button',{name:'适应全场',exact:true}).click();
+ expect(await svg.evaluate(n=>(n as SVGSVGElement).viewBox.baseVal.width)).toBe(width);
+ expect(await revision(page)).toBe(rev);
+ await page.locator('.venue-display-menu summary').click();
+ await page.getByText('显示房间刻度',{exact:true}).click();
+ await expect(page.locator('.venue-axis-ticks')).toHaveCount(0);
+});

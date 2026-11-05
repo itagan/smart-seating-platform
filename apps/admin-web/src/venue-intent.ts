@@ -13,6 +13,8 @@ export interface VenueIntentInput {
   canEdit: boolean;
   view: "2d" | "3d";
   threeEditing: boolean;
+  /** 房间是否已确认；区分“空场待编辑”与“有物品未选择”。 */
+  hasRoom: boolean;
 }
 
 export interface VenueIntent {
@@ -115,6 +117,13 @@ export function deriveVenueIntent(input: VenueIntentInput): VenueIntent {
       tone: "active",
       label: "已选 1 个物品",
       detail: "可拖动、旋转、复制、查看属性或生成删除预览。",
+    };
+  }
+  if (input.hasRoom) {
+    return {
+      tone: "idle",
+      label: "未选择物品",
+      detail: "单击选择、框选多选，或从物品库放置；空格＋拖动平移画布。",
     };
   }
   return {

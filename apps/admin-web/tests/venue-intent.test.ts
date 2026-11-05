@@ -14,6 +14,7 @@ const base: VenueIntentInput = {
   canEdit: true,
   view: '2d',
   threeEditing: false,
+  hasRoom: true,
 };
 
 describe('venue editing intent derivation', () => {
@@ -30,6 +31,7 @@ describe('venue editing intent derivation', () => {
     expect(deriveVenueIntent({...base, selectedCount: 1, lockedSelectionCount: 1}).label).toBe('选择含布局锁定');
     expect(deriveVenueIntent({...base, view: '3d', selectedCount: 1}).detail).toContain('相机');
     expect(deriveVenueIntent({...base, selectedCount: 2}).label).toBe('已选 2 个物品');
-    expect(deriveVenueIntent(base).label).toBe('空场待编辑');
+    expect(deriveVenueIntent(base).label).toBe('未选择物品');
+    expect(deriveVenueIntent({...base, hasRoom: false}).label).toBe('空场待编辑');
   });
 });

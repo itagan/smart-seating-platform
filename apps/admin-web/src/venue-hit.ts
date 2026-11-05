@@ -8,6 +8,8 @@ export function objectHitDistance(e:RoomEntity,world:Point){
  const p=localPoint(e,world),parts=bodyParts(e);
  let distance=e.kind==='圆桌'?Math.max(0,Math.hypot(p.x,p.z)-e.width/2):Infinity;
  for(const part of parts)distance=Math.min(distance,rectangleDistance(p,part));
+ // 剧院式无 body 部件（3D 共用该代理），命中按整块占地计算，避免只剩座位圆的小命中圈。
+ if(e.kind==='剧院式')distance=Math.min(distance,rectangleDistance(p,{x:0,z:0,width:e.width,depth:e.depth}));
  for(const seat of e.seats)distance=Math.min(distance,Math.max(0,Math.hypot(p.x-seat.x,p.z-seat.z)-.2));
  if(distance<1e-9)return 0;
  if(e.kind==='U 型'){

@@ -998,6 +998,18 @@ function saveScene(s: RoomState) {
 type RedoEntry = { geometry: RoomGeometry; historyLength: number };
 // shallowRef：条目保持原始对象，避免深层响应式代理进入 structuredClone。
 const redoStack = shallowRef<RedoEntry[]>([]);
+// 顶栏撤销/重做的禁用原因（与 UX153 禁用原因可达原则一致；仅解释，不改变守卫）。
+const undoTitle = computed(() =>
+  !props.canEdit ? "当前只读，不能撤销"
+  : operationBusy.value ? "请先确认或取消候选/预览，再撤销"
+  : inputDirty.value ? "有未预览输入，先预览或还原后再撤销"
+  : props.state.history.length ? "撤销上次场景操作"
+  : "还没有可撤销的场景操作");const redoTitle = computed(() =>
+  !props.canEdit ? "当前只读，不能重做"
+  : operationBusy.value ? "请先确认或取消候选/预览，再重做"
+  : inputDirty.value ? "有未预览输入，先预览或还原后再重做"
+  : redoStack.value.length ? "重做上次撤销的场景操作"
+  : "没有可重做的操作；撤销后可用");
 function applyScene(s: RoomState) {
   redoStack.value = [];
   saveScene(s);
@@ -1137,7 +1149,7 @@ function escapeFocus(e: KeyboardEvent) {
         token: crypto.randomUUID(),
       });
   } else if (
-    e.key === "Delete" && !operationBusy.value && !inputDirty.value &&
+    (e.key === "Delete" || e.key === "Backspace") && !operationBusy.value && !inputDirty.value &&
     selectedObject.value && selectedIds.value.length === 1 &&
     !interactiveBusy.value
   ) {
@@ -1253,6 +1265,7 @@ const editorIntent = computed(() => deriveVenueIntent({
   canEdit: props.canEdit,
   view: view.value,
   threeEditing: threeEditing.value,
+  hasRoom: !!shown.value,
 }));
 watch(() => props.state.objects, objects => {
   if (selectedObject.value && !objects.some(o => o.entityId === selectedObject.value)) selectedObject.value = "";
@@ -1475,13 +1488,16 @@ onBeforeUnmount(() => {
       <div class="shortcut-help">
         <p class="intent-line" :data-tone="editorIntent.tone"><strong>{{editorIntent.label}}</strong>{{editorIntent.detail}}</p>
         <dl>
+          <div><dt>Shift＋拖动</dt><dd>2D拖动对象时锁定水平或垂直（沿主位移轴）；吸附仍作用于自由轴。松开 Shift 恢复自由拖动。</dd></div>
+          <div><dt>Shift＋旋转手柄</dt><dd>拖动旋转手柄时按 15° 步进量化；与 ±15° 按钮和旋转快捷操作共用一次修订语义。</dd></div>
+          <div><dt>Ctrl/⌘＋拖框</dt><dd>2D空白处拖框为相交选择（碰到即选）；默认框选仍要求对象完全包含于框内。</dd></div>
           <div><dt>方向键 / Shift＋方向键</dt><dd>2D画布聚焦时微调0.1米或1米；按住只生成临时投影，松键一次提交/撤销。文本输入、候选、只读、锁定或隐藏选择时不启动。</dd></div>
           <div><dt>空格（按住）</dt><dd>在2D画布临时切换为平移；不影响业务修订。</dd></div>
           <div><dt>Esc</dt><dd>逐层取消手势、放置、冲突或候选；无编辑状态时退出专注或清空选择。</dd></div>
           <div><dt>Ctrl/⌘＋Z</dt><dd>取消进行中的手势；无待处理输入和候选时撤销上一次共享提交。</dd></div>
           <div><dt>Ctrl/⌘＋Shift＋Z 或 Ctrl/⌘＋Y</dt><dd>重做上次撤销的场景操作；新的确认或手势提交会使重做失效。</dd></div>
           <div><dt>Ctrl/⌘＋D</dt><dd>从当前单个可编辑物品进入复制放置；复制产生新身份，不携带人员或锁定。</dd></div>
-          <div><dt>Delete</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
+          <div><dt>Delete / 退格</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
           <div><dt>Enter（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时，Enter 或空格旋转+15°并生成可撤销提交。空格按住始终是画布平移。</dd></div>
         </dl>
       </div>
@@ -1616,8 +1632,8 @@ onBeforeUnmount(() => {
             <button aria-label="快捷键" title="快捷键" :aria-expanded="shortcutHelpOpen" @click="shortcutHelpOpen = !shortcutHelpOpen"><IconKeyboard :size="17"/></button>
             <button aria-label="场景说明" title="场景说明" :aria-expanded="infoOpen" aria-controls="room-information" @click="infoOpen = !infoOpen"><IconInfoCircle :size="17"/></button>
             <button :aria-label="focused ? '退出专注' : '专注画布'" :title="focused ? '退出专注' : '专注画布'" :aria-pressed="focused" @click="toggleFocus"><component :is="focused ? IconMinimize : IconMaximize" :size="17"/></button>
-            <button aria-label="撤销上次场景操作" title="撤销上次场景操作" :disabled="!canEdit || operationBusy || inputDirty || !state.history.length" @click="undo"><IconArrowBackUp :size="17"/></button>
-            <button aria-label="重做上次撤销的场景操作" title="重做上次撤销的场景操作" :disabled="!canEdit || operationBusy || inputDirty || !redoStack.length" @click="redo"><IconArrowForwardUp :size="17"/></button>
+            <button aria-label="撤销上次场景操作" :title="undoTitle" :disabled="!canEdit || operationBusy || inputDirty || !state.history.length" @click="undo"><IconArrowBackUp :size="17"/></button>
+            <button aria-label="重做上次撤销的场景操作" :title="redoTitle" :disabled="!canEdit || operationBusy || inputDirty || !redoStack.length" @click="redo"><IconArrowForwardUp :size="17"/></button>
           </div>
         </div>
         <div v-if="selectedSummary" class="room-selection sr-only" aria-label="当前对象状态">

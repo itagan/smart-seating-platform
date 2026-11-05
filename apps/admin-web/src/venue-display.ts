@@ -1,8 +1,8 @@
 /** Session view preferences and derived screen-space labels; never scene state. */
 import {canvasDisplayBudget} from '../../../docs/planning/venue-gates.json';
 export type LabelMode='auto'|'full'|'hidden';
-export type CanvasDisplay={names:LabelMode;seats:LabelMode;grid:boolean};
-export const DEFAULT_CANVAS_DISPLAY:CanvasDisplay={names:'auto',seats:'auto',grid:true};
+export type CanvasDisplay={names:LabelMode;seats:LabelMode;grid:boolean;scale:boolean};
+export const DEFAULT_CANVAS_DISPLAY:CanvasDisplay={names:'auto',seats:'auto',grid:true,scale:false};
 export const DISPLAY_POLICY=canvasDisplayBudget;
 export type LabelBox={key:string;x:number;y:number;width:number;height:number;priority:number;full?:boolean};
 export function visibleLabelKeys(boxes:LabelBox[],viewport:{x:number;y:number;width:number;height:number},limit=DISPLAY_POLICY.automaticLabelLimit){

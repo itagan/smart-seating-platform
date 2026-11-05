@@ -52,8 +52,13 @@ import {
   updateGesture,
   finishGesture,
   computeSnapGuides,
+  marqueeSelect,
+  MARQUEE_MIN_DRAG_PX,
+  SNAP_TOLERANCE_PX,
+  worldSnapThreshold,
   type VenueGesture,
   type SnapGuide,
+  type MarqueeMode,
 } from "./venue-gesture";
 const gridId = `venue-grid-${useId()}`;
 const props = defineProps<{
@@ -107,10 +112,28 @@ const labelSize = computed(
 );
 const hovered=ref('');
 const gridSize=computed(()=>gridStep(labelSize.value/11));
+// 房间刻度：沿顶边/左边每 1 米一档，主刻度按网格步距标注米数；仅显示，不改几何。
+const axisTicks=computed(()=>{
+  if(!props.display.scale)return [];
+  const step=gridSize.value,out:{axis:'x'|'z';v:number;major:boolean;label?:string}[]=[];
+  const add=(axis:'x'|'z',span:number)=>{
+    for(let v=0;v<=span+1e-9;v+=1){
+      const major=Math.abs(v/step-Math.round(v/step))<1e-6;
+      out.push({axis,v:Math.round(v*1000)/1000,major,label:major?String(Math.round(v*10)/10):undefined});
+    }
+    if(Math.abs(span-Math.round(span))>1e-9)out.push({axis,v:Math.round(span*1000)/1000,major:true,label:String(Math.round(span*10)/10)});
+  };
+  add('x',props.room.width);
+  add('z',props.room.depth);
+  return out;
+});
 let labelsFrame=0;
 const labelBounds=new Map<string,{x:number;y:number;width:number;height:number}>();
+let labelsDeferred=false;
 function layoutLabels(){
  labelsFrame=0;if(!svg.value||!props.visible)return;
+ // 拖拽/平移/微调进行中推迟全量标签重排（455+ 文本逐帧重排是画布卡顿主源），结束补算一次。
+ if(drag.value||marquee.value||nudge.value){labelsDeferred=true;return;}
  const root=svg.value,ctm=root.getScreenCTM();if(!ctm)return;
  const start=performance.now(),scale=Math.hypot(ctm.a,ctm.b),area=root.getBoundingClientRect(),entities=new Map(live.value.map(o=>[o.entityId,o.entity!]));
  const texts=Array.from(root.querySelectorAll<SVGTextElement>('text[data-label-key]')),boxes:LabelBox[]=[];
@@ -121,12 +144,13 @@ function layoutLabels(){
   const group=text.closest<SVGGElement>('[data-entity-id]'),id=group?.dataset.entityId||'',entity=entities.get(id),feature=text.closest<SVGGElement>('[data-feature-id]');
   const preferred=id===props.selected||id===hovered.value;
   if(mode==='auto'&&entity&&!preferred&&entity.width*scale<(kind==='seat'?DISPLAY_POLICY.seatMinWidthPx:DISPLAY_POLICY.nameMinWidthPx))continue;
-  const x=Number(text.getAttribute('x')||0),z=Number(text.getAttribute('y')||0),point=entity?worldPoint(entity,x,z):{x,z};
-  const key=`${text.textContent}/${labelSize.value}`;
-  let bounds=labelBounds.get(key);
-  if(!bounds){const b=text.getBBox();bounds={x:b.x-x,y:b.y-z,width:b.width,height:b.height};labelBounds.set(key,bounds);}
-  const px=ctm.a*point.x+ctm.c*point.z+ctm.e,py=ctm.b*point.x+ctm.d*point.z+ctm.f;
-  boxes.push({key:text.dataset.labelKey!,x:px+bounds.x*scale,y:py+bounds.y*scale,width:bounds.width*scale,height:bounds.height*scale,priority:id===props.selected?0:id===hovered.value?1:props.selectedIds.includes(id)?2:feature?3:4,full:mode==='full'});
+ const x=Number(text.getAttribute('x')||0),z=Number(text.getAttribute('y')||0),point=entity?worldPoint(entity,x,z):{x,z};
+ // 归一化缓存：bbox 随字号（=labelSize）线性缩放，按文本内容缓存单位尺寸，缩放不再反复 getBBox。
+ const key=text.textContent||'';
+ let norm=labelBounds.get(key);
+ if(!norm){const b=text.getBBox(),size=labelSize.value||1;norm={x:(b.x-x)/size,y:(b.y-z)/size,width:b.width/size,height:b.height/size};labelBounds.set(key,norm);}
+ const ls=labelSize.value,px=ctm.a*point.x+ctm.c*point.z+ctm.e,py=ctm.b*point.x+ctm.d*point.z+ctm.f;
+ boxes.push({key:text.dataset.labelKey!,x:px+norm.x*ls*scale,y:py+norm.y*ls*scale,width:norm.width*ls*scale,height:norm.height*ls*scale,priority:id===props.selected?0:id===hovered.value?1:props.selectedIds.includes(id)?2:feature?3:4,full:mode==='full'});
  }
  const visible=visibleLabelKeys(boxes,{x:area.x+2,y:area.y+2,width:Math.max(0,area.width-4),height:Math.max(0,area.height-4)});
  for(const text of texts){const shown=visible.has(text.dataset.labelKey!);text.style.visibility=shown?'visible':'hidden';text.dataset.labelVisible=String(shown);text.setAttribute('aria-hidden',String(!shown));}
@@ -135,6 +159,7 @@ function layoutLabels(){
  recordVenuePhase('2d-label-layout',start);
 }
 function scheduleLabels(){if(!labelsFrame&&props.visible)labelsFrame=requestAnimationFrame(layoutLabels);}
+function flushDeferredLabels(){if(labelsDeferred){labelsDeferred=false;scheduleLabels();}}
 
 const zoom = computed(() =>
   Math.round((fit.value.width / view.value.width) * 100),
@@ -183,6 +208,10 @@ const featureVisual = {
   CHANNEL: { fill: "#fff6dd", stroke: "#b7791f", label: "通道" },
 } as const;
 const spaceMarkers = computed(() => deriveVenueSpaceMarkers(props.report,props.state.revision,props.locatedIssueKey||''));
+// 检查标记叉线臂长随缩放换算（约 8 屏幕像素），与 CSS 中的标记半径保持屏幕恒定。
+const markerArm = computed(() => (labelSize.value / 11) * 8);
+// 刻度线长/文字偏移随缩放换算（世界单位 = 屏幕像素 × 米/px）。
+const pxWorld = computed(() => labelSize.value / 11);
 const nudge=shallowRef<KeyNudge|null>(null);
 let nudgeSize={width:0,height:0};
 const drag = shallowRef<VenueGesture | null>(null),
@@ -221,6 +250,7 @@ const marquee = shallowRef<{
   pointerId: number;
   from: Point;
   to: Point;
+  fromClient: { x: number; y: number };
 } | null>(null);
 const marqueeRect = computed(() => marquee.value ? {
   x: Math.min(marquee.value.from.x, marquee.value.to.x),
@@ -246,6 +276,7 @@ function release() {
   for (const id of [d?.start.pointerId, marqueePointer])
     if (id !== undefined && svg.value?.hasPointerCapture(id))
       svg.value.releasePointerCapture(id);
+  flushDeferredLabels();
 }
 function cancelInteraction(message = true, reason = "external") {
   const has = !!drag.value || !!nudge.value || !!props.placement || !!marquee.value;
@@ -340,6 +371,7 @@ function start(e: PointerEvent, id?: string, rotate = false) {
         pointerId: e.pointerId,
         from: point(e),
         to: point(e),
+        fromClient: { x: e.clientX, y: e.clientY },
       };
       svg.value?.setPointerCapture(e.pointerId);
     } else emit("select", "");
@@ -373,7 +405,8 @@ function start(e: PointerEvent, id?: string, rotate = false) {
           workspaceRevision: props.workspaceRevision,
           revision: props.state.revision,
         };
-  // 吸附参考：以手势起点的其他可见对象与房间线为固定参考；阈值随缩放换算约 6px。
+  // 吸附参考：以手势起点的其他可见对象与房间线为固定参考；阈值随当前 CTM 缩放换算约 6px。
+  const gestureMatrix = matrix();
   const snapInput =
     intent.mode === "move" || intent.mode === "move-many"
       ? {
@@ -382,10 +415,13 @@ function start(e: PointerEvent, id?: string, rotate = false) {
             intent.mode === "move" ? [intent.object.entityId] : props.selectedIds,
             props.room,
           ),
-          threshold: 6 / Math.max(1e-6, fit.value.width / pixels.value.width),
+          threshold: worldSnapThreshold(
+            SNAP_TOLERANCE_PX,
+            Math.hypot(gestureMatrix.a, gestureMatrix.b),
+          ),
         }
       : undefined;
-  drag.value = beginGesture(intent, e, matrix(), view.value, fence, snapInput);
+  drag.value = beginGesture(intent, e, gestureMatrix, view.value, fence, snapInput);
   svg.value?.setPointerCapture(e.pointerId);
   if (intent.mode === "place") showPlacement(e);
 }
@@ -400,7 +436,7 @@ function move(e: PointerEvent) {
     showPlacement(e);
     return;
   }
-  const projection = updateGesture(drag.value, e, e.altKey);
+  const projection = updateGesture(drag.value, e, e.altKey, e.shiftKey);
   if (!projection) return;
   drag.value = projection.gesture;
   snapLines.value = projection.snapLines || [];
@@ -416,15 +452,17 @@ function end(e: PointerEvent) {
   if (marquee.value) {
     if (marquee.value.pointerId !== e.pointerId) return;
     const r = marqueeRect.value;
-    const next = props.objects
-      .filter((o) => objectVisible(o,props.layers))
-      .filter((o) => o.minX >= r!.x && o.maxX <= r!.x + r!.width &&
-        o.minZ >= r!.z && o.maxZ <= r!.z + r!.depth)
-      .map((o) => o.entityId);
+    // Ctrl/⌘ 拖框为相交选择（穿越即选）；默认仍为完全包含式。
+    const mode: MarqueeMode = e.ctrlKey || e.metaKey ? "intersect" : "contain";
+    const next = marqueeSelect(
+      props.objects.filter((o) => objectVisible(o, props.layers)),
+      r!,
+      mode,
+    );
     const moved = Math.hypot(
-      marquee.value.to.x - marquee.value.from.x,
-      marquee.value.to.z - marquee.value.from.z,
-    ) >= 4 / Math.max(1, fit.value.width / pixels.value.width);
+      e.clientX - marquee.value.fromClient.x,
+      e.clientY - marquee.value.fromClient.y,
+    ) >= MARQUEE_MIN_DRAG_PX;
     marquee.value = null;
     if (svg.value?.hasPointerCapture(e.pointerId))
       svg.value.releasePointerCapture(e.pointerId);
@@ -432,7 +470,7 @@ function end(e: PointerEvent) {
     else emit("select", "");
     return;
   }
-  const completed = finishGesture(drag.value, e, e.altKey);
+  const completed = finishGesture(drag.value, e, e.altKey, e.shiftKey);
   if (!completed) return; // An unrelated release must not place or finish anything.
   snapLines.value = [];
   const mode = completed.gesture.mode;
@@ -601,7 +639,12 @@ onMounted(() => {
     if (r) pixels.value = { width: r.width || 1, height: r.height || 1 };
     if (drag.value || nudge.value) cancelInteraction(true,"resize");
   });
-  if (host.value) resize.observe(host.value);
+  if (host.value) {
+    // 同步取一次宿主尺寸：ResizeObserver 首帧回调不保证先于首次渲染，避免标签字号短暂按 1px 计算。
+    const rect = host.value.getBoundingClientRect();
+    pixels.value = { width: rect.width || 1, height: rect.height || 1 };
+    resize.observe(host.value);
+  }
 });
 watch(
   () => props.placement,
@@ -656,7 +699,7 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="venue-plan-editor"
-    :style="{ '--venue-label-size': `${labelSize}px` }"
+    :style="{ '--venue-label-size': `${labelSize}px`, '--venue-px': `${labelSize / 11}` }"
     aria-label="会场二维编辑器"
   >
     <Teleport defer to="#venue-plan-tools">
@@ -720,7 +763,7 @@ onBeforeUnmount(() => {
         :aria-label="`房间二维平面：${room.width} × ${room.depth} 米；高度 ${room.height} 米`"
         :viewBox="`${view.x} ${view.z} ${view.width} ${view.depth}`"
         class="venue-interactive-svg"
-        :data-layer-display="JSON.stringify(layers)" :data-room-meta="JSON.stringify(room)" :data-name-display="display.names" :data-seat-display="display.seats" :data-grid-display="String(display.grid)"
+        :data-layer-display="JSON.stringify(layers)" :data-room-meta="JSON.stringify(room)" :data-name-display="display.names" :data-seat-display="display.seats" :data-grid-display="String(display.grid)" :data-scale-display="String(display.scale)"
         :class="{
           'pan-tool': tool === 'pan' || space,
           'is-panning': drag?.mode === 'pan',
@@ -742,15 +785,35 @@ onBeforeUnmount(() => {
           y="0"
           :width="room.width"
           :height="room.depth"
+          class="venue-room-frame"
           :fill="display.grid ? `url(#${gridId})` : '#fbfdff'"
           stroke="#6b85a5"
-          stroke-width=".045"
         />
+        <g v-if="display.scale" class="venue-axis-ticks" pointer-events="none" aria-hidden="true">
+          <g v-for="t in axisTicks" :key="`${t.axis}-${t.v}`">
+            <line
+              v-if="t.axis === 'x'"
+              :x1="t.v" y1="0" :x2="t.v" :y2="t.major ? -6 * pxWorld : -3 * pxWorld"
+            />
+            <line
+              v-else
+              x1="0" :y1="t.v" :x2="t.major ? -6 * pxWorld : -3 * pxWorld" :y2="t.v"
+            />
+            <text
+              v-if="t.major && t.axis === 'x'"
+              :x="t.v" :y="-10 * pxWorld" text-anchor="middle"
+            >{{ t.label }}</text>
+            <text
+              v-if="t.major && t.axis === 'z'"
+              :x="-10 * pxWorld" :y="t.v" text-anchor="end" dominant-baseline="central"
+            >{{ t.label }}</text>
+          </g>
+        </g>
         <path
           d="M 0 1.5 L 0 0 L 1.5 0"
           fill="none"
           stroke="#1769ed"
-          stroke-width=".06"
+          class="venue-origin-mark"
         />
         <text x=".2" y=".55" class="venue-coordinate-label">原点</text>
         <text
@@ -782,10 +845,10 @@ onBeforeUnmount(() => {
             :y="feature.z - feature.depth / 2"
             :width="feature.width"
             :height="feature.depth"
+            class="venue-feature-frame"
+            :data-dashed="feature.kind === 'NO_PLACEMENT' ? '' : undefined"
             :fill="featureVisual[feature.kind].fill"
             :stroke="featureVisual[feature.kind].stroke"
-            :stroke-width=".045"
-            :stroke-dasharray="feature.kind === 'NO_PLACEMENT' ? '.14 .09' : undefined"
 :opacity="feature.kind === 'ZONE' ? .2 : .6"
           />
           <path
@@ -793,7 +856,7 @@ onBeforeUnmount(() => {
             :d="`M ${feature.x - Math.min(.6, feature.width / 4)} ${feature.z} H ${feature.x + Math.min(.6, feature.width / 4)} M ${feature.x + Math.min(.25, feature.width / 8)} ${feature.z - Math.min(.22, feature.depth / 4)} L ${feature.x + Math.min(.6, feature.width / 4)} ${feature.z} L ${feature.x + Math.min(.25, feature.width / 8)} ${feature.z + Math.min(.22, feature.depth / 4)}`"
             fill="none"
             :stroke="featureVisual.ENTRANCE.stroke"
-            stroke-width=".06"
+            class="venue-feature-arrow"
           />
           <text
             :x="feature.x"
@@ -806,7 +869,7 @@ onBeforeUnmount(() => {
         </g>
         <g
           v-for="o in live"
-          v-memo="[o,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers]"
+          v-memo="[o,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers,hovered===o.entityId]"
           :key="o.entityId"
           v-show="objectVisible(o,layers)" :data-layer-hidden="String(!objectVisible(o,layers))" :aria-hidden="!objectVisible(o,layers)"
           :data-entity-id="o.entityId"
@@ -836,8 +899,8 @@ onBeforeUnmount(() => {
           <g v-for="item in spaceMarkers" :key="item.key" :data-marker-state="item.state" :data-check-id="item.checkId">
             <circle class="marker-halo" v-if="item.located" :cx="item.x" :cy="item.z" r=".52" />
             <circle class="marker-base" :cx="item.x" :cy="item.z" r=".34" />
-            <line v-if="item.status==='FAIL'" :x1="item.x - .18" :y1="item.z - .18" :x2="item.x + .18" :y2="item.z + .18" />
-            <line v-if="item.status==='FAIL'" :x1="item.x + .18" :y1="item.z - .18" :x2="item.x - .18" :y2="item.z + .18" />
+            <line v-if="item.status==='FAIL'" :x1="item.x - markerArm" :y1="item.z - markerArm" :x2="item.x + markerArm" :y2="item.z + markerArm" />
+            <line v-if="item.status==='FAIL'" :x1="item.x + markerArm" :y1="item.z - markerArm" :x2="item.x - markerArm" :y2="item.z + markerArm" />
             <text v-else :x="item.x" :y="item.z" text-anchor="middle" dominant-baseline="central">?</text>
           </g>
         </g>
@@ -924,8 +987,9 @@ onBeforeUnmount(() => {
       <small v-if="contextMenu.many">对已选 {{ selectedIds.length }} 个对象生效；确认前不提交。</small>
     </div>
     <details class="venue-plan-help"><summary>操作帮助</summary><p>
-      拖动对象移动 · 框选/⌘点或☑多选 · 多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘
-      Z撤销。布局几何与人员分配分离；空间问题以检查报告为准，未执行不显示合格。
+      拖动对象移动 · Shift＋拖动锁定水平/垂直 · Shift＋旋转手柄按15°步进 · 框选/⌘点或☑多选 · Ctrl/⌘＋拖框为相交选择 ·
+      多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘ Z撤销。布局几何与人员分配分离；
+      空间问题以检查报告为准，未执行不显示合格。
     </p></details>
   </section>
 </template>
@@ -1008,30 +1072,55 @@ onBeforeUnmount(() => {
 .venue-object-preview {
   opacity: 0.65;
 }
+/* 覆盖元素线宽/虚线按 --venue-px（1 屏幕像素对应的世界单位）换算，缩放时保持屏幕恒定。 */
+.venue-room-frame {
+  stroke-width: calc(var(--venue-px) * 2);
+}
+.venue-origin-mark {
+  stroke-width: calc(var(--venue-px) * 2.5);
+}
+.venue-feature-frame {
+  stroke-width: calc(var(--venue-px) * 1.5);
+}
+.venue-feature-frame[data-dashed] {
+  stroke-dasharray: calc(var(--venue-px) * 5) calc(var(--venue-px) * 3.4);
+}
+.venue-feature-arrow {
+  stroke-width: calc(var(--venue-px) * 2);
+}
 .venue-marquee {
   fill: rgba(23, 105, 237, 0.08);
   stroke: var(--blue);
-  stroke-width: 0.045;
-  stroke-dasharray: 0.14 0.1;
+  stroke-width: calc(var(--venue-px) * 1.5);
+  stroke-dasharray: calc(var(--venue-px) * 5) calc(var(--venue-px) * 3.4);
 }
 .venue-snap-guides line {
   stroke: #7c3aed;
-  stroke-width: 0.04;
-  stroke-dasharray: 0.18 0.12;
+  stroke-width: calc(var(--venue-px) * 1.5);
+  stroke-dasharray: calc(var(--venue-px) * 7) calc(var(--venue-px) * 4.5);
+}
+.venue-axis-ticks line {
+  stroke: #7e94b4;
+  stroke-width: calc(var(--venue-px) * 1);
+}
+.venue-axis-ticks text {
+  fill: #5c718c;
+  font-size: var(--venue-label-size);
 }
 .venue-space-markers line {
   stroke: #c83242;
-  stroke-width: 0.07;
+  stroke-width: calc(var(--venue-px) * 1.5);
 }
 .venue-space-markers text {
   fill: #8a5a00;
-  font-size: 0.34px;
+  font-size: var(--venue-label-size);
   font-weight: 700;
 }
 .venue-space-markers .marker-base {
   fill: #fffaf0;
   stroke: #c83242;
-  stroke-width: 0.07;
+  r: calc(var(--venue-px) * 15);
+  stroke-width: calc(var(--venue-px) * 1.5);
 }
 .venue-space-markers [data-marker-state*="unknown"] .marker-base,
 .venue-space-markers [data-marker-state*="unknown"] line {
@@ -1040,7 +1129,8 @@ onBeforeUnmount(() => {
 .venue-space-markers .marker-halo {
   fill: rgba(23, 105, 237, 0.1);
   stroke: var(--blue);
-  stroke-width: 0.055;
+  r: calc(var(--venue-px) * 22);
+  stroke-width: calc(var(--venue-px) * 1.5);
 }
 .venue-coordinate-label {
   font-size: var(--venue-label-size);

@@ -118,3 +118,70 @@ test('numeric candidate and zoom survive 3D review and fallback', async ({page})
   expect(await revision(page)).toBe(rev);
   await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
 });
+
+test('small marquee fully covering an object selects it instead of clearing the selection', async ({page}) => {
+  await createRoom(page); await addObject(page, '圆桌', 5, 5); await addObject(page, '讲台', 15, 10);
+  // 先单击圆桌建立选择；围绕讲台的小框选应切换选择，而不是被当成点击清空（回归：最小位移曾写成 4 米）。
+  const c = await world(page, 5, 5);
+  await page.mouse.click(c.x, c.y);
+  await expect(page.locator('.selection-shortcuts')).toBeVisible();
+  const a = await world(page, 14.4, 9.5), b = await world(page, 15.6, 10.5);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(objects(page).nth(1)).toHaveClass(/venue-object-selected/);
+  await expect(objects(page).nth(0)).not.toHaveClass(/venue-object-selected/);
+  await expect(page.locator('.selection-shortcuts')).toBeVisible();
+});
+
+test('shift-constrained drag locks the dominant axis', async ({page}) => {
+  await createRoom(page); await addObject(page, '圆桌', 5, 5);
+  const a = await world(page, 5, 5), b = await world(page, 6.2, 8);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  // 主位移为 Z（3 米）大于 X（1.2 米）：X 锁定在 5，Z 自由（吸附在 6px 内不触发）。
+  await expect(objects(page).first()).toHaveAttribute('transform', /^translate\(5(?:\.0+)?,[6-8][\d.]*\) rotate\(0\)$/);
+});
+
+test('shift-dragging the rotation handle steps rotation in 15 degrees', async ({page}) => {
+  await createRoom(page); await addObject(page, '圆桌', 8, 6);
+  await selectObject(page);
+  const knob = page.locator('.venue-rotation-knob');
+  await knob.waitFor({ state: 'visible' });
+  const box = await knob.boundingBox();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(box!.x + box!.width / 2 + 40, box!.y + box!.height / 2 + 26, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  const rotate = await objects(page).first().getAttribute('transform');
+  const deg = Number(rotate!.match(/rotate\((-?[\d.]+)\)/)![1]);
+  // SVG rotate 与世界朝向取反；步进后必为 15 的倍数（±180° 归一）。
+  const norm = ((Math.round(-deg) % 15) + 15) % 15;
+  expect(norm === 0 || Math.abs(norm - 15) < 1e-6 || Math.abs(norm) < 1e-6 || 15 - norm < 1e-6).toBe(true);
+  expect(Number.isFinite(deg)).toBe(true);
+});
+
+test('ctrl-drag marquee selects crossing objects, plain drag stays containment', async ({page}) => {
+  await createRoom(page);
+  await addObject(page, '圆桌', 5, 5); await addObject(page, '圆桌', 12, 5); await addObject(page, '圆桌', 16, 5);
+  // 框右缘只穿过第三张桌（AABB 14.55–17.45）：包含式选不中，相交式选中。
+  const a = await world(page, 14, 4), b = await world(page, 16.2, 6);
+  await page.mouse.move(a.x, a.y); await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
+  await expect(objects(page).nth(2)).not.toHaveClass(/venue-object-selected/);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(a.x, a.y); await page.mouse.down();
+  await page.keyboard.down('Control');
+  await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
+  await page.keyboard.up('Control');
+  await expect(objects(page).nth(2)).toHaveClass(/venue-object-selected/);
+  await expect(objects(page).nth(0)).not.toHaveClass(/venue-object-selected/);
+  await expect(objects(page).nth(1)).not.toHaveClass(/venue-object-selected/);
+});

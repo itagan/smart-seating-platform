@@ -7,6 +7,8 @@ import {
   transformFromPointer,
   changedTransform,
   placeCommand,
+  roundPosition,
+  normalizeAngle,
   type Matrix,
   type Point,
   type Viewport,
@@ -34,6 +36,45 @@ export type SnapInput = {
   /** Screen-pixel tolerance converted to world units by the caller. */
   threshold: number;
 };
+/** 吸附触发半径（屏幕像素）；框选最小位移同源，与 updateGesture 的 changed 判定一致。 */
+export const SNAP_TOLERANCE_PX = 6;
+export const MARQUEE_MIN_DRAG_PX = 4;
+/** 把屏幕像素半径换算为世界单位；cssPixelsPerWorld 必须来自当前 CTM 缩放（含缩放与 letterbox）。 */
+export function worldSnapThreshold(px: number, cssPixelsPerWorld: number) {
+  if (!Number.isFinite(cssPixelsPerWorld) || cssPixelsPerWorld <= 0) return Infinity;
+  return px / cssPixelsPerWorld;
+}
+/** Shift 约束：按主位移轴锁定另一轴（相等时视为水平）。只改投影，不改指针采样。 */
+export function shiftConstraint(from: Point, to: Point): Point {
+  return Math.abs(to.x - from.x) >= Math.abs(to.z - from.z)
+    ? { x: to.x, z: from.z }
+    : { x: from.x, z: to.z };
+}
+/** 旋转步进：量化到 stepDegrees 的最近倍数（弧度输入/输出）。 */
+export function quantizeRotation(angle: number, stepDegrees: number) {
+  const step = (stepDegrees * Math.PI) / 180;
+  return Math.round(angle / step) * step;
+}
+/** Shift 约束下的自由轴：与 shiftConstraint 的主轴判定一致。 */
+function freeAxesUnderShift(g: VenueGesture, to: Point) {
+  const freeX = Math.abs(to.x - g.from.x) >= Math.abs(to.z - g.from.z);
+  return { x: freeX, z: !freeX };
+}
+export type MarqueeMode = "contain" | "intersect";/** 框选判定：包含式（AABB 完全在框内）或相交式（AABB 与框接触即选）。可见性过滤由调用方完成。 */
+export function marqueeSelect(
+  objects: readonly RoomObject[],
+  rect: { x: number; z: number; width: number; depth: number },
+  mode: MarqueeMode,
+): string[] {
+  return objects
+    .filter((o) =>
+      mode === "contain"
+        ? o.minX >= rect.x && o.maxX <= rect.x + rect.width &&
+          o.minZ >= rect.z && o.maxZ <= rect.z + rect.depth
+        : o.minX <= rect.x + rect.width && o.maxX >= rect.x &&
+          o.minZ <= rect.z + rect.depth && o.maxZ >= rect.z)
+    .map((o) => o.entityId);
+}
 
 /** Collect alignment candidates from other visible objects and the room itself. */
 export function computeSnapGuides(
@@ -150,7 +191,7 @@ export function beginGesture(
     changed: false,
   };
 }
-export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap = false) {
+export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap = false, shift = false) {
   if (!g || g.start.pointerId !== p.pointerId) return null;
   const changed =
     g.changed ||
@@ -168,6 +209,10 @@ export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap
   } else if (changed && g.mode === "pan") {
     view = panViewport(g.view, g.from, to);
   } else if (changed && g.mode !== "pan") {
+    // Shift 约束：移动/批量移动沿主位移轴锁定另一轴；旋转则按 15° 步进量化。
+    const constrainedTo = shift && (g.mode === "move" || g.mode === "move-many")
+      ? shiftConstraint(g.from, to)
+      : to;
     command = g.mode === "move-many"
       ? {
           type: "BatchTransformObject",
@@ -177,40 +222,42 @@ export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap
             return e ? [{
               entityId: o.entityId,
               name: e.name,
-              x: Math.round((e.x + to.x - g.from.x) * 1000) / 1000,
-              z: Math.round((e.z + to.z - g.from.z) * 1000) / 1000,
+              x: Math.round((e.x + constrainedTo.x - g.from.x) * 1000) / 1000,
+              z: Math.round((e.z + constrainedTo.z - g.from.z) * 1000) / 1000,
               rotationY: e.rotationY,
             }] : [];
           }),
         }
       : {
-          ...transformFromPointer(g.object, g.from, to, g.mode === "rotate"),
+          ...transformFromPointer(g.object, g.from, constrainedTo, g.mode === "rotate"),
           baseRevision: g.revision,
         };
+    if (shift && g.mode === "rotate" && command.type === "TransformObject")
+      command = { ...command, rotationY: normalizeAngle(quantizeRotation(command.rotationY, 15)) };
     // Snap moves (single and batch) onto alignment guides; rotation never moves.
+    // Shift 约束下吸附只作用于自由轴，避免参考线推动被锁轴。
     const isSingleMove = gesture.mode === "move";
     const isBatchMove = gesture.mode === "move-many";
+    const free = shift ? freeAxesUnderShift(g, to) : { x: true, z: true };
     if (g.snap && !skipSnap && isSingleMove && command.type === "TransformObject") {
       const box = gesture.object;
       const snapped = applySnap(command.x, command.z, (box.maxX - box.minX) / 2, (box.maxZ - box.minZ) / 2, g.snap);
-      if (snapped.x !== command.x || snapped.z !== command.z) {
-        command = { ...command, x: snapped.x, z: snapped.z };
-        snapLines = snapped.guides;
+      const dx = free.x ? snapped.x - command.x : 0,
+        dz = free.z ? snapped.z - command.z : 0;
+      if (dx || dz) {
+        command = { ...command, x: roundPosition(command.x + dx), z: roundPosition(command.z + dz) };
+        snapLines = snapped.guides.filter((guide) => (guide.axis === "x" ? dx : dz));
       }
     } else if (g.snap && !skipSnap && isBatchMove && command.type === "BatchTransformObject" && command.moves.length) {
       const minX = Math.min(...gesture.objects.map(o => o.minX)),
         maxX = Math.max(...gesture.objects.map(o => o.maxX)),
         minZ = Math.min(...gesture.objects.map(o => o.minZ)),
         maxZ = Math.max(...gesture.objects.map(o => o.maxZ));
-      const snapped = applySnap(
-        minX + (to.x - gesture.from.x),
-        minZ + (to.z - gesture.from.z),
-        (maxX - minX) / 2,
-        (maxZ - minZ) / 2,
-        g.snap,
-      );
-      const dx = snapped.x - (minX + (to.x - gesture.from.x)),
-        dz = snapped.z - (minZ + (to.z - gesture.from.z));
+      const probeX = minX + (constrainedTo.x - gesture.from.x),
+        probeZ = minZ + (constrainedTo.z - gesture.from.z);
+      const snapped = applySnap(probeX, probeZ, (maxX - minX) / 2, (maxZ - minZ) / 2, g.snap);
+      const dx = free.x ? snapped.x - probeX : 0,
+        dz = free.z ? snapped.z - probeZ : 0;
       if (dx || dz) {
         command = {
           ...command,
@@ -220,15 +267,15 @@ export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap
             z: Math.round((m.z + dz) * 1000) / 1000,
           })),
         };
-        snapLines = snapped.guides;
+        snapLines = snapped.guides.filter((guide) => (guide.axis === "x" ? dx : dz));
       }
     }
   }
   return { gesture, command, view, snapLines };
 }
-export function finishGesture(g: VenueGesture | null, p: PointerSample, skipSnap = false) {
+export function finishGesture(g: VenueGesture | null, p: PointerSample, skipSnap = false, shift = false) {
   // Always sample pointerup: browsers may omit/coalesce the final pointermove.
-  const projection = updateGesture(g, p, skipSnap);
+  const projection = updateGesture(g, p, skipSnap, shift);
   if (!projection) return null;
   const { gesture, command } = projection;
   let edit: VenueEdit | null = null;

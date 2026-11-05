@@ -10,3 +10,10 @@ test('actual shape wins over tolerance and hollow U stays hollow at low scale',(
  const a=createObject('讲台','a',10,10),b=createObject('讲台','b',10.8,10);expect(pickVenueObject([a,b],{x:10.3,z:10},10,'b')).toBe('a');
  expect(pickVenueObject([a,{...a,entityId:'z'}],{x:10,z:10},10,'z')).toBe('z');
 });
+test('theater block is selectable across its whole footprint, not only seat circles',()=>{
+ const th=createObject('剧院式','th',8,6);
+ // 本体中部（座位之间空隙）与边缘内 0.1 米都应命中；超出占地 0.3 米不命中。
+ expect(pickVenueObject([th],worldPoint(th.entity!,0,0),10)).toBe('th');
+ expect(pickVenueObject([th],worldPoint(th.entity!,-1.9,0.5),10)).toBe('th');
+ expect(pickVenueObject([th],worldPoint(th.entity!,-2.5,0),10)).toBeUndefined();
+});

@@ -3,7 +3,10 @@ import {
   applySnap,
   beginGesture,
   computeSnapGuides,
+  MARQUEE_MIN_DRAG_PX,
+  SNAP_TOLERANCE_PX,
   updateGesture,
+  worldSnapThreshold,
   type SnapGuide,
 } from "../src/venue-gesture";
 import { createObject } from "../src/room-objects";
@@ -17,6 +20,19 @@ const room = () =>
     true,
   );
 const obj = (id: string, x: number, z: number) => createObject("圆桌", id, x, z);
+
+test("worldSnapThreshold converts screen pixels via the current CTM scale", () => {
+  // 6px 在 48.15px/米（fit）下约为 0.125 米，而不是 6/(米/px) 的数百米。
+  expect(worldSnapThreshold(SNAP_TOLERANCE_PX, 48.14814682541746)).toBeCloseTo(6 / 48.14814682541746, 12);
+  // 阈值随缩放变化：放大 4 倍 → 世界半径缩为 1/4。
+  expect(worldSnapThreshold(SNAP_TOLERANCE_PX, 192.59)).toBeCloseTo(6 / 192.59, 12);
+  expect(worldSnapThreshold(4, 1)).toBe(4);
+  // 非法缩放不产生有限吸附半径（避免退化为全图吸附）。
+  expect(worldSnapThreshold(6, 0)).toBe(Infinity);
+  expect(worldSnapThreshold(6, Number.NaN)).toBe(Infinity);
+  expect(SNAP_TOLERANCE_PX).toBe(6);
+  expect(MARQUEE_MIN_DRAG_PX).toBe(4);
+});
 
 test("computeSnapGuides collects other objects' edges, centers and room lines, excluding self", () => {
   const state = room();
