@@ -66,6 +66,7 @@ import {
   type Viewport,
 } from "./venue-editing";
 import TemplatePanel from "./TemplatePanel.vue";
+import { copySelection, pasteCommand, type VenueClipboard } from "./venue-clipboard";
 import {
   previewTemplate,
   commitTemplate,
@@ -484,7 +485,7 @@ function revealObjectClasses(ids:readonly string[]){
 async function revealSelection(){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}revealObjectClasses(selectedIds.value);await nextTick();locateSelection();status.value='已显示所选分类并定位；未预览输入仍保留。';}
 async function revealFeature(id:string){if(operationBusy.value||placementRequest.value){error.value='请先处理候选或放置，再显示分类。';return;}const f=visibleFeatures.value.find(f=>f.featureId===id);if(!f)return;layers.value={...layers.value,[f.kind]:true};if(view.value==='3d'){view.value='2d';loadAttempt++;}await nextTick();plan.value?.locatePoint(f.x,f.z);status.value='已显示空间要素分类；修改仍须预览确认。';}
 function guardVisibleEdit(c:ObjectCommand){
- const ids=c.type==='CreateObject'||c.type==='CreateVenueLayout'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='BatchDeleteObjects'?c.entityIds:[c.entityId];
+ const ids=c.type==='CreateObject'||c.type==='CreateVenueLayout'||c.type==='PasteObjects'?[]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='BatchDeleteObjects'?c.entityIds:[c.entityId];
  if(props.state.objects.some(o=>ids.includes(o.entityId)&&!objectVisible(o,layers.value)))throw Error('请先显示所选分类并定位，再修改隐藏物品。');
 }
 // Ephemeral observation keys identify exactly which projection is submitted, never business IDs.
@@ -496,7 +497,7 @@ const renderToken=computed(()=>{
 });
 const previewObjectIds=computed(()=>{
  const c=objectCommand.value;if(!c)return templateProjection.value?.scene.objects.map(o=>o.entityId)||[];
- return c.type==='CreateObject'?[c.object.entityId]:c.type==='CreateVenueLayout'?c.objects.map(o=>o.entityId):c.type==='CopyObject'?[c.newId]:c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='BatchDeleteObjects'?c.entityIds:c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
+ return c.type==='CreateObject'?[c.object.entityId]:c.type==='CreateVenueLayout'?c.objects.map(o=>o.entityId):c.type==='CopyObject'?[c.newId]:c.type==='PasteObjects'?c.items.map(i=>i.newId):c.type==='BatchTransformObject'?c.moves.map(m=>m.entityId):c.type==='BatchDeleteObjects'?c.entityIds:c.type==='ArrangeObjects'?[c.entityId,...c.newIds]:[c.entityId];
 });
 const visibleFeatures = computed(
   () =>
@@ -516,7 +517,7 @@ const reviewObject = computed(() => {
         ? ""
       : c.type === "CopyObject"
         ? c.newId
-        : c.type === "BatchTransformObject" || c.type === "BatchDeleteObjects"
+        : c.type === "BatchTransformObject" || c.type === "BatchDeleteObjects" || c.type === "PasteObjects"
           ? ""
           : c.entityId;
   return (
@@ -528,6 +529,7 @@ const candidateAffectedCount = computed(() => {
   if(!c)return 0;
   if(c.type==='BatchTransformObject')return c.moves.length;
  if(c.type==='BatchDeleteObjects')return c.entityIds.length;
+ if(c.type==='PasteObjects')return c.items.length;
  if(c.type==='ArrangeObjects')return c.rows*c.columns;
  if(c.type==='CreateVenueLayout')return c.objects.length;
   return 1;
@@ -562,6 +564,9 @@ const candidateDetails = computed(() => {
     const source=props.state.objects.find(o=>o.entityId===id);
     return {name:source?.entity?.name||id,id,detail:`删除 · ${source?.entity?.seats.length||0} 席`};
   });
+  if(c.type==='PasteObjects')return c.items.map(item=>({
+    name:item.entity.name,id:item.newId,detail:`X ${item.entity.x} / Z ${item.entity.z} 米 · ${item.entity.seats.length||0} 席`
+  }));
   if(c.type==='ArrangeObjects')return objectProjection.value?.objects
     .filter(o=>o.entityId===c.entityId||c.newIds.includes(o.entityId))
     .map(o=>({name:o.entity?.name||o.entityId,id:o.entityId,detail:`X ${o.entity?.x} / Z ${o.entity?.z} 米${o.entityId===c.entityId?' · 来源':''}`}))||[];
@@ -617,6 +622,7 @@ function commandLabel(c: ObjectCommand) {
     TransformObject: "修改对象",
     ConfigureTable: "配置桌型与席位",
     CopyObject: "复制对象",
+    PasteObjects: "粘贴对象",
     DeleteObject: "删除对象",
     BatchDeleteObjects: "批量删除对象",
     ArrangeObjects: "生成对象阵列",
@@ -647,7 +653,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     )
       throw Error("请先处理房间预览或检查只读状态");
     if (roomDraftDirty.value || featureDraftDirty.value) throw Error("请先预览或还原房间/空间要素输入，再修改物品");
-    if (objectDraftDirty.value && ["CreateObject", "CreateVenueLayout", "ArrangeObjects", "DeleteObject", "BatchDeleteObjects"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列或删除物品");
+    if (objectDraftDirty.value && ["CreateObject", "CreateVenueLayout", "ArrangeObjects", "DeleteObject", "BatchDeleteObjects", "PasteObjects"].includes(c.type)) throw Error("请先预览或还原所选属性，再新增、阵列、粘贴或删除物品");
     const request = edit ?? editFence(props.workspace, c);
     if (isEditStale(props.workspace, request))
       throw Error("活动或场景修订已变化，请重新预览");
@@ -663,6 +669,7 @@ async function prepareObject(c: ObjectCommand, edit?: VenueEdit) {
     }
     if(c.type==='CreateObject')layers.value={...layers.value,[objectLayer(c.object)]:true};
     if(c.type==='CreateVenueLayout')layers.value={...layers.value,tables:true,equipment:true};
+    if(c.type==='PasteObjects'){const next={...layers.value};for(const item of c.items)next[kindLayer(item.entity.kind)]=true;layers.value=next;}
     const projectionStart=performance.now();
     objectOperationId.value=input?.operationId||'';
     objectProjection.value = projection;
@@ -781,7 +788,9 @@ async function confirmObject() {
           ? c.objects.map(o => o.entityId)
         : c.type === "CopyObject"
           ? c.newId
-          : c.type === "DeleteObject"
+          : c.type === "PasteObjects"
+            ? c.items.map(i => i.newId)
+            : c.type === "DeleteObject"
             ? ""
             : c.type === "ArrangeObjects"
               ? [c.entityId, ...c.newIds]
@@ -1113,6 +1122,62 @@ function toggleParameters() {
   } else parametersOpen.value = !parametersOpen.value;
   if (parametersOpen.value && window.innerWidth <= 1100) libraryOpen.value = false;
 }
+// 会话剪贴板：Ctrl/⌘ C 复制所选对象快照（深拷贝，不随源对象变化），V 粘贴为新身份候选，X 剪切=复制+删除候选。
+// 仅存组件内存，刷新清空；不携带人员分配或锁定，粘贴走既有预览-确认管线。
+const clipboard = shallowRef<VenueClipboard>([]);
+function copyShortcut(cut: boolean) {
+  if (!selectedIds.value.length) return;
+  const snapshots = copySelection(visibleObjects.value, selectedIds.value);
+  const lockedCount = visibleObjects.value.filter(
+    (o) => selectedIds.value.includes(o.entityId) && o.entity?.locked,
+  ).length;
+  if (!snapshots.length) {
+    error.value = "所选对象不可复制（布局锁定或异常对象）；解锁或另选后再试。";
+    return;
+  }
+  clipboard.value = snapshots;
+  if (!cut) {
+    status.value = `已复制 ${snapshots.length} 个物品到会话剪贴板${lockedCount ? `；${lockedCount} 个锁定物品未复制` : ""} · Ctrl/⌘＋V 粘贴（会话内有效，刷新清空）。`;
+    return;
+  }
+  if (lockedCount) {
+    error.value = "剪切要求所选对象均未锁定；已保留复制内容，可 Ctrl/⌘＋V 粘贴。";
+    return;
+  }
+  prepareObject(
+    selectedIds.value.length === 1
+      ? { type: "DeleteObject", entityId: selectedIds.value[0], baseRevision: props.state.revision }
+      : { type: "BatchDeleteObjects", entityIds: [...selectedIds.value], baseRevision: props.state.revision },
+  );
+  status.value = `已复制 ${snapshots.length} 个物品到剪贴板；删除已进入候选，确认后生效，Ctrl/⌘＋V 可在删除后粘贴。`;
+}
+function pasteShortcut() {
+  error.value = "";
+  try {
+    if (!clipboard.value.length) {
+      status.value = "剪贴板为空；先用 Ctrl/⌘＋C 复制所选物品。";
+      return;
+    }
+    if (
+      !props.canEdit ||
+      pending.value ||
+      objectCommand.value ||
+      featureCommand.value ||
+      templateCommand.value ||
+      interactiveBusy.value
+    )
+      throw Error("请先处理已有预览或检查只读状态，再粘贴");
+    if (inputDirty.value) throw Error("请先预览或还原未预览输入，再粘贴");
+    if (view.value !== "2d") throw Error("粘贴在 2D 画布使用；请返回 2D。");
+    if (!props.state.room) throw Error("请先确认创建房间");
+    const anchor = view.value === "2d" ? plan.value?.pointerPoint?.() || null : null;
+    const command = pasteCommand(props.state, clipboard.value, anchor, newId);
+    prepareObject(command);
+    status.value = `粘贴预览 ${command.items.length} 个物品${anchor ? " · 锚点为指针位置" : " · 相对源位置偏移0.5米"}；确认前不写入场景修订。`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
 function escapeFocus(e: KeyboardEvent) {
   // Dialog owns Escape, focus and shortcuts while a protected review is open.
   if (pending.value || templateCommand.value || infoOpen.value || shortcutHelpOpen.value || (e.target as Element)?.closest?.('.el-dialog')) return;
@@ -1177,6 +1242,15 @@ function escapeFocus(e: KeyboardEvent) {
         entityId: selectedObject.value,
         token: crypto.randomUUID(),
       });
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+    e.preventDefault();
+    copyShortcut(false);
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x") {
+    e.preventDefault();
+    copyShortcut(true);
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+    e.preventDefault();
+    pasteShortcut();
   } else if (
     (e.key === "Delete" || e.key === "Backspace") && !operationBusy.value && !inputDirty.value &&
     selectedObject.value && selectedIds.value.length === 1 &&
@@ -1245,9 +1319,11 @@ function directEdit(c: VenueEdit, placement?: Placement) {
           ? [c.command.object.entityId]
           : c.command.type === "CopyObject"
             ? [c.command.newId]
-            : c.command.type === "BatchDeleteObjects"
-              ? []
-              : [c.command.entityId],
+            : c.command.type === "PasteObjects"
+              ? c.command.items.map(i => i.newId)
+              : c.command.type === "BatchDeleteObjects"
+                ? []
+                : [c.command.entityId],
       );
     status.value = `已提交场景修订 ${activeActivity(next).scene.revision} · 一次操作可撤销`;
     if (placement?.repeat) placementRequest.value = { ...placement, token: crypto.randomUUID() };
@@ -1540,6 +1616,9 @@ onBeforeUnmount(() => {
           <div><dt>Ctrl/⌘＋Z</dt><dd>取消进行中的手势；无待处理输入和候选时撤销上一次共享提交。</dd></div>
           <div><dt>Ctrl/⌘＋Shift＋Z 或 Ctrl/⌘＋Y</dt><dd>重做上次撤销的场景操作；新的确认或手势提交会使重做失效。</dd></div>
           <div><dt>Ctrl/⌘＋D</dt><dd>从当前单个可编辑物品进入复制放置；复制产生新身份，不携带人员或锁定。</dd></div>
+          <div><dt>Ctrl/⌘＋C</dt><dd>复制所选物品到会话剪贴板（锁定物品跳过）；剪贴板只存本会话内存，刷新清空。</dd></div>
+          <div><dt>Ctrl/⌘＋V</dt><dd>粘贴剪贴板内容：指针位置为锚点（指针不在画布时相对源位置偏移0.5米），生成粘贴候选，确认后一次修订整批落场；可多选整体复制粘贴。</dd></div>
+          <div><dt>Ctrl/⌘＋X</dt><dd>剪切：复制所选并生成删除候选，确认删除后仍可粘贴副本；所选包含锁定物品时拒绝剪切。</dd></div>
           <div><dt>Ctrl/⌘＋拖动对象</dt><dd>复制拖动：副本随指针移动，松手在落点创建（全新身份，不携带人员分配或锁定）；无位移单击仍是加选/取消选择。拖动期间 Shift 锁定主位移轴。</dd></div>
           <div><dt>Delete / 退格</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
           <div><dt>Enter（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时，Enter 或空格旋转+15°并生成可撤销提交。空格按住始终是画布平移。</dd></div>

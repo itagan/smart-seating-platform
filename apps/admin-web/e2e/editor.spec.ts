@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createRoom, addObject, objects, surface, revision, selectObject, drag, undo, world } from './helpers';
+import { createRoom, addObject, objects, surface, revision, selectObject, drag, undo, world, confirmObject } from './helpers';
 
 for (const [width,height] of [[1280,720],[1366,768],[1440,900],[1920,1080]]) {
   test(`stable canvas, drafts and candidate at ${width}x${height}`, async ({page}) => {
@@ -184,4 +184,36 @@ test('ctrl-drag marquee selects crossing objects, plain drag stays containment',
   await expect(objects(page).nth(2)).toHaveClass(/venue-object-selected/);
   await expect(objects(page).nth(0)).not.toHaveClass(/venue-object-selected/);
   await expect(objects(page).nth(1)).not.toHaveClass(/venue-object-selected/);
+});
+
+test('clipboard copy, paste and cut produce validated candidates', async ({page}) => {
+  await createRoom(page); await addObject(page, '讲台', 3, 2);
+  await selectObject(page);
+  const rev = await revision(page);
+  // Ctrl+C 复制所选 → 会话剪贴板；Ctrl+V 以指针为锚点生成粘贴候选，确认后一次修订落场。
+  await surface(page).press('Control+c');
+  await expect(page.locator('.status-message')).toContainText('已复制 1 个物品');
+  const anchor = await world(page, 9, 5); await page.mouse.move(anchor.x, anchor.y);
+  await surface(page).press('Control+v');
+  await expect(page.getByRole('button', { name: '确认对象操作', exact: true })).toBeVisible();
+  await confirmObject(page);
+  await expect(objects(page)).toHaveCount(2);
+  expect(await revision(page)).toBe(rev + 1);
+  const ids = await objects(page).evaluateAll(es => es.map(e => e.getAttribute('data-entity-id')));
+  expect(new Set(ids).size).toBe(2);
+  await undo(page); await expect(objects(page)).toHaveCount(1);
+  expect(await revision(page)).toBe(rev + 2); // 撤销本身生成新修订（既有语义）
+  // Ctrl+X 剪切 = 复制 + 删除候选；确认删除后剪贴板仍可粘贴（快照语义）。
+  await selectObject(page);
+  await surface(page).press('Control+x');
+  await expect(page.getByRole('button', { name: '确认对象操作', exact: true })).toBeVisible();
+  await confirmObject(page);
+  await expect(objects(page)).toHaveCount(0);
+  expect(await revision(page)).toBe(rev + 3);
+  const after = await world(page, 8, 6); await page.mouse.move(after.x, after.y);
+  await surface(page).press('Control+v');
+  await expect(page.getByRole('button', { name: '确认对象操作', exact: true })).toBeVisible();
+  await confirmObject(page);
+  await expect(objects(page)).toHaveCount(1);
+  expect(await revision(page)).toBe(rev + 4);
 });

@@ -55,6 +55,10 @@ export type ObjectCommand = { baseRevision: number } & (
       x: number;
       z: number;
     }
+  | {
+      type: "PasteObjects";
+      items: { sourceId: string; newId: string; entity: RoomEntity }[];
+    }
   | { type: "ConfigureTable"; entityId: string; configuration: TableConfiguration; newAnchorIds: Record<string, string> }
   | { type: "DeleteObject"; entityId: string }
   | { type: "BatchDeleteObjects"; entityIds: string[] }
@@ -402,6 +406,39 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
     )
       throw Error("席位身份已使用或来源不合法");
     objects.push(bounded(c.object.entityId, structuredClone(c.object.entity)));
+  } else if (c.type === "PasteObjects") {
+    // Clipboard paste carries full entity snapshots: identities must be unused,
+    // seats must be re-anchored to the new identity, and locked sources are rejected.
+    if (!c.items.length) throw Error("粘贴内容为空");
+    const knownIds = new Set([
+      ...state.usedEntityIds,
+      ...state.objects.map((o) => o.entityId),
+      ...state.history.flatMap((h) => h.objects.map((o) => o.entityId)),
+    ]);
+    const knownSeats = new Set([
+      ...(state.usedSeatIds || []),
+      ...state.objects.flatMap((o) => o.entity?.seats.map((s) => s.seatId) || []),
+      ...state.history.flatMap((h) => h.objects.flatMap((o) => o.entity?.seats.map((s) => s.seatId) || [])),
+    ]);
+    if (new Set(c.items.map((i) => i.newId)).size !== c.items.length)
+      throw Error("粘贴对象身份重复");
+    for (const item of c.items) {
+      if (!item.entity) throw Error("缺少粘贴对象参数");
+      if (knownIds.has(item.newId))
+        throw Error("粘贴对象身份已使用，不能复用");
+      if (item.entity.locked) throw Error("粘贴对象不能携带锁定");
+      if (
+        item.entity.seats.some(
+          (s) =>
+            knownSeats.has(s.seatId) ||
+            s.seatId !== `${item.newId}:${s.anchorId}`,
+        )
+      )
+        throw Error("粘贴席位身份已使用或来源不合法");
+      knownIds.add(item.newId);
+      for (const s of item.entity.seats) knownSeats.add(s.seatId);
+      objects.push(bounded(item.newId, structuredClone(item.entity)));
+    }
   } else if (c.type === "BatchTransformObject") {
     const moves = new Map(c.moves.map((m) => [m.entityId, m]));
     if (!c.moves.length || moves.size !== c.moves.length)
@@ -568,6 +605,27 @@ export function commitObject(
         binding = structuredClone(source);
       binding.id = `table:${newId}`;
       binding.itemIds = { [key]: newId };
+      binding.placement = { x: copied.x, z: copied.z };
+      binding.overrides.items = {
+        [key]: { name: copied.name, rotationY: copied.rotationY, ...(copied.tableConfiguration ? { tableConfiguration: structuredClone(copied.tableConfiguration) } : {}) },
+      };
+      next = { ...next, bindings: [...next.bindings, binding] };
+    }
+  }
+  if (c.type === "PasteObjects") {
+    // 复制桌组模板绑定：源对象仍在当前场景时随副本延续；源已被删除的快照粘贴为普通合成对象。
+    for (const item of c.items) {
+      const source = state.bindings.find(
+        (b) =>
+          b.scope === "TABLE" &&
+          b.keys.some((key) => b.itemIds[key] === item.sourceId),
+      );
+      if (!source) continue;
+      const copied = next.objects.find((o) => o.entityId === item.newId)!.entity!;
+      const key = source.keys[0],
+        binding = structuredClone(source);
+      binding.id = `table:${item.newId}`;
+      binding.itemIds = { [key]: item.newId };
       binding.placement = { x: copied.x, z: copied.z };
       binding.overrides.items = {
         [key]: { name: copied.name, rotationY: copied.rotationY, ...(copied.tableConfiguration ? { tableConfiguration: structuredClone(copied.tableConfiguration) } : {}) },

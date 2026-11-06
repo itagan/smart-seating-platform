@@ -182,10 +182,12 @@ const previewIds = computed(() => {
         ? c.objects.map(o => o.entityId)
       : c.type === "CopyObject"
         ? [c.newId]
-        : c.type === "BatchTransformObject"
-          ? c.moves.map((m) => m.entityId)
-          : c.type === "BatchDeleteObjects"
-            ? c.entityIds
+      : c.type === "BatchTransformObject"
+        ? c.moves.map((m) => m.entityId)
+        : c.type === "BatchDeleteObjects"
+          ? c.entityIds
+          : c.type === "PasteObjects"
+            ? c.items.map((i) => i.newId)
             : c.type === "ArrangeObjects"
               ? [c.entityId, ...c.newIds]
               : [c.entityId],
@@ -218,6 +220,8 @@ const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
   snapLines = ref<readonly SnapGuide[]>([]),
   placementPoint = ref<Point | null>(null);
+// 最近一次指针的世界坐标（画布内）；粘贴锚点与标尺坐标读数共用，离开画布清空。
+const pointerWorld = ref<Point | null>(null);
 // UI-07 定案：多选中单击（无位移）已选对象收敛为该对象单选；拖动仍整组移动。
 let manyClickId: string | null = null;
 const placementLabel = computed(() => {
@@ -305,7 +309,7 @@ function suspendInteraction() {
   placementPoint.value = null;
   space.value = false;
 }
-defineExpose({ cancelInteraction, suspendInteraction, step, locate, locateBounds:(bounds:Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">)=>{suspendInteraction();view.value=focusViewport(fit.value,bounds);focusCanvas();}, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
+defineExpose({ cancelInteraction, suspendInteraction, step, locate, pointerPoint: () => pointerWorld.value, locateBounds:(bounds:Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">)=>{suspendInteraction();view.value=focusViewport(fit.value,bounds);focusCanvas();}, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
 function focusCanvas() {
   svg.value?.focus({ preventScroll: true });
 }
@@ -457,6 +461,7 @@ function start(e: PointerEvent, id?: string, rotate = false) {
   if (intent.mode === "place") showPlacement(e);
 }
 function move(e: PointerEvent) {
+  pointerWorld.value = point(e);
   if(!drag.value&&!marquee.value&&!props.placement)hovered.value=tool.value==='select'&&!space.value?(hitAt(e)||''):'';
   if (marquee.value) {
     if (marquee.value.pointerId !== e.pointerId) return;
@@ -478,6 +483,7 @@ function leave() {
   if (drag.value || nudge.value) return; // Captured pointers keep their projection outside SVG.
   temporary.value = null;
   placementPoint.value = null;
+  pointerWorld.value = null;
 }
 function end(e: PointerEvent) {
   if (marquee.value) {
@@ -1037,7 +1043,7 @@ onBeforeUnmount(() => {
     </div>
     <details class="venue-plan-help"><summary>操作帮助</summary><p>
       拖动对象移动 · Shift＋拖动锁定水平/垂直 · Shift＋旋转手柄按15°步进 · 框选/⌘点或☑多选 · Ctrl/⌘＋拖框为相交选择 ·
-      多选拖动整体移动 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘ Z撤销。布局几何与人员分配分离；
+      多选拖动整体移动 · Ctrl/⌘ C/V/X 复制粘贴剪切（会话剪贴板） · Ctrl/⌘＋拖动复制 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘ Z撤销。布局几何与人员分配分离；
       空间问题以检查报告为准，未执行不显示合格。
     </p></details>
   </section>

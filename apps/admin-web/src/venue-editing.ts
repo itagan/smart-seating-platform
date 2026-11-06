@@ -153,6 +153,8 @@ export function projectEdit(
   c: ObjectCommand,
 ): readonly RoomObject[] {
   if (c.type === "CreateObject") return [...state.objects, c.object];
+  if (c.type === "PasteObjects")
+    return [...state.objects, ...c.items.map((i) => bounded(i.newId, i.entity))];
   if (c.type === "CreateVenueLayout") return [...state.objects, ...c.objects];
   if (c.type === "BatchTransformObject") {
     const moves = new Map(c.moves.map(m => [m.entityId, m]));
