@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {objectVisible,featureVisible,type VenueLayers} from './venue-layers';
 import { ElSelect, ElOption } from './ep';
-import {DEFAULT_THREE_DISPLAY,type ThreeDisplay} from "./venue-display";
+import {DEFAULT_THREE_DISPLAY,type ThreeDisplay,type SavedThreeCamera} from "./venue-display";
 import {recordVenuePhase,venueCommandSequence} from "./venue-performance";
 import {disposeRoomProjection,roomHitIdentity} from "./room-three-batches";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
@@ -36,6 +36,8 @@ const props = defineProps<{
   workspaceRevision: number;
   canEdit?: boolean;
   busy?: boolean;
+  /** 重进 3D 时恢复上次视角（2D↔3D 切换不再重置）；首次进入为空走全场 fit。 */
+  initialCamera?: SavedThreeCamera;
 }>();
 const emit = defineEmits<{
   display:[ThreeDisplay];
@@ -95,6 +97,11 @@ const paint = () => {
     renderer.domElement.dataset.renderToken=renderToken||"unidentified";
     renderer.domElement.dataset.lightingProfile="hemisphere-directional-v1";
     renderer.domElement.dataset.commandSequence=String(venueCommandSequence());
+    // 相机观察诊断（供切换保持的验收断言）：模式与位置，非业务事实。
+    if (camera) {
+      renderer.domElement.dataset.cameraMode=framing;
+      renderer.domElement.dataset.cameraPosition=camera.position.toArray().map(n=>n.toFixed(2)).join(',');
+    }
     // Read-only diagnostics for repeatable asset-budget measurements, never scene state.
     Object.assign(renderer.domElement.dataset, {
       drawCalls: String(renderer.info.render.calls), triangles: String(renderer.info.render.triangles),
@@ -113,6 +120,21 @@ function fit() {
   framing = "room";
   activeView.value = "room";
   frame(props.room.width / 2, props.room.height / 2, props.room.depth / 2, props.room.width, props.room.height, props.room.depth);
+}
+// 重进 3D 时恢复保存的相机快照；只消费一次，房间尺寸变化仍走全场 fit。
+let pendingCamera: SavedThreeCamera | undefined = props.initialCamera;
+function restoreCamera(saved: SavedThreeCamera) {
+  if (!controls || !camera) return;
+  framing = saved.mode;
+  activeView.value = saved.mode;
+  camera.position.set(...saved.position);
+  controls.target.set(...saved.target);
+  camera.near = saved.near;
+  camera.far = saved.far;
+  camera.updateProjectionMatrix();
+  controls.update();
+  updateWallVisibility();
+  render();
 }
 function focusSelected() {
   const o = renderedObjects.value.find(o => o.entityId === props.selected);
@@ -311,7 +333,10 @@ function draw(reset = true) {
   objectGroups=objectProjection!.groups;
   syncFeatures();
   recordVenuePhase("projection",projectionStart,{renderToken:props.renderToken});
-  if (reset) fit();
+  if (reset) {
+    if (pendingCamera) { const saved = pendingCamera; pendingCamera = undefined; restoreCamera(saved); }
+    else fit();
+  }
   else {updateWallVisibility();render();}
 }
 function syncFeatures(){
@@ -614,7 +639,21 @@ onBeforeUnmount(() => {
     renderer.domElement.remove();
   }
 });
-defineExpose({ cancelDrag: cancelActiveDrag, stopEditing:()=>setEditMode(false), locate: () => timedView("所选对象", focusSelected) });
+defineExpose({
+  cancelDrag: cancelActiveDrag,
+  stopEditing:()=>setEditMode(false),
+  locate: () => timedView("所选对象", focusSelected),
+  cameraState: (): SavedThreeCamera | null => {
+    if (!camera || !controls) return null;
+    return {
+      mode: framing,
+      position: camera.position.toArray() as [number, number, number],
+      target: controls.target.toArray() as [number, number, number],
+      near: camera.near,
+      far: camera.far,
+    };
+  },
+});
 </script>
 <template>
   <div

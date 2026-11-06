@@ -24,3 +24,11 @@ export function shortLabel(name:string){return [...name].length>18?[...name].sli
 
 export type ThreeDisplay={quality:'standard'|'low';labels:'adaptive'|'full';hideNearWall:boolean};
 export const DEFAULT_THREE_DISPLAY:ThreeDisplay={quality:'standard',labels:'adaptive',hideNearWall:false};
+/** 2D↔3D 切换间保留的相机快照：仅观察状态，不是场景事实。 */
+export type SavedThreeCamera={
+  mode:"room"|"stage"|"selected"|"eye"|"free";
+  position:[number,number,number];
+  target:[number,number,number];
+  near:number;
+  far:number;
+};

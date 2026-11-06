@@ -17,3 +17,23 @@ test('3D view exposes seat state wiring and keeps object selection working', asy
   await page.getByRole('button', { name: '2D', exact: true }).click();
   await expect(page.locator('.venue-interactive-svg')).toBeVisible();
 });
+
+test('switching 2D↔3D keeps the saved camera view', async ({page}) => {
+  await createRoom(page);
+  await addObject(page, '圆桌', 5, 5);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const canvas = page.locator('.room-three canvas');
+  await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-camera-mode', 'room', { timeout: 15000 });
+  // 切到入口人眼预设：相机模式与位置随视图变化
+  await page.getByRole('button', { name: '入口人眼', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-camera-mode', 'eye', { timeout: 15000 });
+  const savedPos = await canvas.getAttribute('data-camera-position');
+  expect(savedPos).toBeTruthy();
+  // 切 2D 再回 3D：恢复 eye 视角与相机位置，而不是重置为全场 fit
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  await expect(page.locator('.venue-interactive-svg')).toBeVisible();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-camera-mode', 'eye', { timeout: 15000 });
+  await expect(canvas).toHaveAttribute('data-camera-position', savedPos!);
+});

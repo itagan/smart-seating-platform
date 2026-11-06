@@ -351,7 +351,7 @@ const shortcutHelpOpen=ref(false);
 function closeQuickMore(){if(quickMore.value?.open){quickMore.value.open=false;quickMore.value.querySelector('summary')?.focus();}}
 function quickMenuBlur(event:FocusEvent){if(quickMore.value&&!quickMore.value.contains(event.relatedTarget as Node|null))quickMore.value.open=false;}
 const quickDisabledReason=computed(()=>visibilityReason.value||(!props.canEdit?'当前只读，不能修改':inputDirty.value?'请先预览或还原未处理输入':selectedSummary.value?.locked?'布局已锁定，不能移动或旋转':''));
-const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void; stopEditing?:()=>void } | null>(null);
+const room3D = shallowRef<{ cancelDrag?: () => void; locate?: () => void; stopEditing?:()=>void; cameraState?: () => import("./venue-display").SavedThreeCamera | null } | null>(null);
 const operationBusy = computed(
   () =>
     !!pending.value ||
@@ -1418,6 +1418,17 @@ const shown = computed(
 const stale = computed(
   () => pending.value && pending.value.baseRevision !== props.state.revision,
 );
+// 2D↔3D 切换保留相机：离开 3D 时抓取相机快照，重进时作为 initialCamera 传入（仅观察状态）。
+const threeCameraState = shallowRef<import("./venue-display").SavedThreeCamera | null>(null);
+watch(view, (v, old) => {
+  if (old === "3d" && v === "2d") threeCameraState.value = room3D.value?.cameraState?.() || null;
+  else if (v === "3d" && old === "2d" && threeCameraState.value)
+    status.value = "已恢复上次3D视角；可用预设视角重新定位。";
+});
+watch(
+  () => [shown.value?.roomId, shown.value?.width, shown.value?.depth, shown.value?.height].join(":"),
+  () => { threeCameraState.value = null; }, // 房间几何变化后旧视角不再有意义，回退全场 fit
+);
 watch(
   () => props.state.room,
   (r, previous) => {
@@ -1804,6 +1815,7 @@ onBeforeUnmount(() => {
               :selected-seat="selectedSeatId"
               :disabled="disabledSeatIds"
               :reserved="reservedSeatIds"
+              :initial-camera="threeCameraState"
               @select="(id: string) => { selectedSeatId = ''; selectObject(id); }"
               @select-seat="selectSeatFrom3D"
               @edit-transform="prepareObject"
