@@ -155,7 +155,9 @@ type Intent =
   | { mode: "pan" }
   | { mode: "move" | "rotate"; object: RoomObject }
   | { mode: "move-many"; objects: readonly RoomObject[] }
-  | { mode: "place"; placement: Placement; state: RoomState };
+  | { mode: "place"; placement: Placement; state: RoomState }
+  // Ctrl/⌘＋拖动复制：副本为全新身份，从源对象位置随指针移动，松手提交（无位移不提交）。
+  | { mode: "drag-copy"; source: RoomObject; state: RoomState; newId: string };
 export type VenueGesture = Intent & {
   start: PointerSample;
   matrix: Matrix;
@@ -209,12 +211,24 @@ export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap
   } else if (changed && g.mode === "pan") {
     view = panViewport(g.view, g.from, to);
   } else if (changed && g.mode !== "pan") {
-    // Shift 约束：移动/批量移动沿主位移轴锁定另一轴；旋转则按 15° 步进量化。
-    const constrainedTo = shift && (g.mode === "move" || g.mode === "move-many")
+    // Shift 约束：移动/批量移动/复制拖动沿主位移轴锁定另一轴；旋转则按 15° 步进量化。
+    const constrainedTo = shift && (g.mode === "move" || g.mode === "move-many" || g.mode === "drag-copy")
       ? shiftConstraint(g.from, to)
       : to;
-    command = g.mode === "move-many"
-      ? {
+    if (g.mode === "drag-copy") {
+      // 副本从源对象坐标随位移移动；源无实体时回退到按下点，保证命令坐标有限。
+      const baseX = g.source.entity?.x ?? g.from.x,
+        baseZ = g.source.entity?.z ?? g.from.z;
+      command = {
+        type: "CopyObject",
+        baseRevision: g.revision,
+        entityId: g.source.entityId,
+        newId: g.newId,
+        x: Math.round((baseX + constrainedTo.x - g.from.x) * 1000) / 1000,
+        z: Math.round((baseZ + constrainedTo.z - g.from.z) * 1000) / 1000,
+      };
+    } else if (g.mode === "move-many") {
+      command = {
           type: "BatchTransformObject",
           baseRevision: g.revision,
           moves: g.objects.flatMap((o) => {
@@ -227,11 +241,13 @@ export function updateGesture(g: VenueGesture | null, p: PointerSample, skipSnap
               rotationY: e.rotationY,
             }] : [];
           }),
-        }
-      : {
+        };
+    } else {
+      command = {
           ...transformFromPointer(g.object, g.from, constrainedTo, g.mode === "rotate"),
           baseRevision: g.revision,
         };
+    }
     if (shift && g.mode === "rotate" && command.type === "TransformObject")
       command = { ...command, rotationY: normalizeAngle(quantizeRotation(command.rotationY, 15)) };
     // Snap moves (single and batch) onto alignment guides; rotation never moves.
@@ -286,7 +302,9 @@ export function finishGesture(g: VenueGesture | null, p: PointerSample, skipSnap
         : gesture.changed && (
           gesture.mode === "move-many"
             ? batchChanged(gesture.objects, command)
-            : changedTransform(gesture.object, command)
+            : gesture.mode === "drag-copy"
+              ? command.type === "CopyObject" && (command.x !== gesture.source.entity?.x || command.z !== gesture.source.entity?.z)
+              : changedTransform(gesture.object, command)
         );
     if (valid)
       edit = {

@@ -218,6 +218,17 @@ const drag = shallowRef<VenueGesture | null>(null),
   temporary = shallowRef<ObjectCommand | null>(null),
   snapLines = ref<readonly SnapGuide[]>([]),
   placementPoint = ref<Point | null>(null);
+// UI-07 定案：多选中单击（无位移）已选对象收敛为该对象单选；拖动仍整组移动。
+let manyClickId: string | null = null;
+const placementLabel = computed(() => {
+  const placement = props.placement;
+  if (!placement) return "";
+  if (placement.type === "copy") {
+    const name = props.objects.find(o => o.entityId === placement.entityId)?.entity?.name;
+    return `复制${name ? `“${name}”` : "对象"}`;
+  }
+  return placement.kind;
+});
 let placementFence: {
   activityId: string;
   workspaceRevision: number;
@@ -273,6 +284,7 @@ function release() {
   nudge.value = null;
   marquee.value = null;
   temporary.value = null;
+  manyClickId = null;
   for (const id of [d?.start.pointerId, marqueePointer])
     if (id !== undefined && svg.value?.hasPointerCapture(id))
       svg.value.releasePointerCapture(id);
@@ -345,7 +357,7 @@ function showPlacement(e: PointerEvent | WheelEvent) {
 function hitAt(e:PointerEvent){const m=matrix();return pickVenueObject(pickable.value,point(e),Math.hypot(m.a,m.b),props.selected);}
 function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'||space.value||e.button===1?undefined:hitAt(e));}
 const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
-const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?'拖动移动 · 对齐吸附 · Alt临时关闭':'单击选择 · 框选多选 · 空格拖动平移');
+const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?(props.selectedIds.length>1&&selectedSet.value.has(hoverObject.value.entityId)?'拖动整体移动 · 单击收敛为单选 · 对齐吸附':'拖动移动 · Ctrl/⌘＋拖动复制 · 对齐吸附 · Alt临时关闭'):'单击选择 · 框选多选 · 空格拖动平移');
 function start(e: PointerEvent, id?: string, rotate = false) {
   if(nudge.value)cancelInteraction(true,'pointer-start');
   if (drag.value || e.button > 1) return;
@@ -355,11 +367,29 @@ function start(e: PointerEvent, id?: string, rotate = false) {
   focusCanvas();
   const o = id ? props.objects.find((o) => o.entityId === id) : undefined;
   if (!pan && !props.placement && o) {
-    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+    // Ctrl/⌘＋拖动 = 复制拖动（新身份副本随指针移动，松手提交）；Alt 保留吸附旁路语义。
+    const copyDrag = (e.ctrlKey || e.metaKey) && !e.shiftKey && props.canEdit && !props.busy && !!o.entity && !o.entity.locked;
+    if (!copyDrag && (e.shiftKey || e.metaKey || e.ctrlKey)) {
       const next = selectedSet.value.has(o.entityId)
         ? props.selectedIds.filter((n) => n !== o.entityId)
         : [...props.selectedIds, o.entityId];
       emit("select-many", next);
+      return;
+    }
+    if (copyDrag) {
+      manyClickId = null;
+      drag.value = beginGesture(
+        { mode: "drag-copy", source: o, state: props.state, newId: crypto.randomUUID() },
+        e,
+        matrix(),
+        view.value,
+        {
+          activityId: props.activityId,
+          workspaceRevision: props.workspaceRevision,
+          revision: props.state.revision,
+        },
+      );
+      svg.value?.setPointerCapture(e.pointerId);
       return;
     }
     if (!(props.selectedIds.length > 1 && selectedSet.value.has(o.entityId)))
@@ -392,6 +422,7 @@ function start(e: PointerEvent, id?: string, rotate = false) {
       : !rotate && props.selectedIds.length > 1 && selectedObjects.value.some((n) => n.entityId === id)
         ? { mode: "move-many" as const, objects: selectedObjects.value }
         : { mode: rotate ? ("rotate" as const) : ("move" as const), object: o! };
+  manyClickId = intent.mode === "move-many" ? id ?? null : null;
   if (intent.mode === "move-many" && intent.objects.some((n) => n.entity?.locked)) {
     emit("message", "多选包含布局锁定对象；请先取消选择或获得授权解锁。");
     return;
@@ -475,6 +506,7 @@ function end(e: PointerEvent) {
   snapLines.value = [];
   const mode = completed.gesture.mode;
   if (mode === "pan") view.value = completed.view;
+  const clickedId = manyClickId; // release() 会清空；先取出供单击收敛判定。
   release(); // Clear/capture release before emitting: one completed gesture only.
   if (completed.edit) {
     if (mode === "place") {
@@ -485,6 +517,19 @@ function end(e: PointerEvent) {
   } else if (mode === "place") {
     showPlacement(e);
     emit("message", "放置尚未确认，请单击画布创建；Esc取消。");
+  } else if (mode === "move-many" && clickedId) {
+    // 多选中无位移单击已选对象：收敛为该对象单选（拖动仍整组移动）。
+    // down/up 之间 active 的 busy(true) 已 flush 到父级；release 后的 busy(false) 尚未 flush，
+    // 先同步清除，避免父级交互守卫（gestureBusy）拒绝本次收敛。
+    emit("busy", false);
+    emit("select", clickedId);
+  } else if (mode === "drag-copy" && !completed.gesture.changed) {
+    // Ctrl/⌘＋单击（无位移）：保持既有加选/取消选择语义，不产生副本。
+    const id = completed.gesture.source.entityId;
+    const next = selectedSet.value.has(id)
+      ? props.selectedIds.filter((n) => n !== id)
+      : [...props.selectedIds, id];
+    emit("select-many", next);
   }
 }
 // 画布对象右键菜单：只负责打开/关闭与动作分发，业务校验沿用 RoomEditor 守卫。
@@ -742,14 +787,18 @@ onBeforeUnmount(() => {
     >
       {{
         placement
-          ? `${placement.repeat ? '连续放置' : '放置预览'} · 单击创建，Esc取消`
+          ? `${placement.repeat ? '连续放置' : '放置预览'} · ${placementLabel} · 单击创建，Esc取消`
           : nudge ? `键盘微调 · ${nudge.step}米/次 · 松键提交，Esc取消`
+          : drag?.mode === 'drag-copy'
+            ? '复制拖动预览 · 松手提交，Esc取消'
           : drag?.mode === 'move-many'
             ? `整体移动预览 · ${selectedIds.length}个对象`
           : "变换预览 · 松手校验提交，Esc取消"
       }}<span v-if="temporary?.type === 'TransformObject'"
         >X {{ temporary.x.toFixed(3) }} / Z {{ temporary.z.toFixed(3) }} 米 ·
         {{ ((temporary.rotationY * 180) / Math.PI).toFixed(1) }}°</span
+      ><span v-else-if="temporary?.type === 'CopyObject'"
+        >副本 X {{ temporary.x.toFixed(3) }} / Z {{ temporary.z.toFixed(3) }} 米</span
       ><span v-else-if="batchDelta"
         >整体位移 ΔX {{ batchDelta.dx.toFixed(3) }} / ΔZ {{ batchDelta.dz.toFixed(3) }} 米 · {{ batchDelta.count }}个对象</span
       ><strong v-if="boundsError">超出房间范围，不能提交</strong

@@ -874,6 +874,22 @@ function locateSelection() {
   if (view.value === '3d') room3D.value?.locate?.();
   else plan.value?.locate();
 }
+// UI-05 定案：底部候选浮层保持浮层形态，但提供“适应候选范围/收起摘要”显式出口，确保确认前候选可核对。
+const reviewCollapsed = ref(false);
+watch(() => objectCommand.value, () => { reviewCollapsed.value = false; });
+function locateCandidate() {
+  const objects = objectProjection.value?.objects.filter(o => o.entity) || [];
+  // 3D 下布局候选仍以 2D 预览为准，先切回 2D 再适应范围。
+  if (!objects.length) return;
+  if (view.value === '3d') { view.value = '2d'; loadAttempt++; }
+  plan.value?.locateBounds({
+    minX: Math.min(...objects.map(o => o.minX)),
+    maxX: Math.max(...objects.map(o => o.maxX)),
+    minZ: Math.min(...objects.map(o => o.minZ)),
+    maxZ: Math.max(...objects.map(o => o.maxZ)),
+  });
+  status.value = '已在2D适应候选范围；候选仍未确认，可收起摘要核对画布。';
+}
 function quickRotate(degrees: number) {
   plan.value?.step(degrees);
 }
@@ -934,26 +950,39 @@ async function locateZone(id:string){
   status.value=`已在2D定位分区“${zone.name}”；选择、几何和检查事实不变。`;
 }
 async function locateIssue(target: { objectIds: string[]; featureIds: string[]; x?: number; z?: number; checkId?: SpaceCheckIssue['checkId']; title?: string }) {
-  if (operationBusy.value || inputDirty.value) { error.value = '请先处理输入或预览，再定位问题。'; return; }
-  if (target.checkId && target.title) {
-    const issueKey=spaceIssueKey({checkId:target.checkId,title:target.title});
-    locatedIssueKey.value=props.state.spaceReport?.issues.some(issue=>spaceIssueKey(issue)===issueKey)?issueKey:'';
-  } else locatedIssueKey.value='';
-  if (target.objectIds.length) {
-    const ids = target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id));
-    if (!ids.length) { error.value = '旧报告中的物品已不存在，请重新检查。'; return; }
-    error.value='';revealObjectClasses(ids);selectMany(ids); showContext('objects');
-    await nextTick(); locateSelection(); objectsPanel.value?.focusContext();
-  } else if (target.featureIds.length) {
-    const id = target.featureIds.find(id => props.state.features?.some(f => f.featureId === id));
-    if (!id) { error.value = '旧报告中的空间要素已不存在，请重新检查。'; return; }
-    error.value='';const feature=visibleFeatures.value.find(f=>f.featureId===id);if(feature)layers.value={...layers.value,[feature.kind]:true};selectedFeature.value = id; showContext('space');
-    if (view.value === '3d') {
-      view.value = '2d'; loadAttempt++; await nextTick();
-      status.value = '空间要素问题已返回2D定位；3D当前仅支持对象定位。';
+  // 定位动作必须给用户可见结论；异常不再静默（此前字段形状异常时无任何反馈）。
+  try {
+    if (operationBusy.value || inputDirty.value) { error.value = '请先处理输入或预览，再定位问题。'; return; }
+    if (target.checkId && target.title) {
+      const issueKey=spaceIssueKey({checkId:target.checkId,title:target.title});
+      locatedIssueKey.value=props.state.spaceReport?.issues.some(issue=>spaceIssueKey(issue)===issueKey)?issueKey:'';
+    } else locatedIssueKey.value='';
+    if ((target.objectIds || []).length) {
+      const ids = target.objectIds.filter(id => props.state.objects.some(o => o.entityId === id));
+      if (!ids.length) { error.value = '旧报告中的物品已不存在，请重新检查。'; return; }
+      error.value='';revealObjectClasses(ids);selectMany(ids); showContext('objects');
+      await nextTick(); locateSelection(); objectsPanel.value?.focusContext();
+    } else if ((target.featureIds || []).length) {
+      const id = target.featureIds.find(id => props.state.features?.some(f => f.featureId === id));
+      if (!id) { error.value = '旧报告中的空间要素已不存在，请重新检查。'; return; }
+      error.value='';const feature=visibleFeatures.value.find(f=>f.featureId===id);if(feature)layers.value={...layers.value,[feature.kind]:true};selectedFeature.value = id; showContext('space');
+      if (view.value === '3d') {
+        view.value = '2d'; loadAttempt++; await nextTick();
+        status.value = '空间要素问题已返回2D定位；3D当前仅支持对象定位。';
+      } else if (target.checkId && target.title) {
+        // 检查项关联要素定位成功：给出状态说明，避免“已定位”只体现在列表高亮上（UI-14）。
+        status.value = `已定位检查项 ${target.checkId} · ${target.title}；关联要素已在列表中高亮，未知项不表示合格。`;
+      }
+      await nextTick(); spacePanel.value?.focusContext();
+      if (target.x !== undefined && target.z !== undefined) plan.value?.locatePoint(target.x,target.z);
+    } else if (target.checkId && target.title) {
+      // 无对象/要素定位目标的检查项（如未实现的 SP）：滚动到报告卡片给出可见定位，避免点击无反馈。
+      await nextTick();
+      document.querySelector('.space-panel .check-result[data-located="true"]')?.scrollIntoView({ block: 'center' });
+      status.value = `已定位检查项 ${target.checkId} · ${target.title}；未知项不表示合格，需补齐来源或要素后重检。`;
     }
-    await nextTick(); spacePanel.value?.focusContext();
-    if (target.x !== undefined && target.z !== undefined) plan.value?.locatePoint(target.x,target.z);
+  } catch (e) {
+    error.value = `定位检查项失败：${(e as Error).message}`;
   }
 }
 const pending = shallowRef<RoomCommand | null>(null),
@@ -1161,6 +1190,11 @@ function escapeFocus(e: KeyboardEvent) {
     });
   }
 }
+function describePlacement(p: Placement) {
+  if (p.type === "copy")
+    return `复制“${props.state.objects.find(o => o.entityId === p.entityId)?.entity?.name || p.entityId.slice(0, 6)}”`;
+  return p.kind;
+}
 async function beginPlacement(p: Placement) {
   error.value = "";
   if (
@@ -1169,7 +1203,9 @@ async function beginPlacement(p: Placement) {
     objectCommand.value ||
     featureCommand.value ||
     templateCommand.value ||
-    interactiveBusy.value || inputDirty.value
+    threeGestureBusy.value ||
+    !!conflictIntent.value ||
+    inputDirty.value
   ) {
     error.value = "请先处理未预览输入、已有预览，或检查只读状态";
     return;
@@ -1178,6 +1214,9 @@ async function beginPlacement(p: Placement) {
     error.value = "请先确认创建房间";
     return;
   }
+  // UI-04 定案：放置中切换预设 = 显式取消旧手势并进入新类型放置；不静默丢弃。
+  // 在 layers 变更前捕获旧手势：VenuePlan 的 layer-change watch 可能先取消旧手势。
+  const previous = placementRequest.value;
   if(p.type==='copy'){const source=props.state.objects.find(o=>o.entityId===p.entityId);if(source&&!objectVisible(source,layers.value)){error.value='请先显示所选分类，再复制。';return;}}
   else layers.value={...layers.value,[kindLayer(p.kind)]:true};
   editingMode.value = "objects";
@@ -1185,6 +1224,10 @@ async function beginPlacement(p: Placement) {
   loadAttempt++;
   await nextTick();
   placementRequest.value = p;
+  if (previous) {
+    await nextTick(); // VenuePlan 的放置提示先落地，再覆盖为切换语义。
+    status.value = `已切换放置：${describePlacement(p)}；原放置手势已取消。`;
+  }
 }
 function directEdit(c: VenueEdit, placement?: Placement) {
   error.value = "";
@@ -1497,6 +1540,7 @@ onBeforeUnmount(() => {
           <div><dt>Ctrl/⌘＋Z</dt><dd>取消进行中的手势；无待处理输入和候选时撤销上一次共享提交。</dd></div>
           <div><dt>Ctrl/⌘＋Shift＋Z 或 Ctrl/⌘＋Y</dt><dd>重做上次撤销的场景操作；新的确认或手势提交会使重做失效。</dd></div>
           <div><dt>Ctrl/⌘＋D</dt><dd>从当前单个可编辑物品进入复制放置；复制产生新身份，不携带人员或锁定。</dd></div>
+          <div><dt>Ctrl/⌘＋拖动对象</dt><dd>复制拖动：副本随指针移动，松手在落点创建（全新身份，不携带人员分配或锁定）；无位移单击仍是加选/取消选择。拖动期间 Shift 锁定主位移轴。</dd></div>
           <div><dt>Delete / 退格</dt><dd>为当前单个可编辑物品生成删除候选；锁定、引用和人员保护仍会阻断。</dd></div>
           <div><dt>Enter（焦点在对象）</dt><dd>选择聚焦对象；焦点在旋转手柄时，Enter 或空格旋转+15°并生成可撤销提交。空格按住始终是画布平移。</dd></div>
         </dl>
@@ -1559,12 +1603,12 @@ onBeforeUnmount(() => {
               </ElSelect>
             </label>
           </template>
-          <label>目标分区
-            <ElSelect v-model="layoutTargetFeatureId" aria-label="目标分区">
-              <ElOption value="" label="自动最大可用区域" />
-              <ElOption v-for="zone in layoutZones" :key="zone.featureId" :value="zone.featureId" :label="zone.name" />
-            </ElSelect>
-          </label>
+            <label>目标分区
+              <ElSelect v-model="layoutTargetFeatureId" aria-label="目标分区" placeholder="自动最大可用区域">
+                <ElOption value="" label="自动最大可用区域" />
+                <ElOption v-for="zone in layoutZones" :key="zone.featureId" :value="zone.featureId" :label="zone.name" />
+              </ElSelect>
+            </label>
           <label>前方方向
             <ElSelect v-model="layoutDirection" aria-label="前方方向">
               <ElOption v-for="direction in venueLayoutDirections" :key="direction" :value="direction" :label="direction === 'AUTO' ? '自动' : venueLayoutDirectionLabels[direction]" />
@@ -1579,7 +1623,7 @@ onBeforeUnmount(() => {
           <article v-for="layout in layoutPlans" :key="layout.layoutId" class="layout-plan-card" :data-density="layout.density" :data-can-generate="layout.canGenerate">
             <header>
               <strong>{{layout.label}}</strong>
-              <span>{{layout.meetsTarget ? `满足 ${layout.targetAttendance} 人` : `未满足 ${layout.targetAttendance} 人`}}</span>
+              <span>{{layout.seatCount < layout.targetAttendance ? `未满足目标 ${layout.targetAttendance} 人` : layout.seatCount > layout.targetAttendance ? `容量 ${layout.seatCount} 席 · 覆盖目标 ${layout.targetAttendance} 人` : `满足目标 ${layout.targetAttendance} 人`}}</span>
             </header>
             <dl>
               <div><dt>物品</dt><dd>{{layout.itemCount}}（桌组 {{layout.tableCount}} / 设备 {{layout.equipmentCount}}）</dd></div>
@@ -1654,7 +1698,8 @@ onBeforeUnmount(() => {
           <div v-if="!shown" class="room-empty">
             <IconCube :size="38" />
             <h3>从一个有尺寸的空房间开始</h3><button v-if="!experimental" @click="labOpen=true">打开大场实验入口</button>
-            <p>右侧已填入合成样板。先预览，再确认创建；无需名单即可建场。</p>
+            <p>合成样板已预填于房间配置面板；先预览，再确认创建；无需名单即可建场。</p>
+            <button @click="showContext('room')">打开房间配置面板</button>
           </div>
           <template v-else>
             <component
@@ -1833,12 +1878,16 @@ onBeforeUnmount(() => {
             >确认空间要素操作</button>
           </div>
         </div>
-        <div v-if="objectCommand || seatImpact" ref="objectReview" class="room-review" aria-label="对象操作预览" :data-operation-id="objectOperationId">
+        <div v-if="objectCommand || seatImpact" ref="objectReview" class="room-review" :class="{ 'review-collapsed': reviewCollapsed }" aria-label="对象操作预览" :data-operation-id="objectOperationId">
           <template v-if="objectCommand">
           <p class="candidate-conclusion" :class="{'is-stale':objectStale}" role="status">
             <strong>{{ commandLabel(objectCommand) }} · {{ candidateDeltaText }}</strong>
             <span>影响 {{ candidateAffectedCount }} 个物品；整批失败无部分提交。</span>
             <span>{{ objectStale ? '首个错误：候选输入已过期。' : '下一步：核对摘要后确认，或取消恢复确认态。' }}</span>
+            <span class="candidate-review-tools">
+              <button type="button" @click="locateCandidate">适应候选范围</button>
+              <button type="button" @click="reviewCollapsed = !reviewCollapsed">{{ reviewCollapsed ? '展开摘要' : '收起摘要' }}</button>
+            </span>
           </p>
           <h3>对象变更预览 · 未确认</h3>
           <p>
@@ -2172,6 +2221,7 @@ onBeforeUnmount(() => {
         :busy="
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "
+        :placing="!!placementRequest"
         :can-edit="canEdit"
         @preview="prepareObject"
         @place="beginPlacement"
@@ -2349,7 +2399,8 @@ onBeforeUnmount(() => {
 .canvas-intent[data-tone="busy"] { border-color:#b7cdf1; background:#eff5ff; }
 .canvas-intent[data-tone="observe"] { border-color:#d5dced; background:#f7f8fb; }
 .canvas-intent.standalone { position:absolute; z-index:12; top:12px; right:12px; box-shadow:0 4px 12px #1732580b; }
-.shortcut-help dl { margin:0; display:grid; gap:8px; }
+/* 全局 styles.css 的 dl { grid-template-columns:85px 1fr } 会把行级 div 塞进窄列；此处显式单列覆盖。 */
+.shortcut-help dl { margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .shortcut-help dl > div { display:grid; grid-template-columns:150px minmax(0,1fr); gap:8px; }
 .shortcut-help dt { font-weight:600; color:#17233d; }
 .shortcut-help dd { margin:0; color:#56647a; line-height:1.55; }
@@ -2362,16 +2413,19 @@ onBeforeUnmount(() => {
 .arrange-dialog .subtle { font-size:11px; color:#56647a; }
 .layout-blueprint-dialog { display:grid; gap:12px; }
 .layout-inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; align-items:end; }
-.layout-inputs label { display:grid; gap:4px; font-size:12px; color:#35506c; }
+/* 只作用于直接子级 label；误匹配 ElCheckbox 内部 label 会把其 flex 覆盖为 grid，导致勾选框与文字竖排。 */
+.layout-inputs > label { display:grid; gap:4px; font-size:12px; color:#35506c; }
 .stage-option { grid-template-columns:auto auto; align-items:center; min-height:34px; }
+/* 全局 label { flex-direction:column } 会污染 ElCheckbox 内部 label；此处恢复横向排列。 */
+.stage-option .el-checkbox { display:inline-flex; flex-direction:row; align-items:center; gap:8px; margin:0; }
 .layout-plan-list { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .layout-plan-card { display:grid; align-content:start; gap:8px; padding:10px; border:1px solid #dbe5f2; border-radius:8px; background:#f8fbff; }
 .layout-plan-card[data-can-generate="false"] { background:#fff8f8; border-color:#f0b8bec6; }
 .layout-plan-card header { display:flex; justify-content:space-between; gap:6px; align-items:baseline; }
 .layout-plan-card header strong { color:#17457f; }
 .layout-plan-card header span { font-size:11px; color:#56647a; }
-.layout-plan-card dl { margin:0; display:grid; gap:5px; font-size:12px; color:#415a77; }
-.layout-plan-card dl > div { display:grid; grid-template-columns:56px minmax(0,1fr); gap:5px; }
+.layout-plan-card dl { margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; font-size:12px; color:#415a77; }
+.layout-plan-card dl > div { display:grid; grid-template-columns:64px minmax(0,1fr); gap:5px; }
 .layout-plan-card dt { color:#56647a; }
 .layout-plan-card dd { margin:0; overflow-wrap:anywhere; }
 .layout-plan-card button { min-height:32px; }
@@ -2398,6 +2452,9 @@ onBeforeUnmount(() => {
 .candidate-conclusion strong { color:#17457f; }
 .candidate-conclusion.is-stale { border-color:#f0b8bec6; background:#fff5f6; color:#7b2733; }
 .candidate-conclusion.is-stale strong { color:#a22633; }
+.candidate-review-tools { display:flex; gap:6px; flex-wrap:wrap; }
+.candidate-review-tools button { min-height:26px; padding:2px 8px; font-size:11px; }
+.room-review.review-collapsed > :not(.candidate-conclusion):not(.room-actions) { display:none; }
 @media (max-width:1100px) { .room-review { display:block; } .room-review > .room-actions { position:sticky; bottom:-10px; padding:8px 0; } }
 .room-editor :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .room-editor input { caret-color:var(--blue); }

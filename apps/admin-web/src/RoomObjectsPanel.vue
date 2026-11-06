@@ -23,6 +23,8 @@ const props = defineProps<{
   selected: string;
   selectedIds: readonly string[];
   busy: boolean;
+  /** 放置手势进行中；预设点击需放行以显式切换手势类型（UI-04 定案）。 */
+  placing?: boolean;
   canEdit: boolean;
   resetDraft: number;
   libraryOpen: boolean;
@@ -57,14 +59,25 @@ const filteredObjects = computed(() => props.state.objects.filter(o => (o.entity
 const filteredIds=computed(()=>new Set(filteredObjects.value.map(o=>o.entityId)));
 const outsideSelection=computed(()=>props.selectedIds.filter(id=>!filteredIds.value.has(id)).length);
 watch(zones,()=>{if(zoneId.value&&!zones.value.some(f=>f.featureId===zoneId.value))zoneId.value='';});
+// 搜索唯一命中预设时同步对象类型：让“在画布放置/按坐标添加”与正在浏览的卡片一致，避免搜索“讲”后按坐标却加入圆桌。
+watch(search,(s)=>{
+  const matched=objectKinds.filter(k=>k.includes(s));
+  if(matched.length===1)kind.value=matched[0];
+});
 const common = computed(() => {
   const entities = selectedObjects.value.map(o => o.entity!);
   const same = (key: 'width'|'depth'|'height'|'kind'|'x'|'z'|'rotationY') => entities.every(e => e[key] === entities[0]?.[key]) ? entities[0]?.[key] : '不同值';
   return { width: same('width'), depth: same('depth'), height: same('height'), kind: same('kind'),x:same('x'),z:same('z'),degrees:entities.every(e=>e.rotationY===entities[0]?.rotationY)?Math.round((entities[0]?.rotationY||0)*180/Math.PI*100)/100:'不同值' };
 });
+function zoneFilterLabel(zone: (typeof zones.value)[number]) {
+  // 选项内联对象计数：筛选前即可见各分区命中量，不改变按已确认占地相交的筛选口径。
+  const count = props.state.objects.filter(o => intersects(featureBounds(zone), o)).length;
+  return count ? `${zone.name}（${count} 个对象）` : `${zone.name}（空）`;
+}
 function choosePreset(selectedKind: ObjectKind) {
   kind.value = selectedKind;
-  if (props.state.room && props.canEdit && !props.busy && !props.observing)
+  // 放置中允许切换预设：由父级 beginPlacement 显式取消旧手势并进入新类型（UI-04）。
+  if (props.state.room && props.canEdit && (!props.busy || props.placing) && !props.observing)
     emit('place',{type:'create',kind:selectedKind,token:newId(),repeat:repeat.value});
 }
 const addPosition = reactive({ x: 5, z: 5 });
@@ -338,11 +351,12 @@ async function arrange() {
           <button :aria-pressed="resourceTab === 'library'" @click="resourceTab = 'library'">物品库</button>
           <button :aria-pressed="resourceTab === 'objects'" @click="resourceTab = 'objects'">场景对象</button>
         </div>
-        <label>名称搜索<input aria-label="搜索物品或对象" v-model="search" placeholder="搜索名称" /></label>
+        <label>名称搜索<input aria-label="搜索物品或对象" v-model="search" placeholder="搜索名称" title="按 Esc 清空搜索" @keydown.esc.prevent="search = ''" /></label>
         <div class="venue-context-nav"><slot name="context-nav" /></div>
         <template v-if="resourceTab === 'library'">
           <p class="catalog-source">合成预设 · 非实测</p>
           <template v-for="category in ['桌椅', '舞台设备']" :key="category">
+          <template v-if="presets.some(e => (category === '桌椅' ? e.seats.length > 0 : !e.seats.length) && e.kind.includes(search))">
             <h3>{{ category }}</h3>
             <div class="catalog-grid">
               <button v-for="e in presets.filter(e => (category === '桌椅' ? e.seats.length > 0 : !e.seats.length) && e.kind.includes(search))" :key="e.kind" :aria-pressed="kind === e.kind" class="catalog-item" @click="choosePreset(e.kind)" :title="state.room ? '选用后在画布单击放置' : '请先确认房间'">
@@ -352,6 +366,7 @@ async function arrange() {
               </button>
             </div>
           </template>
+        </template>
           <p v-if="!presets.some(e => e.kind.includes(search))">没有匹配的物品</p>
           <fieldset :disabled="busy || !canEdit || observing">
             <label>对象类型<ElSelect aria-label="添加对象类型" v-model="kind"><ElOption v-for="k in objectKinds" :key="k" :value="k" :label="k" /></ElSelect></label>
@@ -366,7 +381,7 @@ async function arrange() {
         </template>
         <template v-else>
           <h3>场景对象 · {{ state.objects.length }}</h3>
-          <label>分区筛选<ElSelect aria-label="对象分区筛选" v-model="zoneId"><ElOption value="" label="全部分区" /><ElOption v-for="zone in zones" :key="zone.featureId" :value="zone.featureId" :label="zone.name" /></ElSelect></label>
+          <label>分区筛选<ElSelect aria-label="对象分区筛选" v-model="zoneId" placeholder="全部分区"><ElOption value="" label="全部分区" /><ElOption v-for="zone in zones" :key="zone.featureId" :value="zone.featureId" :label="zoneFilterLabel(zone)" /></ElSelect></label>
           <button class="full" :disabled="busy||!selectedZone" @click="emit('locate-zone',zoneId)">定位所选分区</button>
           <p class="filter-note">{{filteredObjects.length}} 个匹配；按已确认占地相交筛选，不改变分区归属或画布内容。<template v-if="outsideSelection">另有 {{outsideSelection}} 个已选物品在当前筛选外。</template></p>
           <div class="selection-tools"><button :disabled="busy || !state.objects.length" @click="setSelection(filteredObjects.map(o=>o.entityId))">全选搜索结果</button><button :disabled="busy || !selectedIds.length" @click="setSelection([])">清空选择</button></div>
@@ -657,8 +672,10 @@ async function arrange() {
   color: #17457f;
   font-weight: 600;
 }
-.array-map .axis-x { grid-column: 2; border-top: 1px solid #9ebff0; }
-.array-map .axis-z { grid-column: 1; grid-row: 2; border-left: 1px solid #9ebff0; }
+/* 显式落位：箭头线贴合来源格（+X 向右、+Z 向下），避免自动布局的悬空偏移（UI-12）。 */
+.array-map .axis-x { grid-column: 2; grid-row: 1; align-self: end; border-top: 1px solid #9ebff0; }
+.array-map .source { grid-column: 2; grid-row: 2; justify-self: center; align-self: center; }
+.array-map .axis-z { grid-column: 1; grid-row: 2; justify-self: end; border-left: 1px solid #9ebff0; }
 .array-dialog-form { border: 0; margin: 0; padding: 0; }
 .objects-panel details {
   margin-top: 14px;

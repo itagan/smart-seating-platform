@@ -419,6 +419,61 @@ describe("venue pointer sequences", () => {
     expect(finishGesture(moving.gesture, pointer(5, 7))!.edit).toBeNull();
     expect(w).toEqual(before);
   });
+  it("drag-copy commits a CopyObject with fresh identity; unchanged release stays a click and shift locks the axis", () => {
+    const w = fixture(),
+      state = activeActivity(w).scene,
+      fence = {
+        activityId: w.activeId,
+        workspaceRevision: w.revision,
+        revision: state.revision,
+      };
+    const g = beginGesture(
+      { mode: "drag-copy", source: state.objects[0], state, newId: "copy-1" },
+      pointer(5, 7),
+      matrix,
+      fitViewport(18, 12.5),
+      fence,
+    );
+    const moving = updateGesture(g, pointer(7, 8))!;
+    expect(moving.command).toMatchObject({
+      type: "CopyObject",
+      entityId: "one",
+      newId: "copy-1",
+      x: 7,
+      z: 8,
+    });
+    const completed = finishGesture(moving.gesture, pointer(7, 8))!;
+    expect(completed.edit).not.toBeNull();
+    const after = activeActivity(commitVenueEdit(w, completed.edit!, true)).scene;
+    expect(after.objects).toHaveLength(state.objects.length + 1);
+    expect(after.objects.find((o) => o.entityId === "copy-1")?.entity).toMatchObject({ x: 7, z: 8 });
+    // 无位移释放（<4px）不提交副本：组件侧收敛为既有 Ctrl/⌘ 单击加选/取消语义。
+    const w2 = fixture(),
+      state2 = activeActivity(w2).scene,
+      fence2 = {
+        activityId: w2.activeId,
+        workspaceRevision: w2.revision,
+        revision: state2.revision,
+      };
+    const g2 = beginGesture(
+      { mode: "drag-copy", source: state2.objects[0], state: state2, newId: "copy-2" },
+      pointer(5, 7),
+      matrix,
+      fitViewport(18, 12.5),
+      fence2,
+    );
+    expect(finishGesture(g2, pointer(5.1, 7.1))!.edit).toBeNull();
+    // Shift 锁定主位移轴：主位移为 X，副本 Z 保持源坐标。
+    const g3 = beginGesture(
+      { mode: "drag-copy", source: state2.objects[0], state: state2, newId: "copy-3" },
+      pointer(5, 7),
+      matrix,
+      fitViewport(18, 12.5),
+      fence2,
+    );
+    const moving3 = updateGesture(g3, pointer(8, 9), false, true)!;
+    expect(moving3.command).toMatchObject({ type: "CopyObject", x: 8, z: 7 });
+  });
   it("ignores unrelated pointers and releases after cancellation, without writing a checkpoint", () => {
     const w = fixture(),
       state = activeActivity(w).scene,
