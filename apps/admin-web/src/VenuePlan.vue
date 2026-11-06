@@ -5,6 +5,7 @@ import RoomObjectGlyph from "./RoomObjectGlyph.vue";
 import {objectVisible,featureVisible,type VenueLayers} from './venue-layers';
 import {pickVenueObject} from "./venue-hit";
 import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelBox} from "./venue-display";
+import {rulerTicks} from "./venue-ruler";
 import {
   ref,
   useId,
@@ -222,6 +223,26 @@ const drag = shallowRef<VenueGesture | null>(null),
   placementPoint = ref<Point | null>(null);
 // 最近一次指针的世界坐标（画布内）；粘贴锚点与标尺坐标读数共用，离开画布清空。
 const pointerWorld = ref<Point | null>(null);
+// 完整标尺条：屏幕空间覆盖层。世界→屏幕映射按 viewBox 与 preserveAspectRatio="xMidYMid meet"
+// 推导（取宽高缩放较小者并居中补边），仅显示，不改几何或业务口径。
+const rulerScale = computed(
+  () => Math.min(pixels.value.width / view.value.width, pixels.value.height / view.value.depth),
+);
+const rulerOffsetX = computed(() => (pixels.value.width - view.value.width * rulerScale.value) / 2);
+const rulerOffsetY = computed(() => (pixels.value.height - view.value.depth * rulerScale.value) / 2);
+const rulerHTicks = computed(() =>
+  props.display.scale ? rulerTicks(view.value.x, view.value.x + view.value.width, rulerScale.value) : [],
+);
+const rulerVTicks = computed(() =>
+  props.display.scale ? rulerTicks(view.value.z, view.value.z + view.value.depth, rulerScale.value) : [],
+);
+const rulerX = (value: number) => rulerOffsetX.value + (value - view.value.x) * rulerScale.value;
+const rulerY = (value: number) => rulerOffsetY.value + (value - view.value.z) * rulerScale.value;
+const cursorReadout = computed(() => {
+  const p = pointerWorld.value;
+  if (!props.display.scale) return "";
+  return p ? `X ${p.x.toFixed(3)} / Z ${p.z.toFixed(3)} 米` : "X — / Z —";
+});
 // UI-07 定案：多选中单击（无位移）已选对象收敛为该对象单选；拖动仍整组移动。
 let manyClickId: string | null = null;
 const placementLabel = computed(() => {
@@ -783,6 +804,14 @@ onBeforeUnmount(() => {
       ><button :disabled="!selected" @click="locate">
         <IconFocusCentered :size="16" />定位选中
       </button>
+      <span
+        v-if="display.scale"
+        class="venue-cursor-readout"
+        data-cursor-readout
+        :data-cursor-x="pointerWorld ? pointerWorld.x.toFixed(3) : ''"
+        :data-cursor-z="pointerWorld ? pointerWorld.z.toFixed(3) : ''"
+        title="指针世界坐标（米）；未标定坐标不表示实测"
+      >{{ cursorReadout }}</span>
 
     </div>
     </Teleport>
@@ -1017,6 +1046,28 @@ onBeforeUnmount(() => {
           />
         </g>
       </svg>
+      <div v-if="display.scale" class="venue-ruler venue-ruler-top" aria-hidden="true">
+        <span
+          v-for="(t, i) in rulerHTicks"
+          :key="`h${i}`"
+          class="venue-ruler-tick"
+          :class="{ major: t.major }"
+          :style="{ left: `${rulerX(t.value)}px` }"
+          :data-ruler-value="t.value"
+        >{{ t.label }}</span>
+        <span v-if="pointerWorld" class="venue-ruler-cursor" :style="{ left: `${rulerX(pointerWorld.x)}px` }"></span>
+      </div>
+      <div v-if="display.scale" class="venue-ruler venue-ruler-left" aria-hidden="true">
+        <span
+          v-for="(t, i) in rulerVTicks"
+          :key="`v${i}`"
+          class="venue-ruler-tick"
+          :class="{ major: t.major }"
+          :style="{ top: `${rulerY(t.value)}px` }"
+          :data-ruler-value="t.value"
+        >{{ t.label }}</span>
+        <span v-if="pointerWorld" class="venue-ruler-cursor" :style="{ top: `${rulerY(pointerWorld.z)}px` }"></span>
+      </div>
     </div>
     <div v-if="!placement && !drag && !nudge" class="venue-pointer-hint" role="status">{{pointerHint}}</div>
     <div
@@ -1043,7 +1094,7 @@ onBeforeUnmount(() => {
     </div>
     <details class="venue-plan-help"><summary>操作帮助</summary><p>
       拖动对象移动 · Shift＋拖动锁定水平/垂直 · Shift＋旋转手柄按15°步进 · 框选/⌘点或☑多选 · Ctrl/⌘＋拖框为相交选择 ·
-      多选拖动整体移动 · Ctrl/⌘ C/V/X 复制粘贴剪切（会话剪贴板） · Ctrl/⌘＋拖动复制 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘ Z撤销。布局几何与人员分配分离；
+      多选拖动整体移动 · Ctrl/⌘ C/V/X 复制粘贴剪切（会话剪贴板） · Ctrl/⌘＋拖动复制 · 滚轮缩放 · 空格＋拖动平移 · 右键对象出操作菜单 · Esc逐层取消 · Ctrl/⌘ Z撤销 · 显示菜单可开标尺与指针坐标。布局几何与人员分配分离；
       空间问题以检查报告为准，未执行不显示合格。
     </p></details>
   </section>
@@ -1161,6 +1212,84 @@ onBeforeUnmount(() => {
 .venue-axis-ticks text {
   fill: #5c718c;
   font-size: var(--venue-label-size);
+}
+/* 屏幕空间标尺条：覆盖画布上/左边缘，指针位置以蓝线指示；仅显示层，不参与命中。 */
+.venue-ruler {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+  background: #f4f8fdee;
+  color: #5c718c;
+  font-size: 10px;
+  line-height: 1;
+}
+.venue-ruler-top {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  border-bottom: 1px solid #d7e2f0;
+}
+.venue-ruler-left {
+  top: 18px;
+  bottom: 0;
+  left: 0;
+  width: 24px;
+  border-right: 1px solid #d7e2f0;
+  font-size: 9px;
+}
+.venue-ruler-top .venue-ruler-tick {
+  position: absolute;
+  bottom: 0;
+  height: 14px;
+  padding: 0 0 1px 2px;
+  border-left: 1px solid #9db1cc;
+  display: flex;
+  align-items: flex-end;
+  white-space: nowrap;
+}
+.venue-ruler-top .venue-ruler-tick:not(.major) {
+  height: 7px;
+  border-left-color: #c3d2e6;
+}
+.venue-ruler-left .venue-ruler-tick {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 12px;
+  padding-left: 2px;
+  border-top: 1px solid #9db1cc;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.venue-ruler-left .venue-ruler-tick:not(.major) {
+  height: 6px;
+  border-top-color: #c3d2e6;
+}
+.venue-ruler-cursor {
+  position: absolute;
+  background: #1769ed;
+}
+.venue-ruler-top .venue-ruler-cursor {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.venue-ruler-left .venue-ruler-cursor {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+.venue-cursor-readout {
+  font-size: 11px;
+  color: #526275;
+  background: #f1f4f8;
+  border-radius: 4px;
+  padding: 4px 7px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .venue-space-markers line {
   stroke: #c83242;

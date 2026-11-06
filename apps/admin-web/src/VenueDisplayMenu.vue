@@ -25,7 +25,7 @@ onMounted(()=>window.addEventListener('pointerdown',outside));onBeforeUnmount(()
    <label>名称<ElSelect aria-label="2D名称显示" :model-value="display.names" @update:model-value="(v: string) => emit('display', {...display, names: v as LabelMode})"><ElOption value="auto" label="自动避让" /><ElOption value="hidden" label="隐藏" /></ElSelect></label>
    <label>席号<ElSelect aria-label="2D席号显示" :model-value="display.seats" @update:model-value="(v: string) => emit('display', {...display, seats: v as LabelMode})"><ElOption value="auto" label="自动避让" /><ElOption value="hidden" label="隐藏" /><ElOption value="full" label="全席号压力对照" /></ElSelect></label>
    <ElCheckbox class="grid-choice" :model-value="display.grid" aria-label="显示画布网格" @update:model-value="(v: unknown) => emit('display', {...display, grid: Boolean(v)})">显示网格</ElCheckbox>
-   <ElCheckbox class="grid-choice" :model-value="display.scale" aria-label="显示房间刻度" @update:model-value="(v: unknown) => emit('display', {...display, scale: Boolean(v)})">显示房间刻度</ElCheckbox>
+   <ElCheckbox class="grid-choice" :model-value="display.scale" aria-label="显示标尺与刻度" @update:model-value="(v: unknown) => emit('display', {...display, scale: Boolean(v)})">显示标尺与刻度</ElCheckbox>
   </template>
   <small>隐藏不删除物品、席位或检查事实；完整名称仍可从列表和属性查看。刷新清空显示偏好。</small>
  </div></details>

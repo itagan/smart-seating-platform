@@ -1,5 +1,5 @@
 import {expect,type Page} from '@playwright/test';
-import {createRoom,addObject,array,objects} from './helpers';
+import {createRoom,addObject,array,objects,pickOption} from './helpers';
 export const fixtureVersion='venue-budget-v1';
 export async function budgetFixture(page:Page,count:1|50|200) {
   await createRoom(page,count===1?18:100,count===1?12.5:80);
@@ -18,15 +18,16 @@ export async function budgetFixture(page:Page,count:1|50|200) {
   await expect(objects(page)).toHaveCount(count);
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
   const w=count===1?18:100,d=count===1?12.5:80;
-  for(const f of [{kind:'ZONE',name:'合成全场区域',x:w/2,z:d/2,w:w-4,d:d-4},
-    {kind:'CHANNEL',name:'合成主通道',x:w/2,z:d/2,w:w-4,d:2},
-    {kind:'COLUMN',name:'合成柱体',x:w/2,z:d*.2,w:1,d:1},
-    {kind:'ENTRANCE',name:'合成北侧入口',x:w/2,z:.25,w:2,d:.5}]) {
-    await page.getByLabel('空间要素类型',{exact:true}).selectOption(f.kind);
+  for(const f of [{kind:'ZONE',label:'分区',name:'合成全场区域',x:w/2,z:d/2,w:w-4,d:d-4},
+    {kind:'CHANNEL',label:'主通道',name:'合成主通道',x:w/2,z:d/2,w:w-4,d:2},
+    {kind:'COLUMN',label:'柱体',name:'合成柱体',x:w/2,z:d*.2,w:1,d:1},
+    {kind:'ENTRANCE',label:'入口',name:'合成北侧入口',x:w/2,z:.25,w:2,d:.5}]) {
+    // ElSelect 无原生 select：经 pickOption 点击下拉选可见 option（8b9a017 迁移后补齐）。
+    await pickOption(page,'空间要素类型',f.label);
     await page.getByLabel('空间要素名称',{exact:true}).fill(f.name);
     for(const [label,n] of [['要素中心X',f.x],['要素中心Z',f.z],['要素宽X',f.w],['要素深Z',f.d]] as const)
       await page.getByLabel(label,{exact:true}).fill(String(n));
-    await page.getByLabel('空间要素来源',{exact:true}).selectOption('SYNTHETIC');
+    await pickOption(page,'空间要素来源','工程合成 · 非实测');
     if(f.kind==='CHANNEL'){
       await page.getByLabel('通道最小净宽',{exact:true}).fill('1.8');
       await page.getByLabel('通道阈值来源',{exact:true}).fill('性能合成输入，非安全标准');
@@ -86,10 +87,11 @@ export async function largeFixture(page:Page,profile:string){
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
   const features=Array.from({length:20},(_,i)=>({kind:'ZONE',name:`合成分区${String(i+1).padStart(2,'0')}`,x:16+32*(i%5),z:37.5+35*Math.floor(i/5),w:30,d:33}));
   features.push({kind:'CHANNEL',name:'合成北侧横通道',x:80,z:19,w:158,d:2},{kind:'COLUMN',name:'合成柱体',x:140,z:8,w:1,d:1},{kind:'ENTRANCE',name:'合成西北入口',x:4,z:.25,w:2,d:.5},{kind:'ENTRANCE',name:'合成东北入口',x:156,z:.25,w:2,d:.5});
+  const kindLabels:Record<string,string>={ZONE:'分区',ENTRANCE:'入口',COLUMN:'柱体',NO_PLACEMENT:'禁放区',CHANNEL:'主通道'};
   for(const f of features){
-    await page.getByLabel('空间要素类型',{exact:true}).selectOption(f.kind);await page.getByLabel('空间要素名称',{exact:true}).fill(f.name);
+    await pickOption(page,'空间要素类型',kindLabels[f.kind]);await page.getByLabel('空间要素名称',{exact:true}).fill(f.name);
     for(const [label,n] of [['要素中心X',f.x],['要素中心Z',f.z],['要素宽X',f.w],['要素深Z',f.d]] as const)await page.getByLabel(label,{exact:true}).fill(String(n));
-    await page.getByLabel('空间要素来源',{exact:true}).selectOption('SYNTHETIC');
+    await pickOption(page,'空间要素来源','工程合成 · 非实测');
     if(f.kind==='CHANNEL'){await page.getByLabel('通道最小净宽',{exact:true}).fill('1.8');await page.getByLabel('通道阈值来源',{exact:true}).fill('性能合成输入，非安全标准');}
     await page.getByRole('button',{name:'预览新增要素',exact:true}).click();await page.getByRole('button',{name:'确认空间要素操作',exact:true}).click();
   }
