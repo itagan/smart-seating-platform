@@ -8,6 +8,7 @@ import {
   ref,
   shallowRef,
   watch,
+  watchEffect,
   onBeforeUnmount,
   onMounted,
   nextTick,
@@ -274,27 +275,8 @@ const layoutErrorMessage = computed(() => {
     return "目标人数须为2—2000的整数。";
   return "";
 });
-const layoutPlans = computed<VenueLayoutPlan[] | null>(() => {
-  if (!props.state.room || layoutErrorMessage.value) return null;
-  try {
-    return venueLayoutPlans(props.state.room, {
-      kind: layoutKind.value,
-      targetAttendance: layoutTarget.value,
-      includeStage: layoutIncludeStage.value,
-      unitSeatCount: layoutKind.value === "BANQUET" || layoutKind.value === "WORKSHOP"
-        ? Number(layoutUnitSeatCount.value)
-        : undefined,
-      workshopTableKind: layoutKind.value === "WORKSHOP" ? layoutWorkshopTableKind.value : undefined,
-    }, capacityLimit(capacity.value), {
-      features: props.state.features || [],
-      objects: props.state.objects,
-      targetFeatureId: layoutTargetFeatureId.value || undefined,
-      direction: layoutDirection.value,
-    });
-  } catch {
-    return null;
-  }
-});
+const layoutPlans = shallowRef<VenueLayoutPlan[] | null>(null);
+const layoutPlansError = ref("");
 const layoutEntryUnavailable = computed(() => {
   if (!props.state.room) return "先确认房间后再使用标准会议布局";
   if (!props.canEdit) return "当前只读，不能生成布局";
@@ -867,6 +849,31 @@ const emit = defineEmits<{
   busy: [boolean];
 }>();
 const capacity=computed(()=>props.capacityPolicy||STANDARD_CAPACITY);
+// 标准会议布局方案生成：放在全部依赖声明之后，避免 watchEffect 立即执行时的 TDZ。
+// 生成失败必须有可见原因：此前 catch 静默吞掉异常，对话框既无方案也无提示。
+watchEffect(() => {
+  if (!props.state.room || layoutErrorMessage.value) { layoutPlans.value = null; layoutPlansError.value = ""; return; }
+  try {
+    layoutPlans.value = venueLayoutPlans(props.state.room, {
+      kind: layoutKind.value,
+      targetAttendance: layoutTarget.value,
+      includeStage: layoutIncludeStage.value,
+      unitSeatCount: layoutKind.value === "BANQUET" || layoutKind.value === "WORKSHOP"
+        ? Number(layoutUnitSeatCount.value)
+        : undefined,
+      workshopTableKind: layoutKind.value === "WORKSHOP" ? layoutWorkshopTableKind.value : undefined,
+    }, capacityLimit(capacity.value), {
+      features: props.state.features || [],
+      objects: props.state.objects,
+      targetFeatureId: layoutTargetFeatureId.value || undefined,
+      direction: layoutDirection.value,
+    });
+    layoutPlansError.value = "";
+  } catch (e) {
+    layoutPlans.value = null;
+    layoutPlansError.value = `布局方案生成失败：${(e as Error).message}`;
+  }
+});
 const experimental=computed(()=>capacity.value.mode==='experiment');
 function defaultRoom(){return experimental.value?{...syntheticRoom("pending-room"),name:"大场实验合成大厅",width:160,depth:160,height:6,sourceDetail:"性能实验合成160×160×6米大厅，非实际场地"}:syntheticRoom("pending-room");}
 const labOpen=ref(false),exitLabOpen=ref(false);
@@ -1709,6 +1716,7 @@ onBeforeUnmount(() => {
           </label>
         </div>
         <p v-if="layoutErrorMessage" class="alert danger" role="alert">{{layoutErrorMessage}}</p>
+        <p v-else-if="layoutPlansError" class="alert danger" role="alert">{{layoutPlansError}}</p>
         <div v-else-if="layoutPlans" class="layout-plan-list" aria-label="三档布局方案">
           <article v-for="layout in layoutPlans" :key="layout.layoutId" class="layout-plan-card" :data-density="layout.density" :data-can-generate="layout.canGenerate">
             <header>

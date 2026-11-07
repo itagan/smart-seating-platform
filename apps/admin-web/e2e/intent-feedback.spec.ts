@@ -2,9 +2,10 @@ import {expect, test} from '@playwright/test';
 import {createRoom, addObject, objects, revision, selectObject, surface} from './helpers';
 
 test('shortcut help explains current intent and restores focus without resizing the canvas', async ({page}) => {
+  // hasRoom 区分（17734be 起）：确认房间后未选择时意图为「未选择物品」；空场意图不单独渲染独立条。
   await createRoom(page);
   const box = await surface(page).boundingBox();
-  await expect(page.locator('.canvas-intent.standalone')).toHaveText(/先确认房间/);
+  await expect(page.locator('.canvas-intent.standalone')).toHaveText(/未选择物品/);
   await page.getByRole('button', {name: '快捷键', exact: true}).click();
   await expect(page.getByRole('dialog', {name: '会场编辑快捷键'})).toBeVisible();
   await expect(page.getByRole('dialog', {name: '会场编辑快捷键'})).toContainText('松键一次提交');

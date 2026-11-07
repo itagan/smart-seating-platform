@@ -15,8 +15,8 @@ test('virtual rows keep keyboard reachability and cross-zone selection without l
  expect(await list.locator('[data-object-row]').count()).toBeLessThan(30);await expect(objects(page)).toHaveCount(200);
  await list.focus();await list.press('End');await expect(list.locator('[data-object-row="199"] .object-name')).toBeFocused();await expect(list.locator('[data-object-row="199"] .object-name')).toBeInViewport();
  await list.press('Home');await expect(list.locator('[data-object-row="0"] .object-name')).toBeFocused();
- await pickOption(page, '对象分区筛选', '左会场');await list.getByRole('checkbox').first().check();
- await pickOption(page, '对象分区筛选', '右会场');await expect(page.locator('.filter-note')).toContainText('1 个已选物品在当前筛选外');
+ await pickOption(page, '对象分区筛选', /^左会场/);await list.getByRole('checkbox').first().check();
+ await pickOption(page, '对象分区筛选', /^右会场/);await expect(page.locator('.filter-note')).toContainText('1 个已选物品在当前筛选外');
  await list.focus();await list.press('End');await list.getByRole('checkbox').last().check();await expect(page.locator('.selection-shortcuts')).toContainText('已选 2 个物品');
  await page.locator('.selection-shortcuts').getByRole('button',{name:'整体移动',exact:true}).click();await page.getByLabel('批量X位移',{exact:true}).fill('0.1');
  const unchecked=list.locator('input:not(:checked)').first();await unchecked.click();await expect(unchecked).not.toBeChecked();await expect(page.locator('.editor-error')).toContainText('未预览');

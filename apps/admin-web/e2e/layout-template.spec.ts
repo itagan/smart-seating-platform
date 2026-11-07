@@ -9,7 +9,8 @@ async function addFeature(
   },
 ) {
   await page.getByRole('button', { name: '空间要素', exact: true }).click();
-  await page.getByLabel('空间要素类型', { exact: true }).selectOption(feature.kind);
+  const kindLabels: Record<string, string> = { ZONE: '分区', ENTRANCE: '入口', COLUMN: '柱体', NO_PLACEMENT: '禁放区', CHANNEL: '主通道' };
+  await pickOption(page, '空间要素类型', kindLabels[feature.kind]);
   await page.getByLabel('空间要素名称', { exact: true }).fill(feature.name);
   for (const [name, value] of [
     ['要素中心X', feature.x], ['要素中心Z', feature.z],
@@ -34,7 +35,7 @@ test('standard meeting layout compares proposals, cancels, commits and undoes as
   await pickOption(page, '会议形式', '剧院式');
   await page.getByLabel('目标人数',{exact:true}).fill('48');
   await expect(page.getByLabel('三档布局方案',{exact:true}).locator('.layout-plan-card')).toHaveCount(3);
-  await expect(page.locator('.layout-plan-card[data-density="BALANCED"]')).toContainText('满足 48 人');
+  await expect(page.locator('.layout-plan-card[data-density="BALANCED"]')).toContainText('满足目标 48 人');
   await page.getByRole('button',{name:'生成均衡预览',exact:true}).click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   await expect(page.locator('.room-review[aria-label="对象操作预览"]')).toContainText('生成标准会议布局');
@@ -108,7 +109,7 @@ test('banquet round-table template reserves an aisle and keeps equipment zero-se
   await page.getByText('包含舞台', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: '包含舞台' })).toBeChecked();
   const balanced = page.locator('.layout-plan-card[data-density="BALANCED"]');
-  await expect(balanced).toContainText('满足 80 人');
+  await expect(balanced).toContainText('满足目标 80 人');
   await expect(balanced).toContainText('物品10（桌组 8 / 设备 2）');
   await expect(balanced).toContainText('业务席位');
   await saveEvidence('venue-banquet-template-proposals');
@@ -176,7 +177,7 @@ test('standard layout reads an existing column and generates an avoiding candida
   page.on('console',message=>{ if(message.type()==='error') errors.push(message.text()); });
   await createRoom(page,24,16);
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
-  await page.getByLabel('空间要素类型',{exact:true}).selectOption('COLUMN');
+  await pickOption(page, '空间要素类型', '柱体');
   await page.getByLabel('空间要素名称',{exact:true}).fill('现有结构柱');
   for(const [name,value] of [['要素中心X','12'],['要素中心Z','8'],['要素宽X','1'],['要素深Z','1']] as const)
     await page.getByLabel(name,{exact:true}).fill(value);
@@ -212,7 +213,7 @@ test('standard layout precheck locates fixed equipment occupying a channel', asy
   await createRoom(page,30,24);
   await addObject(page,'大屏',15,2);
   await page.getByRole('button',{name:'空间要素',exact:true}).click();
-  await page.getByLabel('空间要素类型',{exact:true}).selectOption('CHANNEL');
+  await pickOption(page, '空间要素类型', '主通道');
   await page.getByLabel('空间要素名称',{exact:true}).fill('前区主通道');
   for(const [name,value] of [['要素中心X','15'],['要素中心Z','2'],['要素宽X','10'],['要素深Z','1'],['通道最小净宽','.8'],['通道阈值来源','场务合成测试阈值']] as const)
     await page.getByLabel(name,{exact:true}).fill(value);
