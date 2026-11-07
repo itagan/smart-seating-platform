@@ -804,14 +804,6 @@ onBeforeUnmount(() => {
       ><button :disabled="!selected" @click="locate">
         <IconFocusCentered :size="16" />定位选中
       </button>
-      <span
-        v-if="display.scale"
-        class="venue-cursor-readout"
-        data-cursor-readout
-        :data-cursor-x="pointerWorld ? pointerWorld.x.toFixed(3) : ''"
-        :data-cursor-z="pointerWorld ? pointerWorld.z.toFixed(3) : ''"
-        title="指针世界坐标（米）；未标定坐标不表示实测"
-      >{{ cursorReadout }}</span>
 
     </div>
     </Teleport>
@@ -1056,6 +1048,13 @@ onBeforeUnmount(() => {
           :data-ruler-value="t.value"
         >{{ t.label }}</span>
         <span v-if="pointerWorld" class="venue-ruler-cursor" :style="{ left: `${rulerX(pointerWorld.x)}px` }"></span>
+        <span
+          class="venue-cursor-readout"
+          data-cursor-readout
+          :data-cursor-x="pointerWorld ? pointerWorld.x.toFixed(3) : ''"
+          :data-cursor-z="pointerWorld ? pointerWorld.z.toFixed(3) : ''"
+          title="指针世界坐标（米）；未标定坐标不表示实测"
+        >{{ cursorReadout }}</span>
       </div>
       <div v-if="display.scale" class="venue-ruler venue-ruler-left" aria-hidden="true">
         <span
@@ -1282,12 +1281,16 @@ onBeforeUnmount(() => {
   right: 0;
   height: 1px;
 }
-.venue-cursor-readout {
-  font-size: 11px;
-  color: #526275;
-  background: #f1f4f8;
+.venue-ruler-top .venue-cursor-readout {
+  position: absolute;
+  right: 6px;
+  top: 1px;
+  font-size: 10px;
+  color: #3f5573;
+  background: #ffffffc9;
+  border: 1px solid #d7e2f0;
   border-radius: 4px;
-  padding: 4px 7px;
+  padding: 2px 6px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

@@ -672,10 +672,10 @@ async function arrange() {
   color: #17457f;
   font-weight: 600;
 }
-/* 显式落位：箭头线贴合来源格（+X 向右、+Z 向下），避免自动布局的悬空偏移（UI-12）。 */
-.array-map .axis-x { grid-column: 2; grid-row: 1; align-self: end; border-top: 1px solid #9ebff0; }
+/* 显式落位：箭头线贴合来源格（+X 向右、+Z 向下）；线置于贴近来源一侧并跨过栅格间隙（UI-12 关闭）。 */
+.array-map .axis-x { grid-column: 2; grid-row: 1; align-self: end; margin-bottom: -4px; border-bottom: 1px solid #9ebff0; padding-bottom: 2px; }
 .array-map .source { grid-column: 2; grid-row: 2; justify-self: center; align-self: center; }
-.array-map .axis-z { grid-column: 1; grid-row: 2; justify-self: end; border-left: 1px solid #9ebff0; }
+.array-map .axis-z { grid-column: 1; grid-row: 2; justify-self: end; margin-right: -4px; border-right: 1px solid #9ebff0; padding-right: 2px; }
 .array-dialog-form { border: 0; margin: 0; padding: 0; }
 .objects-panel details {
   margin-top: 14px;

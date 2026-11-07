@@ -1132,7 +1132,7 @@ function toggleParameters() {
 // 会话剪贴板：Ctrl/⌘ C 复制所选对象快照（深拷贝，不随源对象变化），V 粘贴为新身份候选，X 剪切=复制+删除候选。
 // 仅存组件内存，刷新清空；不携带人员分配或锁定，粘贴走既有预览-确认管线。
 const clipboard = shallowRef<VenueClipboard>([]);
-function copyShortcut(cut: boolean) {
+async function copyShortcut(cut: boolean) {
   if (!selectedIds.value.length) return;
   const snapshots = copySelection(visibleObjects.value, selectedIds.value);
   const lockedCount = visibleObjects.value.filter(
@@ -1151,14 +1151,14 @@ function copyShortcut(cut: boolean) {
     error.value = "剪切要求所选对象均未锁定；已保留复制内容，可 Ctrl/⌘＋V 粘贴。";
     return;
   }
-  prepareObject(
+  await prepareObject(
     selectedIds.value.length === 1
       ? { type: "DeleteObject", entityId: selectedIds.value[0], baseRevision: props.state.revision }
       : { type: "BatchDeleteObjects", entityIds: [...selectedIds.value], baseRevision: props.state.revision },
   );
   status.value = `已复制 ${snapshots.length} 个物品到剪贴板；删除已进入候选，确认后生效，Ctrl/⌘＋V 可在删除后粘贴。`;
 }
-function pasteShortcut() {
+async function pasteShortcut() {
   error.value = "";
   try {
     if (!clipboard.value.length) {
@@ -1179,7 +1179,7 @@ function pasteShortcut() {
     if (!props.state.room) throw Error("请先确认创建房间");
     const anchor = view.value === "2d" ? plan.value?.pointerPoint?.() || null : null;
     const command = pasteCommand(props.state, clipboard.value, anchor, newId);
-    prepareObject(command);
+    await prepareObject(command);
     status.value = `粘贴预览 ${command.items.length} 个物品${anchor ? " · 锚点为指针位置" : " · 相对源位置偏移0.5米"}；确认前不写入场景修订。`;
   } catch (e) {
     error.value = (e as Error).message;
