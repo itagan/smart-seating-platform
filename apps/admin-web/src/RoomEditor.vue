@@ -68,6 +68,7 @@ import {
 } from "./venue-editing";
 import TemplatePanel from "./TemplatePanel.vue";
 import { copySelection, pasteCommand, type VenueClipboard } from "./venue-clipboard";
+import { ghostObject, type PoseDraft } from "./venue-ghost";
 import {
   previewTemplate,
   commitTemplate,
@@ -418,6 +419,18 @@ async function runArrange(action: 'left'|'right'|'top'|'bottom'|'x'|'z') {
   if (await arrangeSelection(action)) arrangeDialogOpen.value = false;
 }
 const resetObjectDraft = ref(0), objectDraftDirty = ref(false);
+// 幽灵预览（15.16 数值输入↔画布联动）：面板位姿草稿的纯视觉投影，不写确认态、不生成候选。
+const objectPoseDraft = shallowRef<PoseDraft | null>(null);
+function onPoseDraft(value: PoseDraft | null) {
+  const prev = objectPoseDraft.value;
+  if (value && prev && value.entityId === prev.entityId && value.x === prev.x && value.z === prev.z
+    && value.degrees === prev.degrees && value.name === prev.name) return;
+  objectPoseDraft.value = value;
+}
+const objectGhost = computed(() => ghostObject(props.state, objectPoseDraft.value, {
+  busy: operationBusy.value,
+  interactive: interactiveBusy.value,
+}));
 const selectedSource = computed(() => {
   const bindings = props.state.bindings.filter(b => b.keys.some(key => b.itemIds[key] === selectedObject.value));
   return bindings.map(b => `${props.workspace.templates.find(v => v.versionId === b.versionId)?.name || '固定模板'} · ${bindingSummary(b)}；${describeOverrides(b, props.state).join('；')}`).join(' / ') || '工程合成预设 · 非实测';
@@ -1863,6 +1876,7 @@ onBeforeUnmount(() => {
               :placement="placementRequest"
               :viewport="planViewport"
               :preview-ids="previewObjectIds"
+              :ghost="objectGhost"
               @viewport="planViewport=$event"
               @select="selectObject"
               @select-many="selectMany"
@@ -2318,6 +2332,7 @@ onBeforeUnmount(() => {
         @templates="!experimental && (editingMode = 'templates', parametersOpen = true)"
         @room="editingMode = 'room'; parametersOpen = true"
         @dirty="objectDraftDirty = $event"
+        @pose-draft="onPoseDraft"
         :busy="
           !!pending || !!objectCommand || !!featureCommand || !!templateCommand || interactiveBusy
         "

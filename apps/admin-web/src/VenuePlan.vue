@@ -82,6 +82,8 @@ const props = defineProps<{
   contextEditable?: boolean;
   /** 面板/键盘/布局产生的候选对象（RoomEditor previewObjectIds）；与画布手势预览合并出虚线样式。 */
   previewIds?: readonly string[];
+  /** 属性面板位姿草稿的幽灵投影（venue-ghost 纯视觉层，不参与命中/吸附/检查）。 */
+  ghost?: RoomObject | null;
 }>();
 const emit = defineEmits<{
   select: [string];
@@ -980,6 +982,16 @@ onBeforeUnmount(() => {
         >
           <RoomObjectGlyph v-if="o.entity" :entity="o.entity" :entity-id="o.entityId" :selected="props.selected===o.entityId" :secondary="selectedSet.has(o.entityId)&&props.selected!==o.entityId" :occupied="occupiedSet" :bounds-error="boundsError" />
         </g>
+        <g
+          v-if="ghost?.entity"
+          class="venue-ghost-layer"
+          pointer-events="none"
+          aria-hidden="true"
+          :data-venue-ghost="ghost.entityId"
+          :transform="`translate(${ghost.entity!.x},${ghost.entity!.z}) rotate(${(-ghost.entity!.rotationY * 180) / Math.PI})`"
+        >
+          <RoomObjectGlyph :entity="ghost.entity" :entity-id="ghost.entityId" :selected="false" :secondary="false" :occupied="occupiedSet" :bounds-error="false" />
+        </g>
         <g v-if="report" class="venue-space-markers" pointer-events="none" aria-hidden="true">
           <g v-for="item in spaceMarkers" :key="item.key" :data-marker-state="item.state" :data-check-id="item.checkId">
             <circle class="marker-halo" v-if="item.located" :cx="item.x" :cy="item.z" r=".52" />
@@ -1120,6 +1132,8 @@ onBeforeUnmount(() => {
 .venue-object-primary{filter:drop-shadow(0 0 2px #1769ed4d);}
 .venue-object-secondary{filter:drop-shadow(0 0 1px #7d9fd433);}
 .venue-object-preview :deep(rect[fill="none"]),.venue-object-preview :deep(ellipse){stroke-dasharray:.16 .1;}
+/* 属性输入幽灵预览：半透明草稿位姿，纯视觉层（pointer-events:none），区别于候选虚线样式。 */
+.venue-ghost-layer{opacity:.45;}
 .venue-rotation-arm{stroke:var(--blue);}
 .venue-rotation-knob{stroke:var(--blue);cursor:grab;}
 .venue-rotation-knob:active{cursor:grabbing;}

@@ -44,6 +44,8 @@ const emit = defineEmits<{
   example: [];
   undo: [];
   dirty: [boolean];
+  /** 属性面板位姿草稿（单选）；宿主据此渲染画布幽灵预览（纯视觉）。 */
+  "pose-draft": [{ entityId: string; x: number; z: number; degrees: number; name: string } | null];
   room: [];
   space: [];
   templates: [];
@@ -146,6 +148,14 @@ const dirty = computed(() => (props.selectedIds.length > 1 ? JSON.stringify(batc
   ...pose, rotationY: pose.degrees * Math.PI / 180,
 }))));
 watch(dirty, value => emit("dirty", value), { immediate: true });
+// 位姿草稿上报：多选走整体位移（batchMove），不产生单对象幽灵。
+const poseDraft = computed(() => {
+  if (props.selectedIds.length > 1) return null;
+  const o = selectedObject.value;
+  if (!o?.entity) return null;
+  return { entityId: o.entityId, x: pose.x, z: pose.z, degrees: pose.degrees, name: pose.name };
+});
+watch(poseDraft, value => emit("pose-draft", value), { immediate: true });
 function restore() {
   Object.assign(batchMove, JSON.parse(batchBaseline.value));
   const e = selectedObject.value?.entity;

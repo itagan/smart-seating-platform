@@ -21,11 +21,16 @@ for (const [width,height] of [[1280,720],[1366,768],[1440,900],[1920,1080]]) {
     await expect(objects(page).first()).toHaveAttribute('data-entity-id', id!);
     expect(await surface(page).boundingBox()).toEqual(before);
     await page.getByLabel('对象 X',{exact:true}).fill('100');
+    // 幽灵预览（15.16 数值输入联动）：面板位姿草稿在画布显示半透明投影（纯视觉，越界由预览校验拦截）。
+    await expect(page.locator('[data-venue-ghost]')).toHaveCount(1);
     await page.getByRole('button',{name:'预览对象修改',exact:true}).click();
     await expect(page.locator('.editor-error')).toBeVisible();
+    // 预览被拒（越界）：草稿与幽灵保留，还原后清除。
+    await expect(page.locator('[data-venue-ghost]')).toHaveCount(1);
     expect(await surface(page).boundingBox()).toEqual(before);
     expect(await revision(page)).toBe(rev);
     await page.getByRole('button',{name:'还原已确认属性',exact:true}).click();
+    await expect(page.locator('[data-venue-ghost]')).toHaveCount(0);
     await page.getByLabel('对象名称',{exact:true}).press('Control+z');
     expect(await revision(page)).toBe(rev);
   });
