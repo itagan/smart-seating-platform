@@ -13,6 +13,26 @@ test('selection and occupied colors reuse geometry, instances and topology witho
  for(const batch of layer.batches.values()){const i=batch.bindings.findIndex(v=>v.seatId===seat.seatId);if(i>=0){batch.mesh.getColorAt(i,color);expect(color.getHex()).toBe(new T.Color('#d6a23f').getHex());found=true;}}
  expect(found).toBe(true);layer.dispose();
 });
+test('hover tints bodies and seats below selection priority and clears without topology rebuild',()=>{
+ const a=createObject('圆桌','a',5,5),b=createObject('长桌','b',15,5),layer=new RoomObjectProjection(4096);
+ layer.sync([a,b],{},false);const meshes=[...layer.batches.values()].map(v=>v.mesh),count=layer.topologyBuilds;
+ const colorOf=(entityId:string,seatId?:string)=>{const c=new T.Color();let hex='';for(const batch of layer.batches.values()){const i=batch.bindings.findIndex(v=>v.entityId===entityId&&v.seatId===seatId);if(i>=0){batch.mesh.getColorAt(i,c);hex=c.getHexString();}}return hex;};
+ const bodyBase=colorOf('a',undefined);
+ layer.setHover('a');
+ expect(layer.topologyBuilds).toBe(count);expect([...layer.batches.values()].map(v=>v.mesh)).toEqual(meshes);
+ expect(colorOf('a',undefined)).toBe('b9d4f2');
+ expect(colorOf('b',undefined)).toBe(bodyBase);
+ // 选中优先于悬停：selected 色不被 hover 覆盖
+ layer.sync([a,b],{selected:'a'},false);layer.setHover('a');
+ expect(colorOf('a',undefined)).toBe('8fbdf5');
+ // 清除悬停恢复基色
+ layer.setHover(undefined);
+ expect(colorOf('a',undefined)).toBe('8fbdf5'); // selected 仍在
+ layer.sync([a,b],{},false);
+ expect(colorOf('a',undefined)).toBe(bodyBase);
+ layer.dispose();
+});
+
 test('pose updates and temporary cancellation preserve identities and real ray picking after rotation',()=>{
  const a=createObject('圆桌','a',5,5),layer=new RoomObjectProjection(4096);layer.sync([a],{},false);const count=layer.topologyBuilds;
  const moved=bounded('a',{...a.entity!,x:12,z:9,rotationY:Math.PI/2});layer.sync([moved],{},false);

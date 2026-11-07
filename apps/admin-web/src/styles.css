@@ -121,7 +121,10 @@ input[type="checkbox"] {
   height: 16px;
   accent-color: var(--blue);
 }
-label {
+/* 全局 label 仅作用于业务表单标签；排除以 label 为根的 Element Plus 组件
+   （ElCheckbox/ElRadio/ElSwitch），避免全局纵向 flex 压坏其内部横排结构
+   （曾引发 UI-10：ElCheckbox 勾选框与文字被竖排）。 */
+label:not(.el-checkbox):not(.el-radio):not(.el-switch) {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -708,7 +711,10 @@ a {
   display: block;
   margin-top: 12px;
 }
-dl {
+/* 85px 两列网格仅限定 .app 页面内区域。传送挂载的 ElDialog（快捷键说明、
+   布局方案卡等）不命中本规则——此前全局 dl 网格曾把其行级 div 压进窄列
+   （UI-01/02），弹窗内 dl 各自显式声明布局。 */
+.app dl {
   display: grid;
   grid-template-columns: 85px 1fr;
   gap: 12px 8px;

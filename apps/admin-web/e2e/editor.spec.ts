@@ -196,6 +196,8 @@ test('clipboard copy, paste and cut produce validated candidates', async ({page}
   const anchor = await world(page, 9, 5); await page.mouse.move(anchor.x, anchor.y);
   await surface(page).press('Control+v');
   await expect(page.getByRole('button', { name: '确认对象操作', exact: true })).toBeVisible();
+  // 候选对象在 2D 画布与 3D 一致显示虚线预览样式（此前仅画布手势候选有）。
+  await expect(page.locator('g[data-entity-id].venue-object-preview')).toHaveCount(1);
   await confirmObject(page);
   await expect(objects(page)).toHaveCount(2);
   expect(await revision(page)).toBe(rev + 1);

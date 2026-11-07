@@ -1862,6 +1862,7 @@ onBeforeUnmount(() => {
               :workspace-revision="workspace.revision"
               :placement="placementRequest"
               :viewport="planViewport"
+              :preview-ids="previewObjectIds"
               @viewport="planViewport=$event"
               @select="selectObject"
               @select-many="selectMany"

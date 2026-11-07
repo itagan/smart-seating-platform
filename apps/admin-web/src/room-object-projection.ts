@@ -4,7 +4,7 @@ import {seatCode} from './table-configuration';
 import {visibleLabelKeys} from './venue-display';
 import {atlasCell,billboardRaycast} from './room-three-batches';
 import type {RoomEntity,RoomObject} from './room-core';
-export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[]};
+export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[];hover?:string};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};
 type Handle={object:RoomObject;group:T.Group;shape:string;codes:string;chunk:string;slots:Slot[]};
 type Binding={entityId:string;seatId?:string;local:T.Matrix4;tone?:number;color?:string};
@@ -56,6 +56,7 @@ export class RoomObjectProjection {
   topologyBuilds=0;matrixUpdates=0;colorUpdates=0;labelBuilds=0;labelCount=0;
   private previews=new Set<string>();
   private selected=new Set<string>();private selectionKey="";private selectionVersion=0;
+  private hoveredId="";
   private status:ProjectionStatus={};private standard=true;private labelMode:'full'|'adaptive'='full';
   private labelVersion=0;private cameraKey='';private labelsKey='';private disposed=false;
   constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64,private fontPx=11){this.atlas=new LabelPool(maxTextureSize,fontPx,cachedCodes);}
@@ -106,10 +107,10 @@ export class RoomObjectProjection {
   }
   private color(b:Pick<Binding,'entityId'|'seatId'>){
     const s=this.status;
-    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
-    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':'#9fb2cd';
+    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':this.hoveredId===b.entityId?'#b9d4f2':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
+    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':this.hoveredId===b.entityId?'#b3cdf0':'#9fb2cd';
   }
-  private bindingColor(b:Binding){const base=b.color&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
+  private bindingColor(b:Binding){const base=b.color&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)&&this.hoveredId!==b.entityId?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
   private updateColors(){
     this.occupied=new Set(this.status.occupied);this.disabled=new Set(this.status.disabled);this.reserved=new Set(this.status.reserved);
@@ -126,6 +127,8 @@ export class RoomObjectProjection {
   }
   private finishMatrices(dirty:Set<string>){for(const key of dirty){const mesh=this.batches.get(key)?.mesh;if(mesh){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}}}
   previewPose(id:string,x:number,z:number,rotationY:number){const h=this.handles.get(id);if(!h)return;h.group.position.set(x,0,z);h.group.rotation.y=rotationY;const changed=new Set<string>();this.updatePose(id,changed);this.finishMatrices(changed);}
+  /** 悬停高亮：只做色调刷新（hover 变化频率高，不走整体 sync）。 */
+  setHover(id:string|undefined){const next=id||"";if(next===this.hoveredId)return;this.hoveredId=next;this.updateColors();}
   prepareLabels(camera:T.PerspectiveCamera,pixelHeight:number){
     const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/${this.labelMode==='adaptive'?this.selectionVersion+'|'+camera.matrixWorld.elements.join(',')+'|'+camera.projectionMatrix.elements.join(',')+'|'+pixelHeight:''}`;
     if(cameraKey===this.cameraKey)return;this.cameraKey=cameraKey;

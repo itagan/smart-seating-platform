@@ -373,7 +373,43 @@ function syncFeatures(){
   }
 }
 let pointerStart = { x: 0, y: 0 };
+// 悬停高亮与指针提示（15.16 后续项）：节流射线检测，仅观察态；高亮走投影色调刷新，不重建场景。
+const hoveredId = ref("");
+const hoverTip = ref<{ x: number; y: number; text: string } | null>(null);
+let hoverPickAt = 0;
+function clearHover() {
+  if (!hoveredId.value && !hoverTip.value) return;
+  hoveredId.value = "";
+  hoverTip.value = null;
+  objectProjection?.setHover(undefined);
+  if (renderer) renderer.domElement.style.cursor = "";
+}
+function updateHover(e: PointerEvent) {
+  if (drag || objectEditMode.value || props.busy || !objectProjection || renderFailed || !host.value) {
+    clearHover();
+    return;
+  }
+  const now = performance.now();
+  if (now - hoverPickAt < 50) return;
+  hoverPickAt = now;
+  const hit = pickAt(e.clientX, e.clientY);
+  const id = hit?.entityId || "";
+  if (id !== hoveredId.value) {
+    hoveredId.value = id;
+    objectProjection.setHover(id || undefined);
+  }
+  if (id) {
+    const rect = host.value.getBoundingClientRect();
+    const name = props.objects?.find((o) => o.entityId === id)?.entity?.name || `物品 ${id.slice(0, 6)}`;
+    hoverTip.value = { x: e.clientX - rect.left, y: e.clientY - rect.top, text: name };
+    renderer!.domElement.style.cursor = "pointer";
+  } else {
+    hoverTip.value = null;
+    renderer!.domElement.style.cursor = "";
+  }
+}
 function start(e: PointerEvent) {
+  clearHover();
   pointerStart = { x: e.clientX, y: e.clientY };
   if (!objectEditMode.value || props.busy || !props.canEdit || !renderer || !shape) return;
   const hit = pickAt(e.clientX, e.clientY);
@@ -427,7 +463,11 @@ function pickAt(x: number, y: number) {
     .map(roomHitIdentity).find(hit=>!!hit);
 }
 function move(e: PointerEvent) {
-  if (!drag || e.pointerId !== drag.pointerId || props.canEdit === false) return;
+  if (!drag) {
+    updateHover(e);
+    return;
+  }
+  if (e.pointerId !== drag.pointerId || props.canEdit === false) return;
   const ground = groundPointAt(e.clientX, e.clientY);
   if (!ground) return;
   const projection = updateThreeDrag(drag, e.pointerId, ground);
@@ -545,6 +585,7 @@ onMounted(() => {
     renderer.domElement.addEventListener("webglcontextlost", lost);
     renderer.domElement.addEventListener("pointerdown", start);
     renderer.domElement.addEventListener("pointermove", move);
+    renderer.domElement.addEventListener("pointerleave", clearHover);
     renderer.domElement.addEventListener("pointerup", endDrag);
     renderer.domElement.addEventListener("pointercancel", cancelDrag);
     renderer.domElement.addEventListener("lostpointercapture", cancelDrag);
@@ -585,6 +626,7 @@ watch(
   () => [props.objects, props.features, props.selected,props.selectedIds,props.previewIds,props.renderToken,props.layers],
   () => {
     if (drag) cancelActiveDrag("scene-changed");
+    clearHover();
     scheduleDraw(false);
   },
 );
@@ -626,6 +668,8 @@ onBeforeUnmount(() => {
   objectProjection?.dispose();disposeRoomProjection(featureRoot);featureRoot.clear();featureMeshes.clear();
   document.removeEventListener("visibilitychange", documentVisibility);
   window.removeEventListener("blur", windowBlur);
+  renderer?.domElement.removeEventListener("pointerleave", clearHover);
+  clearHover();
   if (renderer) {
     renderer.domElement.removeEventListener("webglcontextlost", lost);
     renderer.domElement.removeEventListener("pointerdown", start);
@@ -667,6 +711,7 @@ defineExpose({
     role="group"
     :aria-label="`房间三维线框：${room.width} × ${room.depth} × ${room.height} 米`"
   >
+    <div v-if="hoverTip" class="room-three-hover-tip" :style="{ left: `${hoverTip.x + 12}px`, top: `${hoverTip.y + 12}px` }" aria-hidden="true">{{ hoverTip.text }}</div>
     <div class="room-three-tools">
       <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget" defer>
       <div class="view-actions" role="group" aria-label="3D观察定位">
@@ -705,6 +750,23 @@ defineExpose({
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+.room-three-hover-tip {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 3px 7px;
+  color: #344866;
+  background: #f7fbfff2;
+  border: 1px solid #c9dcf7;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px #1732580b;
 }
 .room-three-tools {
   display: flex;

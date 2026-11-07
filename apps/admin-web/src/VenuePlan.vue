@@ -80,6 +80,8 @@ const props = defineProps<{
   display:CanvasDisplay;layers:VenueLayers;interactionReason?:string;
   viewport?: Viewport | null;
   contextEditable?: boolean;
+  /** 面板/键盘/布局产生的候选对象（RoomEditor previewObjectIds）；与画布手势预览合并出虚线样式。 */
+  previewIds?: readonly string[];
 }>();
 const emit = defineEmits<{
   select: [string];
@@ -173,7 +175,7 @@ const occupiedSet=computed(()=>new Set(props.state.assignments.map(a=>a.seatId))
 const selectedObjects = computed(() =>
   props.objects.filter((o) => selectedSet.value.has(o.entityId)),
 );
-const previewIds = computed(() => {
+const gesturePreviewIds = computed(() => {
   const c = temporary.value;
   if (!c) return new Set<string>();
   return new Set(
@@ -193,6 +195,13 @@ const previewIds = computed(() => {
               ? [c.entityId, ...c.newIds]
               : [c.entityId],
   );
+});
+// 合并宿主级候选（面板添加/键盘粘贴/标准布局等 prepareObject 产生的候选）与画布手势预览，
+// 使 2D 虚线样式与 3D 候选色调一致。
+const previewIds = computed(() => {
+  const merged = new Set(gesturePreviewIds.value);
+  for (const id of props.previewIds || []) merged.add(id);
+  return merged;
 });
 const batchDelta = computed(() => {
   const c = temporary.value;
