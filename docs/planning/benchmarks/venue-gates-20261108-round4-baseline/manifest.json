@@ -1,0 +1,57 @@
+{
+ "runId": "gate-2026-11-08T04-21-41-910Z",
+ "profile": "PERF-GMIX-VENUE-200",
+ "note": "第 4 轮批次 1 完整基线（5 次×DPR1/2）；构建含第 1—3 轮交付（基线提交 49124e3）",
+ "records": [
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr1-run1.json.gz",
+   "SHA256": "dea77af495abd5220deaa60061c166d9c9b0fba485d0f5370a3b69823a0fdde3",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr1-run2.json.gz",
+   "SHA256": "159eafdf4ee69a7e714e9cca25a41f03e0a282f0a914a7f3b3760219f1112972",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr1-run3.json.gz",
+   "SHA256": "5e40b3ccada1e827afeac48000a2a36b56bde2250089b34266d212930a58210b",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr1-run4.json.gz",
+   "SHA256": "2a4ab53d03b5190752b121c3db1ab9a5ed674863d7d87f35ffbc743eef2b9b77",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr1-run5.json.gz",
+   "SHA256": "49df46b97d257b654a98941f558c13f8458fc1d1d106444b0f6a2273ed75b033",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr2-run1.json.gz",
+   "SHA256": "b5acc9bbfd8a431e38465601841a9b3186aa5d5c236c5766ccea8a22c3e99610",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr2-run2.json.gz",
+   "SHA256": "8bc3004aa0f73c6efdbc5ddb10fb37f0762ac8fac24cc115d5a4014e508556a7",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr2-run3.json.gz",
+   "SHA256": "01a0144fced3eb157577e8ab87103f8c953fdeb663c008cf9c1c7c08bdf2a45f",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr2-run4.json.gz",
+   "SHA256": "0807418a0458b805f62c1c8661ee30670d524124959132f865c17528b0d3d3df",
+   "compression": "gzip"
+  },
+  {
+   "path": "gate-2026-11-08T04-21-41-910Z-200-dpr2-run5.json.gz",
+   "SHA256": "91e3630e3d9620836a779747db3523f16519cec5609d45ce78baddbee5b5f414",
+   "compression": "gzip"
+  }
+ ]
+}
