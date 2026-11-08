@@ -1,5 +1,5 @@
 {
- "note": "第 4 轮批次 3 实验档规模记录（--experimental，各 1 轮 DPR1）；GMAX=200 物品/4800 席，GEQUIP=200 纯设备/0 席",
+ "note": "第 4 轮批次 3 实验档规模记录（--experimental，各 1 轮 DPR1）；GMAX=200 物品/4800 席，GEQUIP=200 纯设备/0 席；gmax-postfix 为 full 模式标签键修复后的复测（尖峰不变，见 README）",
  "records": [
   {
    "path": "gmax-200-dpr1-run1.json.gz",
@@ -9,6 +9,11 @@
   {
    "path": "gequip-200-dpr1-run1.json.gz",
    "SHA256": "211cd7b08793c42bb781a03c93314764745a5a331820cc4cff4ce7e7f001b659",
+   "compression": "gzip"
+  },
+  {
+   "path": "gmax-postfix-200-dpr1-run1.json.gz",
+   "SHA256": "8b720c154e376b6c1e5a5f98317ffa9a9ee8f4d34e5910a6cd9cfd2aaf8633c2",
    "compression": "gzip"
   }
  ]

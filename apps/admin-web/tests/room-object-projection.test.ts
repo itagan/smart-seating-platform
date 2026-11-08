@@ -48,6 +48,23 @@ test('compaction and cross-cell moves rebuild affected batches with stable ident
  const moved=bounded('b',{...b.entity!,x:40});layer.sync([moved,far],{},false);
  expect(hit(layer,new T.Vector3(40+seat.x,.425,5+seat.z))).toEqual({entityId:'b',seatId:seat.seatId});expect(layer.batches.get('2,0/box')!.mesh).toBe(distant);layer.dispose();
 });
+test('full-mode labels ignore camera motion while adaptive stays camera-sensitive',async()=>{
+ const {vi}=await import('vitest');
+ vi.stubGlobal('document',{createElement:()=>({width:0,height:0,getContext:()=>({fillText(){},measureText:(t:string)=>({width:t.length*10})})})});
+ const a=createObject('圆桌','a',5,5),b=createObject('圆桌','b',12,5),layer=new RoomObjectProjection(4096);
+ const camera=new T.PerspectiveCamera(45,1.5,.01,100);camera.position.set(9,30,25);camera.updateMatrixWorld(true);camera.updateProjectionMatrix();
+ layer.sync([a,b],{},true,'full');layer.prepareLabels(camera,900);
+ const buildsAfterSync=layer.labelBuilds;expect(buildsAfterSync).toBeGreaterThan(0);
+ // full 模式：相机矩阵变化不触发重建（标签集合与相机关阵无关，朝向由着色器承担）
+ camera.position.set(30,40,30);camera.updateMatrixWorld(true);
+ layer.prepareLabels(camera,900);
+ expect(layer.labelBuilds).toBe(buildsAfterSync);
+ // labelVersion 变化（场景/席位变化）触发重建
+ const moved=bounded('a',{...a.entity!,x:9,z:9});layer.sync([moved,b],{},true,'full');layer.prepareLabels(camera,900);
+ expect(layer.labelBuilds).toBeGreaterThan(buildsAfterSync);
+ layer.dispose();vi.unstubAllGlobals();
+});
+
 test('shared resources survive individual removals and dispose exactly once on view teardown',()=>{
  const a=createObject('圆桌','a',5,5),b=createObject('长桌','b',15,5),layer=new RoomObjectProjection(4096);let disposed=0;
  for(const r of [layer.box,layer.cylinder,layer.material])r.addEventListener('dispose',()=>disposed++);

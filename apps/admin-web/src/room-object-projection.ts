@@ -130,19 +130,25 @@ export class RoomObjectProjection {
   /** 悬停高亮：只做色调刷新（hover 变化频率高，不走整体 sync）。 */
   setHover(id:string|undefined){const next=id||"";if(next===this.hoveredId)return;this.hoveredId=next;this.updateColors();}
   prepareLabels(camera:T.PerspectiveCamera,pixelHeight:number){
-    const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/${this.labelMode==='adaptive'?this.selectionVersion+'|'+camera.matrixWorld.elements.join(',')+'|'+camera.projectionMatrix.elements.join(',')+'|'+pixelHeight:''}`;
+    // 全席号（full）模式的标签集合与世界系批矩阵均与相机关阵无关（朝向由着色器承担）：
+    // 键不含相机状态，相机移动不再重跑 4800 条目构建与全量签名比对（GMAX 尖峰根因）。
+    // 自适应（adaptive）模式的可见集依赖视锥与屏幕空间，保持按相机状态重算。
+    const adaptive=this.labelMode==='adaptive';
+    const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/`+(adaptive
+      ?`${this.selectionVersion}|${camera.matrixWorld.elements.join(',')}|${camera.projectionMatrix.elements.join(',')}|${pixelHeight}`
+      :`${pixelHeight}`);
     if(cameraKey===this.cameraKey)return;this.cameraKey=cameraKey;
-    const adaptive=this.labelMode==='adaptive';this.atlas.layout(adaptive,pixelHeight);
+    this.atlas.layout(adaptive,pixelHeight);
     for(const b of this.batches.values())if(b.label){b.mesh.userData.screenLabelHeight=adaptive?this.fontPx:0;b.mesh.userData.viewportHeight=pixelHeight;b.mesh.userData.labelTextWidths=adaptive?(b.mesh.userData.labelCodes||[]).map((code:string)=>this.atlas.measure(code)):[];}
     type Entry={entityId:string;seatId:string;code:string;local:T.Matrix4;chunk:string};let entries:Entry[]=[];
     if(this.standard){
-      const frustum=new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      const frustum=adaptive?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;
       const candidates=[...this.handles.entries()].sort(([a,ha],[b,hb])=>Number(b===this.status.selected)-Number(a===this.status.selected)||Number(this.selected.has(b))-Number(this.selected.has(a))||ha.object.entity!.z-hb.object.entity!.z||ha.object.entity!.x-hb.object.entity!.x||ha.object.entity!.kind.localeCompare(hb.object.entity!.kind)||a.localeCompare(b));
       for(const [id,h] of candidates){
         const e=h.object.entity!;
         if(this.labelMode==='adaptive'){
           const bounds=new T.Box3(new T.Vector3(h.object.minX,0,h.object.minZ),new T.Vector3(h.object.maxX,Math.max(e.height,1.2),h.object.maxZ));
-          if(!frustum.intersectsBox(bounds))continue;
+          if(frustum&&!frustum.intersectsBox(bounds))continue;
           const distance=Math.max(.01,camera.position.distanceTo(new T.Vector3(e.x,1,e.z))),size=e.width*pixelHeight/(2*distance*Math.tan(T.MathUtils.degToRad(camera.fov/2)));
           if(!this.selected.has(id)&&size<this.minLabelPixels)continue;
         }
