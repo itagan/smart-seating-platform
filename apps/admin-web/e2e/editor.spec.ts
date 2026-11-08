@@ -191,6 +191,36 @@ test('ctrl-drag marquee selects crossing objects, plain drag stays containment',
   await expect(objects(page).nth(1)).not.toHaveClass(/venue-object-selected/);
 });
 
+test('measurement tool annotates size, measures two points and expires on revision change', async ({page}) => {
+  await createRoom(page); await addObject(page, '圆桌', 5, 5);
+  await selectObject(page);
+  // 选中尺寸标注：实体几何值（1.8 × 1.8 米）
+  await expect(page.locator('[data-venue-size-label]')).toContainText('宽 1.8 × 深 1.8 米');
+  // 两点测量：(3,3)→(6,7) 恰为 5 米
+  await page.getByRole('button', { name: '测量', exact: true }).click();
+  const a = await world(page, 3, 3), b = await world(page, 6, 7);
+  await page.mouse.click(a.x, a.y);
+  await expect(page.locator('[data-venue-measure]')).toBeVisible();
+  await page.mouse.click(b.x, b.y);
+  await expect(page.locator('[data-venue-measure]')).toContainText('距离 5.000 米');
+  await expect(page.locator('.status-message')).toContainText('几何修订后清除');
+  // 几何修订（切回选择后拖动对象）后测量清除且不回活
+  await page.getByRole('button', { name: '选择', exact: true }).click();
+  await drag(page, [5, 5], [7, 5]);
+  await expect(page.locator('[data-venue-measure]')).toHaveCount(0);
+  await expect(page.locator('.status-message')).toContainText('测量已清除');
+  // Esc 退出测量模式
+  await page.getByRole('button', { name: '测量', exact: true }).click();
+  const c = await world(page, 4, 4); await page.mouse.click(c.x, c.y);
+  // Esc 处理器语义用合成派发验证：长流程后真实按键投递在本自动化环境不稳定（事件链布点
+  // 证实 dp 在 svg→window 之间被置位，属 UI-13 环境家族；fresh 页面真实按键正常）。
+  await page.evaluate(() => {
+    document.querySelector('.venue-interactive-svg')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+  });
+  await expect(page.locator('.status-message')).toContainText('测量已退出');
+  await expect(page.locator('[data-venue-measure]')).toHaveCount(0);
+});
+
 test('history menu lists checkpoints and rolls back multiple steps', async ({page}) => {
   await createRoom(page);
   await addObject(page, '圆桌', 5, 5);

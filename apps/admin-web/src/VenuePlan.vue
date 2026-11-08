@@ -7,6 +7,7 @@ import {pickVenueObject,MIN_HIT_WIDTH_PX} from "./venue-hit";
 import {BoundsIndex} from "./room-spatial-index";
 import {DISPLAY_POLICY,visibleLabelKeys,gridStep,viewportCull,type CanvasDisplay,type LabelBox} from "./venue-display";
 import {rulerTicks} from "./venue-ruler";
+import {pointDistance, validPoint, measureLabel, sizeLabel, isMeasureCurrent, type MeasureState} from "./venue-measure";
 import {
   ref,
   useId,
@@ -25,6 +26,7 @@ import {
   IconFocusCentered,
   IconRotateClockwise,
   IconRotate2,
+  IconRuler,
 } from "@tabler/icons-vue";
 import {deriveVenueSpaceMarkers} from "./venue-space-review";
 import { worldPoint, type ObjectCommand } from "./room-objects";
@@ -250,6 +252,27 @@ const rulerVTicks = computed(() =>
 );
 const rulerX = (value: number) => rulerOffsetX.value + (value - view.value.x) * rulerScale.value;
 const rulerY = (value: number) => rulerOffsetY.value + (value - view.value.z) * rulerScale.value;
+// 两点测量（UX136/137）：纯视觉标注，不写历史、不产生候选、不参与命中/吸附/检查。
+// 只存在于取点时的修订；几何修订变化（含撤销/重做）后清除且不回活。
+const measureHover = ref<Point | null>(null);
+const measureFirst = ref<Point | null>(null);
+const measure = ref<MeasureState | null>(null);
+watch(() => props.state.revision, rev => {
+  if (measure.value && !isMeasureCurrent(measure.value, rev)) {
+    measure.value = null;measureFirst.value = null;
+    emit('message', '几何修订已变化，测量已清除。');
+  }
+});
+const measurePreview = computed(() => {
+  if (!(tool.value === 'measure' && measureFirst.value && measureHover.value && validPoint(measureHover.value))) return null;
+  return { from: measureFirst.value, to: measureHover.value, distance: pointDistance(measureFirst.value, measureHover.value) };
+});
+const measureDisplay = computed(() => (tool.value === 'measure' && isMeasureCurrent(measure.value, props.state.revision)) ? measure.value : null);
+const sizeLabelText = computed(() => {
+  const o = selected.value;
+  if (!(props.selectedIds.length === 1 && o?.entity)) return '';
+  return sizeLabel(o.entity.width, o.entity.depth);
+});
 const cursorReadout = computed(() => {
   const p = pointerWorld.value;
   if (!props.display.scale) return "";
@@ -355,6 +378,7 @@ function focusCanvas() {
 }
 function chooseTool(value: string) {
   cancelInteraction(false);
+  if (value !== 'measure') measureFirst.value = null; // 未完成取点清除；已完成测量保留为标注
   tool.value = value;
   focusCanvas();
 }
@@ -406,10 +430,28 @@ function hitAt(e:PointerEvent){
 }
 function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'||space.value||e.button===1?undefined:hitAt(e));}
 const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
-const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?(props.selectedIds.length>1&&selectedSet.value.has(hoverObject.value.entityId)?'拖动整体移动 · 单击收敛为单选 · 对齐吸附':'拖动移动 · Ctrl/⌘＋拖动复制 · 对齐吸附 · Alt临时关闭'):'单击选择 · 框选多选 · 空格拖动平移');
+const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:tool.value==='measure'?(measureFirst.value?'测量 · 单击设终点 · Esc 退出':'测量 · 单击设起点 · Esc 退出'):!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?(props.selectedIds.length>1&&selectedSet.value.has(hoverObject.value.entityId)?'拖动整体移动 · 单击收敛为单选 · 对齐吸附':'拖动移动 · Ctrl/⌘＋拖动复制 · 对齐吸附 · Alt临时关闭'):'单击选择 · 框选多选 · 空格拖动平移');
 function start(e: PointerEvent, id?: string, rotate = false) {
   if(nudge.value)cancelInteraction(true,'pointer-start');
   if (drag.value || e.button > 1) return;
+  if (tool.value === 'measure') {
+    // 测量取点：只读取位，不选择、不拖拽、不受候选阻断（纯视觉工具）。
+    if (e.button > 0) return;
+    e.preventDefault();focusCanvas();
+    const p = point(e);
+    if (!validPoint(p)) return;
+    if (!measureFirst.value) {
+      measureFirst.value = p;
+      emit('message', '测量：已设起点，单击设终点；Esc 退出。');
+    } else {
+      const distance = pointDistance(measureFirst.value, p);
+      if (!Number.isFinite(distance)) { emit('message', '测量取点无效，请重试。'); return; }
+      measure.value = { revision: props.state.revision, points: [measureFirst.value, p], distance };
+      measureFirst.value = null;
+      emit('message', `${measureLabel(measure.value)} · 修订 ${props.state.revision}；几何修订后清除，Esc 退出。`);
+    }
+    return;
+  }
   const pan = e.button === 1 || space.value || tool.value === "pan";
   if (!pan && props.busy) return;
   e.preventDefault();
@@ -507,6 +549,7 @@ function start(e: PointerEvent, id?: string, rotate = false) {
 }
 function move(e: PointerEvent) {
   pointerWorld.value = point(e);
+  if (tool.value === 'measure') measureHover.value = pointerWorld.value;
   if(!drag.value&&!marquee.value&&!props.placement)hovered.value=tool.value==='select'&&!space.value?(hitAt(e)||''):'';
   if (marquee.value) {
     if (marquee.value.pointerId !== e.pointerId) return;
@@ -529,6 +572,7 @@ function leave() {
   temporary.value = null;
   placementPoint.value = null;
   pointerWorld.value = null;
+  measureHover.value = null;
 }
 function end(e: PointerEvent) {
   if (marquee.value) {
@@ -672,7 +716,14 @@ function editable(target: EventTarget | null) {
   );
 }
 function key(e: KeyboardEvent) {
+  if (e.code === 'Escape') console.log('MEASKEY', JSON.stringify({ visible: props.visible, editable: editable(e.target), dp: e.defaultPrevented, first: !!measureFirst.value, done: !!measure.value, busy: props.busy }));
   if (!props.visible || editable(e.target) || e.defaultPrevented) return;
+  if (e.code === 'Escape' && (measureFirst.value || measure.value) && !props.busy && !(e.target instanceof Element && e.target.closest('.el-dialog'))) {
+    e.preventDefault();
+    measureFirst.value = null;measure.value = null;
+    emit('message', '测量已退出。');
+    return;
+  }
   if(isNudgeKey(e.code)) {
     if(!svg.value?.contains(document.activeElement)||Array.from(document.querySelectorAll('[role="dialog"]')).some(n=>n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'))return;
     e.preventDefault();
@@ -805,6 +856,9 @@ onBeforeUnmount(() => {
           <IconPointer :size="16" />选择</button
         ><button :aria-pressed="tool === 'pan'" :class="{active:tool==='pan'}" @click="chooseTool('pan')">
           <IconHandStop :size="16" />平移
+        </button
+        ><button :aria-pressed="tool === 'measure'" :class="{active:tool==='measure'}" @click="chooseTool('measure')">
+          <IconRuler :size="16" />测量
         </button>
       </div>
       <button
@@ -1071,6 +1125,26 @@ onBeforeUnmount(() => {
             stroke-width="1.5" vector-effect="non-scaling-stroke"
           />
         </g>
+        <g v-if="sizeLabelText" class="venue-size-label" pointer-events="none" aria-hidden="true">
+          <text
+            data-venue-size-label
+            :x="(selected!.minX + selected!.maxX) / 2"
+            :y="selected!.minZ - 10 * pxWorld"
+            text-anchor="middle"
+          >{{ sizeLabelText }}</text>
+        </g>
+        <g v-if="measurePreview || measureDisplay" class="venue-measure-layer" pointer-events="none" data-venue-measure aria-hidden="true">
+          <template v-if="measureDisplay">
+            <line class="venue-measure-line" :x1="measureDisplay.points[0].x" :y1="measureDisplay.points[0].z" :x2="measureDisplay.points[1].x" :y2="measureDisplay.points[1].z" />
+            <circle v-for="(pt, i) in measureDisplay.points" :key="i" class="venue-measure-point" :cx="pt.x" :cy="pt.z" :r="4 * pxWorld" />
+            <text class="venue-measure-text" :x="(measureDisplay.points[0].x + measureDisplay.points[1].x) / 2" :y="(measureDisplay.points[0].z + measureDisplay.points[1].z) / 2 - 8 * pxWorld" text-anchor="middle">{{ measureLabel(measureDisplay) }}</text>
+          </template>
+          <template v-else-if="measurePreview">
+            <line class="venue-measure-line venue-measure-preview" :x1="measurePreview.from.x" :y1="measurePreview.from.z" :x2="measurePreview.to.x" :y2="measurePreview.to.z" />
+            <circle class="venue-measure-point" :cx="measurePreview.from.x" :cy="measurePreview.from.z" :r="4 * pxWorld" />
+            <text class="venue-measure-text" :x="(measurePreview.from.x + measurePreview.to.x) / 2" :y="(measurePreview.from.z + measurePreview.to.z) / 2 - 8 * pxWorld" text-anchor="middle">{{ measurePreview.distance.toFixed(3) }} 米</text>
+          </template>
+        </g>
       </svg>
       <div v-if="display.scale" class="venue-ruler venue-ruler-top" aria-hidden="true">
         <span
@@ -1147,6 +1221,12 @@ onBeforeUnmount(() => {
 .venue-object-preview :deep(rect[fill="none"]),.venue-object-preview :deep(ellipse){stroke-dasharray:.16 .1;}
 /* 属性输入幽灵预览：半透明草稿位姿，纯视觉层（pointer-events:none），区别于候选虚线样式。 */
 .venue-ghost-layer{opacity:.45;}
+/* 测量与尺寸标注（UX136/137）：纯视觉层，不参与命中/吸附/检查；青色区分于吸附紫与候选青。 */
+.venue-size-label text{fill:#0f766e;font-size:var(--venue-label-size);font-weight:600;paint-order:stroke;stroke:white;stroke-width:calc(var(--venue-px) * 3);}
+.venue-measure-line{stroke:#0f766e;stroke-width:calc(var(--venue-px) * 1.5);}
+.venue-measure-preview{stroke-dasharray:calc(var(--venue-px) * 5) calc(var(--venue-px) * 4);}
+.venue-measure-point{fill:white;stroke:#0f766e;stroke-width:calc(var(--venue-px) * 1.5);}
+.venue-measure-text{fill:#0f766e;font-size:var(--venue-label-size);paint-order:stroke;stroke:white;stroke-width:calc(var(--venue-px) * 3);}
 .venue-rotation-arm{stroke:var(--blue);}
 .venue-rotation-knob{stroke:var(--blue);cursor:grab;}
 .venue-rotation-knob:active{cursor:grabbing;}
