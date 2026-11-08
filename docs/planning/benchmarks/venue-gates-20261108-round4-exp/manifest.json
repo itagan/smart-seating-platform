@@ -1,0 +1,15 @@
+{
+ "note": "第 4 轮批次 3 实验档规模记录（--experimental，各 1 轮 DPR1）；GMAX=200 物品/4800 席，GEQUIP=200 纯设备/0 席",
+ "records": [
+  {
+   "path": "gmax-200-dpr1-run1.json.gz",
+   "SHA256": "617220906ed82e2a2c0216c37761454a7bd0299d6ad3815107ab2eb8ea7d2d05",
+   "compression": "gzip"
+  },
+  {
+   "path": "gequip-200-dpr1-run1.json.gz",
+   "SHA256": "211cd7b08793c42bb781a03c93314764745a5a331820cc4cff4ce7e7f001b659",
+   "compression": "gzip"
+  }
+ ]
+}
