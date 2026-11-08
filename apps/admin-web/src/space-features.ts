@@ -57,6 +57,16 @@ export function previewSpaceFeature(
   return { ...state, features };
 }
 
+/** 撤销历史操作标签：空间要素的新增/修改/删除 + 类型与名称。 */
+function featureHistoryLabel(state: RoomState, command: SpaceFeatureCommand): string {
+  const action = { CreateSpaceFeature: "新增", UpdateSpaceFeature: "修改", DeleteSpaceFeature: "删除" }[command.type];
+  const feature = command.type === "DeleteSpaceFeature"
+    ? state.features?.find((f) => f.featureId === command.featureId)
+    : command.feature;
+  const kind = feature ? { ZONE: "分区", ENTRANCE: "入口", COLUMN: "柱体", NO_PLACEMENT: "禁放区", CHANNEL: "主通道" }[feature.kind] : "空间要素";
+  return `${action}${kind} ${feature?.name || ""}`.trimEnd();
+}
+
 export function commitSpaceFeature(
   state: RoomState,
   command: SpaceFeatureCommand,
@@ -74,7 +84,7 @@ export function commitSpaceFeature(
         ...(next.features || []).map((f) => f.featureId),
       ]),
     ],
-    history: [...state.history, geometrySnapshot(state)],
+    history: [...state.history, geometrySnapshot(state, featureHistoryLabel(state, command))],
   });
 }
 

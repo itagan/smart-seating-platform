@@ -26,6 +26,7 @@ import {
   IconLayoutSidebarRightCollapse,
   IconLayoutSidebarRightExpand,
   IconKeyboard,
+  IconHistory,
 } from "@tabler/icons-vue";
 import {
   syntheticRoom,
@@ -1053,7 +1054,7 @@ function saveScene(s: RoomState) {
 }
 // 重做栈：撤销时压入被替换的几何；任何新的场景提交都使其失效（applyScene）。
 // historyLength 是撤销前的历史长度，重做要求当前历史恰好少一层，防止场景被外部替换后误恢复。
-type RedoEntry = { geometry: RoomGeometry; historyLength: number };
+type RedoEntry = { geometry: RoomGeometry; historyLength: number; label: string };
 // shallowRef：条目保持原始对象，避免深层响应式代理进入 structuredClone。
 const redoStack = shallowRef<RedoEntry[]>([]);
 // 顶栏撤销/重做的禁用原因（与 UX153 禁用原因可达原则一致；仅解释，不改变守卫）。
@@ -1094,9 +1095,7 @@ function redo() {
       redoStack.value = [];
       throw Error("场景已在撤销后发生变化，无法重做；请继续新的编辑");
     }
-    const next = redoRoom(props.state, entry.geometry, props.canEdit, capacity.value);
-    redoStack.value = redoStack.value.slice(0, -1);
-    saveScene(next);
+    saveScene(applyRedo(props.state, entry));
     status.value = "已重做上次撤销的场景操作，并生成新的本地修订。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -1109,6 +1108,88 @@ watch(
     selectedSeatId.value = "";
   },
 );
+// 撤销历史面板：列出检查点（操作标签+原始修订）并支持点选多级回退/重做。
+// 每次撤销/重做各生成一个新修订（既有语义），逐层走 undo()/redo() 保持保护与重做栈一致。
+const historyMenu = ref<HTMLDetailsElement>();
+const historyGuardHint = computed(() =>
+  !props.canEdit ? "当前只读，不能撤销或重做"
+  : operationBusy.value ? "请先确认或取消候选/预览，再回退历史"
+  : inputDirty.value ? "有未预览输入，先预览或还原后再回退历史"
+  : interactiveBusy.value ? "请先结束手势或放置，再回退历史" : "");
+const undoRows = computed(() =>
+  props.state.history
+    .map((h, i) => ({ index: i, label: h.historyLabel || "更早操作", steps: props.state.history.length - i }))
+    .reverse(),
+);
+const redoRows = computed(() =>
+  redoStack.value
+    .map((e, j) => ({ stackIndex: j, label: e.label, steps: redoStack.value.length - j }))
+    .reverse(),
+);
+function closeHistoryMenu(focus = false) {
+  if (historyMenu.value?.open) {
+    historyMenu.value.open = false;
+    if (focus) historyMenu.value.querySelector("summary")?.focus();
+  }
+}
+function historyMenuBlur(event: FocusEvent) {
+  if (historyMenu.value && !historyMenu.value.contains(event.relatedTarget as Node | null)) historyMenu.value.open = false;
+}
+async function rollbackTo(index: number) {
+  closeHistoryMenu(true);
+  error.value = "";
+  try {
+    if (historyGuardHint.value) throw Error(historyGuardHint.value);
+    let current = props.state;
+    const steps = current.history.length - index;
+    let done = 0, blocked = "";
+    const chain: RoomState[] = [];
+    while (current.history.length > index) {
+      try {
+        current = applyUndo(current);
+        chain.push(current);
+        done++;
+      } catch (e) {
+        blocked = (e as Error).message;
+        break;
+      }
+    }
+    // 逐次提交：宿主侧按修订 +1 逐层应用，链上每步都是独立可撤销的修订。
+    for (const next of chain) saveScene(next);
+    if (blocked) error.value = `已回退 ${done} 步；第 ${done + 1} 步被保护规则阻止：${blocked}`;
+    else if (done) status.value = `已回退 ${done} 步 · 修订 ${props.state.revision}；每步均可重做。`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+async function redoTo(stackIndex: number) {
+  closeHistoryMenu(true);
+  error.value = "";
+  try {
+    if (historyGuardHint.value) throw Error(historyGuardHint.value);
+    let current = props.state;
+    const steps = redoStack.value.length - stackIndex;
+    let done = 0, blocked = "";
+    const chain: RoomState[] = [];
+    for (let k = 0; k < steps; k++) {
+      const entry = redoStack.value.at(-1);
+      if (!entry) break;
+      try {
+        current = applyRedo(current, entry);
+        chain.push(current);
+        done++;
+      } catch (e) {
+        blocked = (e as Error).message;
+        break;
+      }
+    }
+    for (const next of chain) saveScene(next);
+    if (blocked) error.value = `已重做 ${done} 步；第 ${done + 1} 步被阻止：${blocked}`;
+    else if (done) status.value = `已重做 ${done} 步 · 修订 ${props.state.revision}。`;
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
 function saveWorkspace(w: TemplateWorkspace) {
   if (props.saveWorkspace) props.saveWorkspace(w);
   else emit("workspace", w);
@@ -1502,6 +1583,26 @@ function cancel() {
   status.value = "已取消预览，确认状态未变。";
   error.value = "";
 }
+// 链式撤销/重做：以传入状态计算下一步并同步维护重做栈（供多级回退在同一 tick 内推进）。
+// 被撤销动作的标签随重做栈回传，重做后历史面板仍能显示它。
+function applyUndo(current: RoomState): RoomState {
+  const next = undoRoom(current, props.canEdit, capacity.value);
+  const undoneLabel = current.history.at(-1)?.historyLabel || "更早操作";
+  redoStack.value = [
+    ...redoStack.value,
+    { geometry: geometrySnapshot(current), historyLength: current.history.length, label: undoneLabel },
+  ];
+  return next;
+}
+function applyRedo(current: RoomState, entry: RedoEntry): RoomState {
+  if (current.history.length !== entry.historyLength - 1) {
+    redoStack.value = [];
+    throw Error("场景已在撤销后发生变化，无法重做；请继续新的编辑");
+  }
+  const next = redoRoom(current, entry.geometry, props.canEdit, capacity.value, entry.label);
+  redoStack.value = redoStack.value.slice(0, -1);
+  return next;
+}
 function undo() {
   error.value = "";
   try {
@@ -1519,12 +1620,7 @@ function undo() {
     )
       throw Error("请先确认或取消预览");
     if (inputDirty.value) throw Error("请先处理未预览输入，再撤销");
-    const next = undoRoom(props.state, props.canEdit, capacity.value);
-    redoStack.value = [
-      ...redoStack.value,
-      { geometry: geometrySnapshot(props.state), historyLength: props.state.history.length },
-    ];
-    saveScene(next);
+    saveScene(applyUndo(props.state));
     status.value = "已撤销场景操作，并生成新的本地修订。";
   } catch (e) {
     error.value = (e as Error).message;
@@ -1789,6 +1885,23 @@ onBeforeUnmount(() => {
             <button :aria-label="focused ? '退出专注' : '专注画布'" :title="focused ? '退出专注' : '专注画布'" :aria-pressed="focused" @click="toggleFocus"><component :is="focused ? IconMinimize : IconMaximize" :size="17"/></button>
             <button aria-label="撤销上次场景操作" :title="undoTitle" :disabled="!canEdit || operationBusy || inputDirty || !state.history.length" @click="undo"><IconArrowBackUp :size="17"/></button>
             <button aria-label="重做上次撤销的场景操作" :title="redoTitle" :disabled="!canEdit || operationBusy || inputDirty || !redoStack.length" @click="redo"><IconArrowForwardUp :size="17"/></button>
+            <details ref="historyMenu" class="history-menu" @keydown.esc.stop.prevent="closeHistoryMenu(true)" @focusout="historyMenuBlur">
+              <summary aria-label="撤销历史" title="撤销历史：查看检查点并多级回退/重做"><IconHistory :size="17"/></summary>
+              <div class="history-list" role="group" aria-label="撤销历史检查点">
+                <template v-if="redoRows.length">
+                  <p class="history-group-label">可重做</p>
+                  <button v-for="row in redoRows" :key="`r${row.stackIndex}`" :data-history-redo="row.stackIndex" :disabled="!!historyGuardHint" @click="redoTo(row.stackIndex)">
+                    <span>{{ row.label }}</span><small>重做 {{ row.steps }} 步</small>
+                  </button>
+                </template>
+                <p class="history-group-label">当前 · 修订 {{ state.revision }}</p>
+                <button v-for="row in undoRows" :key="`u${row.index}`" :data-history-step="row.index" :disabled="!!historyGuardHint" @click="rollbackTo(row.index)">
+                  <span>{{ row.label }}</span><small>撤销 {{ row.steps }} 步 · 回到修订 {{ row.index }} 状态</small>
+                </button>
+                <p v-if="!undoRows.length && !redoRows.length" class="history-empty">还没有场景操作；确认一次修改后这里会出现检查点。</p>
+                <p v-if="historyGuardHint" class="history-empty">{{ historyGuardHint }}。</p>
+              </div>
+            </details>
           </div>
         </div>
         <div v-if="selectedSummary" class="room-selection sr-only" aria-label="当前对象状态">
@@ -2938,6 +3051,20 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .quick-more{position:relative;font-size:12px;flex-shrink:0;}
+/* 撤销历史弹层：与撤销/重做按钮同列；列表按"可重做/当前/可撤销"分组，最新在前。 */
+.history-menu{position:relative;font-size:12px;flex-shrink:0;}
+.history-menu>summary{cursor:pointer;padding:5px 7px;line-height:20px;color:#526275;}
+.history-menu>summary:hover{color:var(--blue);background:#eef5ff;border-radius:6px;}
+.history-menu[open]>summary{color:var(--blue);background:#edf4ff;border-radius:6px;}
+.history-list{position:absolute;right:0;top:calc(100% + 6px);z-index:32;width:252px;max-width:calc(100vw - 48px);max-height:300px;overflow:auto;padding:8px;background:white;border:1px solid #dbe3ef;border-radius:6px;box-shadow:0 6px 18px #17233d12;display:grid;gap:5px;}
+.history-group-label{margin:2px 0 1px;font-size:11px;color:#8a97a8;font-weight:600;}
+.history-list button{display:grid;gap:1px;justify-items:start;text-align:left;border:1px solid #e3eaf4;background:#fbfdff;min-height:0;padding:5px 8px;margin:0;width:auto;height:auto;white-space:normal;}
+.history-list button:hover:not(:disabled),.history-list button:focus-visible{border-color:#9ebff0;background:#eef5ff;color:var(--blue);}
+.history-list button:disabled{opacity:.55;cursor:not-allowed;}
+.history-list button span{font-size:12px;color:#17233d;overflow-wrap:anywhere;}
+.history-list button:hover:not(:disabled) span{color:var(--blue);}
+.history-list button small{font-size:11px;color:#8a97a8;}
+.history-empty{margin:2px 0;font-size:11px;color:#8a97a8;line-height:1.5;}
 .quick-more>summary{cursor:pointer;padding:5px 7px;line-height:20px;}
 .quick-more-options{position:absolute;right:0;top:calc(100% + 6px);width:220px;max-width:calc(100vw - 48px);padding:8px;background:white;border:1px solid #dbe3ef;border-radius:6px;box-shadow:0 6px 18px #17233d12;display:grid;gap:7px;}
 .selection-shortcuts .quick-more-options button{text-align:left;}

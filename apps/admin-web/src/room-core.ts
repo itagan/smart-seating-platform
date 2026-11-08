@@ -150,16 +150,20 @@ export type RoomState = RoomGeometry & {
   usedEntityIds: readonly string[];
   usedSeatIds?: readonly string[];
   usedFeatureIds?: readonly string[];
-  history: readonly RoomGeometry[];
+  history: readonly HistorySnapshot[];
   spaceReport?: SpaceCheckReport;
 };
-export const geometrySnapshot = (state: RoomState): RoomGeometry =>
-  structuredClone({
+/** 撤销历史快照：几何 + 触发该次提交的操作标签（旧快照/未标注条目缺省）。 */
+export type HistorySnapshot = RoomGeometry & { historyLabel?: string };
+export const geometrySnapshot = (state: RoomState, label?: string): HistorySnapshot => {
+  const snapshot = structuredClone({
     room: state.room,
     objects: state.objects,
     bindings: state.bindings,
     features: state.features || [],
   });
+  return label === undefined ? snapshot : { ...snapshot, historyLabel: label };
+};
 /** Track only explicit changed fields, retaining intent even when a later template equals the override. */
 export function trackOverrides(
   previous: RoomState,
@@ -296,7 +300,7 @@ export function commitRoom(
     ...state,
     room,
     revision: state.revision + 1,
-    history: [...state.history, geometrySnapshot(state)],
+    history: [...state.history, geometrySnapshot(state, state.room ? "修改房间尺寸" : "创建房间")],
   });
 }
 export function undoRoom(state: RoomState, canEdit: boolean,policy:CapacityPolicy=STANDARD_CAPACITY): RoomState {
@@ -350,6 +354,7 @@ export function redoRoom(
   next: RoomGeometry,
   canEdit: boolean,
   policy: CapacityPolicy = STANDARD_CAPACITY,
+  label?: string,
 ): RoomState {
   if (!canEdit) throw Error("当前演示角色只读，不能重做");
   const restored = structuredClone(next);
@@ -379,7 +384,7 @@ export function redoRoom(
     ...state,
     ...restored,
     revision: state.revision + 1,
-    history: [...state.history, geometrySnapshot(state)],
+    history: [...state.history, geometrySnapshot(state, label ?? "重做场景操作")],
   };
   if (result.room)
     previewRoom(result, {

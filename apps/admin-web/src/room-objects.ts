@@ -583,6 +583,23 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
   validateObjects(state, objects,policy);
   return { ...state, objects };
 }
+/** 撤销历史操作标签：描述该次提交做了什么，供历史面板展示。 */
+function objectHistoryLabel(state: RoomState, c: ObjectCommand): string {
+  const nameOf = (id: string) => state.objects.find((o) => o.entityId === id)?.entity?.name || id.slice(0, 6);
+  switch (c.type) {
+    case "CreateObject": return `添加 ${c.object.entity?.kind ?? "对象"}`;
+    case "CreateVenueLayout": return "生成标准会议布局";
+    case "TransformObject": return `修改 ${c.name}`;
+    case "CopyObject": return `复制 ${nameOf(c.entityId)}`;
+    case "PasteObjects": return `粘贴 ${c.items.length} 个对象`;
+    case "ConfigureTable": return `配置桌型 ${nameOf(c.entityId)}`;
+    case "DeleteObject": return `删除 ${nameOf(c.entityId)}`;
+    case "BatchDeleteObjects": return `批量删除 ${c.entityIds.length} 个对象`;
+    case "BatchTransformObject": return `批量修改 ${c.moves.length} 个对象`;
+    case "ArrangeObjects": return `生成阵列 ${nameOf(c.entityId)}`;
+  }
+}
+
 export function commitObject(
   state: RoomState,
   c: ObjectCommand,
@@ -643,7 +660,7 @@ export function commitObject(
       ]),
     ],
     usedSeatIds: [...new Set([...(state.usedSeatIds || []), ...state.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []), ...next.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || [])])],
-    history: [...state.history, geometrySnapshot(state)],
+    history: [...state.history, geometrySnapshot(state, objectHistoryLabel(state, c))],
   });
 }
 /** Explicit local test fixture only; cannot overwrite user objects or import legacy people. */

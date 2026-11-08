@@ -158,3 +158,26 @@ test("redo enforces the active capacity policy like undo", () => {
   const redone = redoRoom(undone, entry, true, policy);
   expect(redone.objects).toHaveLength(201);
 });
+
+test('history entries carry action labels across commit, undo and redo', () => {
+  const s0 = room();
+  expect(s0.history[0].historyLabel).toBe("创建房间");
+  const s1 = add(s0);
+  expect(s1.history[1].historyLabel).toBe("添加 圆桌");
+  const s2 = commitObject(
+    s1,
+    { type: "CopyObject", baseRevision: s1.revision, entityId: "table", newId: "copy", x: 9, z: 9 },
+    true,
+  );
+  expect(s2.history[2].historyLabel).toBe("复制 圆桌 table");
+  // 撤销：被撤销动作的标签随重做栈语义保留（弹出的条目即该动作标签）
+  const u1 = undoRoom(s2, true);
+  expect(u1.history.at(-1)!.historyLabel).toBe("添加 圆桌");
+  // 重做：显式传入标签后，新历史条目沿用动作描述
+  const snapshot = geometrySnapshot(u1);
+  const r1 = redoRoom(u1, snapshot, true, undefined, "复制 圆桌 table");
+  expect(r1.history.at(-1)!.historyLabel).toBe("复制 圆桌 table");
+  // 未标注路径缺省：直接几何快照入栈时无标签
+  const plain = undoRoom(r1, true);
+  expect(plain.history.every((h) => typeof h.historyLabel === "string")).toBe(true);
+});

@@ -191,6 +191,33 @@ test('ctrl-drag marquee selects crossing objects, plain drag stays containment',
   await expect(objects(page).nth(1)).not.toHaveClass(/venue-object-selected/);
 });
 
+test('history menu lists checkpoints and rolls back multiple steps', async ({page}) => {
+  await createRoom(page);
+  await addObject(page, '圆桌', 5, 5);
+  await addObject(page, '讲台', 12, 3);
+  const rev3 = await revision(page);
+  // 打开历史面板：检查点带操作标签，最新在前
+  await page.locator('.history-menu summary').click();
+  await expect(page.locator('.history-list button', { hasText: '撤销 1 步 · 回到修订 2 状态' })).toContainText('添加 讲台');
+  await expect(page.locator('.history-list button', { hasText: '撤销 2 步 · 回到修订 1 状态' })).toContainText('添加 圆桌');
+  await page.screenshot({ path: '/Users/agan/Desktop/smart-seating-platform/docs/design/screenshots/venue-history-panel-20261108.png' });
+  // 多级回退：撤销 2 步 → 两个对象都消失；每步撤销生成新修订（既有语义）
+  await page.locator('.history-list button', { hasText: '撤销 2 步' }).click();
+  await expect(objects(page)).toHaveCount(0);
+  expect(await revision(page)).toBe(rev3 + 2);
+  await expect(page.locator('.status-message')).toContainText('已回退 2 步');
+  // 面板出现可重做条目，重做 2 步恢复
+  await page.locator('.history-menu summary').click();
+  await expect(page.locator('.history-list button', { hasText: '重做 1 步' })).toContainText('添加 圆桌');
+  await page.locator('.history-list button', { hasText: '重做 2 步' }).click();
+  await expect(objects(page)).toHaveCount(2);
+  expect(await revision(page)).toBe(rev3 + 4);
+  // 单步回退
+  await page.locator('.history-menu summary').click();
+  await page.locator('.history-list button', { hasText: '撤销 1 步' }).click();
+  await expect(objects(page)).toHaveCount(1);
+});
+
 test('clipboard copy, paste and cut produce validated candidates', async ({page}) => {
   await createRoom(page); await addObject(page, '讲台', 3, 2);
   await selectObject(page);

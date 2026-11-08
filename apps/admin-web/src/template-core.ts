@@ -544,6 +544,15 @@ function applyBinding(
   if (b.scope === "VENUE") validateSpaceFeatures(room!, scene.features || []);
   return next;
 }
+/** 撤销历史操作标签：模板提交路径的意图描述。 */
+function templateHistoryLabel(command: TemplateCommand): string {
+  if (command.type === "PlaceTable") return `放置模板桌组 ${command.versionId.slice(0, 6)}`;
+  if (command.type === "UpgradeTemplate") return "升级模板实例";
+  if (command.type === "SaveTemplate") return "保存模板版本";
+  if (command.type === "ResetOverrides") return "重置模板覆盖";
+  return "模板操作";
+}
+
 export function previewTemplate(
   w: TemplateWorkspace,
   c: TemplateCommand,
@@ -789,7 +798,7 @@ export function commitTemplate(
           ]),
         ],
         usedSeatIds: [...new Set([...(previous.usedSeatIds || []), ...previous.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || []), ...p.scene.objects.flatMap(o => o.entity?.seats.map(s => s.seatId) || [])])],
-        history: [...previous.history, geometrySnapshot(previous)],
+        history: [...previous.history, geometrySnapshot(previous, templateHistoryLabel(c))],
       };
     result = {
       ...result,

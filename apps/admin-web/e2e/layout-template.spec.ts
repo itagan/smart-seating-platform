@@ -244,6 +244,8 @@ test('standard layout reuses existing unlocked equipment without moving it', asy
   await confirmObject(page);
   const screenId=await objects(page).first().getAttribute('data-entity-id');
   const screenBox=await objects(page).first().boundingBox();
+  // “不移动”的真实事实是确认态世界坐标：记录 meta 的 x/z/朝向，断言不受屏幕渲染抖动影响。
+  const screenMeta=await objects(page).first().getAttribute('data-object-meta');
 
   await page.getByRole('button',{name:'标准会议布局',exact:true}).click();
   await pickOption(page, '会议形式', '董事会长桌');
@@ -259,7 +261,12 @@ test('standard layout reuses existing unlocked equipment without moving it', asy
   await expect(page.locator('.inventory-bar')).toContainText('2 个物品 · 7 业务席位');
   await expect(page.locator('.inventory-bar')).toContainText('1 桌组 · 1 设备');
   expect(await objects(page).first().getAttribute('data-entity-id')).toBe(screenId);
-  expect(await objects(page).first().boundingBox()).toEqual(screenBox);
+  const metaAfter=JSON.parse((await objects(page).first().getAttribute('data-object-meta'))!);
+  const metaBefore=JSON.parse(screenMeta!);
+  expect([metaAfter.x,metaAfter.z,metaAfter.rotationY]).toEqual([metaBefore.x,metaBefore.z,metaBefore.rotationY]);
+  // 屏幕包围盒保留为软校验（1.5px 容差）：全量套件长跑下渲染测量曾有 1px 抖动。
+  const box=await objects(page).first().boundingBox();
+  for(const k of ['x','y','width','height'] as const) expect(Math.abs(box![k]-screenBox[k])).toBeLessThanOrEqual(1.5);
   expect(errors).toEqual([]);
 });
 
