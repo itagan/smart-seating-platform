@@ -235,7 +235,10 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
   capacityLimit(policy);
   if (c.baseRevision !== state.revision)
     throw new VenueOperationError("对象输入修订已过期，请按当前修订重新预览","STALE");
-  let objects = structuredClone(state.objects) as RoomObject[];
+  // 写时复制：未变对象保持既有引用（渲染层 v-memo 依赖引用稳定性，200+ 对象场景
+  // 的全量深拷贝会使所有字形失效重绘）。被修改对象一律经 bounded/configuredEntity
+  // 重建全新实体，嵌套 seats 同步重建，确认态与历史不被共享结构突变波及。
+  let objects = state.objects.slice() as RoomObject[];
   if (c.type === "CreateVenueLayout") {
     const layoutKinds = ["BOARDROOM", "U_SHAPE", "CLASSROOM", "THEATER", "BANQUET", "WORKSHOP"];
     const densities = ["COMPACT", "BALANCED", "SPACIOUS"];
@@ -457,6 +460,7 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
             z: m.z,
             rotationY: m.rotationY,
             name: m.name,
+            seats: n.entity.seats.map((seat) => ({ ...seat })),
           });
     });
   } else if (c.type === "BatchDeleteObjects") {
@@ -480,6 +484,7 @@ export function previewObject(state: RoomState, c: ObjectCommand, policy:Capacit
               z: c.z,
               rotationY: c.rotationY,
               name: c.name,
+              seats: e.seats.map((seat) => ({ ...seat })),
             })
           : n,
       );

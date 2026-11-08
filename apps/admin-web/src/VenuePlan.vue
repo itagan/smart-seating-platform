@@ -969,7 +969,7 @@ onBeforeUnmount(() => {
         </g>
         <g
           v-for="o in renderedLive"
-          v-memo="[o,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers,hovered===o.entityId]"
+          v-memo="[o.entity,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers,hovered===o.entityId]"
           :key="o.entityId"
           v-show="objectVisible(o,layers)" :data-layer-hidden="String(!objectVisible(o,layers))" :aria-hidden="!objectVisible(o,layers)"
           :data-entity-id="o.entityId"
