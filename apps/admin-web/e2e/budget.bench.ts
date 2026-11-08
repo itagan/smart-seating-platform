@@ -89,9 +89,16 @@ async function enter3D(page:Page){
   await expect(page.locator('.room-three canvas')).toHaveAttribute('data-draw-calls',/\d+/);
   if(await page.getByRole('button',{name:'切换标准画质',exact:true}).isVisible())await page.getByRole('button',{name:'切换标准画质',exact:true}).click();
   await expect(page.locator('.room-three canvas')).toHaveAttribute('data-material-profile','lambert');
-  const choice=page.getByLabel('3D标签显示',{exact:true});
-  if(await choice.inputValue()!==requestedLabelMode){await page.locator('.three-view-details summary').click();await choice.selectOption(requestedLabelMode);await page.locator('.three-view-details summary').click();}
-  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-label-mode',requestedLabelMode);
+  // 8b9a017 迁移 ElSelect 后无原生 select/单值 input：经下拉点选并在关闭后读 canvas 诊断属性。
+  const canvas3d=page.locator('.room-three canvas');
+  if(await canvas3d.getAttribute('data-label-mode')!==requestedLabelMode){
+    await page.locator('.three-view-details summary').click();
+    await page.getByRole('combobox',{name:'3D标签显示',exact:true}).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+    const optionName=requestedLabelMode==='full'?'全席号压力对照':new RegExp('^自适应');
+    await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:optionName,exact:requestedLabelMode==='full'}).click();
+    await page.locator('.three-view-details summary').click();
+  }
+  await expect(canvas3d).toHaveAttribute('data-label-mode',requestedLabelMode);
   return performance.now()-t;
 }
 function environment(){

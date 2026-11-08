@@ -3,8 +3,9 @@ import {recordVenuePhase} from "./venue-performance";
 import {isNudgeKey,nudgeEdit,type KeyNudge} from './venue-keyboard';
 import RoomObjectGlyph from "./RoomObjectGlyph.vue";
 import {objectVisible,featureVisible,type VenueLayers} from './venue-layers';
-import {pickVenueObject} from "./venue-hit";
-import {DISPLAY_POLICY,visibleLabelKeys,gridStep,type CanvasDisplay,type LabelBox} from "./venue-display";
+import {pickVenueObject,MIN_HIT_WIDTH_PX} from "./venue-hit";
+import {BoundsIndex} from "./room-spatial-index";
+import {DISPLAY_POLICY,visibleLabelKeys,gridStep,viewportCull,type CanvasDisplay,type LabelBox} from "./venue-display";
 import {rulerTicks} from "./venue-ruler";
 import {
   ref,
@@ -275,6 +276,13 @@ watch(active, (b) => emit("busy", b), { immediate: true });
 const live = computed(() =>
   temporary.value ? projectEdit(props.state, temporary.value) : props.objects,
 );
+// 视口剔除（路线图第 3 轮候选①）：仅渲染与当前视口（含 25% 余量）相交的对象，
+// 缩放态大场景 DOM 成本大幅下降；命中、框选、统计与标签可见性仍走完整 live 集合，
+// fit 全景下全部可见、收益≈0（登记口径）。
+const renderedLive = computed(() => viewportCull(live.value, view.value));
+// 空间索引（路线图第 3 轮候选③）：命中与框选先走宽相位查询再做既有精确判定；
+// 200 档收益有限，主要为第 6 轮 5k/10k 规模门禁建立基础设施。查询保持输入顺序。
+const liveIndex = computed(() => new BoundsIndex(live.value, o => ({minX:o.minX,maxX:o.maxX,minZ:o.minZ,maxZ:o.maxZ})));
 const pickable=computed(()=>live.value.filter(o=>objectVisible(o,props.layers)));
 watch(()=>props.layers,()=>{hovered.value='';cancelInteraction(false,'layer-change');});
 const boundsError = computed(
@@ -390,7 +398,12 @@ function showPlacement(e: PointerEvent | WheelEvent) {
     placementPoint.value,
   );
 }
-function hitAt(e:PointerEvent){const m=matrix();return pickVenueObject(pickable.value,point(e),Math.hypot(m.a,m.b),props.selected);}
+function hitAt(e:PointerEvent){
+  const m=matrix(),p=point(e),ppw=Math.hypot(m.a,m.b);
+  const r=Number.isFinite(ppw)&&ppw>0?MIN_HIT_WIDTH_PX/2/ppw+.01:.01;
+  const candidates=liveIndex.value.query({minX:p.x-r,maxX:p.x+r,minZ:p.z-r,maxZ:p.z+r}).filter(o=>objectVisible(o,props.layers));
+  return pickVenueObject(candidates,p,ppw,props.selected);
+}
 function startPicked(e:PointerEvent){start(e,props.placement||tool.value==='pan'||space.value||e.button===1?undefined:hitAt(e));}
 const hoverObject=computed(()=>live.value.find(o=>o.entityId===hovered.value));
 const pointerHint=computed(()=>props.busy?'待处理预览 · 先确认、取消或处理错误':props.interactionReason?props.interactionReason:!props.canEdit?'只读 · 可选择与定位':tool.value==='pan'||space.value?'平移 · 拖动画布':hoverObject.value?.entity?.locked?'布局锁定 · 可选择与定位':hoverObject.value?(props.selectedIds.length>1&&selectedSet.value.has(hoverObject.value.entityId)?'拖动整体移动 · 单击收敛为单选 · 对齐吸附':'拖动移动 · Ctrl/⌘＋拖动复制 · 对齐吸附 · Alt临时关闭'):'单击选择 · 框选多选 · 空格拖动平移');
@@ -524,7 +537,7 @@ function end(e: PointerEvent) {
     // Ctrl/⌘ 拖框为相交选择（穿越即选）；默认仍为完全包含式。
     const mode: MarqueeMode = e.ctrlKey || e.metaKey ? "intersect" : "contain";
     const next = marqueeSelect(
-      props.objects.filter((o) => objectVisible(o, props.layers)),
+      liveIndex.value.query({ minX: r!.x, maxX: r!.x + r!.width, minZ: r!.z, maxZ: r!.z + r!.depth }).filter((o) => objectVisible(o, props.layers)),
       r!,
       mode,
     );
@@ -955,7 +968,7 @@ onBeforeUnmount(() => {
           </text>
         </g>
         <g
-          v-for="o in live"
+          v-for="o in renderedLive"
           v-memo="[o,selectedSet.has(o.entityId),props.selected===o.entityId,previewIds.has(o.entityId),occupiedSet,boundsError,layers,hovered===o.entityId]"
           :key="o.entityId"
           v-show="objectVisible(o,layers)" :data-layer-hidden="String(!objectVisible(o,layers))" :aria-hidden="!objectVisible(o,layers)"

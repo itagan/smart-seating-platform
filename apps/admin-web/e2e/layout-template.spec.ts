@@ -266,7 +266,7 @@ test('standard layout reuses existing unlocked equipment without moving it', asy
   expect([metaAfter.x,metaAfter.z,metaAfter.rotationY]).toEqual([metaBefore.x,metaBefore.z,metaBefore.rotationY]);
   // 屏幕包围盒保留为软校验（1.5px 容差）：全量套件长跑下渲染测量曾有 1px 抖动。
   const box=await objects(page).first().boundingBox();
-  for(const k of ['x','y','width','height'] as const) expect(Math.abs(box![k]-screenBox[k])).toBeLessThanOrEqual(1.5);
+  for(const k of ['x','y','width','height'] as const) expect(Math.abs(box![k]-screenBox![k])).toBeLessThanOrEqual(1.5);
   expect(errors).toEqual([]);
 });
 

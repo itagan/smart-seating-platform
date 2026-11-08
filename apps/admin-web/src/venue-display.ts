@@ -18,6 +18,14 @@ export function visibleLabelKeys(boxes:LabelBox[],viewport:{x:number;y:number;wi
  }
  return result;
 }
+/** 视口剔除：仅保留与当前视口（含余量比例，默认 25%）相交的对象；纯渲染层过滤，不改命中与统计。 */
+export function viewportCull<T extends {minX:number;maxX:number;minZ:number;maxZ:number}>(
+ objects:readonly T[],view:{x:number;z:number;width:number;depth:number},marginFraction=.25):readonly T[]{
+ if(![view.x,view.z,view.width,view.depth].every(Number.isFinite)||view.width<=0||view.depth<=0)return objects;
+ const mx=view.width*marginFraction,mz=view.depth*marginFraction;
+ const minX=view.x-mx,maxX=view.x+view.width+mx,minZ=view.z-mz,maxZ=view.z+view.depth+mz;
+ return objects.filter(o=>o.maxX>=minX&&o.minX<=maxX&&o.maxZ>=minZ&&o.minZ<=maxZ);
+}
 export function gridStep(worldPerPixel:number){const value=worldPerPixel*24,power=10**Math.floor(Math.log10(Math.max(.001,value)));return ([1,2,5,10].find(n=>n*power>=value)||10)*power;}
 export function compactObjectName(name:string){return name.replace(/^(圆桌|长桌|U 型|课桌式|剧院式|舞台|大屏|讲台) [a-f0-9]{6}(?=\s|$)/,'$1');}
 export function shortLabel(name:string){return [...name].length>18?[...name].slice(0,17).join('')+'…':name;}

@@ -45,3 +45,30 @@ describe("rulerTicks", () => {
     expect(rulerTicks(0, 18, Number.NaN)).toEqual([]);
   });
 });
+
+import { viewportCull } from "../src/venue-display";
+import { createObject } from "../src/room-objects";
+
+describe("viewportCull", () => {
+  const view = { x: 0, z: 0, width: 10, depth: 10 };
+  const objects = [
+    createObject("圆桌", "in", 5, 5),      // 完全在视口内
+    createObject("圆桌", "edge", 10.2, 5), // 中心在视口外但占地与余量相交
+    createObject("圆桌", "far", 60, 60),   // 远离视口
+  ];
+  it("剔除远离视口的对象，保留视口内与余量相交者", () => {
+    const kept = viewportCull(objects, view).map(o => o.entityId);
+    expect(kept).toContain("in");
+    expect(kept).toContain("edge");
+    expect(kept).not.toContain("far");
+  });
+  it("余量默认 25%，边界相交即保留", () => {
+    // 视口 10m、余量 2.5m → x∈[-2.5,12.5]；"edge" 在 x≈9.3-11.1 相交
+    const kept = viewportCull(objects, view);
+    expect(kept.length).toBe(2);
+  });
+  it("非法视口原样返回", () => {
+    expect(viewportCull(objects, { x: 0, z: 0, width: -1, depth: 10 })).toBe(objects);
+    expect(viewportCull(objects, { x: Number.NaN, z: 0, width: 10, depth: 10 })).toBe(objects);
+  });
+});
