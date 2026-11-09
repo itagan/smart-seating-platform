@@ -1,9 +1,11 @@
 package com.seating.venue.draft;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seating.venue.draft.VenueDraftContracts.CommandResult;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
+import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.DraftCommand;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
@@ -12,6 +14,7 @@ import com.seating.venue.draft.VenueDraftContracts.EventSummary;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
+import com.seating.venue.draft.VenueDraftContracts.TablePreview;
 import com.seating.venue.draft.VenueDraftRepository.DraftRow;
 import com.seating.venue.draft.VenueDraftRepository.RecordedCommand;
 import com.seating.venue.model.VenuePlacementCatalog;
@@ -21,6 +24,7 @@ import com.seating.venue.model.VenueFootprint.SeatPoint;
 import com.seating.venue.model.VenueSceneCodec;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueSceneValidator;
+import com.seating.venue.model.VenueTableLayout;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -136,12 +140,7 @@ class VenueDraftService {
         if (prior != null) {
             return replay(prior, requestHash, row.revision());
         }
-        if (request.baseRevision() == null || request.baseRevision() < 1) {
-            throw failure(422, "INVALID_COMMAND", "基础修订无效", row.revision());
-        }
-        if (request.baseRevision() != row.revision()) {
-            throw failure(409, "REVISION_CONFLICT", "草稿已变化，请重新加载后预览", row.revision());
-        }
+        requireRevision(request, row);
 
         VenueSceneDocument before = readDocument(row.document());
         long revision = Math.addExact(row.revision(), 1L);
@@ -152,12 +151,77 @@ class VenueDraftService {
             after = place(before, (PlaceObject) request, row.revision(), revision);
         } else if (request instanceof TransformObject) {
             after = transform(before, (TransformObject) request, row.revision());
+        } else if (request instanceof ConfigureTable) {
+            after = configureTable(before, (ConfigureTable) request, row.revision());
         } else {
             throw failure(422, "INVALID_COMMAND", "不支持此命令", row.revision());
         }
         String encoded = writeDocument(after);
         repository.update(eventId, draftId, revision, encoded);
         return record(eventId, draftId, actor, request.commandId(), requestHash, revision, after, row.document(), encoded);
+    }
+
+    /** Computes the same restrictions as commit against the visible revision, without writes or ID allocation. */
+    @Transactional(readOnly = true)
+    public TablePreview previewTable(String eventId, String draftId, String actor, ConfigureTable request) {
+        authorize(eventId, actor, true);
+        if (!"ConfigureTable".equals(request.type())) {
+            throw failure(422, "INVALID_COMMAND", "只支持桌型配置预览", null);
+        }
+        validateId(request.commandId(), "INVALID_COMMAND_ID");
+        DraftRow row = currentDraft(eventId, draftId, false);
+        requireRevision(request, row);
+        VenueSceneDocument document = readDocument(row.document());
+        VenueTableLayout.Plan plan = tablePlan(document, editableEntity(document, request.entityId(), row.revision()),
+                request, row.revision());
+        return new TablePreview(row.revision(), plan.width(), plan.depth(), plan.slots(),
+                plan.slots().size() - plan.added(), plan.added(), plan.removed().size());
+    }
+
+    private static void requireRevision(DraftCommand request, DraftRow row) {
+        if (request.baseRevision() == null || request.baseRevision() < 1) {
+            throw failure(422, "INVALID_COMMAND", "基础修订无效", row.revision());
+        }
+        if (request.baseRevision() != row.revision()) {
+            throw failure(409, "REVISION_CONFLICT", "草稿已变化，请重新加载后预览", row.revision());
+        }
+    }
+
+    private VenueSceneDocument configureTable(VenueSceneDocument before, ConfigureTable input, long revision) {
+        VenueSceneDocument.Entity current = editableEntity(before, input.entityId(), revision);
+        VenueTableLayout.Plan plan = tablePlan(before, current, input, revision);
+        return replaceEntity(before, current, new VenueSceneDocument.Entity(current.entityId(), current.kind(),
+                current.name(), current.x(), current.z(), current.rotationY(), plan.width(), plan.depth(), current.height(),
+                current.templateVersionId(), current.assetVersionId(), current.locked(), plan.anchors(VenueDraftService::newId),
+                new VenueSceneDocument.SeatNumbering(input.table().numberPrefix(), input.table().numberStart())));
+    }
+
+    private VenueTableLayout.Plan tablePlan(VenueSceneDocument document, VenueSceneDocument.Entity current,
+                                             ConfigureTable input, long revision) {
+        if (!VenueTableLayout.supports(current.kind())) {
+            throw failure(422, "TABLE_NOT_CONFIGURABLE", "仅圆桌和长桌可调整桌型与席位", revision);
+        }
+        VenueTableLayout.Plan plan;
+        try {
+            plan = VenueTableLayout.plan(current, input.table());
+        } catch (IllegalArgumentException e) {
+            throw failure(422, "INVALID_TABLE_CONFIGURATION", "参数超出桌型范围，或原桌位无法安全映射", revision);
+        }
+        List<String> locked = plan.removed().stream().filter(VenueSceneDocument.SeatAnchor::locked)
+                .map(seat -> seat.code() + "（" + seat.slot() + "）").toList();
+        if (!locked.isEmpty()) {
+            throw failure(422, "LOCKED_SEAT_REMOVAL", "不能移除锁定席位：" + String.join("、", locked), revision);
+        }
+        if (!plan.changed(current) && (current.numbering() == null || current.numbering().equals(
+                new VenueSceneDocument.SeatNumbering(input.table().numberPrefix(), input.table().numberStart())))) {
+            throw failure(422, "NO_CHANGE", "桌型与席位没有变化", revision);
+        }
+        if (!VenueFootprint.fits(document.room(), plan.width(), plan.depth(), current.height(),
+                plan.slots().stream().map(slot -> new SeatPoint(slot.x(), slot.z())).toList(),
+                current.x(), current.z(), current.rotationY())) {
+            throw failure(422, "PLACEMENT_OUT_OF_ROOM", "调整后桌体或席位超出房间", revision);
+        }
+        return plan;
     }
 
     private VenueSceneDocument configure(VenueSceneDocument before, ConfigureRoom request, long currentRevision) {
@@ -202,7 +266,7 @@ class VenueDraftService {
         List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
         entities.add(new VenueSceneDocument.Entity(entityId, preset.kind(), preset.name() + " " + entityId.substring(0, 6),
                 command.x(), command.z(), 0, preset.width(), preset.depth(), preset.height(),
-                preset.templateVersionId(), null, false, anchors));
+                preset.templateVersionId(), null, false, anchors, null));
         VenueSceneDocument after = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
                 before.origin(), before.room(), entities, before.features());
         VenueSceneValidator.validate(after);
@@ -211,13 +275,7 @@ class VenueDraftService {
 
     /** Under the draft lock, patch only the chosen object and retain its exact seat/anchor facts. */
     private VenueSceneDocument transform(VenueSceneDocument before, TransformObject input, long revision) {
-        validateId(input.entityId(), "INVALID_ENTITY_ID");
-        VenueSceneDocument.Entity current = before.entities().stream()
-                .filter(entity -> entity.entityId().equals(input.entityId())).findFirst()
-                .orElseThrow(() -> failure(422, "OBJECT_NOT_FOUND", "物品已不在草稿中", revision));
-        if (current.locked()) {
-            throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能调整", revision);
-        }
+        VenueSceneDocument.Entity current = editableEntity(before, input.entityId(), revision);
         if (input.name() == null || input.name().isBlank() || input.name().codePointCount(0, input.name().length()) > 80
                 || input.x() == null || input.z() == null || input.rotationY() == null
                 || !Double.isFinite(input.rotationY()) || Math.abs(input.rotationY()) > Math.PI) {
@@ -234,7 +292,23 @@ class VenueDraftService {
         }
         VenueSceneDocument.Entity updated = new VenueSceneDocument.Entity(current.entityId(), current.kind(),
                 input.name(), input.x(), input.z(), input.rotationY(), current.width(), current.depth(), current.height(),
-                current.templateVersionId(), current.assetVersionId(), current.locked(), current.anchors());
+                current.templateVersionId(), current.assetVersionId(), current.locked(), current.anchors(), current.numbering());
+        return replaceEntity(before, current, updated);
+    }
+
+    private static VenueSceneDocument.Entity editableEntity(VenueSceneDocument document, String id, long revision) {
+        validateId(id, "INVALID_ENTITY_ID");
+        VenueSceneDocument.Entity current = document.entities().stream()
+                .filter(entity -> entity.entityId().equals(id)).findFirst()
+                .orElseThrow(() -> failure(422, "OBJECT_NOT_FOUND", "物品已不在草稿中", revision));
+        if (current.locked()) {
+            throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能调整", revision);
+        }
+        return current;
+    }
+
+    private static VenueSceneDocument replaceEntity(VenueSceneDocument before, VenueSceneDocument.Entity current,
+                                                     VenueSceneDocument.Entity updated) {
         List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
         entities.set(entities.indexOf(current), updated);
         return new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
@@ -327,7 +401,9 @@ class VenueDraftService {
 
     private CommandResult readResult(String result) {
         try {
-            return mapper.readValue(result, CommandResult.class);
+            JsonNode tree = mapper.readTree(result);
+            VenueSceneCodec.restoreOptionalNumbering(tree.path("state").path("document"));
+            return mapper.treeToValue(tree, CommandResult.class);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Invalid persisted venue result", e);
         }

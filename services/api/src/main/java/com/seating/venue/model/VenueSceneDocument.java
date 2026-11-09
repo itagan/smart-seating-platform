@@ -1,5 +1,7 @@
 package com.seating.venue.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /** Persisted layout facts. Revision, permissions and assignments are owned by the draft aggregate. */
@@ -49,11 +51,15 @@ public record VenueSceneDocument(
     public record Entity(
             String entityId, EntityKind kind, String name, double x, double z, double rotationY,
             double width, double depth, double height, String templateVersionId,
-            String assetVersionId, boolean locked, List<SeatAnchor> anchors) {
+            String assetVersionId, boolean locked, List<SeatAnchor> anchors,
+            @JsonInclude(JsonInclude.Include.NON_NULL) SeatNumbering numbering) {
         public Entity {
             anchors = List.copyOf(anchors);
         }
     }
+
+    /** Optional authoring inputs; codes are labels and do not substitute for seat or anchor IDs. */
+    public record SeatNumbering(String prefix, int start) { }
 
     public record SeatAnchor(String seatId, String anchorId, String slot, String code,
                              double x, double z, boolean locked) { }

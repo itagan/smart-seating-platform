@@ -2,9 +2,11 @@ import { computed, ref, shallowRef } from "vue";
 import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
-  type ObjectPose, type PendingVenueCommand, type PlacementInput, type RoomInput, type VenueRoom,
+  type ObjectPose, type PendingTable, type PendingVenueCommand, type PlacementInput, type RoomInput,
+  type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
 import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
+import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 
 const blankRoom = (): RoomInput => ({
   name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
@@ -54,7 +56,9 @@ export function useVenueDraft() {
   const selectedId = ref<string>();
   const selectedEntity = computed(() => state.value?.document.entities.find(item => item.entityId === selectedId.value));
   const transformForm = shallowRef<ObjectPose>();
-  const editMode = ref<"create" | "configure" | "place" | "transform">();
+  const tableForm = shallowRef<TableInput>();
+  const tableCandidate = shallowRef<TablePreview>();
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
@@ -78,6 +82,12 @@ export function useVenueDraft() {
     return "";
   }
   const previewIssue = computed(() => {
+    if (editMode.value === "table" && tableForm.value) {
+      if (!selectedEntity.value || selectedEntity.value.locked || !canConfigureTable(selectedEntity.value)) {
+        return "最新草稿中此桌型不可调整，请结束编辑。";
+      }
+      return tableInputIssue(tableForm.value, selectedEntity.value.kind === "ROUND_TABLE");
+    }
     if (editMode.value === "transform" && transformForm.value) return transformIssue(transformForm.value);
     if (editMode.value === "configure" && state.value &&
         (state.value.document.entities.length || state.value.document.features.length)) {
@@ -230,9 +240,41 @@ export function useVenueDraft() {
     void commitGesture(entity.entityId, state.value.revision, { name, x, z, rotationY: stepYaw(rotationY, deltaDegrees) });
   }
 
+  function startTable() {
+    const entity = selectedEntity.value;
+    if (!event.value?.canEdit || !entity || entity.locked || lockedNavigation.value || !canConfigureTable(entity)) return;
+    tableForm.value = tableInputs(entity);
+    editMode.value = "table";
+    error.value = "";
+    message.value = "调整尺寸、席数或编号，先核对新增与移除的席位。";
+  }
+
+  /** A server preview uses the same immutable intent as commit but allocates no IDs and writes no rows. */
+  async function previewTable() {
+    if (!canPreview.value || !event.value || !state.value || !selectedEntity.value || !tableForm.value || !client) return;
+    const pending: PendingTable = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
+      commandId: crypto.randomUUID(), entityId: selectedEntity.value.entityId, table: { ...tableForm.value },
+    };
+    await run(async () => {
+      try {
+        tableCandidate.value = await client!.previewTable(pending);
+        candidate.value = pending;
+        message.value = "桌型与席位预览尚未保存。";
+      } catch (cause) {
+        if (cause instanceof VenueHttpError && cause.code === "REVISION_CONFLICT") phase.value = "conflict";
+        throw cause;
+      }
+    });
+  }
+
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
+    if (editMode.value === "table") {
+      void previewTable();
+      return;
+    }
     if (editMode.value === "transform") {
       if (!state.value || !selectedEntity.value || !transformForm.value) return;
       candidate.value = {
@@ -270,6 +312,7 @@ export function useVenueDraft() {
   function cancelPreview() {
     if (busy.value || phase.value === "unknown") return;
     candidate.value = undefined;
+    tableCandidate.value = undefined;
     message.value = "已取消预览，服务端草稿不变。";
   }
 
@@ -279,6 +322,7 @@ export function useVenueDraft() {
     editMode.value = undefined;
     placement.value = undefined;
     transformForm.value = undefined;
+    tableForm.value = tableCandidate.value = undefined;
     phase.value = "ready";
     error.value = "";
     message.value = "已结束编辑，未保存的输入已清除。";
@@ -292,6 +336,7 @@ export function useVenueDraft() {
     editMode.value = undefined;
     placement.value = undefined;
     transformForm.value = undefined;
+    tableForm.value = tableCandidate.value = undefined;
     phase.value = "ready";
     message.value = `已保存到服务端 · 修订 ${next.revision}。`;
   }
@@ -315,6 +360,7 @@ export function useVenueDraft() {
           return;
         }
         candidate.value = undefined;
+        tableCandidate.value = undefined;
         phase.value = cause.code === "REVISION_CONFLICT" ? "conflict" : "ready";
         error.value = cause.message;
         message.value = "";
@@ -353,6 +399,7 @@ export function useVenueDraft() {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
     selectedId, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
+    tableForm, tableCandidate, startTable,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

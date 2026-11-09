@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.2.0",
-    "description": "Desktop venue drafts, preset placement and object transforms. Local Basic accounts are integration fixtures only."
+    "version": "2.3.0",
+    "description": "Desktop venue drafts, object placement, transforms and table seat configuration. Local Basic accounts are integration fixtures only."
   },
   "security": [
     {
@@ -181,6 +181,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/TransformObject"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConfigureTable"
                   }
                 ]
               }
@@ -273,6 +276,52 @@
           },
           "default": {
             "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/table-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "previewVenueTable",
+        "description": "Read-only computation. No ID allocation, audit or write.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureTable"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Table seat candidate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TablePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Preview rejected",
             "content": {
               "application/json": {
                 "schema": {
@@ -688,6 +737,135 @@
             "minimum": -3.141592653589793,
             "maximum": 3.141592653589793,
             "description": "Right-handed yaw about +Y in radians"
+          }
+        }
+      },
+      "ConfigureTable": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "entityId",
+          "table"
+        ],
+        "properties": {
+          "type": {
+            "const": "ConfigureTable"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "entityId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "table": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "width",
+              "depth",
+              "seatsA",
+              "seatsB",
+              "numberPrefix",
+              "numberStart"
+            ],
+            "properties": {
+              "width": {
+                "type": "number"
+              },
+              "depth": {
+                "type": "number"
+              },
+              "seatsA": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              },
+              "seatsB": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 12
+              },
+              "numberPrefix": {
+                "type": "string",
+                "maxLength": 12
+              },
+              "numberStart": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9999
+              }
+            }
+          }
+        }
+      },
+      "TablePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "baseRevision",
+          "width",
+          "depth",
+          "slots",
+          "retained",
+          "added",
+          "removed"
+        ],
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "slot",
+                "code",
+                "x",
+                "z"
+              ],
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "retained": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

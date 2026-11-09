@@ -1,6 +1,9 @@
 package com.seating.venue.draft;
 
 import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueTableLayout;
+
+import java.util.List;
 
 /** HTTP boundary records. Permission and generated identities are never writable input fields. */
 public final class VenueDraftContracts {
@@ -32,6 +35,13 @@ public final class VenueDraftContracts {
     /** A pose/name patch cannot replace dimensions, local anchors or locks. */
     public record TransformObject(String type, String commandId, Long baseRevision, String entityId,
                                    String name, Double x, Double z, Double rotationY) implements DraftCommand { }
+
+    public record ConfigureTable(String type, String commandId, Long baseRevision, String entityId,
+                                 VenueTableLayout.Input table) implements DraftCommand { }
+
+    /** The candidate carries labels and geometry, with no allocated business identities. */
+    public record TablePreview(long baseRevision, double width, double depth,
+                               List<VenueTableLayout.Slot> slots, int retained, int added, int removed) { }
 
     public record CommandResult(String commandId, DraftState state) { }
 }

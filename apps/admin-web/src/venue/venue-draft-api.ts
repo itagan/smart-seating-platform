@@ -21,6 +21,7 @@ export type ObjectPreset = Readonly<{
 export type VenueEntity = Readonly<Omit<ObjectPreset, "slots"> & {
   entityId: string; x: number; z: number; rotationY: number; assetVersionId: string | null; locked: boolean;
   anchors: readonly (PresetSlot & { seatId: string; anchorId: string; locked: boolean })[];
+  numbering?: { prefix: string; start: number };
 }>;
 
 export type DraftState = {
@@ -57,7 +58,18 @@ export type PendingTransform = Readonly<{
   eventId: string; draftId: string; commandId: string; baseRevision: number;
   entityId: string; transform: Readonly<ObjectPose>;
 }>;
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform;
+export type TableInput = {
+  width: number; depth: number; seatsA: number; seatsB: number; numberPrefix: string; numberStart: number;
+};
+export type TablePreview = Readonly<{
+  baseRevision: number; width: number; depth: number; slots: readonly PresetSlot[];
+  retained: number; added: number; removed: number;
+}>;
+export type PendingTable = Readonly<{
+  eventId: string; draftId: string; commandId: string; baseRevision: number;
+  entityId: string; table: Readonly<TableInput>;
+}>;
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -75,6 +87,8 @@ export function venueDraftApi(authorization: string) {
   const root = "/api/v2/events";
   const draftsPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/scene-drafts`;
   const draftPath = (eventId: string, draftId: string) => `${draftsPath(eventId)}/${encodeURIComponent(draftId)}`;
+  const tableBody = ({ commandId, baseRevision, entityId, table }: PendingTable) =>
+    ({ type: "ConfigureTable", commandId, baseRevision, entityId, table });
 
   async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
     const response = await fetch(url, {
@@ -100,6 +114,8 @@ export function venueDraftApi(authorization: string) {
     drafts: (eventId: string) => request<DraftSummary[]>(draftsPath(eventId)),
     presets: (eventId: string) => request<ObjectPreset[]>(`${root}/${encodeURIComponent(eventId)}/object-presets`),
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
+    previewTable: (command: PendingTable) => request<TablePreview>(
+      `${draftPath(command.eventId, command.draftId)}/table-preview`, tableBody(command)),
     commit: (command: PendingVenueCommand) => {
       const { eventId, draftId, commandId, baseRevision } = command;
       const commands = `${draftPath(eventId, draftId)}/commands`;
@@ -114,6 +130,7 @@ export function venueDraftApi(authorization: string) {
           type: "TransformObject", commandId, baseRevision, entityId: command.entityId, ...command.transform,
         }, commandId);
       }
+      if ("table" in command) return request<CommandResult>(commands, tableBody(command), commandId);
       return baseRevision === null
         ? request<CommandResult>(draftsPath(eventId), { draftId, commandId, room: command.room }, commandId)
         : request<CommandResult>(commands, { type: "ConfigureRoom", commandId, baseRevision, room: command.room }, commandId);

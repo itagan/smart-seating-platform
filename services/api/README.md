@@ -43,7 +43,7 @@ DB_URL=jdbc:mysql://127.0.0.1:33316/seating_test mvn verify
 
 ## 契约与范围
 
-[v2 草稿 OpenAPI](../../contracts/venue-draft-api-v2.openapi.json) 覆盖活动列表、草稿列表/详情、建房、空房尺寸调整、固定版本物品预设、单件放置、单件位姿和命令结果查回；场景文档遵循 [v2 Schema](../../contracts/venue-scene-v2.schema.json)。没有全量文档写入、旧草稿原地转换或实测标定入口。
+[v2 草稿 OpenAPI](../../contracts/venue-draft-api-v2.openapi.json) 覆盖活动列表、草稿列表/详情、建房、空房尺寸调整、固定版本物品预设、单件放置、单件位姿、圆桌/长桌配置及命令结果查回；场景文档遵循 [v2 Schema](../../contracts/venue-scene-v2.schema.json)。没有全量文档写入、旧草稿原地转换或实测标定入口。
 
 旧单桌组切片的路由、命令和合成数据在 [v1 OpenAPI](../../contracts/scene-api.openapi.json)、[命令 Schema](../../contracts/scene-command.schema.json)、[场景 Schema](../../contracts/scene-document.schema.json)、[金样](../../contracts/scene-golden.json)。Java 对支持的命令字段/数值/权限/修订/引用做权威校验；这些 JSON Schema 是契约，不意味着已经开放任意场景导入。以下几何与撤销示例仅适用于 v1。
 

@@ -198,3 +198,46 @@ test("single object movement commits on release, while numeric edits require con
   await expect(viewer.getByText("15°", { exact: true })).toBeVisible();
   await expect(button(viewer, "编辑属性")).toHaveCount(0);
 });
+
+test("table configuration previews capacity and labels before saving the same table", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  const draft = `席位验收-${crypto.randomUUID().slice(0, 8)}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(draft);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await button(page, "物品库").click();
+  await button(page, "圆桌 10 席").click();
+  await button(page, "预览放置").click();
+  await button(page, "确认保存").click();
+  await page.getByRole("button", { name: /^圆桌 .+ · 10 席$/ }).click();
+  await button(page, "配置桌型与席位").click();
+  const count = page.getByLabel("圆桌席数", { exact: true });
+  await count.fill("25");
+  await expect(button(page, "预览席位配置")).toBeDisabled();
+  await count.fill("12");
+  await page.getByLabel("直径（米）", { exact: true }).fill("2.2");
+  await page.getByLabel("席号前缀", { exact: true }).fill("A1");
+  await page.getByLabel("起始编号", { exact: true }).fill("7");
+  await button(page, "预览席位配置").click();
+  await expect(page.getByRole("heading", { name: "确认席位配置" })).toBeFocused();
+  await expect(page.getByText("保留 10 · 新增 2 · 移除 0", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 件物品 · 10 席", { exact: true })).toBeVisible();
+  await page.getByText("预览席号", { exact: true }).click();
+  await expect(page.getByText("A107", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(count).toHaveValue("12");
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await button(page, "预览席位配置").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+
+  await connect(page);
+  await page.getByRole("button", { name: new RegExp(draft) }).click();
+  await page.getByRole("button", { name: /^圆桌 .+ · 12 席$/ }).click();
+  await button(page, "配置桌型与席位").click();
+  await expect(page.getByLabel("席号前缀", { exact: true })).toHaveValue("A1");
+  await expect(page.getByLabel("起始编号", { exact: true })).toHaveValue("7");
+  await expect(count).toHaveValue("12");
+});

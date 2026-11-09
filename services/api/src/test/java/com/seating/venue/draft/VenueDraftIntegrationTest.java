@@ -2,12 +2,14 @@ package com.seating.venue.draft;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
+import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
+import com.seating.venue.model.VenueTableLayout;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -226,6 +228,76 @@ class VenueDraftIntegrationTest {
                 3L, entityId, "绕过锁定", 8.0, 6.0, 0.0)).getBody().path("code").asText())
                 .isEqualTo("OBJECT_LOCKED");
         assertThat(get("viewer", path).getBody().path("revision").asLong()).isEqualTo(3);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
+    }
+
+    @Test
+    void tableConfigurationPreviewsWithoutWritesAndRetainsIdentityBySideAfterResize() {
+        String id = "table-configuration";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode placed = post("editor", commands, "table",
+                new PlaceObject("PlaceObject", "table", 1L, "long-v1", 5.0, 5.0)).getBody();
+        JsonNode original = placed.at("/state/document/entities/0");
+        String entityId = original.path("entityId").asText();
+        ConfigureTable first = new ConfigureTable("ConfigureTable", "resize", 2L, entityId,
+                new VenueTableLayout.Input(5.0, 1.2, 3, 5, "A1", 1));
+        assertThat(post("viewer", path + "/table-preview", "resize", first).getStatusCode().value()).isEqualTo(403);
+        ResponseEntity<JsonNode> preview = post("editor", path + "/table-preview", "resize", first);
+        assertThat(preview.getStatusCode().value()).isEqualTo(200);
+        assertThat(preview.getBody().path("retained").asInt()).isEqualTo(7);
+        assertThat(preview.getBody().path("added").asInt()).isEqualTo(1);
+        assertThat(preview.getBody().path("removed").asInt()).isEqualTo(1);
+        assertThat(preview.getBody().at("/slots/0/seatId").isMissingNode()).isTrue();
+        assertThat(count("command_result", id)).isEqualTo(2);
+
+        ResponseEntity<JsonNode> applied = post("editor", commands, "resize", first);
+        assertThat(applied.getStatusCode().value()).isEqualTo(200);
+        JsonNode next = get("editor", path).getBody().at("/document/entities/0");
+        assertThat(next.at("/anchors/3/slot").asText()).isEqualTo("B-1");
+        assertThat(next.at("/anchors/3/seatId")).isEqualTo(original.at("/anchors/4/seatId"));
+        assertThat(next.at("/anchors/3/anchorId")).isEqualTo(original.at("/anchors/4/anchorId"));
+        assertThat(next.at("/anchors/0/code").asText()).isEqualTo("A101");
+        assertThat(next.at("/numbering/prefix").asText()).isEqualTo("A1");
+        assertThat(next.at("/numbering/start").asInt()).isEqualTo(1);
+        assertThat(post("editor", commands, "resize", first).getBody()).isEqualTo(applied.getBody());
+        assertThat(post("editor", path + "/table-preview", "resize", first).getBody().path("code").asText())
+                .isEqualTo("REVISION_CONFLICT");
+
+        // A removed slot may be introduced again but cannot inherit the retired identity.
+        ConfigureTable regrow = new ConfigureTable("ConfigureTable", "regrow", 3L, entityId,
+                new VenueTableLayout.Input(5.0, 1.2, 4, 5, "A1", 1));
+        JsonNode grown = post("editor", commands, "regrow", regrow).getBody().at("/state/document/entities/0");
+        assertThat(grown.at("/anchors/3/seatId").asText()).isNotBlank().isNotEqualTo(original.at("/anchors/3/seatId").asText());
+        assertThat(grown.at("/anchors/4/seatId")).isEqualTo(original.at("/anchors/4/seatId"));
+    }
+
+    @Test
+    void lockedSeatRemovalAndEquipmentConfigurationAreRejectedInPreviewAndCommit() {
+        String id = "table-lock";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode placed = post("editor", commands, "table",
+                new PlaceObject("PlaceObject", "table", 1L, "round-v1", 5.0, 5.0)).getBody();
+        String entity = placed.at("/state/document/entities/0/entityId").asText();
+        JsonNode device = post("editor", commands, "stage",
+                new PlaceObject("PlaceObject", "stage", 2L, "stage-v1", 10.0, 2.0)).getBody();
+        String stage = device.at("/state/document/entities/1/entityId").asText();
+        jdbc.update("UPDATE scene_draft SET document = JSON_SET(document, '$.entities[0].anchors[9].locked', CAST('true' AS JSON)) "
+                + "WHERE event_id = 'venue-event-a' AND draft_id = ?", id);
+        VenueTableLayout.Input table = new VenueTableLayout.Input(1.8, 1.8, 9, 0, "桌", 1);
+        ConfigureTable reduce = new ConfigureTable("ConfigureTable", "reduce", 3L, entity, table);
+        for (String route : List.of(path + "/table-preview", commands)) {
+            JsonNode rejected = post("editor", route, "reduce", reduce).getBody();
+            assertThat(rejected.path("code").asText()).isEqualTo("LOCKED_SEAT_REMOVAL");
+            assertThat(rejected.path("message").asText()).contains("R2-10");
+            assertThat(post("editor", route, "device",
+                    new ConfigureTable("ConfigureTable", "device", 3L, stage, table))
+                    .getBody().path("code").asText()).isEqualTo("TABLE_NOT_CONFIGURABLE");
+        }
+        assertThat(get("editor", path).getBody().path("revision").asLong()).isEqualTo(3);
         assertThat(count("scene_audit", id)).isEqualTo(3);
     }
 

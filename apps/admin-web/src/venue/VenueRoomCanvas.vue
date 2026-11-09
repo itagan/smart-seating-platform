@@ -2,13 +2,13 @@
 import { computed, ref } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer } from "./useVenuePointer";
-import type { ObjectPose, PlacementInput, RoomInput, VenueEntity } from "./venue-draft-api";
+import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth">;
 const props = defineProps<{
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
-  selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose;
+  selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
 }>();
 const emit = defineEmits<{
   locate: [x: number, z: number]; select: [id?: string]; commit: [id: string, revision: number, pose: ObjectPose];
@@ -26,6 +26,10 @@ const transformGhost = computed(() => {
   if (pointer.ghost.value) return pointer.ghost.value;
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
   return entity && props.transform ? { entity, pose: props.transform } : undefined;
+});
+const tableGhost = computed(() => {
+  const entity = props.entities?.find(item => item.entityId === props.selectedId);
+  return entity && props.table ? { entity, preview: props.table } : undefined;
 });
 
 // Both candidate and confirmed views share the same metres-based projection.
@@ -64,13 +68,16 @@ function locate(event: MouseEvent) {
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
                           :entity-id="entity.entityId" :selected="selectedId === entity.entityId"
                           :selectable="selectable" :movable="editable && !entity.locked"
-                          :muted="transformGhost?.entity.entityId === entity.entityId" />
+                          :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
                           :depth="placement.preset.depth" :x="placement.x" :z="placement.z"
                           :slots="placement.preset.slots" preview />
         <VenueObjectGlyph v-if="transformGhost" :kind="transformGhost.entity.kind" :width="transformGhost.entity.width"
                           :depth="transformGhost.entity.depth" :x="transformGhost.pose.x" :z="transformGhost.pose.z"
                           :rotation-y="transformGhost.pose.rotationY" :slots="transformGhost.entity.anchors" preview />
+        <VenueObjectGlyph v-if="tableGhost" :kind="tableGhost.entity.kind" :width="tableGhost.preview.width"
+                          :depth="tableGhost.preview.depth" :x="tableGhost.entity.x" :z="tableGhost.entity.z"
+                          :rotation-y="tableGhost.entity.rotationY" :slots="tableGhost.preview.slots" preview />
       </svg>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <p>{{ candidate ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>

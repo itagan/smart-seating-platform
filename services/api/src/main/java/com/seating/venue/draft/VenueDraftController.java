@@ -9,12 +9,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.seating.venue.draft.VenueDraftContracts.CommandResult;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
+import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
+import com.seating.venue.draft.VenueDraftContracts.TablePreview;
 import com.seating.venue.model.VenuePlacementCatalog;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
@@ -96,9 +98,20 @@ class VenueDraftController {
             case "TransformObject":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, TransformObject.class));
+            case "ConfigureTable":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, ConfigureTable.class));
             default:
                 throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
         }
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/table-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    TablePreview previewTable(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                              @RequestBody String body) throws JsonProcessingException {
+        ConfigureTable command = input.readValue(body, ConfigureTable.class);
+        requireBody(command);
+        return service.previewTable(eventId, draftId, actor.getName(), command);
     }
 
     @GetMapping("/{eventId}/scene-drafts/{draftId}/commands/{commandId}")

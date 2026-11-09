@@ -194,6 +194,33 @@
           "items": {
             "$ref": "#/$defs/anchor"
           }
+        },
+        "numbering": {
+          "description": "Optional authoring inputs for round and long tables; absent on legacy v2 presets.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "prefix",
+                "start"
+              ],
+              "properties": {
+                "prefix": {
+                  "type": "string",
+                  "maxLength": 12
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "if": {
