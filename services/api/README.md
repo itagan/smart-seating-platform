@@ -19,9 +19,11 @@ java -jar target/scene-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 
 另一个终端进入 `apps/admin-web` 执行 `npm ci`、`npm run dev -- --port 5173`。打开 `http://127.0.0.1:5173/?service=1`，以 editor / editor-local 登录；viewer / viewer-local 可以读取但提交返回 403；outsider 已认证但无活动成员权限。修改本地环境密码后对应使用新值。刷新重新输入密码读取 MySQL，不在浏览器存储凭据或场景。
 
-Vite 开发代理连接 API；Sites 构建只验证原型包装，Sites Worker 没有托管 Java 或转发此服务，发布包不能被当成后端集成环境。
+Vite 开发和本地构建预览均可用 `SEATING_API_TARGET` 代理同源 `/api`；Sites 构建只验证原型包装，Sites Worker 没有托管 Java 或转发此服务，发布包不能被当成后端集成环境。
 
 ## 数据库验证
+
+从仓库根目录执行 `bash services/api/scripts/verify-mysql.sh`。该入口为本机与 CI 启动一次性 MySQL 8.4，随机分配 loopback 端口，创建专用 `seating_test`，运行真实 HTTP 集成测试，退出仅清理本次容器。已运行的开发数据库不参与。Maven 不在 PATH 时可设置 `MAVEN_BIN` 为已安装 Maven 的绝对路径。以下是需要手动诊断数据库时的等价方式。
 
 先在隔离 MySQL 创建 `seating_test`（如 `docker compose exec mysql mysql -uroot -p` 后执行 `CREATE DATABASE seating_test;`），然后在本目录执行：
 

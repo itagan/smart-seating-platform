@@ -1,0 +1,26 @@
+name: Venue API checks
+on:
+  push:
+    paths: ['services/api/**', 'contracts/**', '.github/workflows/venue-api.yml']
+  pull_request:
+    paths: ['services/api/**', 'contracts/**', '.github/workflows/venue-api.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: venue-api-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mysql-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify Java service with a fresh MySQL instance
+        run: |
+          export JAVA_HOME="${JAVA_HOME_17_X64:?Java 17 is required}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          bash services/api/scripts/verify-mysql.sh
