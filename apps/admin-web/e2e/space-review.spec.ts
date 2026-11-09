@@ -59,7 +59,8 @@ test('3D review keeps revision, selection and offers 2D feature property fallbac
   await expect(page.locator('.room-three')).toHaveAttribute('data-selected-entity-id',id!);
   await expect(page.locator('.three-mode-summary')).toContainText('观察只读');
   await page.screenshot({path:'test-results/venue-polish-r3-review.png'});
-  await expect(page.getByLabel('对象 X',{exact:true})).toBeDisabled();
+  await expect(page.getByLabel('对象 X',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'返回 2D 编辑',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'隐藏近侧墙',exact:true}).click();
   await page.getByRole('button',{name:'切换低配',exact:true}).click();expect(await revision(page)).toBe(rev);
   // Fix the stage, leaving SP03 with a feature-only target.

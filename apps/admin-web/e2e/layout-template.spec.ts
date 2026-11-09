@@ -70,8 +70,8 @@ test('standard meeting layout compares proposals, cancels, commits and undoes as
   await addObject(page,'圆桌',15,4);
   await expect(entry).toBeDisabled();
   // 禁用原因移到可悬停的包裹元素与读屏文本上，禁用按钮本身不再携带 title。
-  await expect(entry.locator('xpath=..')).toHaveAttribute('title','标准会议布局仅支持复用舞台、大屏、讲台；既有桌椅请先手动处理');
-  await expect(page.locator('.layout-entry-wrap .sr-only')).toContainText('标准会议布局不可用：标准会议布局仅支持复用舞台、大屏、讲台；既有桌椅请先手动处理');
+  await expect(entry.locator('xpath=..')).toHaveAttribute('title','标准会议布局仅支持复用舞台、大屏、讲台；已有桌椅时，请先撤销试放或移除桌椅后再试');
+  await expect(page.locator('.layout-entry-wrap .sr-only')).toContainText('标准会议布局不可用：标准会议布局仅支持复用舞台、大屏、讲台；已有桌椅时，请先撤销试放或移除桌椅后再试');
   expect(errors).toEqual([]);
 });
 
@@ -227,6 +227,7 @@ test('standard layout precheck locates fixed equipment occupying a channel', asy
   await expect(card).toContainText('SP01—04失败，禁止生成');
   await expect(card).toContainText('SP03 主通道冲突');
   await expect(card.getByRole('button',{name:'生成均衡预览',exact:true})).toBeDisabled();
+  await card.getByText('空间约束与预检',{exact:true}).click();
   await card.locator('.layout-precheck summary').click();
   await expect(card.locator('.layout-precheck')).toContainText('要素：');
   expect(errors).toEqual([]);

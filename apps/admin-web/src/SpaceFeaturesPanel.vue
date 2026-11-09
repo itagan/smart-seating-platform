@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {featureVisible,type VenueLayers} from './venue-layers';
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import type { RoomState, SpaceFeature, SpaceFeatureKind, SpaceCheckIssue } from "./room-core";
 import {
   featureBounds,
@@ -31,15 +31,23 @@ const emit = defineEmits<{
 const draft = reactive({
   kind: "ZONE" as SpaceFeatureKind,
   name: "A分区",
-  x: 4,
-  z: 4,
-  width: 5,
-  depth: 4,
+  x: 4 as number | '',
+  z: 4 as number | '',
+  width: 5 as number | '',
+  depth: 4 as number | '',
   source: "USER_UNVERIFIED" as SpaceFeature["source"],
-  minimumWidth: 1.8,
+  minimumWidth: 1.8 as number | '',
   thresholdSource: "场务书面要求（待核验）",
 });
 const baseline = ref(JSON.stringify(draft));
+const guidedInput = ref(false);
+const geometryReady = computed(() =>
+  [draft.x, draft.z, draft.width, draft.depth].every(Number.isFinite) &&
+  (draft.kind !== 'CHANNEL' || Number.isFinite(draft.minimumWidth) && !!draft.thresholdSource.trim()));
+function restoreInputs() {
+  Object.assign(draft, JSON.parse(baseline.value));
+  guidedInput.value = false;
+}
 const contextHeading = ref<HTMLHeadingElement>();
 function focusContext() {
   contextHeading.value?.focus({preventScroll:true});
@@ -59,6 +67,18 @@ const reportState = computed(() => !props.state.spaceReport ? 'not-run' : spaceR
 const nextIssue = computed(() => {
   const issues=props.state.spaceReport?.issues || [];
   return ['FAIL','UNKNOWN'].flatMap(status=>issues.filter(i=>i.status===status && (i.objectIds.length || i.featureIds.length)))[0];
+});
+const missingInputs = computed(() => {
+  const state = props.state;
+  if (!state.spaceReport || spaceReportStale(state)) return [];
+  const unknown = new Set(state.spaceReport.issues.filter(item => item.status === 'UNKNOWN').map(item => item.checkId));
+  const has = (kind: SpaceFeatureKind) => state.features?.some(feature => feature.kind === kind);
+  const items: {kind: SpaceFeatureKind; label: string}[] = [];
+  if (unknown.has('SP02') && !has('COLUMN') && !has('NO_PLACEMENT')) items.push({kind:'COLUMN',label:'录入柱体或禁放区'});
+  if (unknown.has('SP03') && !has('CHANNEL')) items.push({kind:'CHANNEL',label:'录入主通道'});
+  if (unknown.has('SP04') && !has('ENTRANCE')) items.push({kind:'ENTRANCE',label:'录入入口'});
+  if (unknown.has('SP04') && !has('ZONE')) items.push({kind:'ZONE',label:'录入目标分区'});
+  return items;
 });
 const selectedHidden=computed(()=>!!selected.value&&!featureVisible(selected.value,props.layers));
 const dirty = computed(() => JSON.stringify(draft) !== baseline.value);
@@ -93,6 +113,7 @@ watch(selected, (feature) => {
     thresholdSource: feature.thresholdSource || "场务书面要求（待核验）",
   });
   baseline.value = JSON.stringify(draft);
+  guidedInput.value = false;
 }, { immediate: true });
 function command(type: "create" | "update"): SpaceFeatureCommand {
   const feature: SpaceFeature = {
@@ -141,6 +162,21 @@ function membership(f: SpaceFeature) {
     seats: objects.reduce((n, o) => n + (o.entity?.seats.length || 0), 0),
   };
 }
+async function startMissingInput(kind: SpaceFeatureKind) {
+  if (props.busy || dirty.value || !props.canEdit) return;
+  guidedInput.value = true;
+  draft.kind = kind;
+  draft.name = spaceFeatureKinds.find(k => k.kind === kind)?.label || '空间要素';
+  draft.source = 'USER_UNVERIFIED';
+  draft.x = draft.z = draft.width = draft.depth = '';
+  if (kind === 'CHANNEL') {
+    draft.minimumWidth = '';
+    draft.thresholdSource = '';
+  }
+  await nextTick();
+  const input = contextHeading.value?.parentElement?.querySelector<HTMLInputElement>('input[aria-label="空间要素名称"]');
+  input?.focus();
+}
 // 切换类型仅在名称为空或仍是默认名时跟随默认名，不覆盖用户已输入的名称。
 function syncFeatureName() {
   const next = spaceFeatureKinds.find(k => k.kind === draft.kind)?.label || '空间要素';
@@ -154,7 +190,7 @@ function syncFeatureName() {
     <h3 ref="contextHeading" tabindex="-1">空间要素 · {{ (state.features || []).length }}</h3>
     <p>平层矩形表达；ID稳定，移动/改名不改变席位身份。检查只覆盖下方列出的SP01—04子集。</p>
     <p v-if="selectedHidden" class="subtle">所选要素已隐藏，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal',selectedId!)">显示所选要素分类并定位</button></p>
-    <fieldset :disabled="busy || !canEdit || !state.room || selectedHidden">
+    <fieldset :disabled="busy || !canEdit || !state.room || (selectedHidden && !guidedInput)">
       <div class="feature-grid">
         <label>类型<ElSelect aria-label="空间要素类型" v-model="draft.kind" @change="syncFeatureName">
           <ElOption v-for="k in spaceFeatureKinds" :key="k.kind" :value="k.kind" :label="k.label" />
@@ -174,12 +210,13 @@ function syncFeatureName() {
         <label>阈值来源<input aria-label="通道阈值来源" v-model="draft.thresholdSource" maxlength="120" /></label>
         <p class="subtle">阈值须来自场务/产品确认；本原型只检查矩形区域无对象占用和短边达到录入值。</p>
       </template>
-      <button class="primary full" @click="preview('create')">预览新增要素</button>
-      <button class="full" :disabled="!selected" @click="preview('update')">预览修改所选要素</button>
-      <button class="full danger" :disabled="!selected" @click="remove">预览删除所选要素</button>
+      <button class="primary full" :disabled="guidedInput && !geometryReady" @click="preview('create')">预览新增要素</button>
+      <button class="full" :disabled="!selected || guidedInput" @click="preview('update')">预览修改所选要素</button>
+      <button class="full danger" :disabled="!selected || guidedInput" @click="remove">预览删除所选要素</button>
     </fieldset>
+    <p v-if="guidedInput" class="subtle">补齐现场位置、尺寸和来源后再预览新增。</p>
     <p v-if="dirty" role="status">要素输入未预览；切换页签保留输入。请预览或还原后切换要素。</p>
-    <button v-if="dirty && !busy" class="full" @click="Object.assign(draft, JSON.parse(baseline))">还原要素输入</button>
+    <button v-if="dirty && !busy" class="full" @click="restoreInputs">还原要素输入</button>
     <h3>要素列表</h3>
     <div class="feature-list" role="listbox" aria-label="空间要素选择">
       <button
@@ -207,6 +244,10 @@ function syncFeatureName() {
       <p v-else>配置通道、入口等输入后执行检查；生成成功不代表已核验。</p>
     </div>
     <button class="full" :disabled="busy || !state.room" @click="emit('run')">执行 / 重新检查</button>
+    <div v-if="missingInputs.length" class="missing-inputs">
+      <p>可补录现场输入后重检。没有该要素时无需虚构数据。</p>
+      <button v-for="item in missingInputs" :key="item.kind" type="button" :disabled="busy || dirty || !canEdit" @click="startMissingInput(item.kind)">{{ item.label }}</button>
+    </div>
     <template v-if="state.spaceReport">
       <p :class="spaceReportStale(state) ? 'subtle stale' : 'subtle'">
         检查基于修订 {{ state.spaceReport.baseRevision }}；当前修订 {{ state.revision }}。
@@ -225,7 +266,7 @@ function syncFeatureName() {
           <p v-if="item.featureIds.length">要素身份：{{ item.featureIds.join('、') }}</p>
           <p v-if="item.x !== undefined && item.z !== undefined">报告坐标 X {{ item.x.toFixed(2) }} / Z {{ item.z.toFixed(2) }}米</p>
         </details>
-        <small>{{ presentSpaceIssue(state,item).next }}</small>
+        <small>{{ ['SP05', 'SP06', 'SP07'].includes(item.checkId) ? '本原型不执行此项检查。' : presentSpaceIssue(state,item).next }}</small>
         <button v-if="item.objectIds.length || item.featureIds.length" :disabled="busy" @click="emit('locate',item)">{{ spaceReportStale(state) ? '定位上次问题并查看属性' : '定位并查看属性' }}</button>
       </article>
     </template>
@@ -251,6 +292,9 @@ function syncFeatureName() {
 .feature-list small { color: #526275; }
 .report-overview { display:grid; gap:5px; padding:9px; background:#f1f6ff; border:1px solid #d7e4f7; border-radius:6px; font-size:12px; }
 .report-overview span { color:#526275; }
+.missing-inputs { display:flex; gap:4px; flex-wrap:wrap; }
+.missing-inputs p { flex-basis:100%; }
+.missing-inputs button { font-size:11px; }
 .check-result { display: grid; gap: 3px; margin: 7px 0; padding: 7px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f6f8fb; font-size: 11px; }
 .check-result.pass { border-color: #9ecdb9; }
 .check-result.fail { border-color: #e2a4ab; background: #fff2f3; }

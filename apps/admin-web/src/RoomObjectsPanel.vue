@@ -47,9 +47,14 @@ const emit = defineEmits<{
   /** 属性面板位姿草稿（单选）；宿主据此渲染画布幽灵预览（纯视觉）。 */
   "pose-draft": [{ entityId: string; x: number; z: number; degrees: number; name: string } | null];
   room: [];
+  "edit-2d": [];
+  "field-change": [string];
   space: [];
   templates: [];
 }>();
+function reportFieldChange(event: Event) {
+  if (event.target instanceof HTMLInputElement) emit('field-change', event.target.getAttribute('aria-label') || '');
+}
 const newId = () => crypto.randomUUID();
 const repeat = ref(false), resourceTab = ref('library'), search = ref('');
 const presets = objectKinds.map(kind => createObject(kind, `catalog-${kind}`, 0, 0).entity!);
@@ -61,7 +66,7 @@ const filteredObjects = computed(() => props.state.objects.filter(o => (o.entity
 const filteredIds=computed(()=>new Set(filteredObjects.value.map(o=>o.entityId)));
 const outsideSelection=computed(()=>props.selectedIds.filter(id=>!filteredIds.value.has(id)).length);
 watch(zones,()=>{if(zoneId.value&&!zones.value.some(f=>f.featureId===zoneId.value))zoneId.value='';});
-// 搜索唯一命中预设时同步对象类型：让“在画布放置/按坐标添加”与正在浏览的卡片一致，避免搜索“讲”后按坐标却加入圆桌。
+// 搜索唯一命中预设时同步对象类型：让“按坐标添加”与正在浏览的卡片一致，避免搜索“讲”后按坐标却加入圆桌。
 watch(search,(s)=>{
   const matched=objectKinds.filter(k=>k.includes(s));
   if(matched.length===1)kind.value=matched[0];
@@ -354,7 +359,7 @@ async function arrange() {
 }
 </script>
 <template>
-  <aside id="room-objects" class="objects-panel" aria-label="房间对象编排">
+  <aside @input="reportFieldChange" id="room-objects" class="objects-panel" aria-label="房间对象编排">
     <Teleport defer to="#venue-library">
       <div v-show="libraryOpen" class="resource-content">
         <div class="resource-tabs" role="group" aria-label="资源页签">
@@ -365,13 +370,15 @@ async function arrange() {
         <div class="venue-context-nav"><slot name="context-nav" /></div>
         <template v-if="resourceTab === 'library'">
           <p class="catalog-source">合成预设 · 非实测</p>
+          <p class="catalog-hint">{{ !state.room ? '先确认房间，再放置物品' : observing ? '返回 2D 放置物品' : '点击物品卡，在画布落点放置' }}</p>
+          <ElCheckbox v-if="state.room && !observing" v-model="repeat" class="repeat-option" aria-label="连续放置同类对象" :disabled="busy || !canEdit">连续放置同类对象</ElCheckbox>
           <template v-for="category in ['桌椅', '舞台设备']" :key="category">
           <template v-if="presets.some(e => (category === '桌椅' ? e.seats.length > 0 : !e.seats.length) && e.kind.includes(search))">
             <h3>{{ category }}</h3>
             <div class="catalog-grid">
               <button v-for="e in presets.filter(e => (category === '桌椅' ? e.seats.length > 0 : !e.seats.length) && e.kind.includes(search))" :key="e.kind" :aria-pressed="kind === e.kind" class="catalog-item" @click="choosePreset(e.kind)" :title="state.room ? '选用后在画布单击放置' : '请先确认房间'">
                 <svg viewBox="0 0 90 52" aria-hidden="true"><ellipse v-if="e.kind === '圆桌'" cx="45" cy="26" rx="20" ry="20"/><path v-else-if="e.kind === 'U 型'" d="M20 8H30V35H60V8H70V44H20Z"/><rect v-else :x="e.kind === '讲台' ? 32 : 12" :y="e.kind === '大屏' ? 22 : 12" :width="e.kind === '讲台' ? 26 : 66" :height="e.kind === '大屏' ? 8 : 28" rx="2"/></svg>
-                <strong>{{ e.kind }}</strong><small>{{ e.width }}×{{ e.depth }}×{{ e.height }}m</small>
+                <strong>{{ e.kind }}</strong><small class="catalog-size"><span>{{ e.width }} × {{ e.depth }}</span> <span>× {{ e.height }} m</span></small>
                 <small>{{ e.seats.length ? `${e.seats.length} 业务席位` : '不产生席位' }}</small>
               </button>
             </div>
@@ -379,9 +386,7 @@ async function arrange() {
         </template>
           <p v-if="!presets.some(e => e.kind.includes(search))">没有匹配的物品</p>
           <fieldset :disabled="busy || !canEdit || observing">
-            <label>对象类型<ElSelect aria-label="添加对象类型" v-model="kind"><ElOption v-for="k in objectKinds" :key="k" :value="k" :label="k" /></ElSelect></label>
-            <button class="primary full" :disabled="!state.room" @click="emit('place', {type:'create',kind,token:newId(),repeat})">在画布放置</button>
-            <ElCheckbox v-model="repeat" class="repeat-option" aria-label="连续放置同类对象">连续放置同类对象</ElCheckbox>
+            <label>坐标添加类型<ElSelect aria-label="添加对象类型" v-model="kind"><ElOption v-for="k in objectKinds" :key="k" :value="k" :label="k" /></ElSelect></label>
             <details><summary>按坐标添加 {{ kind }}</summary>
               <label>添加 X（米）<input aria-label="添加 X" type="number" step=".1" v-model.number="addPosition.x" /></label>
               <label>添加 Z（米）<input aria-label="添加 Z" type="number" step=".1" v-model.number="addPosition.z" /></label>
@@ -418,15 +423,15 @@ async function arrange() {
     <p v-if="selectedIds.length" class="selection-summary">{{describeSelectionComposition(composition)}}</p>
     <p v-if="hiddenCount" class="context-notice">所选含{{hiddenCount}}个隐藏物品，先显示后编辑。<button class="full" :disabled="busy" @click="emit('reveal')">显示所选分类并定位</button></p>
     <p v-if="localError" role="alert">{{ localError }}</p>
-    <p v-if="observing" class="context-notice">3D观察 · 属性只读；显式进入3D编辑，或返回2D修改。</p>
-    <p v-if="selectedIds.length > 1">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。<br/>当前位置 X {{common.x}} / Z {{common.z}} 米；朝向 {{common.degrees}} 度。</p>
+    <p v-if="observing" class="context-notice">3D观察 · 属性只读。<button type="button" class="full" @click="emit('edit-2d')">返回 2D 编辑</button></p>
+    <p v-if="selectedIds.length > 1 && !observing">共同类型：{{ common.kind }}；尺寸 {{ common.width }} × {{ common.depth }} × {{ common.height }} 米。混合选择只提供共同位置操作，不批量修改席位。<br/>当前位置 X {{common.x}} / Z {{common.z}} 米；朝向 {{common.degrees}} 度。</p>
     <p v-if="selectedIds.length" class="context-notice">
       <template v-if="assignmentContext">所选已分配 {{ state.assignments.filter(a => selectedObjects.some(o => o.entity?.seats.some(s => s.seatId === a.seatId))).length }} 人；</template><template v-else>分配上下文未加载；</template>
       {{ selectedObjects.some(o=>o.entity?.locked) ? '包含布局锁定' : '布局未锁定' }}；{{ selectedObjects.reduce((n,o)=>n+(o.entity?.seats.filter(s=>s.locked).length || 0),0) }} 个锁定席位
     </p>
     <p v-if="selectedObjects.some(o=>o.entity?.locked)" class="context-notice">所选包含布局锁定物品，修改将被阻断。</p>
-    <div v-if="selectedIds.length" class="input-status"><span role="status">{{ busy ? '操作进行中' : dirty ? '属性输入未预览' : '属性已确认' }}</span><button aria-label="还原已确认属性" :disabled="busy || !dirty" @click="restore">还原输入</button></div>
-    <fieldset v-if="selectedObject?.entity && selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
+    <div v-if="selectedIds.length && !observing" class="input-status"><span role="status">{{ busy ? '操作进行中' : dirty ? '属性输入未预览' : '属性已确认' }}</span><button aria-label="还原已确认属性" :disabled="busy || !dirty" @click="restore">还原输入</button></div>
+    <fieldset v-if="!observing && selectedObject?.entity && selectedIds.length === 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
       <h4 class="property-section">基础信息</h4>
       <label>名称<input aria-label="对象名称" v-model="pose.name" :title="pose.name" maxlength="80" /></label>
         <p>
@@ -438,13 +443,13 @@ async function arrange() {
       <h4 class="property-section">位置与朝向</h4>
       <label
         >X（米）<input
-          aria-label="对象 X" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.x)"
+          aria-label="对象 X" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.x) || operationErrorField === '对象 X'" :aria-describedby="operationErrorField === '对象 X' ? 'pose-field-error' : undefined"
           type="number"
           step=".1"
           v-model.number="pose.x" /></label
       ><label
         >Z（米）<input
-          aria-label="对象 Z" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.z)"
+          aria-label="对象 Z" inputmode="decimal" :aria-invalid="!Number.isFinite(pose.z) || operationErrorField === '对象 Z'" :aria-describedby="operationErrorField === '对象 Z' ? 'pose-field-error' : undefined"
           type="number"
           step=".1"
           v-model.number="pose.z"
@@ -458,6 +463,7 @@ async function arrange() {
             max="180"
             v-model.number="pose.degrees"
         /></label>
+        <p v-if="operationError && ['对象名称', '对象 X', '对象 Z', '对象角度'].includes(operationErrorField || '')" id="pose-field-error" class="pose-field-error">{{ operationErrorField }}：{{ operationError }}</p>
         <button class="primary full" @click="transform">预览对象修改</button>
         <details v-if="configurableTable(selectedObject.entity)" open>
           <summary>桌型、席位与编号</summary>
@@ -500,7 +506,7 @@ async function arrange() {
         </button></template
       >
     </fieldset>
-    <details v-if="selectedIds.length" ref="batchDetails" class="batch-tools" :open="selectedIds.length > 1">
+    <details v-if="selectedIds.length && !observing" ref="batchDetails" class="batch-tools" :open="selectedIds.length > 1">
       <summary>批量布场与编辑 · 已选 {{ selectedIds.length }}</summary>
       <p class="subtle">阵列、整体移动、对齐和分布共享一次预览/确认/撤销；任何锁定或越界都会整批拒绝。</p>
       <p v-if="localError" role="alert">{{ localError }}</p>
@@ -529,7 +535,7 @@ async function arrange() {
         </fieldset>
         <template #footer><button @click="arrayDialogOpen=false">取消阵列</button><button class="primary" :disabled="!arraySummary || arraySummary.sceneTotal > objectLimit" @click="arrange">预览生成阵列</button></template>
       </VenueReviewDialog>
-      <fieldset v-if="selectedIds.length > 1" :disabled="busy || !canEdit || observing || hiddenCount>0">
+      <fieldset v-if="selectedIds.length > 1 && !observing" :disabled="busy || !canEdit || observing || hiddenCount>0">
         <legend class="sr-only">批量移动与排布</legend>
         <div class="batch-grid">
           <label>整体X位移（米）<input ref="batchX" aria-label="批量X位移" inputmode="decimal" :aria-invalid="!Number.isFinite(batchMove.dx)" type="number" step=".1" v-model.number="batchMove.dx" /></label>
@@ -551,8 +557,8 @@ async function arrange() {
 
     <p v-if="!canEdit">当前角色只读，可选择/查看，不可提交。</p>
     <button
-      class="full"
-      :disabled="busy || !canEdit || observing || !state.history.length"
+      v-if="!observing" class="full"
+      :disabled="busy || !canEdit || !state.history.length"
       @click="emit('undo')"
     >
       撤销上次场景操作
@@ -563,6 +569,9 @@ async function arrange() {
 <style scoped>
 .input-status{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;white-space:nowrap;}
 .input-status button{flex-shrink:0;}
+.objects-panel .pose-field-error { color:#982938; }
+.catalog-hint { margin:0; color:#415a77; font-size:12px; }
+.catalog-size span { display:inline-block; white-space:nowrap; }
 .objects-panel input[aria-invalid="true"]{border-color:#c83242;background:#fff7f8;}
 .objects-panel {
   grid-area: inspector;

@@ -1,9 +1,10 @@
 import * as T from 'three';
 import {venueModelParts,VENUE_MODEL_VERSION} from './venue-model';
 import {seatCode} from './table-configuration';
-import {visibleLabelKeys} from './venue-display';
+import {visibleLabelKeys,type ThreeDisplay} from './venue-display';
 import {atlasCell,billboardRaycast} from './room-three-batches';
 import type {RoomEntity,RoomObject} from './room-core';
+type ProjectedLabelMode = ThreeDisplay['labels'] | 'hidden';
 export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[];hover?:string};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};
 type Handle={object:RoomObject;group:T.Group;shape:string;codes:string;chunk:string;slots:Slot[]};
@@ -57,10 +58,10 @@ export class RoomObjectProjection {
   private previews=new Set<string>();
   private selected=new Set<string>();private selectionKey="";private selectionVersion=0;
   private hoveredId="";
-  private status:ProjectionStatus={};private standard=true;private labelMode:'full'|'adaptive'='full';
+  private status:ProjectionStatus={};private standard=true;private labelMode:ProjectedLabelMode='full';
   private labelVersion=0;private cameraKey='';private labelsKey='';private disposed=false;
   constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64,private fontPx=11){this.atlas=new LabelPool(maxTextureSize,fontPx,cachedCodes);}
-  sync(objects:readonly RoomObject[],status:ProjectionStatus,standard=true,labelMode:'full'|'adaptive'='full'){
+  sync(objects:readonly RoomObject[],status:ProjectionStatus,standard=true,labelMode:ProjectedLabelMode='full'){
     const dirty=new Set<string>(),moved:string[]=[];const wanted=new Set(objects.map(o=>o.entityId));
     for(const [id,h] of this.handles)if(!wanted.has(id)){dirty.add(h.chunk);this.handles.delete(id);this.groups.delete(id);this.labelVersion++;}
     for(const o of objects){
@@ -141,7 +142,7 @@ export class RoomObjectProjection {
     this.atlas.layout(adaptive,pixelHeight);
     for(const b of this.batches.values())if(b.label){b.mesh.userData.screenLabelHeight=adaptive?this.fontPx:0;b.mesh.userData.viewportHeight=pixelHeight;b.mesh.userData.labelTextWidths=adaptive?(b.mesh.userData.labelCodes||[]).map((code:string)=>this.atlas.measure(code)):[];}
     type Entry={entityId:string;seatId:string;code:string;local:T.Matrix4;chunk:string};let entries:Entry[]=[];
-    if(this.standard){
+    if(this.standard && this.labelMode!=='hidden'){
       const frustum=adaptive?new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)):null;
       const candidates=[...this.handles.entries()].sort(([a,ha],[b,hb])=>Number(b===this.status.selected)-Number(a===this.status.selected)||Number(this.selected.has(b))-Number(this.selected.has(a))||ha.object.entity!.z-hb.object.entity!.z||ha.object.entity!.x-hb.object.entity!.x||ha.object.entity!.kind.localeCompare(hb.object.entity!.kind)||a.localeCompare(b));
       for(const [id,h] of candidates){

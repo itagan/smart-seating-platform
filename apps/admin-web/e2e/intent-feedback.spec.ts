@@ -27,7 +27,7 @@ test('intent follows selection, dirty input and candidate while canvas geometry 
   await addObject(page, '圆桌', 5, 5);
   await selectObject(page);
   const box = await surface(page).boundingBox(), revisionBefore = await revision(page);
-  const intent = page.locator('.selection-shortcuts .canvas-intent');
+  const intent = page.locator('.selection-shortcuts .selection-intent');
   await expect(intent).toContainText('已选 1 个物品');
   await page.getByLabel('对象名称', {exact: true}).fill('未预览的长名称');
   await expect(intent).toContainText('输入未预览');
@@ -52,6 +52,6 @@ test('primary and secondary selections remain visually distinct after list selec
   await expect(objects(page).first()).toHaveClass(/venue-object-primary/);
   await expect(objects(page).nth(1)).toHaveClass(/venue-object-secondary/);
   await expect(objects(page).nth(1)).not.toHaveClass(/venue-object-primary/);
-  await expect(page.locator('.selection-shortcuts .canvas-intent')).toContainText('已选 2 个物品');
+  await expect(page.locator('.selection-shortcuts .selection-intent')).toContainText('已选 2 个物品');
   await page.screenshot({path: 'test-results/venue-polish-r1-selection-states.png'});
 });

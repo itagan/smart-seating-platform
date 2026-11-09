@@ -372,7 +372,7 @@ function suspendInteraction() {
   placementPoint.value = null;
   space.value = false;
 }
-defineExpose({ cancelInteraction, suspendInteraction, step, locate, pointerPoint: () => pointerWorld.value, locateBounds:(bounds:Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">)=>{suspendInteraction();view.value=focusViewport(fit.value,bounds);focusCanvas();}, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
+defineExpose({ exitMeasure, fitReviewBounds, restoreViewport, cancelInteraction, suspendInteraction, step, locate, pointerPoint: () => pointerWorld.value, locateBounds:(bounds:Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">)=>{suspendInteraction();view.value=focusViewport(fit.value,bounds);focusCanvas();}, locatePoint: (x: number, z: number) => { suspendInteraction(); view.value = { ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 }; } });
 function focusCanvas() {
   svg.value?.focus({ preventScroll: true });
 }
@@ -381,6 +381,34 @@ function chooseTool(value: string) {
   if (value !== 'measure') measureFirst.value = null; // 未完成取点清除；已完成测量保留为标注
   tool.value = value;
   focusCanvas();
+}
+function exitMeasure() {
+  if (!props.visible || tool.value !== 'measure') return false;
+  measureFirst.value = measureHover.value = null;
+  measure.value = null;
+  chooseTool('select');
+  emit('message', '测量已退出。');
+  return true;
+}
+function fitReviewBounds(bounds: Pick<RoomObject, 'minX'|'maxX'|'minZ'|'maxZ'>, overlay: DOMRect) {
+  const rect = svg.value?.getBoundingClientRect();
+  if (!rect?.width || !rect.height) return;
+  const top = rect.top + 16, bottom = Math.min(rect.bottom - 16, overlay.top - 12);
+  const available = Math.max(rect.height * .35, bottom - top);
+  const scale = Math.max((bounds.maxX - bounds.minX + 1.6) / Math.max(1, rect.width - 32),
+    (bounds.maxZ - bounds.minZ + 1.6) / available, fit.value.width / (rect.width * 8));
+  const width = rect.width * scale, depth = rect.height * scale;
+  suspendInteraction();
+  const previous = view.value;
+  view.value = {
+    width, depth,
+    x: (bounds.minX + bounds.maxX - width) / 2,
+    z: (bounds.minZ + bounds.maxZ) / 2 - (top - rect.top + available / 2) * scale,
+  };
+  return previous;
+}
+function restoreViewport(previous: Viewport) {
+  view.value = { ...previous };
 }
 function reset() {
   suspendInteraction();
@@ -716,14 +744,7 @@ function editable(target: EventTarget | null) {
   );
 }
 function key(e: KeyboardEvent) {
-  if (e.code === 'Escape') console.log('MEASKEY', JSON.stringify({ visible: props.visible, editable: editable(e.target), dp: e.defaultPrevented, first: !!measureFirst.value, done: !!measure.value, busy: props.busy }));
   if (!props.visible || editable(e.target) || e.defaultPrevented) return;
-  if (e.code === 'Escape' && (measureFirst.value || measure.value) && !props.busy && !(e.target instanceof Element && e.target.closest('.el-dialog'))) {
-    e.preventDefault();
-    measureFirst.value = null;measure.value = null;
-    emit('message', '测量已退出。');
-    return;
-  }
   if(isNudgeKey(e.code)) {
     if(!svg.value?.contains(document.activeElement)||Array.from(document.querySelectorAll('[role="dialog"]')).some(n=>n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'))return;
     e.preventDefault();
@@ -857,7 +878,7 @@ onBeforeUnmount(() => {
         ><button :aria-pressed="tool === 'pan'" :class="{active:tool==='pan'}" @click="chooseTool('pan')">
           <IconHandStop :size="16" />平移
         </button
-        ><button :aria-pressed="tool === 'measure'" :class="{active:tool==='measure'}" @click="chooseTool('measure')">
+        ><button :aria-pressed="tool === 'measure'" :class="{active:tool==='measure'}" @click="tool === 'measure' ? exitMeasure() : chooseTool('measure')">
           <IconRuler :size="16" />测量
         </button>
       </div>
@@ -1137,7 +1158,7 @@ onBeforeUnmount(() => {
           <template v-if="measureDisplay">
             <line class="venue-measure-line" :x1="measureDisplay.points[0].x" :y1="measureDisplay.points[0].z" :x2="measureDisplay.points[1].x" :y2="measureDisplay.points[1].z" />
             <circle v-for="(pt, i) in measureDisplay.points" :key="i" class="venue-measure-point" :cx="pt.x" :cy="pt.z" :r="4 * pxWorld" />
-            <text class="venue-measure-text" :x="(measureDisplay.points[0].x + measureDisplay.points[1].x) / 2" :y="(measureDisplay.points[0].z + measureDisplay.points[1].z) / 2 - 8 * pxWorld" text-anchor="middle">{{ measureLabel(measureDisplay) }}</text>
+            <text class="venue-measure-text" :x="(measureDisplay.points[0].x + measureDisplay.points[1].x) / 2" :y="(measureDisplay.points[0].z + measureDisplay.points[1].z) / 2 - 8 * pxWorld" text-anchor="middle">{{ `距离 ${measureDisplay.distance.toFixed(3)} 米` }}</text>
           </template>
           <template v-else-if="measurePreview">
             <line class="venue-measure-line venue-measure-preview" :x1="measurePreview.from.x" :y1="measurePreview.from.z" :x2="measurePreview.to.x" :y2="measurePreview.to.z" />
@@ -1477,7 +1498,7 @@ onBeforeUnmount(() => {
   }
 }
 
-.venue-plan-tools { border:0; border-radius:6px; padding:0; background:transparent; gap:3px; flex-wrap:nowrap; }
+.venue-plan-tools { border:0; border-radius:6px; padding:0; background:transparent; gap:3px; flex-wrap:wrap; }
 .venue-plan-tools button { padding:4px 7px; }
 .venue-plan-tools .room-modes { display:flex; gap:0; }
 .venue-plan-tools .room-modes button.active { color:var(--blue); background:#eef5ff; border-color:#9ebff0; }

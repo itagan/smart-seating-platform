@@ -30,7 +30,7 @@ export function gridStep(worldPerPixel:number){const value=worldPerPixel*24,powe
 export function compactObjectName(name:string){return name.replace(/^(圆桌|长桌|U 型|课桌式|剧院式|舞台|大屏|讲台) [a-f0-9]{6}(?=\s|$)/,'$1');}
 export function shortLabel(name:string){return [...name].length>18?[...name].slice(0,17).join('')+'…':name;}
 
-export type ThreeDisplay={quality:'standard'|'low';labels:'adaptive'|'full';hideNearWall:boolean};
+export type ThreeDisplay={quality:'standard'|'low';labels:'adaptive'|'full';hideNearWall:boolean;hideSeatLabels?:boolean};
 export const DEFAULT_THREE_DISPLAY:ThreeDisplay={quality:'standard',labels:'adaptive',hideNearWall:false};
 /** 2D↔3D 切换间保留的相机快照：仅观察状态，不是场景事实。 */
 export type SavedThreeCamera={

@@ -16,7 +16,7 @@ test('batch controls stay fixed while input changes and structured errors naviga
  // 画布包围盒软校验（1.5px）：候选渲染期左右栏滚动条可致 1px 抖动，宽高必须不变。
  const boxAfter=await surface(page).boundingBox();expect(boxAfter!.width).toBe(box!.width);expect(boxAfter!.height).toBe(box!.height);expect(Math.abs(boxAfter!.x-box!.x)).toBeLessThanOrEqual(1.5);expect(Math.abs(boxAfter!.y-box!.y)).toBeLessThanOrEqual(1.5);
  await page.screenshot({path:'test-results/venue-next-r3-error.png'});
- await page.getByLabel('批量X位移',{exact:true}).fill('.5');await preview.click();await expect(page.locator('.candidate-conclusion')).toContainText('影响 2 个物品');await page.getByText('完整对象清单与稳定身份',{exact:true}).click();await expect(page.locator('.candidate-details').first()).toContainText('讲台');await page.screenshot({path:'test-results/venue-next-r3-review.png'});await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
+ await page.getByLabel('批量X位移',{exact:true}).fill('.5');await preview.click();await expect(page.locator('.candidate-conclusion')).toContainText('影响 2 个物品');await page.getByRole('button',{name:'展开明细',exact:true}).click();await page.getByText('完整对象清单与稳定身份',{exact:true}).click();await expect(page.locator('.candidate-details').first()).toContainText('讲台');await page.screenshot({path:'test-results/venue-next-r3-review.png'});await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
  await preview.click();await page.getByRole('button',{name:'确认对象操作',exact:true}).click();expect(await revision(page)).toBe(r+1);await undo(page);
  const undoneMetas=(await objects(page).evaluateAll(es=>es.map(e=>e.getAttribute('data-object-meta')))).filter(Boolean);
  for(const m of undoneMetas) expect(before).toContain(m);expect(errors).toEqual([]);
@@ -52,7 +52,7 @@ test('selection composition and stable dialogs keep review actions available',as
  await page.screenshot({path:'test-results/venue-polish-r2-array.png'});
  await page.getByRole('button',{name:'预览生成阵列',exact:true}).click();
  await expect(page.locator('.candidate-conclusion')).toContainText('生成对象阵列 · 物品 +5 / 业务席位 +50');
- await page.getByText('完整对象清单与稳定身份',{exact:true}).click();
+ await page.getByRole('button',{name:'展开明细',exact:true}).click();await page.getByText('完整对象清单与稳定身份',{exact:true}).click();
  await expect(page.locator('.candidate-details').first()).toContainText('来源');
  await page.getByRole('button',{name:'取消对象预览',exact:true}).click();
  const stageEnd=await surface(page).boundingBox();expect(stageEnd!.width).toBe(stage!.width);expect(stageEnd!.height).toBe(stage!.height);expect(Math.abs(stageEnd!.x-stage!.x)).toBeLessThanOrEqual(1.5);expect(Math.abs(stageEnd!.y-stage!.y)).toBeLessThanOrEqual(1.5);expect(errors).toEqual([]);

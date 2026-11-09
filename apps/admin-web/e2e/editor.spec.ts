@@ -65,7 +65,7 @@ test('continuous placement, move, rotate, copy and undo use one history', async 
   // ElCheckbox 原生 input 隐藏：点击可见标签切换。
   await page.getByText('连续放置同类对象',{exact:true}).click();
   await expect(page.getByRole('checkbox',{name:'连续放置同类对象'})).toBeChecked();
-  await page.getByRole('button',{name:'在画布放置',exact:true}).click();
+  await page.getByRole('button',{name:/^圆桌 /}).click();
   for (const [x,z] of [[5,5],[11,5]]) { const p=await world(page,x,z); await page.mouse.click(p.x,p.y); }
   await surface(page).press('Escape');
   await expect(objects(page)).toHaveCount(2); expect(await revision(page)).toBe(3);
@@ -209,16 +209,28 @@ test('measurement tool annotates size, measures two points and expires on revisi
   await drag(page, [5, 5], [7, 5]);
   await expect(page.locator('[data-venue-measure]')).toHaveCount(0);
   await expect(page.locator('.status-message')).toContainText('测量已清除');
-  // Esc 退出测量模式
-  await page.getByRole('button', { name: '测量', exact: true }).click();
+  // 原生 Playwright 键盘输入，验证模式切换而非只断言一条状态文案。
+  const tool = page.getByRole('button', { name: '测量', exact: true });
+  const select = page.getByRole('button', { name: '选择', exact: true });
+  const rev = await revision(page);
+  await tool.click();
+  await tool.press('Escape');
+  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await tool.click();
   const c = await world(page, 4, 4); await page.mouse.click(c.x, c.y);
-  // Esc 处理器语义用合成派发验证：长流程后真实按键投递在本自动化环境不稳定（事件链布点
-  // 证实 dp 在 svg→window 之间被置位，属 UI-13 环境家族；fresh 页面真实按键正常）。
-  await page.evaluate(() => {
-    document.querySelector('.venue-interactive-svg')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-  });
+  await surface(page).press('Escape');
+  await expect(select).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.status-message')).toContainText('测量已退出');
   await expect(page.locator('[data-venue-measure]')).toHaveCount(0);
+  await expect(objects(page).first()).toHaveClass(/venue-object-selected/);
+  await tool.click();
+  await page.mouse.click(a.x, a.y);
+  await page.mouse.click(b.x, b.y);
+  await expect(page.locator('[data-venue-measure]')).toContainText('距离');
+  await surface(page).press('Escape');
+  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-venue-measure]')).toHaveCount(0);
+  expect(await revision(page)).toBe(rev);
 });
 
 test('history menu lists checkpoints and rolls back multiple steps', async ({page}) => {
@@ -230,7 +242,7 @@ test('history menu lists checkpoints and rolls back multiple steps', async ({pag
   await page.locator('.history-menu summary').click();
   await expect(page.locator('.history-list button', { hasText: '撤销 1 步 · 回到修订 2 状态' })).toContainText('添加 讲台');
   await expect(page.locator('.history-list button', { hasText: '撤销 2 步 · 回到修订 1 状态' })).toContainText('添加 圆桌');
-  await page.screenshot({ path: '/Users/agan/Desktop/smart-seating-platform/docs/design/screenshots/venue-history-panel-20261108.png' });
+  await page.screenshot({ path: 'test-results/venue-history-panel.png' });
   // 多级回退：撤销 2 步 → 两个对象都消失；每步撤销生成新修订（既有语义）
   await page.locator('.history-list button', { hasText: '撤销 2 步' }).click();
   await expect(objects(page)).toHaveCount(0);

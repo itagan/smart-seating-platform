@@ -70,6 +70,7 @@ const currentDisplay=computed(()=>props.display||fallbackDisplay.value);
 function updateDisplay(patch:Partial<ThreeDisplay>){const next={...currentDisplay.value,...patch};if(props.display)emit('display',next);else fallbackDisplay.value=next;}
 const quality=computed({get:()=>currentDisplay.value.quality,set:(quality:ThreeDisplay['quality'])=>updateDisplay({quality})});
 const labelMode=computed({get:()=>currentDisplay.value.labels,set:(labels:ThreeDisplay['labels'])=>updateDisplay({labels})});
+const projectedLabelMode = computed(() => currentDisplay.value.hideSeatLabels ? 'hidden' : labelMode.value);
 const hideNearWall=computed({get:()=>currentDisplay.value.hideNearWall,set:(hideNearWall:boolean)=>updateDisplay({hideNearWall})});
 let frameRequest=0,frameDead=false,painting=false,projectionPending=false,fitPending=false;
 function render(){if(frameDead||painting||frameRequest||document.hidden||!renderer)return;frameRequest=requestAnimationFrame(()=>{frameRequest=0;paint();});}
@@ -329,7 +330,7 @@ function draw(reset = true) {
   const axes = new T.AxesHelper(Math.min(w, d, h) * 0.65);
   shape.add(axes);
   }
-  objectProjection!.sync(renderedObjects.value,props,quality.value==='standard',labelMode.value);
+  objectProjection!.sync(renderedObjects.value,props,quality.value==='standard',projectedLabelMode.value);
   objectGroups=objectProjection!.groups;
   syncFeatures();
   recordVenuePhase("projection",projectionStart,{renderToken:props.renderToken});
@@ -614,7 +615,7 @@ onMounted(() => {
 });
 watch(quality,()=>{cancelActiveDrag("quality-changed");renderer?.setPixelRatio(quality.value==='standard'?Math.min(devicePixelRatio,2):1);scheduleDraw(false);});
 watch(hideNearWall,()=>{updateWallVisibility();render();});
-watch(labelMode,()=>{cancelActiveDrag("label-mode");scheduleDraw(false);});
+watch(projectedLabelMode,()=>{cancelActiveDrag("label-mode");scheduleDraw(false);});
 watch(
   () => [props.room.roomId, props.room.width, props.room.depth, props.room.height].join(":"),
   () => {
@@ -718,11 +719,12 @@ defineExpose({
         <button :aria-pressed="activeView === 'room'" @click="() => timedView('全场', fit)">全场</button>
         <button :aria-pressed="activeView === 'stage'" :disabled="!stageObject" @click="() => timedView('舞台', focusStage)">舞台</button>
         <button :aria-pressed="activeView === 'selected'" :disabled="!renderedObjects.some(o => o.entityId === selected)" @click="() => timedView('所选对象', focusSelected)">所选对象</button>
-        <button :disabled="!!features?.some(f=>f.kind==='ENTRANCE') && !renderedFeatures.some(f=>f.kind==='ENTRANCE')" :title="features?.some(f=>f.kind==='ENTRANCE') ? '入口隐藏时请先显示入口分类' : '未配置入口：使用示意人眼位置'" :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">入口人眼</button>
+        <button :disabled="!!features?.some(f=>f.kind==='ENTRANCE') && !renderedFeatures.some(f=>f.kind==='ENTRANCE')" :title="features?.some(f=>f.kind==='ENTRANCE') ? '入口隐藏时请先显示入口分类' : '未配置入口：使用示意人眼位置'" :aria-pressed="activeView === 'eye'" @click="() => timedView('固定人眼', focusEye)">{{ features?.some(f=>f.kind==='ENTRANCE') ? '入口人眼' : '示意人眼' }}</button>
       </div>
       </Teleport>
       <button title="仅改变墙体显示；不删除空间要素或检查事实" :aria-pressed="hideNearWall" @click="toggleWalls">{{ hideNearWall ? "显示全部墙面" : "隐藏近侧墙" }}</button>
       <button @click="toggleQuality">{{ quality === "standard" ? "切换低配" : "切换标准画质" }}</button>
+      <button v-if="toolbarTarget && quality === 'standard'" @click="updateDisplay({hideSeatLabels: !currentDisplay.hideSeatLabels})">{{ currentDisplay.hideSeatLabels ? '显示席号' : '隐藏席号' }}</button>
       <button
         v-if="canEdit"
         :aria-pressed="objectEditMode"
@@ -778,7 +780,7 @@ defineExpose({
   flex-shrink: 0;
 }
 .room-three-tools button { min-height: 32px; font-size: 12px; }
-.view-actions { display: flex; gap: 6px; }
+.view-actions { display: flex; flex-wrap:wrap; gap: 6px; }
 .edit-actions { display: flex; gap: 6px; }
 .view-status { flex-basis: 100%; margin: 0; color: #526275; }
 .room-three :deep(canvas) { min-height: 0; flex-shrink: 1; }

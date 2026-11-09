@@ -3,7 +3,7 @@ import {largeFixture} from './fixtures';
 test.use({actionTimeout:15000});
 import { pickOption,objects,selectObject,confirmObject,revision,undo} from './helpers';
 test('experimental entry is independent, unknown profiles block and exit protects input',async({page,context})=>{
- await page.goto('/');await page.getByRole('button',{name:'打开大场实验入口',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'场景说明',exact:true}).click();await page.getByRole('button',{name:'打开大场实验入口',exact:true}).click();
  const popupPromise=context.waitForEvent('page');await page.getByRole('link',{name:'500物品混排 · PERF-GMIX-VENUE-500',exact:true}).click();const lab=await popupPromise;
  await expect(lab.getByLabel('房间宽度',{exact:true})).toHaveValue('160');await expect(page.getByLabel('房间宽度',{exact:true})).toHaveValue('18');
  await expect(lab.getByLabel('当前活动')).toBeDisabled();await expect(lab.getByRole('button',{name:'已有运营演示',exact:true})).toBeDisabled();
@@ -12,7 +12,7 @@ test('experimental entry is independent, unknown profiles block and exit protect
  await expect(lab.locator('.editor-error')).toBeVisible();await lab.getByRole('button',{name:'还原房间输入',exact:true}).click();
  await lab.getByRole('button',{name:'场景说明',exact:true}).click();await lab.getByRole('button',{name:'退出大场实验',exact:true}).click();
  await lab.getByRole('button',{name:'取消退出实验',exact:true}).click();await expect(lab.getByRole('button',{name:'场景说明',exact:true})).toBeFocused();await expect(lab).toHaveURL(/venueLab/);
- await lab.getByRole('button',{name:'场景说明',exact:true}).click();await lab.getByRole('button',{name:'退出大场实验',exact:true}).click();await lab.getByRole('button',{name:'确认清空并退出实验',exact:true}).click();await expect(lab).toHaveURL('http://127.0.0.1:4173/');
+ await lab.getByRole('button',{name:'场景说明',exact:true}).click();await lab.getByRole('button',{name:'退出大场实验',exact:true}).click();await lab.getByRole('button',{name:'确认清空并退出实验',exact:true}).click();await expect(lab).toHaveURL(page.url());
  await lab.close();await page.goto('/?venueLab=PERF-G10T');await expect(page.getByRole('alert')).toContainText('未支持');await expect(page.locator('.room-editor')).toHaveCount(0);
 });
 for(const [profile,count,seats] of [['PERF-GMIX-VENUE-500',500,4364],['PERF-G10R',1000,10000],['PERF-GMIX',1003,8800],['PERF-GEQUIP-VENUE-200',200,0]] as const){
