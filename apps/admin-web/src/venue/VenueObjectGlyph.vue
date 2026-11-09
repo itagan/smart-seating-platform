@@ -6,6 +6,7 @@ import type { EntityKind, PresetSlot } from "./venue-draft-api";
 const props = defineProps<{
   kind: EntityKind; width: number; depth: number; x: number; z: number;
   rotationY?: number; slots: readonly PresetSlot[]; preview?: boolean;
+  entityId?: string; selected?: boolean; selectable?: boolean; movable?: boolean; muted?: boolean;
 }>();
 const pieces = computed(() => {
   if (props.kind === "ROUND_TABLE" || props.kind === "THEATER") return [];
@@ -23,7 +24,7 @@ const pieces = computed(() => {
 
 <template>
   <g :transform="`translate(${x} ${z}) rotate(${-(rotationY || 0) * 180 / Math.PI})`"
-     :class="{ preview, equipment: !slots.length }">
+     :data-venue-entity="entityId" :class="{ preview, equipment: !slots.length, selected, selectable, movable, muted }">
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
@@ -34,6 +35,10 @@ const pieces = computed(() => {
 <style scoped>
 g { fill:#dce7fe; stroke:#476493; stroke-width:1.4; pointer-events:none; }
 g.equipment { fill:#e2e8f0; stroke:#596779; }
+g.selected { fill:#cddafe; stroke:#284baa; stroke-width:2.4; }
+g.selectable { pointer-events:visiblePainted; cursor:pointer; }
+g.movable { cursor:grab; }
+g.muted { opacity:.34; }
 g.preview { fill:#e9e6ff; stroke:#5b50bb; stroke-dasharray:3 2; }
 circle { fill:#fff; }
 </style>

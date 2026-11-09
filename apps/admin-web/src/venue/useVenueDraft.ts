@@ -2,8 +2,9 @@ import { computed, ref, shallowRef } from "vue";
 import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
-  type PendingVenueCommand, type PlacementInput, type RoomInput, type VenueRoom,
+  type ObjectPose, type PendingVenueCommand, type PlacementInput, type RoomInput, type VenueRoom,
 } from "./venue-draft-api";
+import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
 
 const blankRoom = (): RoomInput => ({
   name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
@@ -29,11 +30,7 @@ function roomInputIssue(room: RoomInput) {
 /** Same conservative extent as the service; spatial conflict and clearances are later checks. */
 function placementIssue(room: VenueRoom, { preset, x, z }: PlacementInput) {
   if (![x, z].every(Number.isFinite)) return "请输入有效的 X、Z 坐标。";
-  const fits = (cx: number, cz: number, hx: number, hz: number) =>
-    cx - hx >= 0 && cx + hx <= room.width && cz - hz >= 0 && cz + hz <= room.depth;
-  if (!fits(x, z, preset.width / 2, preset.depth / 2)
-      || Math.max(preset.height, preset.slots.length ? 0.9 : 0) > room.height
-      || preset.slots.some(slot => !fits(x + slot.x, z + slot.z, 0.25, 0.25))) {
+  if (!fitsVenueRoom(room, preset, preset.slots, x, z, 0)) {
     return "物品或座位超出房间，请调整放置位置。";
   }
   return "";
@@ -54,15 +51,34 @@ export function useVenueDraft() {
   const form = ref(blankRoom());
   const presets = shallowRef<ObjectPreset[]>([]);
   const placement = shallowRef<PlacementInput>();
-  const editMode = ref<"create" | "configure" | "place">();
+  const selectedId = ref<string>();
+  const selectedEntity = computed(() => state.value?.document.entities.find(item => item.entityId === selectedId.value));
+  const transformForm = shallowRef<ObjectPose>();
+  const editMode = ref<"create" | "configure" | "place" | "transform">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
+  const transformCandidate = computed(() => candidate.value && "transform" in candidate.value ? candidate.value.transform : undefined);
   const phase = ref<"ready" | "unknown" | "conflict">("ready");
   const busy = ref(false);
   const error = ref("");
   const message = ref("");
+  function transformIssue(input: ObjectPose) {
+    const entity = selectedEntity.value;
+    if (!entity || !state.value) return "物品已不在最新草稿中，请结束编辑。";
+    if (entity.locked) return "物品已锁定，不能调整。";
+    if (!input.name.trim() || Array.from(input.name).length > 80) return "请输入 1–80 字的物品名称。";
+    if (![input.x, input.z, input.rotationY].every(Number.isFinite) || Math.abs(input.rotationY) > Math.PI) {
+      return "请输入有效的坐标和 −180° 到 180° 的朝向。";
+    }
+    if (samePose(input, entity)) return "物品属性没有变化。";
+    if (!fitsVenueRoom(state.value.document.room, entity, entity.anchors, input.x, input.z, input.rotationY)) {
+      return "物品或座位超出房间，请调整位置或朝向。";
+    }
+    return "";
+  }
   const previewIssue = computed(() => {
+    if (editMode.value === "transform" && transformForm.value) return transformIssue(transformForm.value);
     if (editMode.value === "configure" && state.value &&
         (state.value.document.entities.length || state.value.document.features.length)) {
       return "最新修订已包含物品或空间要素，请结束房间调整。";
@@ -108,6 +124,7 @@ export function useVenueDraft() {
     events.value = [];
     drafts.value = [];
     presets.value = [];
+    selectedId.value = undefined;
     event.value = state.value = undefined;
     error.value = message.value = "";
   }
@@ -120,6 +137,7 @@ export function useVenueDraft() {
       drafts.value = await client!.drafts(next.eventId);
       event.value = next;
       state.value = undefined;
+      selectedId.value = undefined;
       presets.value = [];
       message.value = drafts.value.length ? "可打开已保存的会场草稿。" : "该活动还没有会场草稿。";
     });
@@ -129,6 +147,7 @@ export function useVenueDraft() {
     if (!client || !event.value || lockedNavigation.value) return;
     await run(async () => {
       state.value = await client!.load(event.value!.eventId, draftId);
+      selectedId.value = undefined;
       message.value = `已从服务端加载修订 ${state.value.revision}。`;
     });
   }
@@ -174,9 +193,56 @@ export function useVenueDraft() {
     placement.value = { ...placement.value, x, z };
   }
 
+  function selectObject(id?: string) {
+    if (lockedNavigation.value) return;
+    selectedId.value = state.value?.document.entities.some(item => item.entityId === id) ? id : undefined;
+  }
+
+  function startTransform() {
+    const entity = selectedEntity.value;
+    if (!event.value?.canEdit || !entity || entity.locked || lockedNavigation.value) return;
+    const { name, x, z, rotationY } = entity;
+    transformForm.value = { name, x, z, rotationY };
+    editMode.value = "transform";
+    error.value = "";
+    message.value = "调整名称、坐标或朝向，预览后确认保存。";
+  }
+
+  /** Gesture commits use the revision frozen at pointer-down and never overwrite a newer draft. */
+  async function commitGesture(id: string, baseRevision: number, pose: ObjectPose) {
+    if (lockedNavigation.value || state.value?.revision !== baseRevision || selectedId.value !== id
+        || !event.value?.canEdit || !selectedEntity.value) return;
+    const issue = transformIssue(pose);
+    if (issue) {
+      if (!samePose(pose, selectedEntity.value)) error.value = issue;
+      return;
+    }
+    startTransform();
+    transformForm.value = pose;
+    preview();
+    await submit();
+  }
+
+  function rotateSelected(deltaDegrees: number) {
+    const entity = selectedEntity.value;
+    if (!entity || !state.value) return;
+    const { name, x, z, rotationY } = entity;
+    void commitGesture(entity.entityId, state.value.revision, { name, x, z, rotationY: stepYaw(rotationY, deltaDegrees) });
+  }
+
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
+    if (editMode.value === "transform") {
+      if (!state.value || !selectedEntity.value || !transformForm.value) return;
+      candidate.value = {
+        eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
+        commandId: crypto.randomUUID(), entityId: selectedEntity.value.entityId, transform: { ...transformForm.value },
+      };
+      error.value = "";
+      message.value = "物品修改尚未保存。";
+      return;
+    }
     if (editMode.value === "place") {
       if (!state.value || !placement.value) return;
       candidate.value = {
@@ -212,6 +278,7 @@ export function useVenueDraft() {
     candidate.value = undefined;
     editMode.value = undefined;
     placement.value = undefined;
+    transformForm.value = undefined;
     phase.value = "ready";
     error.value = "";
     message.value = "已结束编辑，未保存的输入已清除。";
@@ -224,6 +291,7 @@ export function useVenueDraft() {
     candidate.value = undefined;
     editMode.value = undefined;
     placement.value = undefined;
+    transformForm.value = undefined;
     phase.value = "ready";
     message.value = `已保存到服务端 · 修订 ${next.revision}。`;
   }
@@ -284,6 +352,7 @@ export function useVenueDraft() {
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
+    selectedId, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

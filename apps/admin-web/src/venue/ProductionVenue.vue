@@ -4,13 +4,16 @@ import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueRoomForm from "./VenueRoomForm.vue";
 import VenuePlacementForm from "./VenuePlacementForm.vue";
+import VenueObjectForm from "./VenueObjectForm.vue";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
+import { angleLabel } from "./venue-footprint";
 
 // This shell binds service state to the desktop workbench; it never writes a scene directly.
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
   presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
+  selectedId, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -28,6 +31,7 @@ watch(candidate, async (next, previous) => {
   await nextTick();
   if (next) candidateHeading.value?.focus();
   else if (editMode.value) inspector.value?.querySelector("input")?.focus();
+  else if (selectedEntity.value) inspector.value?.querySelector<HTMLElement>("[data-edit-object]")?.focus();
   else workspaceHeading.value?.focus();
 });
 const room = computed(() => state.value?.document.room);
@@ -41,6 +45,8 @@ const placedGhost = computed(() => {
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED" && !state.value!.document.entities.length &&
   !state.value!.document.features.length);
+const canSelectObject = computed(() => !!state.value && !lockedNavigation.value);
+const canTransform = computed(() => canSelectObject.value && !!event.value?.canEdit);
 
 async function connect() {
   await signIn(account.value, password.value);
@@ -61,7 +67,14 @@ async function selectPreset(preset: ObjectPreset) {
 function escapeEditor() {
   if (phase.value === "unknown") return;
   if (candidate.value) cancelPreview();
-  else if (editMode.value === "place") cancelEdit();
+  else if (editMode.value === "place" || editMode.value === "transform") cancelEdit();
+  else selectObject();
+}
+
+async function editObject() {
+  startTransform();
+  await nextTick();
+  inspector.value?.querySelector("input")?.focus();
 }
 
 function canvasPlacement(x: number, z: number) {
@@ -145,16 +158,29 @@ watch(event, () => { showLibrary.value = false; });
         </div>
         <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="roomCandidate"
                          :entities="entities" :placement="placedGhost"
+                         :selected-id="selectedId" :revision="state?.revision" :selectable="canSelectObject"
+                         :editable="canTransform" :transform="transformCandidate"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
-                         @locate="canvasPlacement" />
+                         @locate="canvasPlacement" @select="selectObject" @commit="commitGesture">
+          <template v-if="selectedEntity && !selectedEntity.locked && canTransform" #tools>
+            <ElButton size="small" @click="rotateSelected(-15)">旋转 −15°</ElButton>
+            <ElButton size="small" @click="rotateSelected(15)">旋转 +15°</ElButton>
+          </template>
+        </VenueRoomCanvas>
         <p class="status" role="status">{{ message }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </main>
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ phase === 'unknown' ? '保存结果待确认' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
-          <template v-if="placementCandidate">
+          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <template v-if="transformCandidate">
+            <p>{{ transformCandidate.name }}</p>
+            <p class="hint">X {{ selectedEntity?.x }} → {{ transformCandidate.x }} 米<br>Z {{ selectedEntity?.z }} → {{ transformCandidate.z }} 米<br>
+              朝向 {{ angleLabel(selectedEntity?.rotationY || 0) }}° → {{ angleLabel(transformCandidate.rotationY) }}°</p>
+            <p class="hint">保留现有 {{ selectedEntity?.anchors.length }} 席及其身份。</p>
+          </template>
+          <template v-else-if="placementCandidate">
             <p>{{ placementCandidate.preset.name }} · {{ placementCandidate.preset.slots.length }} 席</p>
             <p class="hint">X {{ placementCandidate.x }} 米 · Z {{ placementCandidate.z }} 米</p>
           </template>
@@ -162,7 +188,8 @@ watch(event, () => { showLibrary.value = false; });
             <p>{{ roomCandidate.name }} · {{ roomCandidate.width }} × {{ roomCandidate.depth }} × {{ roomCandidate.height }} 米</p>
             <p class="hint">{{ roomCandidate.source.detail }}</p>
           </template>
-          <template v-if="phase === 'unknown'">
+          <p v-if="busy" class="hint" role="status">等待服务端返回结果。</p>
+          <template v-else-if="phase === 'unknown'">
             <ElButton type="primary" :disabled="busy" @click="lookup">查回命令结果</ElButton>
             <ElButton :disabled="busy" @click="submit">使用原命令重试</ElButton>
           </template>
@@ -180,11 +207,30 @@ watch(event, () => { showLibrary.value = false; });
                               @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
         </template>
+        <template v-else-if="editMode === 'transform' && transformForm">
+          <h2>编辑物品属性</h2>
+          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <VenueObjectForm v-model="transformForm" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
+                           @preview="preview" @cancel="cancelEdit" />
+        </template>
         <template v-else-if="editMode">
           <h2>{{ editMode === 'create' ? '房间尺寸与来源' : '调整房间' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueRoomForm v-model="form" :disabled="busy" :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
+        </template>
+        <template v-else-if="selectedEntity">
+          <h2 class="object-title">{{ selectedEntity.name }}</h2>
+          <dl>
+            <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+            <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
+            <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
+          </dl>
+          <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
+          <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
+          <ElButton v-else data-edit-object type="primary" @click="editObject">编辑属性</ElButton>
+          <ElButton @click="selectObject()">返回物品列表</ElButton>
         </template>
         <template v-else-if="room">
           <h2>房间属性</h2>
@@ -195,7 +241,7 @@ watch(event, () => { showLibrary.value = false; });
           <p v-if="entities.length" class="hint">{{ entities.length }} 件物品 · {{ seatCount }} 席</p>
           <ul v-if="entities.length" class="entity-list">
             <li v-for="entity in entities" :key="entity.entityId">
-              {{ entity.name }} · {{ entity.anchors.length }} 席
+              <ElButton text @click="selectObject(entity.entityId)">{{ entity.name }} · {{ entity.anchors.length }} 席</ElButton>
             </li>
           </ul>
           <ElButton v-if="canEditRoom" :disabled="busy" @click="start('configure')">调整房间</ElButton>
@@ -229,7 +275,7 @@ watch(event, () => { showLibrary.value = false; });
 .draft-entry { display:grid; gap:3px; }
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
-.workspace { display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 54px); min-height:540px; }
+.workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 54px); min-height:540px; }
 .workspace-heading { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
 .venue-product h1 { margin:0; font-size:20px; }
 .venue-product h2 { margin:0; font-size:15px; }
@@ -239,8 +285,12 @@ watch(event, () => { showLibrary.value = false; });
 .venue-product dl { display:block; margin:0; }
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }
 .entity-list { display:grid; gap:8px; padding-inline-start:20px; max-height:35vh; overflow:auto; }
+.entity-list :deep(button) { height:auto; min-height:32px; justify-content:flex-start; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.object-title { overflow-wrap:anywhere; }
 .hint,.status { color:#485770; }
+.status { min-height:1.5em; }
 .error { padding:8px; border:1px solid #dba2ab; background:#fff2f3; color:#7b2634; border-radius:6px; }
+.workspace > .error { position:absolute; inset:auto 24px 54px; margin:0; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
 .access-form { display:grid; gap:8px; }
 @media (min-width:1600px) { .workbench { grid-template-columns:232px minmax(0,1fr) 304px; } }

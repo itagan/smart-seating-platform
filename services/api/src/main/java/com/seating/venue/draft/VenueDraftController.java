@@ -14,6 +14,7 @@ import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
+import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.model.VenuePlacementCatalog;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
@@ -92,6 +93,9 @@ class VenueDraftController {
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, ConfigureRoom.class));
             case "PlaceObject":
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, PlaceObject.class));
+            case "TransformObject":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, TransformObject.class));
             default:
                 throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
         }

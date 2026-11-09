@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.1.0",
-    "description": "Desktop venue drafts and preset object placement. Local Basic accounts are integration fixtures only."
+    "version": "2.2.0",
+    "description": "Desktop venue drafts, preset placement and object transforms. Local Basic accounts are integration fixtures only."
   },
   "security": [
     {
@@ -178,6 +178,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/PlaceObject"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TransformObject"
                   }
                 ]
               }
@@ -637,6 +640,54 @@
                 }
               }
             }
+          }
+        }
+      },
+      "TransformObject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "entityId",
+          "name",
+          "x",
+          "z",
+          "rotationY"
+        ],
+        "properties": {
+          "type": {
+            "const": "TransformObject"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "entityId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "x": {
+            "type": "number",
+            "description": "World center X in room metres"
+          },
+          "z": {
+            "type": "number",
+            "description": "World center Z in room metres"
+          },
+          "rotationY": {
+            "type": "number",
+            "minimum": -3.141592653589793,
+            "maximum": 3.141592653589793,
+            "description": "Right-handed yaw about +Y in radians"
           }
         }
       }

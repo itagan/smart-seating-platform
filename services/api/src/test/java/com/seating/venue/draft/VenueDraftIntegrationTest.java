@@ -5,6 +5,7 @@ import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
+import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
 import org.junit.jupiter.api.BeforeAll;
@@ -187,6 +188,45 @@ class VenueDraftIntegrationTest {
         for (String table : List.of("command_result", "scene_audit", "scene_outbox")) {
             assertThat(count(table, "rollback-room")).isZero();
         }
+    }
+
+    @Test
+    void transformKeepsSeatFactsAndRejectsRotatedBoundaryStaleAndLockedWrites() {
+        String id = "transform-test";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode placed = post("editor", commands, "table",
+                new PlaceObject("PlaceObject", "table", 1L, "long-v1", 5.0, 5.0)).getBody();
+        JsonNode original = placed.at("/state/document/entities/0");
+        String entityId = original.path("entityId").asText();
+        TransformObject outside = new TransformObject("TransformObject", "outside", 2L,
+                entityId, "会议桌", 5.0, 1.5, Math.PI / 2);
+        assertThat(post("editor", commands, "outside", outside).getBody().path("code").asText())
+                .isEqualTo("PLACEMENT_OUT_OF_ROOM");
+
+        TransformObject move = new TransformObject("TransformObject", "move", 2L,
+                entityId, "会议桌", 8.0, 6.0, Math.PI / 2);
+        assertThat(post("viewer", commands, "move", move).getStatusCode().value()).isEqualTo(403);
+        ResponseEntity<JsonNode> committed = post("editor", commands, "move", move);
+        assertThat(committed.getStatusCode().value()).isEqualTo(200);
+        JsonNode saved = get("viewer", path).getBody().at("/document/entities/0");
+        assertThat(saved.path("entityId").asText()).isEqualTo(entityId);
+        assertThat(saved.path("anchors")).isEqualTo(original.path("anchors"));
+        assertThat(saved.path("name").asText()).isEqualTo("会议桌");
+        assertThat(saved.path("rotationY").asDouble()).isEqualTo(Math.PI / 2);
+        assertThat(post("editor", commands, "move", move).getBody()).isEqualTo(committed.getBody());
+
+        assertThat(post("editor", commands, "stale", new TransformObject("TransformObject", "stale",
+                2L, entityId, "旧修改", 8.0, 6.0, 0.0)).getBody().path("code").asText())
+                .isEqualTo("REVISION_CONFLICT");
+        jdbc.update("UPDATE scene_draft SET document = JSON_SET(document, '$.entities[0].locked', CAST('true' AS JSON)) "
+                + "WHERE event_id = 'venue-event-a' AND draft_id = ?", id);
+        assertThat(post("editor", commands, "locked", new TransformObject("TransformObject", "locked",
+                3L, entityId, "绕过锁定", 8.0, 6.0, 0.0)).getBody().path("code").asText())
+                .isEqualTo("OBJECT_LOCKED");
+        assertThat(get("viewer", path).getBody().path("revision").asLong()).isEqualTo(3);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
     }
 
     private ResponseEntity<JsonNode> get(String actor, String path) {

@@ -1,0 +1,55 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { ElButton, ElInput } from "../ep";
+import type { ObjectPose } from "./venue-draft-api";
+import { angleLabel } from "./venue-footprint";
+
+const pose = defineModel<ObjectPose>({ required: true });
+defineProps<{ disabled: boolean; canPreview: boolean }>();
+const emit = defineEmits<{ preview: []; cancel: [] }>();
+
+// Degrees belong to the inspector only. Do not round the persisted angle when editing another field.
+const yaw = computed({
+  get: () => Number.isFinite(pose.value.rotationY) ? angleLabel(pose.value.rotationY) : "",
+  set: (value: number | "") => {
+    if (value === angleLabel(pose.value.rotationY)) return;
+    pose.value = { ...pose.value, rotationY: typeof value === "number" ? value * Math.PI / 180 : NaN };
+  },
+});
+function coordinate(axis: "x" | "z") {
+  return computed({
+    get: () => Number.isFinite(pose.value[axis]) ? pose.value[axis] : "",
+    set: (value: number | "") => { pose.value = { ...pose.value, [axis]: typeof value === "number" ? value : NaN }; },
+  });
+}
+const x = coordinate("x");
+const z = coordinate("z");
+const name = computed({
+  get: () => pose.value.name,
+  set: (value: string) => { pose.value = { ...pose.value, name: value }; },
+});
+</script>
+
+<template>
+  <form class="object-form" novalidate @submit.prevent="canPreview && emit('preview')">
+    <label for="venue-object-name">物品名称</label>
+    <ElInput id="venue-object-name" v-model="name" maxlength="80" :disabled="disabled" />
+    <div class="coordinates">
+      <div><label for="venue-object-x">X 坐标（米）</label><ElInput id="venue-object-x" v-model.number="x" type="number" :disabled="disabled" /></div>
+      <div><label for="venue-object-z">Z 坐标（米）</label><ElInput id="venue-object-z" v-model.number="z" type="number" :disabled="disabled" /></div>
+    </div>
+    <label for="venue-object-yaw">朝向（°）</label>
+    <ElInput id="venue-object-yaw" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
+    <div class="actions">
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览修改</ElButton>
+      <ElButton @click="emit('cancel')">还原并退出</ElButton>
+    </div>
+  </form>
+</template>
+
+<style scoped>
+.object-form,.coordinates > div { display:grid; gap:8px; }
+.coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.object-form label { color:#485770; font-size:13px; }
+.actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+</style>

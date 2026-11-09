@@ -138,3 +138,63 @@ test("places a round table and zero-seat equipment without writing the candidate
   await expect(inspector.getByRole("listitem").filter({ hasText: /舞台 .+ · 0 席/ })).toBeVisible();
   await expect(button(viewer, "物品库")).toHaveCount(0);
 });
+
+test("single object movement commits on release, while numeric edits require confirmation", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await connect(page);
+  const name = `编辑验收-${crypto.randomUUID().slice(0, 8)}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(name);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await button(page, "物品库").click();
+  await button(page, "圆桌 10 席").click();
+  await page.getByLabel("X 坐标（米）", { exact: true }).fill("5");
+  await page.getByLabel("Z 坐标（米）", { exact: true }).fill("5");
+  await button(page, "预览放置").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  const glyph = page.locator("g[data-venue-entity] ellipse");
+  const bounds = (await glyph.boundingBox())!;
+  const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 80, center.y + 35, { steps: 3 });
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.getByText("X 5 米 · Z 5 米", { exact: true })).toBeVisible();
+
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 80, center.y + 35, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+  await expect(page.getByText("X 5 米 · Z 5 米", { exact: true })).toHaveCount(0);
+  await button(page, "旋转 +15°").click();
+  await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
+  await expect(page.getByText("15°", { exact: true })).toBeVisible();
+
+  await button(page, "编辑属性").click();
+  const objectName = page.getByLabel("物品名称", { exact: true });
+  await objectName.fill("主桌");
+  await page.getByLabel("X 坐标（米）", { exact: true }).fill("19");
+  await expect(button(page, "预览修改")).toBeDisabled();
+  await page.getByLabel("X 坐标（米）", { exact: true }).fill("6");
+  await button(page, "预览修改").click();
+  await expect(page.getByRole("heading", { name: "确认物品修改" })).toBeFocused();
+  await button(page, "取消预览").click();
+  await expect(objectName).toHaveValue("主桌");
+  await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
+  await button(page, "预览修改").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
+
+  const viewer = await context.newPage();
+  await connect(viewer, "viewer");
+  await viewer.getByRole("button", { name: new RegExp(name) }).click();
+  await viewer.getByRole("button", { name: "主桌 · 10 席" }).click();
+  await expect(viewer.getByRole("heading", { name: "主桌" })).toBeVisible();
+  await expect(viewer.getByText("15°", { exact: true })).toBeVisible();
+  await expect(button(viewer, "编辑属性")).toHaveCount(0);
+});

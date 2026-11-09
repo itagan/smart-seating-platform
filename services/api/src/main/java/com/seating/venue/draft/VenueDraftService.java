@@ -11,10 +11,13 @@ import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
+import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueDraftRepository.DraftRow;
 import com.seating.venue.draft.VenueDraftRepository.RecordedCommand;
 import com.seating.venue.model.VenuePlacementCatalog;
 import com.seating.venue.model.VenuePlacementCatalog.Preset;
+import com.seating.venue.model.VenueFootprint;
+import com.seating.venue.model.VenueFootprint.SeatPoint;
 import com.seating.venue.model.VenueSceneCodec;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueSceneValidator;
@@ -24,14 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Application use cases for the v2 empty-room slice. Authorization uses stored
+ * Application use cases for v2 room drafts and object commands. Authorization uses stored
  * membership, not client capabilities. Each mutation owns the draft and ledger
  * writes in a single transaction; rendering and network calls stay outside it.
  */
@@ -39,8 +42,6 @@ import java.util.regex.Pattern;
 class VenueDraftService {
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
     private static final int MAX_PLACED_OBJECTS = 200;
-    private static final double SEAT_HALF_FOOTPRINT_METERS = 0.25;
-    private static final double SEAT_HEIGHT_METERS = 0.9;
 
     private final VenueDraftRepository repository;
     private final ObjectMapper mapper;
@@ -130,7 +131,7 @@ class VenueDraftService {
         authorize(eventId, actor, true);
         validateCommandKey(key, request.commandId());
         DraftRow row = currentDraft(eventId, draftId, true);
-        String requestHash = hash(actor, request.getClass().getSimpleName(), request);
+        String requestHash = hash(actor, request.type(), request);
         RecordedCommand prior = repository.findCommand(eventId, draftId, request.commandId(), true).orElse(null);
         if (prior != null) {
             return replay(prior, requestHash, row.revision());
@@ -149,6 +150,8 @@ class VenueDraftService {
             after = configure(before, (ConfigureRoom) request, row.revision());
         } else if (request instanceof PlaceObject) {
             after = place(before, (PlaceObject) request, row.revision(), revision);
+        } else if (request instanceof TransformObject) {
+            after = transform(before, (TransformObject) request, row.revision());
         } else {
             throw failure(422, "INVALID_COMMAND", "不支持此命令", row.revision());
         }
@@ -182,7 +185,10 @@ class VenueDraftService {
         }
         Preset preset = VenuePlacementCatalog.find(command.templateVersionId())
                 .orElseThrow(() -> failure(422, "PRESET_NOT_FOUND", "所选物品预设已不可用", currentRevision));
-        if (!fits(before.room(), preset, command.x(), command.z())) {
+        if (command.x() == null || command.z() == null
+                || !VenueFootprint.fits(before.room(), preset.width(), preset.depth(), preset.height(),
+                preset.slots().stream().map(slot -> new SeatPoint(slot.x(), slot.z())).toList(),
+                command.x(), command.z(), 0)) {
             throw failure(422, "PLACEMENT_OUT_OF_ROOM", "物品或座位超出房间，请调整放置位置", currentRevision);
         }
 
@@ -203,23 +209,36 @@ class VenueDraftService {
         return after;
     }
 
-    /** Initial placement has zero yaw. The body and every seat's proxy must fit, not just the center. */
-    private boolean fits(VenueSceneDocument.Room room, Preset preset, Double x, Double z) {
-        if (x == null || z == null || !Double.isFinite(x) || !Double.isFinite(z)) {
-            return false;
+    /** Under the draft lock, patch only the chosen object and retain its exact seat/anchor facts. */
+    private VenueSceneDocument transform(VenueSceneDocument before, TransformObject input, long revision) {
+        validateId(input.entityId(), "INVALID_ENTITY_ID");
+        VenueSceneDocument.Entity current = before.entities().stream()
+                .filter(entity -> entity.entityId().equals(input.entityId())).findFirst()
+                .orElseThrow(() -> failure(422, "OBJECT_NOT_FOUND", "物品已不在草稿中", revision));
+        if (current.locked()) {
+            throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能调整", revision);
         }
-        double halfWidth = preset.width() / 2;
-        double halfDepth = preset.depth() / 2;
-        if (x - halfWidth < 0 || x + halfWidth > room.width()
-                || z - halfDepth < 0 || z + halfDepth > room.depth()
-                || Math.max(preset.height(), preset.slots().isEmpty() ? 0 : SEAT_HEIGHT_METERS) > room.height()) {
-            return false;
+        if (input.name() == null || input.name().isBlank() || input.name().codePointCount(0, input.name().length()) > 80
+                || input.x() == null || input.z() == null || input.rotationY() == null
+                || !Double.isFinite(input.rotationY()) || Math.abs(input.rotationY()) > Math.PI) {
+            throw failure(422, "INVALID_OBJECT_POSE", "请核对物品名称、坐标和朝向", revision);
         }
-        return preset.slots().stream().allMatch(slot ->
-                x + slot.x() - SEAT_HALF_FOOTPRINT_METERS >= 0
-                        && x + slot.x() + SEAT_HALF_FOOTPRINT_METERS <= room.width()
-                        && z + slot.z() - SEAT_HALF_FOOTPRINT_METERS >= 0
-                        && z + slot.z() + SEAT_HALF_FOOTPRINT_METERS <= room.depth());
+        if (current.name().equals(input.name()) && current.x() == input.x() && current.z() == input.z()
+                && current.rotationY() == input.rotationY()) {
+            throw failure(422, "NO_CHANGE", "物品属性没有变化", revision);
+        }
+        if (!VenueFootprint.fits(before.room(), current.width(), current.depth(), current.height(),
+                current.anchors().stream().map(anchor -> new SeatPoint(anchor.x(), anchor.z())).toList(),
+                input.x(), input.z(), input.rotationY())) {
+            throw failure(422, "PLACEMENT_OUT_OF_ROOM", "物品或座位超出房间，请调整位置或朝向", revision);
+        }
+        VenueSceneDocument.Entity updated = new VenueSceneDocument.Entity(current.entityId(), current.kind(),
+                input.name(), input.x(), input.z(), input.rotationY(), current.width(), current.depth(), current.height(),
+                current.templateVersionId(), current.assetVersionId(), current.locked(), current.anchors());
+        List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
+        entities.set(entities.indexOf(current), updated);
+        return new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
+                before.origin(), before.room(), entities, before.features());
     }
 
     private void authorize(String eventId, String actor, boolean write) {

@@ -51,7 +51,13 @@ export type PlacementInput = { preset: ObjectPreset; x: number; z: number };
 export type PendingPlacement = Readonly<{
   eventId: string; draftId: string; commandId: string; baseRevision: number; placement: Readonly<PlacementInput>;
 }>;
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement;
+/** Business pose: coordinates in metres and right-handed yaw in radians. */
+export type ObjectPose = { name: string; x: number; z: number; rotationY: number };
+export type PendingTransform = Readonly<{
+  eventId: string; draftId: string; commandId: string; baseRevision: number;
+  entityId: string; transform: Readonly<ObjectPose>;
+}>;
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -101,6 +107,11 @@ export function venueDraftApi(authorization: string) {
         const { preset, x, z } = command.placement;
         return request<CommandResult>(commands, {
           type: "PlaceObject", commandId, baseRevision, templateVersionId: preset.templateVersionId, x, z,
+        }, commandId);
+      }
+      if ("transform" in command) {
+        return request<CommandResult>(commands, {
+          type: "TransformObject", commandId, baseRevision, entityId: command.entityId, ...command.transform,
         }, commandId);
       }
       return baseRevision === null

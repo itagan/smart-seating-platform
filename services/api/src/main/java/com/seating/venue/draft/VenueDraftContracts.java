@@ -17,6 +17,7 @@ public final class VenueDraftContracts {
     public record CreateDraft(String draftId, String commandId, RoomInput room) { }
 
     interface DraftCommand {
+        String type();
         String commandId();
         Long baseRevision();
     }
@@ -27,6 +28,10 @@ public final class VenueDraftContracts {
     /** X and Z are the object's center in room metres; dimensions and IDs are server owned. */
     public record PlaceObject(String type, String commandId, Long baseRevision, String templateVersionId,
                               Double x, Double z) implements DraftCommand { }
+
+    /** A pose/name patch cannot replace dimensions, local anchors or locks. */
+    public record TransformObject(String type, String commandId, Long baseRevision, String entityId,
+                                   String name, Double x, Double z, Double rotationY) implements DraftCommand { }
 
     public record CommandResult(String commandId, DraftState state) { }
 }

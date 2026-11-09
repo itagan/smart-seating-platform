@@ -1,15 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
-import type { PlacementInput, RoomInput, VenueEntity } from "./venue-draft-api";
+import { useVenuePointer } from "./useVenuePointer";
+import type { ObjectPose, PlacementInput, RoomInput, VenueEntity } from "./venue-draft-api";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth">;
 const props = defineProps<{
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
+  selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose;
 }>();
-const emit = defineEmits<{ locate: [x: number, z: number] }>();
+const emit = defineEmits<{
+  locate: [x: number, z: number]; select: [id?: string]; commit: [id: string, revision: number, pose: ObjectPose];
+}>();
 const svg = ref<SVGSVGElement>();
+const pointer = useVenuePointer(svg, {
+  revision: () => props.revision,
+  selectable: () => !!props.selectable,
+  editable: () => !!props.editable,
+  findEntity: id => props.entities?.find(entity => entity.entityId === id),
+  select: id => emit("select", id),
+  commit: (id, revision, pose) => emit("commit", id, revision, pose),
+});
+const transformGhost = computed(() => {
+  if (pointer.ghost.value) return pointer.ghost.value;
+  const entity = props.entities?.find(item => item.entityId === props.selectedId);
+  return entity && props.transform ? { entity, pose: props.transform } : undefined;
+});
 
 // Both candidate and confirmed views share the same metres-based projection.
 // The extra viewBox margin leaves the room border visible for every aspect ratio.
@@ -21,14 +38,11 @@ const viewBox = computed(() => {
   return `${-margin} ${-margin} ${room.width + margin * 2} ${room.depth + margin * 2}`;
 });
 
-/** Invert the SVG screen transform, including its aspect-ratio margins and browser zoom. */
 function locate(event: MouseEvent) {
   if (!props.locating || !shown.value) return;
-  const matrix = svg.value?.getScreenCTM();
-  if (!matrix) return;
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-  if (point.x < 0 || point.y < 0 || point.x > shown.value.width || point.y > shown.value.depth) return;
-  emit("locate", Math.round(point.x * 1000) / 1000, Math.round(point.y * 1000) / 1000);
+  const point = pointer.world(event);
+  if (!point || point.x < 0 || point.z < 0 || point.x > shown.value.width || point.z > shown.value.depth) return;
+  emit("locate", Math.round(point.x * 1000) / 1000, Math.round(point.z * 1000) / 1000);
 }
 </script>
 
@@ -36,7 +50,8 @@ function locate(event: MouseEvent) {
   <section class="room-canvas" aria-label="会场平面">
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" aria-hidden="true"
-           :class="{ locating }" @click="locate">
+           :class="{ locating }" @click="locate" @pointerdown="pointer.down" @pointermove="pointer.move"
+           @pointerup="pointer.end" @pointercancel="pointer.interrupt" @lostpointercapture="pointer.interrupt">
         <defs>
           <pattern id="venue-empty-grid" width="1" height="1" patternUnits="userSpaceOnUse">
             <path d="M 1 0 H 0 V 1" fill="none" stroke="#e1e8f2" stroke-width="0.025" />
@@ -46,11 +61,18 @@ function locate(event: MouseEvent) {
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
         <circle cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
-                          :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors" />
+                          :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
+                          :entity-id="entity.entityId" :selected="selectedId === entity.entityId"
+                          :selectable="selectable" :movable="editable && !entity.locked"
+                          :muted="transformGhost?.entity.entityId === entity.entityId" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
                           :depth="placement.preset.depth" :x="placement.x" :z="placement.z"
                           :slots="placement.preset.slots" preview />
+        <VenueObjectGlyph v-if="transformGhost" :kind="transformGhost.entity.kind" :width="transformGhost.entity.width"
+                          :depth="transformGhost.entity.depth" :x="transformGhost.pose.x" :z="transformGhost.pose.z"
+                          :rotation-y="transformGhost.pose.rotationY" :slots="transformGhost.entity.anchors" preview />
       </svg>
+      <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <p>{{ candidate ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
@@ -64,6 +86,8 @@ function locate(event: MouseEvent) {
 .room-canvas { position:relative; display:grid; grid-template-rows:minmax(0,1fr) auto; flex:1; min-height:360px; padding:16px; background:#f8f9fc; color:#485770; border:1px solid #dbe2ee; border-radius:8px; }
 .room-canvas svg { display:block; width:100%; height:100%; min-height:0; }
 .room-canvas svg.locating { cursor:crosshair; }
+.canvas-tools { position:absolute; inset:12px 12px auto auto; display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
+.canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
 .room-canvas p { margin:0; text-align:center; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
 .empty { place-self:center; text-align:center; }
