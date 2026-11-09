@@ -95,3 +95,46 @@ for (const [width, height] of [[1280, 720], [1920, 1080]]) {
     await button(page, "取消编辑").click();
   });
 }
+
+test("places a round table and zero-seat equipment without writing the candidate", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connect(page);
+  await button(page, "新建房间").click();
+  const name = `物品验收-${crypto.randomUUID().slice(0, 8)}`;
+  await page.getByLabel("房间名称", { exact: true }).fill(name);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+  await button(page, "物品库").click();
+  await page.getByRole("button", { name: /^圆桌 10 席$/ }).click();
+  const x = page.getByLabel("X 坐标（米）", { exact: true });
+  await x.fill("17");
+  await expect(button(page, "预览放置")).toBeDisabled();
+  await expect(page.getByText("物品或座位超出房间，请调整放置位置。", { exact: true })).toBeVisible();
+  await x.fill("5");
+  await expect(x).toHaveValue("5");
+  await button(page, "预览放置").click();
+  await expect(page.getByRole("heading", { name: "确认物品预览" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+  await expect(x).toHaveValue("5");
+  await button(page, "预览放置").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: /^舞台 0 席$/ }).click();
+  // A physical click at the center of the SVG resolves to the room center.
+  await page.getByRole("region", { name: "会场平面" }).locator("svg").click();
+  await expect(page.getByRole("heading", { name: "确认物品预览" })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+
+  const viewer = await context.newPage();
+  await connect(viewer, "viewer");
+  await viewer.getByRole("button", { name: new RegExp(name) }).click();
+  await expect(viewer.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+  const inspector = viewer.getByRole("complementary", { name: "房间属性" });
+  await expect(inspector.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
+  await expect(inspector.getByRole("listitem").filter({ hasText: /舞台 .+ · 0 席/ })).toBeVisible();
+  await expect(button(viewer, "物品库")).toHaveCount(0);
+});

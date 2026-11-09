@@ -3,6 +3,7 @@ package com.seating.venue.draft;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -12,6 +13,8 @@ import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
+import com.seating.venue.model.VenuePlacementCatalog;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -56,6 +59,11 @@ class VenueDraftController {
         return service.drafts(eventId, actor.getName());
     }
 
+    @GetMapping("/{eventId}/object-presets")
+    List<VenuePlacementCatalog.Preset> presets(@PathVariable String eventId, Principal actor) {
+        return service.presets(eventId, actor.getName());
+    }
+
     @GetMapping("/{eventId}/scene-drafts/{draftId}")
     DraftState load(@PathVariable String eventId, @PathVariable String draftId, Principal actor) {
         return service.load(eventId, draftId, actor.getName());
@@ -71,12 +79,22 @@ class VenueDraftController {
     }
 
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/commands", consumes = MediaType.APPLICATION_JSON_VALUE)
-    CommandResult configure(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
-                            @RequestHeader(value = "Idempotency-Key", required = false) String key,
-                            @RequestBody String body) throws JsonProcessingException {
-        ConfigureRoom command = input.readValue(body, ConfigureRoom.class);
-        requireBody(command);
-        return service.configure(eventId, draftId, actor.getName(), key, command);
+    CommandResult command(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                          @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                          @RequestBody String body) throws JsonProcessingException {
+        JsonNode command = input.readTree(body);
+        if (command == null || !command.isObject() || !command.path("type").isTextual()) {
+            throw new VenueDraftFailure(422, "INVALID_JSON", "请求字段、类型或结构不受支持", null);
+        }
+        // Select a concrete DTO explicitly, without accepting polymorphic types supplied by the client.
+        switch (command.path("type").textValue()) {
+            case "ConfigureRoom":
+                return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, ConfigureRoom.class));
+            case "PlaceObject":
+                return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, PlaceObject.class));
+            default:
+                throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
+        }
     }
 
     @GetMapping("/{eventId}/scene-drafts/{draftId}/commands/{commandId}")

@@ -3,6 +3,7 @@ package com.seating.venue.draft;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
+import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
@@ -111,6 +112,59 @@ class VenueDraftIntegrationTest {
                 new Source(SourceKind.SURVEYED, "伪造来源")));
         assertThat(post("editor", EVENT_A, "survey", forged).getStatusCode().value()).isEqualTo(422);
         assertThat(get("editor", EVENT_A + "/invalid-room").getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void placementUsesCatalogAndKeepsObjectAndSeatIdentitiesAcrossReplayAndLaterWrites() {
+        String path = EVENT_A + "/place-room";
+        assertThat(post("editor", EVENT_A, "seed", create("place-room", "seed", 18.0)).getStatusCode().value())
+                .isEqualTo(201);
+        String presets = EVENTS + "/venue-event-a/object-presets";
+        assertThat(get("outsider", presets).getStatusCode().value()).isEqualTo(403);
+        assertThat(get("viewer", presets).getBody().findValuesAsText("kind"))
+                .containsExactly("ROUND_TABLE", "LONG_TABLE", "U_SHAPE", "CLASSROOM", "THEATER", "STAGE", "SCREEN", "PODIUM");
+
+        PlaceObject round = new PlaceObject("PlaceObject", "place-round", 1L, "round-v1", 5.0, 5.0);
+        ResponseEntity<JsonNode> placed = post("editor", path + "/commands", round.commandId(), round);
+        assertThat(placed.getStatusCode().value()).isEqualTo(200);
+        JsonNode first = placed.getBody().at("/state/document/entities/0");
+        assertThat(first.path("anchors").size()).isEqualTo(10);
+        assertThat(first.path("anchors").findValuesAsText("seatId")).doesNotHaveDuplicates();
+        assertThat(first.path("anchors").findValuesAsText("seatId"))
+                .doesNotContainAnyElementsOf(first.path("anchors").findValuesAsText("anchorId"));
+        assertThat(first.at("/anchors/0/x").asDouble()).isEqualTo(1.2);
+
+        PlaceObject stage = new PlaceObject("PlaceObject", "place-stage", 2L, "stage-v1", 9.0, 2.0);
+        assertThat(post("viewer", path + "/commands", stage.commandId(), stage).getStatusCode().value()).isEqualTo(403);
+        assertThat(post("editor", path + "/commands", stage.commandId(), stage).getStatusCode().value()).isEqualTo(200);
+        JsonNode confirmed = get("viewer", path).getBody();
+        assertThat(confirmed.path("revision").asLong()).isEqualTo(3);
+        assertThat(confirmed.at("/document/entities/0")).isEqualTo(first);
+        assertThat(confirmed.at("/document/entities/1/anchors").isEmpty()).isTrue();
+        assertThat(post("editor", path + "/commands", round.commandId(), round).getBody()).isEqualTo(placed.getBody());
+        assertThat(get("editor", path + "/commands/" + round.commandId()).getBody()).isEqualTo(placed.getBody());
+        assertThat(count("scene_audit", "place-room")).isEqualTo(3);
+    }
+
+    @Test
+    void rejectsASeatOverTheRoomEdgeStalePlacementAndCallerSuppliedIdentityWithoutWrites() {
+        String path = EVENT_A + "/placement-reject";
+        post("editor", EVENT_A, "seed", create("placement-reject", "seed", 18.0));
+        // The round body fits at x=17; the outermost seat proxy crosses the right wall.
+        PlaceObject outside = new PlaceObject("PlaceObject", "outside", 1L, "round-v1", 17.0, 5.0);
+        assertThat(post("editor", path + "/commands", outside.commandId(), outside)
+                .getBody().path("code").asText()).isEqualTo("PLACEMENT_OUT_OF_ROOM");
+        PlaceObject stale = new PlaceObject("PlaceObject", "stale", 2L, "stage-v1", 9.0, 2.0);
+        assertThat(post("editor", path + "/commands", stale.commandId(), stale)
+                .getBody().path("code").asText()).isEqualTo("REVISION_CONFLICT");
+        assertThat(post("editor", path + "/commands", "spoof", """
+                {"type":"PlaceObject","commandId":"spoof","baseRevision":1,"templateVersionId":"stage-v1",
+                 "x":9,"z":2,"entityId":"pretend"}
+                """).getBody().path("code").asText()).isEqualTo("INVALID_JSON");
+        JsonNode current = get("editor", path).getBody();
+        assertThat(current.path("revision").asLong()).isEqualTo(1);
+        assertThat(current.at("/document/entities").isEmpty()).isTrue();
+        assertThat(count("scene_audit", "placement-reject")).isEqualTo(1);
     }
 
     @Test

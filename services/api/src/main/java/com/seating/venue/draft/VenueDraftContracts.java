@@ -16,7 +16,17 @@ public final class VenueDraftContracts {
 
     public record CreateDraft(String draftId, String commandId, RoomInput room) { }
 
-    public record ConfigureRoom(String type, String commandId, Long baseRevision, RoomInput room) { }
+    interface DraftCommand {
+        String commandId();
+        Long baseRevision();
+    }
+
+    public record ConfigureRoom(String type, String commandId, Long baseRevision, RoomInput room)
+            implements DraftCommand { }
+
+    /** X and Z are the object's center in room metres; dimensions and IDs are server owned. */
+    public record PlaceObject(String type, String commandId, Long baseRevision, String templateVersionId,
+                              Double x, Double z) implements DraftCommand { }
 
     public record CommandResult(String commandId, DraftState state) { }
 }

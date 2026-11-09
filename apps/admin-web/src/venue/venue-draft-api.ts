@@ -7,10 +7,21 @@ export type RoomInput = {
   source: { kind: "SYNTHETIC" | "USER_UNVERIFIED"; detail: string };
 };
 
-type VenueRoom = Omit<RoomInput, "source"> & {
+export type VenueRoom = Omit<RoomInput, "source"> & {
   roomId: string;
   source: { kind: RoomInput["source"]["kind"] | "SURVEYED"; detail: string };
 };
+
+export type EntityKind = "ROUND_TABLE" | "LONG_TABLE" | "U_SHAPE" | "CLASSROOM" | "THEATER" | "STAGE" | "SCREEN" | "PODIUM";
+export type PresetSlot = Readonly<{ slot: string; code: string; x: number; z: number }>;
+export type ObjectPreset = Readonly<{
+  templateVersionId: string; kind: EntityKind; name: string;
+  width: number; depth: number; height: number; slots: readonly PresetSlot[];
+}>;
+export type VenueEntity = Readonly<Omit<ObjectPreset, "slots"> & {
+  entityId: string; x: number; z: number; rotationY: number; assetVersionId: string | null; locked: boolean;
+  anchors: readonly (PresetSlot & { seatId: string; anchorId: string; locked: boolean })[];
+}>;
 
 export type DraftState = {
   draftId: string;
@@ -21,7 +32,7 @@ export type DraftState = {
     coordinateSystem: "Y_UP_METERS";
     origin: "NORTHWEST_FLOOR";
     room: VenueRoom;
-    entities: readonly unknown[];
+    entities: readonly VenueEntity[];
     features: readonly unknown[];
   };
 };
@@ -36,6 +47,11 @@ export type PendingRoomCommand = Readonly<{
   baseRevision: number | null;
   room: RoomInput;
 }>;
+export type PlacementInput = { preset: ObjectPreset; x: number; z: number };
+export type PendingPlacement = Readonly<{
+  eventId: string; draftId: string; commandId: string; baseRevision: number; placement: Readonly<PlacementInput>;
+}>;
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -76,15 +92,22 @@ export function venueDraftApi(authorization: string) {
   return {
     events: () => request<EventSummary[]>(root),
     drafts: (eventId: string) => request<DraftSummary[]>(draftsPath(eventId)),
+    presets: (eventId: string) => request<ObjectPreset[]>(`${root}/${encodeURIComponent(eventId)}/object-presets`),
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
-    commit: (command: PendingRoomCommand) => {
-      const { eventId, draftId, commandId, baseRevision, room } = command;
+    commit: (command: PendingVenueCommand) => {
+      const { eventId, draftId, commandId, baseRevision } = command;
+      const commands = `${draftPath(eventId, draftId)}/commands`;
+      if ("placement" in command) {
+        const { preset, x, z } = command.placement;
+        return request<CommandResult>(commands, {
+          type: "PlaceObject", commandId, baseRevision, templateVersionId: preset.templateVersionId, x, z,
+        }, commandId);
+      }
       return baseRevision === null
-        ? request<CommandResult>(draftsPath(eventId), { draftId, commandId, room }, commandId)
-        : request<CommandResult>(`${draftPath(eventId, draftId)}/commands`,
-          { type: "ConfigureRoom", commandId, baseRevision, room }, commandId);
+        ? request<CommandResult>(draftsPath(eventId), { draftId, commandId, room: command.room }, commandId)
+        : request<CommandResult>(commands, { type: "ConfigureRoom", commandId, baseRevision, room: command.room }, commandId);
     },
-    lookup: (command: PendingRoomCommand) => request<CommandResult>(
+    lookup: (command: PendingVenueCommand) => request<CommandResult>(
       `${draftPath(command.eventId, command.draftId)}/commands/${encodeURIComponent(command.commandId)}`),
   };
 }

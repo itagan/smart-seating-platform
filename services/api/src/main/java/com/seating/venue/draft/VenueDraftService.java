@@ -5,12 +5,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seating.venue.draft.VenueDraftContracts.CommandResult;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
+import com.seating.venue.draft.VenueDraftContracts.DraftCommand;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftRepository.DraftRow;
 import com.seating.venue.draft.VenueDraftRepository.RecordedCommand;
+import com.seating.venue.model.VenuePlacementCatalog;
+import com.seating.venue.model.VenuePlacementCatalog.Preset;
 import com.seating.venue.model.VenueSceneCodec;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueSceneValidator;
@@ -21,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -33,6 +38,9 @@ import java.util.regex.Pattern;
 @Service
 class VenueDraftService {
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+    private static final int MAX_PLACED_OBJECTS = 200;
+    private static final double SEAT_HALF_FOOTPRINT_METERS = 0.25;
+    private static final double SEAT_HEIGHT_METERS = 0.9;
 
     private final VenueDraftRepository repository;
     private final ObjectMapper mapper;
@@ -52,6 +60,12 @@ class VenueDraftService {
     public List<DraftSummary> drafts(String eventId, String actor) {
         authorize(eventId, actor, false);
         return repository.draftsFor(eventId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Preset> presets(String eventId, String actor) {
+        authorize(eventId, actor, false);
+        return VenuePlacementCatalog.presets();
     }
 
     @Transactional(readOnly = true)
@@ -112,25 +126,40 @@ class VenueDraftService {
      * returns its original result even when a later command has advanced the draft.
      */
     @Transactional
-    public CommandResult configure(String eventId, String draftId, String actor, String key, ConfigureRoom request) {
+    public CommandResult apply(String eventId, String draftId, String actor, String key, DraftCommand request) {
         authorize(eventId, actor, true);
         validateCommandKey(key, request.commandId());
         DraftRow row = currentDraft(eventId, draftId, true);
-        String requestHash = hash(actor, "ConfigureRoom", request);
+        String requestHash = hash(actor, request.getClass().getSimpleName(), request);
         RecordedCommand prior = repository.findCommand(eventId, draftId, request.commandId(), true).orElse(null);
         if (prior != null) {
             return replay(prior, requestHash, row.revision());
         }
-        if (!"ConfigureRoom".equals(request.type()) || request.baseRevision() == null || request.baseRevision() < 1) {
-            throw failure(422, "INVALID_COMMAND", "不支持此命令或修订", row.revision());
+        if (request.baseRevision() == null || request.baseRevision() < 1) {
+            throw failure(422, "INVALID_COMMAND", "基础修订无效", row.revision());
         }
         if (request.baseRevision() != row.revision()) {
             throw failure(409, "REVISION_CONFLICT", "草稿已变化，请重新加载后预览", row.revision());
         }
 
         VenueSceneDocument before = readDocument(row.document());
+        long revision = Math.addExact(row.revision(), 1L);
+        VenueSceneDocument after;
+        if (request instanceof ConfigureRoom) {
+            after = configure(before, (ConfigureRoom) request, row.revision());
+        } else if (request instanceof PlaceObject) {
+            after = place(before, (PlaceObject) request, row.revision(), revision);
+        } else {
+            throw failure(422, "INVALID_COMMAND", "不支持此命令", row.revision());
+        }
+        String encoded = writeDocument(after);
+        repository.update(eventId, draftId, revision, encoded);
+        return record(eventId, draftId, actor, request.commandId(), requestHash, revision, after, row.document(), encoded);
+    }
+
+    private VenueSceneDocument configure(VenueSceneDocument before, ConfigureRoom request, long currentRevision) {
         if (!before.entities().isEmpty() || !before.features().isEmpty()) {
-            throw failure(422, "ROOM_NOT_EMPTY", "当前版本仅可调整空房间", row.revision());
+            throw failure(422, "ROOM_NOT_EMPTY", "当前版本仅可调整空房间", currentRevision);
         }
         VenueSceneDocument after;
         try {
@@ -138,16 +167,59 @@ class VenueDraftService {
                     before.origin(), room(before.room().roomId(), request.room()), before.entities(), before.features());
             VenueSceneValidator.validate(after);
         } catch (IllegalArgumentException e) {
-            throw failure(422, "INVALID_ROOM", "请核对房间名称、尺寸和来源", row.revision());
+            throw failure(422, "INVALID_ROOM", "请核对房间名称、尺寸和来源", currentRevision);
         }
         if (before.room().equals(after.room())) {
-            throw failure(422, "NO_CHANGE", "房间参数没有变化", row.revision());
+            throw failure(422, "NO_CHANGE", "房间参数没有变化", currentRevision);
+        }
+        return after;
+    }
+
+    /** Validate the immutable preset and position before minting any persisted identities. */
+    private VenueSceneDocument place(VenueSceneDocument before, PlaceObject command, long currentRevision, long nextRevision) {
+        if (before.entities().size() >= MAX_PLACED_OBJECTS) {
+            throw failure(422, "OBJECT_LIMIT", "此草稿已达到 200 件物品", currentRevision);
+        }
+        Preset preset = VenuePlacementCatalog.find(command.templateVersionId())
+                .orElseThrow(() -> failure(422, "PRESET_NOT_FOUND", "所选物品预设已不可用", currentRevision));
+        if (!fits(before.room(), preset, command.x(), command.z())) {
+            throw failure(422, "PLACEMENT_OUT_OF_ROOM", "物品或座位超出房间，请调整放置位置", currentRevision);
         }
 
-        long revision = Math.addExact(row.revision(), 1L);
-        String encoded = writeDocument(after);
-        repository.update(eventId, draftId, revision, encoded);
-        return record(eventId, draftId, actor, request.commandId(), requestHash, revision, after, row.document(), encoded);
+        String entityId = newId();
+        List<VenueSceneDocument.SeatAnchor> anchors = new ArrayList<>(preset.slots().size());
+        for (VenuePlacementCatalog.Slot slot : preset.slots()) {
+            // The initial display code may later change; it must never be a business identity.
+            anchors.add(new VenueSceneDocument.SeatAnchor(newId(), newId(), slot.slot(),
+                    "R" + nextRevision + "-" + slot.code(), slot.x(), slot.z(), false));
+        }
+        List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
+        entities.add(new VenueSceneDocument.Entity(entityId, preset.kind(), preset.name() + " " + entityId.substring(0, 6),
+                command.x(), command.z(), 0, preset.width(), preset.depth(), preset.height(),
+                preset.templateVersionId(), null, false, anchors));
+        VenueSceneDocument after = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
+                before.origin(), before.room(), entities, before.features());
+        VenueSceneValidator.validate(after);
+        return after;
+    }
+
+    /** Initial placement has zero yaw. The body and every seat's proxy must fit, not just the center. */
+    private boolean fits(VenueSceneDocument.Room room, Preset preset, Double x, Double z) {
+        if (x == null || z == null || !Double.isFinite(x) || !Double.isFinite(z)) {
+            return false;
+        }
+        double halfWidth = preset.width() / 2;
+        double halfDepth = preset.depth() / 2;
+        if (x - halfWidth < 0 || x + halfWidth > room.width()
+                || z - halfDepth < 0 || z + halfDepth > room.depth()
+                || Math.max(preset.height(), preset.slots().isEmpty() ? 0 : SEAT_HEIGHT_METERS) > room.height()) {
+            return false;
+        }
+        return preset.slots().stream().allMatch(slot ->
+                x + slot.x() - SEAT_HALF_FOOTPRINT_METERS >= 0
+                        && x + slot.x() + SEAT_HALF_FOOTPRINT_METERS <= room.width()
+                        && z + slot.z() - SEAT_HALF_FOOTPRINT_METERS >= 0
+                        && z + slot.z() + SEAT_HALF_FOOTPRINT_METERS <= room.depth());
     }
 
     private void authorize(String eventId, String actor, boolean write) {

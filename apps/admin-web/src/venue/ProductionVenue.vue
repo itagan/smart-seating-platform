@@ -3,11 +3,14 @@ import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueRoomForm from "./VenueRoomForm.vue";
+import VenuePlacementForm from "./VenuePlacementForm.vue";
 import { useVenueDraft } from "./useVenueDraft";
+import type { ObjectPreset } from "./venue-draft-api";
 
 // This shell binds service state to the desktop workbench; it never writes a scene directly.
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
+  presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -16,6 +19,7 @@ const password = ref("");
 const inspector = ref<HTMLElement>();
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
+const showLibrary = ref(false);
 
 // The form and the confirmation controls are mutually exclusive. Move focus when
 // switching so keyboard users do not lose their place when a button disappears.
@@ -27,6 +31,13 @@ watch(candidate, async (next, previous) => {
   else workspaceHeading.value?.focus();
 });
 const room = computed(() => state.value?.document.room);
+const entities = computed(() => editMode.value === "create" ? [] : state.value?.document.entities || []);
+const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
+const placedGhost = computed(() => {
+  const item = placementCandidate.value ?? placement.value;
+  return editMode.value === "place" && item && Number.isFinite(item.x) && Number.isFinite(item.z) && !previewIssue.value
+    ? item : undefined;
+});
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED" && !state.value!.document.entities.length &&
   !state.value!.document.features.length);
@@ -36,10 +47,34 @@ async function connect() {
   if (signedIn.value) password.value = "";
 }
 
+async function selectLibrary() {
+  await openLibrary();
+  if (presets.value.length) showLibrary.value = true;
+}
+
+async function selectPreset(preset: ObjectPreset) {
+  startPlacement(preset);
+  await nextTick();
+  inspector.value?.querySelector("input")?.focus();
+}
+
+function escapeEditor() {
+  if (phase.value === "unknown") return;
+  if (candidate.value) cancelPreview();
+  else if (editMode.value === "place") cancelEdit();
+}
+
+function canvasPlacement(x: number, z: number) {
+  locatePlacement(x, z);
+  if (canPreview.value) preview();
+}
+
+watch(event, () => { showLibrary.value = false; });
+
 </script>
 
 <template>
-  <div class="venue-product" @keydown.esc="candidate && phase !== 'unknown' && cancelPreview()">
+  <div class="venue-product" @keydown.esc="escapeEditor">
     <header class="product-header">
       <div><strong>智能排座</strong><span>会场搭建</span></div>
       <div>
@@ -71,34 +106,62 @@ async function connect() {
           <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
         </ElSelect>
         <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
-        <h2>会场草稿</h2>
-        <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
-        <p v-if="event && !drafts.length" class="hint">该活动还没有草稿。</p>
-        <ul v-else-if="drafts.length">
+        <nav v-if="room && event?.canEdit" class="library-nav" aria-label="会场资源">
+          <ElButton :aria-pressed="!showLibrary" :disabled="lockedNavigation" @click="showLibrary = false">草稿</ElButton>
+          <ElButton :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
+        </nav>
+        <template v-if="showLibrary && room && event?.canEdit">
+          <h2>物品库</h2>
+          <ul>
+            <li v-for="preset in presets" :key="preset.templateVersionId">
+              <ElButton :class="{ selected: placement?.preset === preset }" :aria-pressed="placement?.preset === preset"
+                        :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
+                        @click="selectPreset(preset)">
+                <span class="draft-entry"><span>{{ preset.name }}</span><small>{{ preset.slots.length }} 席</small></span>
+              </ElButton>
+            </li>
+          </ul>
+        </template>
+        <template v-else>
+          <h2>会场草稿</h2>
+          <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+          <p v-if="event && !drafts.length" class="hint">该活动还没有草稿。</p>
+          <ul v-else-if="drafts.length">
           <li v-for="draft in drafts" :key="draft.draftId">
             <ElButton :class="{ selected: draft.draftId === state?.draftId }" :aria-current="draft.draftId === state?.draftId ? 'true' : undefined"
                     :disabled="lockedNavigation" @click="openDraft(draft.draftId)">
               <span class="draft-entry"><span>{{ draft.roomName }}</span><small>修订 {{ draft.revision }}</small></span>
             </ElButton>
           </li>
-        </ul>
+          </ul>
+        </template>
       </aside>
 
       <main class="workspace">
         <div class="workspace-heading">
           <h1 ref="workspaceHeading" tabindex="-1">{{ editMode === 'create' ? '新建会场' : room?.name || '会场搭建' }}</h1>
           <span v-if="state && editMode !== 'create'" class="revision">已确认 · 修订 {{ state.revision }}</span>
+          <span v-if="entities.length" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
         </div>
-        <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="candidate?.room" />
+        <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="roomCandidate"
+                         :entities="entities" :placement="placedGhost"
+                         :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
+                         @locate="canvasPlacement" />
         <p class="status" role="status">{{ message }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
       </main>
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ phase === 'unknown' ? '保存结果待确认' : '确认房间预览' }}</h2>
-          <p>{{ candidate.room.name }} · {{ candidate.room.width }} × {{ candidate.room.depth }} × {{ candidate.room.height }} 米</p>
-          <p class="hint">{{ candidate.room.source.detail }}</p>
+          <h2 ref="candidateHeading" tabindex="-1">{{ phase === 'unknown' ? '保存结果待确认' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <template v-if="placementCandidate">
+            <p>{{ placementCandidate.preset.name }} · {{ placementCandidate.preset.slots.length }} 席</p>
+            <p class="hint">X {{ placementCandidate.x }} 米 · Z {{ placementCandidate.z }} 米</p>
+          </template>
+          <template v-else-if="roomCandidate">
+            <p>{{ roomCandidate.name }} · {{ roomCandidate.width }} × {{ roomCandidate.depth }} × {{ roomCandidate.height }} 米</p>
+            <p class="hint">{{ roomCandidate.source.detail }}</p>
+          </template>
           <template v-if="phase === 'unknown'">
             <ElButton type="primary" :disabled="busy" @click="lookup">查回命令结果</ElButton>
             <ElButton :disabled="busy" @click="submit">使用原命令重试</ElButton>
@@ -107,6 +170,15 @@ async function connect() {
             <ElButton type="primary" :disabled="busy" @click="submit">确认保存</ElButton>
             <ElButton :disabled="busy" @click="cancelPreview">取消预览</ElButton>
           </template>
+        </template>
+        <template v-else-if="editMode === 'place' && placement">
+          <h2>放置{{ placement.preset.name }}</h2>
+          <p class="hint">{{ placement.preset.slots.length }} 席 · 单击画布或输入中心坐标</p>
+          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
+                              @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
+          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
         </template>
         <template v-else-if="editMode">
           <h2>{{ editMode === 'create' ? '房间尺寸与来源' : '调整房间' }}</h2>
@@ -120,6 +192,12 @@ async function connect() {
             <div><dt>长宽高</dt><dd>{{ room.width }} × {{ room.depth }} × {{ room.height }} 米</dd></div>
             <div><dt>来源</dt><dd>{{ room.source.detail }}</dd></div>
           </dl>
+          <p v-if="entities.length" class="hint">{{ entities.length }} 件物品 · {{ seatCount }} 席</p>
+          <ul v-if="entities.length" class="entity-list">
+            <li v-for="entity in entities" :key="entity.entityId">
+              {{ entity.name }} · {{ entity.anchors.length }} 席
+            </li>
+          </ul>
           <ElButton v-if="canEditRoom" :disabled="busy" @click="start('configure')">调整房间</ElButton>
           <p v-else-if="!event?.canEdit" class="hint">可查看已确认草稿，无法提交修改。</p>
         </template>
@@ -142,6 +220,9 @@ async function connect() {
 .workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; min-height:calc(100dvh - 54px); }
 .draft-list,.inspector { display:flex; flex-direction:column; gap:10px; min-width:0; padding:16px; background:#fff; }
 .draft-list { border-right:1px solid #dbe2ee; }
+.library-nav { display:flex; gap:8px; }
+.library-nav :deep(.el-button + .el-button) { margin-left:0; }
+.library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector { border-left:1px solid #dbe2ee; }
 .draft-list ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; }
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
@@ -157,6 +238,7 @@ async function connect() {
 .venue-product p { line-height:1.5; }
 .venue-product dl { display:block; margin:0; }
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }
+.entity-list { display:grid; gap:8px; padding-inline-start:20px; max-height:35vh; overflow:auto; }
 .hint,.status { color:#485770; }
 .error { padding:8px; border:1px solid #dba2ab; background:#fff2f3; color:#7b2634; border-radius:6px; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }

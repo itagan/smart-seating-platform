@@ -36,7 +36,7 @@ describe("venue draft session", () => {
     session.form.value.width = 17;
     session.preview();
     session.form.value.width = 19;
-    expect(session.candidate.value?.room.width).toBe(17);
+    expect(session.roomCandidate.value?.width).toBe(17);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(session.state.value).toBeUndefined();
     session.cancelPreview();

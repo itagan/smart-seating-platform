@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.0.0",
-    "description": "V1b empty-room lifecycle. Local Basic accounts are integration fixtures only."
+    "version": "2.1.0",
+    "description": "Desktop venue drafts and preset object placement. Local Basic accounts are integration fixtures only."
   },
   "security": [
     {
@@ -161,7 +161,7 @@
         }
       ],
       "post": {
-        "operationId": "configureVenueRoom",
+        "operationId": "applyVenueDraftCommand",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -172,7 +172,14 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConfigureRoom"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ConfigureRoom"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PlaceObject"
+                  }
+                ]
               }
             }
           }
@@ -222,6 +229,41 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/object-presets": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        }
+      ],
+      "get": {
+        "operationId": "listVenueObjectPresets",
+        "responses": {
+          "200": {
+            "description": "Versioned presets visible to members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ObjectPreset"
+                  }
                 }
               }
             }
@@ -493,6 +535,108 @@
           },
           "traceId": {
             "type": "string"
+          }
+        }
+      },
+      "PlaceObject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "templateVersionId",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "type": {
+            "const": "PlaceObject"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          }
+        }
+      },
+      "ObjectPreset": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "templateVersionId",
+          "kind",
+          "name",
+          "width",
+          "depth",
+          "height",
+          "slots"
+        ],
+        "properties": {
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "ROUND_TABLE",
+              "LONG_TABLE",
+              "U_SHAPE",
+              "CLASSROOM",
+              "THEATER",
+              "STAGE",
+              "SCREEN",
+              "PODIUM"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "slot",
+                "code",
+                "x",
+                "z"
+              ],
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              }
+            }
           }
         }
       }
