@@ -23,7 +23,7 @@ class SceneIntegrationTest {
   assertThat(send("editor","snapshot",command("snapshot",0,6)).getStatusCode().value()).isEqualTo(200);
   assertThat(db.queryForObject("SELECT document FROM layout_snapshot WHERE version_id='synthetic-layout-v1'",String.class)).isEqualTo(snapshot);
  }
- @BeforeEach void reset(){db.execute("DROP TRIGGER IF EXISTS reject_outbox");db.update("DELETE FROM command_result");db.update("DELETE FROM scene_audit");db.update("DELETE FROM scene_outbox");db.update("UPDATE scene_draft SET revision=0,document=(SELECT document FROM layout_snapshot WHERE version_id='synthetic-layout-v1')");}
+ @BeforeEach void reset(){db.execute("DROP TRIGGER IF EXISTS reject_outbox");db.update("DELETE FROM command_result WHERE event_id='golden-event' AND draft_id='draft-1'");db.update("DELETE FROM scene_audit WHERE event_id='golden-event' AND draft_id='draft-1'");db.update("DELETE FROM scene_outbox WHERE event_id='golden-event' AND draft_id='draft-1'");db.update("UPDATE scene_draft SET revision=0,document=(SELECT document FROM layout_snapshot WHERE version_id='synthetic-layout-v1') WHERE event_id='golden-event' AND draft_id='draft-1'");}
  SceneService.Command command(String id,long revision,double x){return new SceneService.Command(id,1,revision,"TransformTableGroup","table-gold-1",x,5.,Math.PI/2);}
  ResponseEntity<JsonNode> send(String actor,String key,SceneService.Command c){var h=new HttpHeaders();h.set("Idempotency-Key",key);return http.withBasicAuth(actor,actor+"-local").exchange(path+"/commands",HttpMethod.POST,new HttpEntity<>(c,h),JsonNode.class);}
  JsonNode state(){return http.withBasicAuth("editor","editor-local").getForObject(path,JsonNode.class);}
@@ -36,8 +36,8 @@ class SceneIntegrationTest {
   assertThat(current.at("/document/assignments")).isEqualTo(before.at("/document/assignments"));assertThat(current.at("/document/entity/anchors")).isEqualTo(before.at("/document/entity/anchors"));
   assertThat(send("editor","undo",new SceneService.Command("undo",1,1,"TransformTableGroup","table-gold-1",4.,4.,0.)).getStatusCode().value()).isEqualTo(200);
   assertThat(state().at("/document/entity/x").asDouble()).isEqualTo(4.); assertThat(state().at("/document/entity/z").asDouble()).isEqualTo(4.); assertThat(state().at("/document/entity/rotationY").asDouble()).isZero(); assertThat(state().at("/document/assignments")).isEqualTo(before.at("/document/assignments"));assertThat(state().path("revision").asInt()).isEqualTo(2);
-  assertThat(db.queryForObject("SELECT COUNT(*) FROM scene_audit",Integer.class)).isEqualTo(2);
-  assertThat(db.queryForObject("SELECT COUNT(*) FROM scene_outbox",Integer.class)).isEqualTo(2);
+  assertThat(db.queryForObject("SELECT COUNT(*) FROM scene_audit WHERE event_id='golden-event' AND draft_id='draft-1'",Integer.class)).isEqualTo(2);
+  assertThat(db.queryForObject("SELECT COUNT(*) FROM scene_outbox WHERE event_id='golden-event' AND draft_id='draft-1'",Integer.class)).isEqualTo(2);
   assertThat(db.queryForObject("SELECT document FROM layout_snapshot WHERE version_id='synthetic-layout-v1'",String.class)).contains("4");
  }
  @Test void authAndOwnership(){
@@ -56,19 +56,19 @@ class SceneIntegrationTest {
  }
  @Test void concurrentSameKeyHasOneEffect() throws Exception {
   var executor=Executors.newFixedThreadPool(2);try{var c=command("same",0,6);var a=executor.submit(()->send("editor","same",c));var b=executor.submit(()->send("editor","same",c));assertThat(a.get().getBody()).isEqualTo(b.get().getBody());}finally{executor.shutdownNow();}
-  assertThat(state().path("revision").asInt()).isEqualTo(1);assertThat(db.queryForObject("SELECT COUNT(*) FROM scene_audit",Integer.class)).isEqualTo(1);
+  assertThat(state().path("revision").asInt()).isEqualTo(1);assertThat(db.queryForObject("SELECT COUNT(*) FROM scene_audit WHERE event_id='golden-event' AND draft_id='draft-1'",Integer.class)).isEqualTo(1);
  }
  @Test void physicalAndEntityLockValidation(){
   assertThat(send("editor","bad",command("bad",0,0)).getBody().path("code").asText()).isEqualTo("OUT_OF_BOUNDS");
-  db.update("UPDATE scene_draft SET document=JSON_SET(document,'$.entity.locked',CAST('true' AS JSON))");
+  db.update("UPDATE scene_draft SET document=JSON_SET(document,'$.entity.locked',CAST('true' AS JSON)) WHERE event_id='golden-event' AND draft_id='draft-1'");
   assertThat(send("editor","lock",command("lock",0,6)).getBody().path("code").asText()).isEqualTo("ENTITY_LOCKED");
-  db.update("UPDATE scene_draft SET document=JSON_SET(document,'$.calibration.status','UNCALIBRATED')");
+  db.update("UPDATE scene_draft SET document=JSON_SET(document,'$.calibration.status','UNCALIBRATED') WHERE event_id='golden-event' AND draft_id='draft-1'");
   assertThat(send("editor","uncal",command("uncal",0,6)).getBody().path("code").asText()).isEqualTo("UNCALIBRATED");assertThat(state().path("revision").asInt()).isZero();
  }
  @Test void realMysqlFailureRollsBackWholeTransaction(){
   var before=state();db.execute("CREATE TRIGGER reject_outbox BEFORE INSERT ON scene_outbox FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='integration rollback probe'");
   try{assertThat(send("editor","fail",command("fail",0,6)).getStatusCode().is5xxServerError()).isTrue();}finally{db.execute("DROP TRIGGER reject_outbox");}
   assertThat(state()).isEqualTo(before);
-  for(String table:List.of("command_result","scene_audit","scene_outbox")) assertThat(db.queryForObject("SELECT COUNT(*) FROM "+table,Integer.class)).isZero();
+  for(String table:List.of("command_result","scene_audit","scene_outbox")) assertThat(db.queryForObject("SELECT COUNT(*) FROM "+table+" WHERE event_id='golden-event' AND draft_id='draft-1'",Integer.class)).isZero();
  }
 }

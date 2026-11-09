@@ -1,4 +1,4 @@
-# 单桌组真实服务切片
+# 会场服务开发切片
 
 Java 17、Maven 3.9+、MySQL 8.4、Spring Boot 3.5.7；仅绑定 localhost。服务端权限来自认证身份和 MySQL `event_member`，前端不能选择角色授权。当前身份提供者仅 local profile 的环境变量账户，默认 profile 无用户、无合成数据；企业身份、账户生命周期、TLS 网关与生产运维尚未接入，不是可直接上线的完整服务。
 
@@ -18,6 +18,8 @@ java -jar target/scene-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 `.env.example` 只有公开的本地合成测试密码。可复制为被忽略的 `.env` 并自行设置；不使用真实凭据。当前交付验证实例使用独立容器 `seating-slice-mysql` 占用 33316，运行 compose 前应选择另一端口及 DB_URL 或停止该实例，不能同时占用端口。服务监听 8080。
 
 另一个终端进入 `apps/admin-web` 执行 `npm ci`、`npm run dev -- --port 5173`。打开 `http://127.0.0.1:5173/?service=1`，以 editor / editor-local 登录；viewer / viewer-local 可以读取但提交返回 403；outsider 已认证但无活动成员权限。修改本地环境密码后对应使用新值。刷新重新输入密码读取 MySQL，不在浏览器存储凭据或场景。
+
+同一预览的 `/venue` 是 v2 空房草稿入口，使用相同本地合成身份，可在有权限的活动内保存和重开。生产构建验证先运行 `npm run build`，再运行 `npm run preview`；服务端口改变时为开发或预览进程设置 `SEATING_API_TARGET`。浏览器集成旅程会写入草稿，只可用一次性本地数据库：`VENUE_LIVE_E2E=1 npm run test:e2e -- e2e/production-venue.spec.ts`。其余场景不会隐式运行此写入旅程。
 
 Vite 开发和本地构建预览均可用 `SEATING_API_TARGET` 代理同源 `/api`；Sites 构建只验证原型包装，Sites Worker 没有托管 Java 或转发此服务，发布包不能被当成后端集成环境。
 
@@ -41,7 +43,9 @@ DB_URL=jdbc:mysql://127.0.0.1:33316/seating_test mvn verify
 
 ## 契约与范围
 
-唯一已实现路由、命令 Schema 和合成数据在 [OpenAPI](../../contracts/scene-api.openapi.json)、[命令 Schema](../../contracts/scene-command.schema.json)、[场景 Schema](../../contracts/scene-document.schema.json)、[金样](../../contracts/scene-golden.json)。Java 对支持的命令字段/数值/权限/修订/引用做权威校验；这些 JSON Schema 是契约，不意味着已经开放任意场景导入。无场景创建/全量覆盖 API。
+[v2 草稿 OpenAPI](../../contracts/venue-draft-api-v2.openapi.json) 覆盖活动列表、草稿列表/详情、建房、空房尺寸调整和命令结果查回；场景文档遵循 [v2 Schema](../../contracts/venue-scene-v2.schema.json)。没有全量文档写入、旧草稿原地转换或实测标定入口。
+
+旧单桌组切片的路由、命令和合成数据在 [v1 OpenAPI](../../contracts/scene-api.openapi.json)、[命令 Schema](../../contracts/scene-command.schema.json)、[场景 Schema](../../contracts/scene-document.schema.json)、[金样](../../contracts/scene-golden.json)。Java 对支持的命令字段/数值/权限/修订/引用做权威校验；这些 JSON Schema 是契约，不意味着已经开放任意场景导入。以下几何与撤销示例仅适用于 v1。
 
 本轮命令 `TransformTableGroup` 合并一次位置与朝向修改，单位米/弧度、右手 Y 向上，正角将 +X 转向 -Z。原点名为合成房间 floor corner（fixture 保留 southwest 标签作为固定样例来源，不代表真实测绘方位）；固定范围 18×12.5，radius 1.2 为桌组占地代理。仅检查此房间边界，碰撞/通道/消防未检查。局部锚点不写成世界坐标；视图投影 100px/m，旧渲染角度与 Y 轴角度相反，适配层转换。桌体/高度仍为既有示意低模，不作比例验收。旧 R6 始终未标定，没有静默迁移。
 

@@ -26,7 +26,7 @@ public class SceneService {
  JsonNode parse(String s){try{return json.readTree(s);}catch(Exception e){throw new IllegalStateException(e);}}
  String encode(Object o){try{return json.writeValueAsString(o);}catch(Exception e){throw new IllegalStateException(e);}}
  Map<String,Object> draft(String event,String id,boolean lock){
-  var rows=db.queryForList("SELECT revision,document FROM scene_draft WHERE event_id=? AND draft_id=?"+(lock?" FOR UPDATE":""),event,id);
+  var rows=db.queryForList("SELECT revision,document FROM scene_draft WHERE event_id=? AND draft_id=? AND document_version=1"+(lock?" FOR UPDATE":""),event,id);
   if(rows.isEmpty()) reject(404,"DRAFT_NOT_FOUND",null);return rows.get(0);
  }
  @Transactional(readOnly=true)
@@ -37,7 +37,7 @@ public class SceneService {
  @Transactional(readOnly=true)
  public JsonNode result(String event,String id,String actor,String command){
   authorize(event,actor,false);
-  var rows=db.queryForList("SELECT result FROM command_result WHERE event_id=? AND draft_id=? AND command_id=?",event,id,command);
+  var rows=db.queryForList("SELECT r.result FROM command_result r JOIN scene_draft d USING(event_id,draft_id) WHERE r.event_id=? AND r.draft_id=? AND r.command_id=? AND d.document_version=1",event,id,command);
   if(rows.isEmpty()) reject(404,"COMMAND_NOT_FOUND",null);return parse((String)rows.get(0).get("result"));
  }
  @Transactional

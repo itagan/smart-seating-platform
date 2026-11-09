@@ -1,0 +1,102 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useVenueDraft } from "../src/venue/useVenueDraft";
+import type { DraftState, RoomInput } from "../src/venue/venue-draft-api";
+
+const eventId = "venue-event-a";
+const room = (width = 18): RoomInput => ({
+  name: "测试房间", width, depth: 12.5, height: 4.5,
+  source: { kind: "USER_UNVERIFIED", detail: "合成测试输入" },
+});
+const state = (draftId: string, revision: number, width = 18): DraftState => ({
+  draftId, revision,
+  document: {
+    schemaVersion: 2, sceneId: "scene-1", coordinateSystem: "Y_UP_METERS", origin: "NORTHWEST_FLOOR",
+    room: { roomId: "room-1", ...room(width) }, entities: [], features: [],
+  },
+});
+const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+
+async function setup(canEdit = true, existing = false) {
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(response([{ eventId, name: "测试活动", canEdit }]))
+    .mockResolvedValueOnce(response(existing ? [{ draftId: "draft-1", revision: 1, roomName: "测试房间" }] : []));
+  vi.stubGlobal("fetch", fetch);
+  const session = useVenueDraft();
+  await session.signIn("editor", "placeholder");
+  await session.chooseEvent(eventId);
+  return { fetch, session };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("venue draft session", () => {
+  it("copies candidate input without writing and supports explicit cancellation", async () => {
+    const { fetch, session } = await setup();
+    session.start("create");
+    session.form.value.width = 17;
+    session.preview();
+    session.form.value.width = 19;
+    expect(session.candidate.value?.room.width).toBe(17);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(session.state.value).toBeUndefined();
+    session.cancelPreview();
+    expect(session.candidate.value).toBeUndefined();
+    expect(session.form.value.width).toBe(19);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the same frozen request after a lost response and does not treat lookup 404 as failure", async () => {
+    const { fetch, session } = await setup();
+    session.start("create");
+    session.preview();
+    const pending = session.candidate.value!;
+    fetch.mockRejectedValueOnce(new TypeError("connection lost"))
+      .mockResolvedValueOnce(response({ code: "COMMAND_NOT_FOUND" }, 404))
+      .mockResolvedValueOnce(response({ commandId: pending.commandId, state: state(pending.draftId, 1) }, 201));
+    await session.submit();
+    expect(session.phase.value).toBe("unknown");
+    session.cancelEdit();
+    expect(session.candidate.value).toBe(pending);
+    await session.lookup();
+    expect(session.phase.value).toBe("unknown");
+    expect(session.state.value).toBeUndefined();
+    await session.submit();
+    const firstPost = fetch.mock.calls[2]?.[1];
+    const replay = fetch.mock.calls[4]?.[1];
+    expect(replay?.body).toEqual(firstPost?.body);
+    expect(replay?.headers).toEqual(firstPost?.headers);
+    expect(session.state.value?.revision).toBe(1);
+    expect(session.editMode.value).toBeUndefined();
+  });
+
+  it("preserves the conflicting form, then requires an explicit preview against the new revision", async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state("draft-1", 1)));
+    await session.openDraft("draft-1");
+    session.start("configure");
+    session.form.value.width = 19;
+    session.preview();
+    fetch.mockResolvedValueOnce(response({ code: "REVISION_CONFLICT", message: "旧修订" }, 409))
+      .mockResolvedValueOnce(response(state("draft-1", 2, 20)));
+    await session.submit();
+    expect(session.phase.value).toBe("conflict");
+    expect(session.form.value.width).toBe(19);
+    session.preview();
+    expect(session.candidate.value).toBeUndefined();
+    await session.reloadForReview();
+    expect(session.state.value?.document.room.width).toBe(20);
+    expect(session.form.value.width).toBe(19);
+    expect(session.candidate.value).toBeUndefined();
+    session.preview();
+    expect(session.candidate.value?.baseRevision).toBe(2);
+  });
+
+  it("does not offer local preview or writes to a read-only member", async () => {
+    const { fetch, session } = await setup(false, true);
+    session.start("create");
+    session.preview();
+    await session.submit();
+    expect(session.editMode.value).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

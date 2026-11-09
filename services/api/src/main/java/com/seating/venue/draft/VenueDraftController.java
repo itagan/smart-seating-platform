@@ -1,0 +1,117 @@
+package com.seating.venue.draft;
+
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.MapperFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.seating.venue.draft.VenueDraftContracts.CommandResult;
+import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
+import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
+import com.seating.venue.draft.VenueDraftContracts.DraftState;
+import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
+import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.security.Principal;
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping(value = "/api/v2/events", produces = MediaType.APPLICATION_JSON_VALUE)
+class VenueDraftController {
+    private final VenueDraftService service;
+    // Use a v2-only parser so strict input checks cannot change the legacy fixture API.
+    private final ObjectMapper input = JsonMapper.builder()
+            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS)
+            .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
+
+    VenueDraftController(VenueDraftService service) {
+        this.service = service;
+    }
+
+    @GetMapping
+    List<EventSummary> events(Principal actor) {
+        return service.events(actor.getName());
+    }
+
+    @GetMapping("/{eventId}/scene-drafts")
+    List<DraftSummary> drafts(@PathVariable String eventId, Principal actor) {
+        return service.drafts(eventId, actor.getName());
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}")
+    DraftState load(@PathVariable String eventId, @PathVariable String draftId, Principal actor) {
+        return service.load(eventId, draftId, actor.getName());
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CommandResult> create(@PathVariable String eventId, Principal actor,
+                                         @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                         @RequestBody String body) throws JsonProcessingException {
+        CreateDraft command = input.readValue(body, CreateDraft.class);
+        requireBody(command);
+        return ResponseEntity.status(201).body(service.create(eventId, actor.getName(), key, command));
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/commands", consumes = MediaType.APPLICATION_JSON_VALUE)
+    CommandResult configure(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                            @RequestBody String body) throws JsonProcessingException {
+        ConfigureRoom command = input.readValue(body, ConfigureRoom.class);
+        requireBody(command);
+        return service.configure(eventId, draftId, actor.getName(), key, command);
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/commands/{commandId}")
+    CommandResult result(@PathVariable String eventId, @PathVariable String draftId,
+                         @PathVariable String commandId, Principal actor) {
+        return service.result(eventId, draftId, actor.getName(), commandId);
+    }
+
+    @ExceptionHandler(VenueDraftFailure.class)
+    ResponseEntity<ApiError> rejected(VenueDraftFailure error) {
+        return ResponseEntity.status(error.status()).body(
+                error(error.code(), error.getMessage(), error.currentRevision(), false));
+    }
+
+    @ExceptionHandler(JsonProcessingException.class)
+    ResponseEntity<ApiError> invalidJson() {
+        return ResponseEntity.unprocessableEntity()
+                .body(error("INVALID_JSON", "请求字段、类型或结构不受支持", null, false));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ResponseEntity<ApiError> unavailable() {
+        return ResponseEntity.status(503)
+                .body(error("DATABASE_UNAVAILABLE", "保存结果待确认，请先查回命令", null, true));
+    }
+
+    private static void requireBody(Object body) {
+        if (body == null) {
+            throw new VenueDraftFailure(422, "INVALID_JSON", "请求体不能为空", null);
+        }
+    }
+
+    private static ApiError error(String code, String message, Long revision, boolean retryable) {
+        return new ApiError(code, message, revision, retryable, UUID.randomUUID().toString());
+    }
+
+    record ApiError(String code, String message, Long currentRevision, boolean retryable, String traceId) { }
+}

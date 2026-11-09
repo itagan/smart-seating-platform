@@ -1,0 +1,90 @@
+/** Editable dimensions in declared metres. The form cannot claim a surveyed source. */
+export type RoomInput = {
+  name: string;
+  width: number;
+  depth: number;
+  height: number;
+  source: { kind: "SYNTHETIC" | "USER_UNVERIFIED"; detail: string };
+};
+
+type VenueRoom = Omit<RoomInput, "source"> & {
+  roomId: string;
+  source: { kind: RoomInput["source"]["kind"] | "SURVEYED"; detail: string };
+};
+
+export type DraftState = {
+  draftId: string;
+  revision: number;
+  document: {
+    schemaVersion: 2;
+    sceneId: string;
+    coordinateSystem: "Y_UP_METERS";
+    origin: "NORTHWEST_FLOOR";
+    room: VenueRoom;
+    entities: readonly unknown[];
+    features: readonly unknown[];
+  };
+};
+
+export type DraftSummary = { draftId: string; revision: number; roomName: string };
+export type EventSummary = { eventId: string; name: string; canEdit: boolean };
+/** Null baseRevision means new draft; both stable request IDs are reused across retries. */
+export type PendingRoomCommand = Readonly<{
+  eventId: string;
+  draftId: string;
+  commandId: string;
+  baseRevision: number | null;
+  room: RoomInput;
+}>;
+
+type CommandResult = { commandId: string; state: DraftState };
+
+export class VenueHttpError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+/**
+ * Same-origin transport shared by dev and build previews. It never retries automatically:
+ * the editing session must retain the command and explicitly look up an ambiguous outcome.
+ */
+export function venueDraftApi(authorization: string) {
+  const root = "/api/v2/events";
+  const draftsPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/scene-drafts`;
+  const draftPath = (eventId: string, draftId: string) => `${draftsPath(eventId)}/${encodeURIComponent(draftId)}`;
+
+  async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
+    const response = await fetch(url, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: authorization,
+        Accept: "application/json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(commandId ? { "Idempotency-Key": commandId } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null) as { code?: string; message?: string } | null;
+      throw new VenueHttpError(response.status, error?.code || "SERVICE_ERROR", error?.message || "服务请求未完成");
+    }
+    return await response.json() as T;
+  }
+
+  return {
+    events: () => request<EventSummary[]>(root),
+    drafts: (eventId: string) => request<DraftSummary[]>(draftsPath(eventId)),
+    load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
+    commit: (command: PendingRoomCommand) => {
+      const { eventId, draftId, commandId, baseRevision, room } = command;
+      return baseRevision === null
+        ? request<CommandResult>(draftsPath(eventId), { draftId, commandId, room }, commandId)
+        : request<CommandResult>(`${draftPath(eventId, draftId)}/commands`,
+          { type: "ConfigureRoom", commandId, baseRevision, room }, commandId);
+    },
+    lookup: (command: PendingRoomCommand) => request<CommandResult>(
+      `${draftPath(command.eventId, command.draftId)}/commands/${encodeURIComponent(command.commandId)}`),
+  };
+}

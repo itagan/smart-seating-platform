@@ -1,0 +1,501 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Venue draft lifecycle API",
+    "version": "2.0.0",
+    "description": "V1b empty-room lifecycle. Local Basic accounts are integration fixtures only."
+  },
+  "security": [
+    {
+      "localBasic": []
+    }
+  ],
+  "paths": {
+    "/api/v2/events": {
+      "get": {
+        "operationId": "listVenueEvents",
+        "responses": {
+          "200": {
+            "description": "Events visible to the current member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventSummary"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        }
+      ],
+      "get": {
+        "operationId": "listVenueDrafts",
+        "responses": {
+          "200": {
+            "description": "V2 drafts in the event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DraftSummary"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createVenueDraft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Command accepted or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "get": {
+        "operationId": "loadVenueDraft",
+        "responses": {
+          "200": {
+            "description": "Confirmed draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftState"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/commands": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "configureVenueRoom",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureRoom"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Command accepted or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected or outcome unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/commands/{commandId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        },
+        {
+          "$ref": "#/components/parameters/commandId"
+        }
+      ],
+      "get": {
+        "operationId": "getVenueCommandResult",
+        "responses": {
+          "200": {
+            "description": "Recorded command result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "localBasic": {
+        "type": "http",
+        "scheme": "basic",
+        "description": "Local fixture profile only"
+      }
+    },
+    "parameters": {
+      "eventId": {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "draftId": {
+        "name": "draftId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "commandId": {
+        "name": "commandId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Id"
+        },
+        "description": "Must equal commandId. Reuse exactly for an ambiguous write."
+      }
+    },
+    "schemas": {
+      "Id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+      },
+      "EventSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "name",
+          "canEdit"
+        ],
+        "properties": {
+          "eventId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "canEdit": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DraftSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "draftId",
+          "revision",
+          "roomName"
+        ],
+        "properties": {
+          "draftId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "roomName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      },
+      "DraftState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "draftId",
+          "revision",
+          "document"
+        ],
+        "properties": {
+          "draftId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "document": {
+            "$ref": "./venue-scene-v2.schema.json"
+          }
+        }
+      },
+      "RoomInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "width",
+          "depth",
+          "height",
+          "source"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "width": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "depth": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "height": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "detail"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "SYNTHETIC",
+                  "USER_UNVERIFIED"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            }
+          }
+        }
+      },
+      "CreateDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "draftId",
+          "commandId",
+          "room"
+        ],
+        "properties": {
+          "draftId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomInput"
+          }
+        }
+      },
+      "ConfigureRoom": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "room"
+        ],
+        "properties": {
+          "type": {
+            "const": "ConfigureRoom"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomInput"
+          }
+        }
+      },
+      "CommandResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "state"
+        ],
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DraftState"
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "currentRevision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "traceId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,97 @@
+import { expect, test, type Page } from "@playwright/test";
+import { pickOption } from "./helpers";
+
+// This journey writes real data. Enable only against a disposable, local v2 fixture.
+test.skip(process.env.VENUE_LIVE_E2E !== "1", "requires a dedicated Java/MySQL fixture");
+
+async function connect(page: Page, account = "editor") {
+  await page.goto("/venue");
+  await page.getByLabel("服务账户", { exact: true }).fill(account);
+  await page.getByLabel("服务密码", { exact: true }).fill(`${account}-local`);
+  await page.getByRole("button", { name: "连接会场服务", exact: true }).click();
+  await pickOption(page, "当前活动", "正式版合成活动 A");
+}
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+test("desktop venue persists create, recovers a dropped reply and fences a stale edit", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await connect(page);
+  await button(page, "新建房间").click();
+  const name = `联调会场-${crypto.randomUUID().slice(0, 8)}`;
+  await page.getByLabel("房间名称", { exact: true }).fill(name);
+  const width = page.getByLabel("房间宽度", { exact: true });
+  await width.fill("201");
+  await expect(button(page, "预览房间")).toBeDisabled();
+  await expect(page.getByText("房间宽度须为 1–200 米。", { exact: true })).toBeVisible();
+  await width.fill("18.5");
+  await expect(width).toHaveValue("18.5");
+  await button(page, "预览房间").click();
+  await expect(page.getByRole("heading", { name: "确认房间预览" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("房间名称", { exact: true })).toHaveValue(name);
+  await expect(page.getByLabel("活动与会场草稿").getByText(name, { exact: true })).toHaveCount(0);
+  await button(page, "预览房间").click();
+
+  // Let the real service commit before discarding the response at the browser boundary.
+  await page.route("**/api/v2/events/venue-event-a/scene-drafts", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const committed = await route.fetch();
+    expect(committed.status()).toBe(201);
+    await route.abort();
+  });
+  await button(page, "确认保存").click();
+  await expect(page.getByRole("heading", { name: "保存结果待确认" })).toBeVisible();
+  await button(page, "查回命令结果").click();
+  await expect(page.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+
+  const peer = await context.newPage();
+  await connect(peer);
+  await peer.getByRole("button", { name: new RegExp(name) }).click();
+  await expect(peer.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+  await button(page, "调整房间").click();
+  await button(peer, "调整房间").click();
+  await page.getByLabel("房间宽度", { exact: true }).fill("19");
+  await expect(page.getByLabel("房间宽度", { exact: true })).toHaveValue("19");
+  await peer.getByLabel("房间宽度", { exact: true }).fill("20");
+  await button(page, "预览房间").click();
+  await button(peer, "预览房间").click();
+  await button(peer, "确认保存").click();
+  await expect(peer.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByRole("alert")).toContainText("草稿已变化");
+  await expect(page.getByLabel("房间宽度", { exact: true })).toHaveValue("19");
+  await expect(button(page, "预览房间")).toBeDisabled();
+  await button(page, "加载最新修订并保留输入").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("房间宽度", { exact: true })).toHaveValue("19");
+  await button(page, "取消编辑").click();
+  await peer.close();
+
+  const viewer = await context.newPage();
+  await connect(viewer, "viewer");
+  await viewer.getByRole("button", { name: new RegExp(name) }).click();
+  await expect(viewer.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await expect(viewer.getByText("20 × 12.5 × 4.5 米", { exact: true })).toBeVisible();
+  await expect(button(viewer, "调整房间")).toHaveCount(0);
+});
+
+for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+  test(`room form and candidate controls remain reachable at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await connect(page);
+    await button(page, "新建房间").click();
+    const field = page.getByLabel("房间宽度", { exact: true });
+    await field.fill("");
+    await expect(button(page, "预览房间")).toBeDisabled();
+    await field.fill("18.75");
+    await expect(field).toHaveValue("18.75");
+    await expect(button(page, "预览房间")).toBeInViewport();
+    await button(page, "预览房间").click();
+    await expect(button(page, "确认保存")).toBeInViewport();
+    await expect(page.getByText("18.75 × 12.5 × 4.5 米", { exact: false })).toBeVisible();
+    await button(page, "取消预览").click();
+    await expect(field).toHaveValue("18.75");
+    await button(page, "取消编辑").click();
+  });
+}
