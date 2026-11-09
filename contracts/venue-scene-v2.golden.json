@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "sceneId": "venue-golden-1",
+  "coordinateSystem": "Y_UP_METERS",
+  "origin": "NORTHWEST_FLOOR",
+  "room": {
+    "roomId": "room-golden-1",
+    "name": "工程合成会议厅",
+    "width": 18.0,
+    "depth": 12.5,
+    "height": 4.5,
+    "source": {
+      "kind": "SYNTHETIC",
+      "detail": "工程合成样例，非实测"
+    }
+  },
+  "entities": [
+    {
+      "entityId": "table-golden-1",
+      "kind": "ROUND_TABLE",
+      "name": "合成圆桌",
+      "x": 5.0,
+      "z": 6.0,
+      "rotationY": 0.0,
+      "width": 1.8,
+      "depth": 1.8,
+      "height": 0.75,
+      "templateVersionId": "round-synthetic-v1",
+      "assetVersionId": null,
+      "locked": false,
+      "anchors": [
+        {
+          "seatId": "seat-golden-1",
+          "anchorId": "anchor-golden-1",
+          "slot": "R01",
+          "code": "01",
+          "x": 1.1,
+          "z": 0.0,
+          "locked": false
+        }
+      ]
+    },
+    {
+      "entityId": "stage-golden-1",
+      "kind": "STAGE",
+      "name": "合成舞台",
+      "x": 9.0,
+      "z": 2.0,
+      "rotationY": 0.0,
+      "width": 6.0,
+      "depth": 2.0,
+      "height": 0.4,
+      "templateVersionId": "stage-synthetic-v1",
+      "assetVersionId": null,
+      "locked": false,
+      "anchors": []
+    }
+  ],
+  "features": [
+    {
+      "featureId": "channel-golden-1",
+      "kind": "CHANNEL",
+      "name": "合成主通道",
+      "x": 9.0,
+      "z": 9.0,
+      "width": 12.0,
+      "depth": 2.0,
+      "source": {
+        "kind": "SYNTHETIC",
+        "detail": "工程合成边界，非现场测绘"
+      },
+      "channelThreshold": {
+        "minimumWidth": 1.8,
+        "sourceDetail": "仅为工程验证输入"
+      }
+    }
+  ]
+}

@@ -1,0 +1,359 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Venue scene document v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sceneId",
+    "coordinateSystem",
+    "origin",
+    "room",
+    "entities",
+    "features"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "sceneId": {
+      "$ref": "#/$defs/id"
+    },
+    "coordinateSystem": {
+      "const": "Y_UP_METERS"
+    },
+    "origin": {
+      "const": "NORTHWEST_FLOOR"
+    },
+    "room": {
+      "$ref": "#/$defs/room"
+    },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entity"
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/feature"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "detail"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "SYNTHETIC",
+            "USER_UNVERIFIED",
+            "SURVEYED"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "room": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "roomId",
+        "name",
+        "width",
+        "depth",
+        "height",
+        "source"
+      ],
+      "properties": {
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "depth": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entityId",
+        "kind",
+        "name",
+        "x",
+        "z",
+        "rotationY",
+        "width",
+        "depth",
+        "height",
+        "templateVersionId",
+        "assetVersionId",
+        "locked",
+        "anchors"
+      ],
+      "properties": {
+        "entityId": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "ROUND_TABLE",
+            "LONG_TABLE",
+            "U_SHAPE",
+            "CLASSROOM",
+            "THEATER",
+            "STAGE",
+            "SCREEN",
+            "PODIUM"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "rotationY": {
+          "type": "number",
+          "minimum": -3.141592653589793,
+          "maximum": 3.141592653589793
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "depth": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "templateVersionId": {
+          "$ref": "#/$defs/id"
+        },
+        "assetVersionId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "anchors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/anchor"
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "STAGE",
+              "SCREEN",
+              "PODIUM"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "anchors": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seatId",
+        "anchorId",
+        "slot",
+        "code",
+        "x",
+        "z",
+        "locked"
+      ],
+      "properties": {
+        "seatId": {
+          "$ref": "#/$defs/id"
+        },
+        "anchorId": {
+          "$ref": "#/$defs/id"
+        },
+        "slot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "\\S"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "featureId",
+        "kind",
+        "name",
+        "x",
+        "z",
+        "width",
+        "depth",
+        "source",
+        "channelThreshold"
+      ],
+      "properties": {
+        "featureId": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "ZONE",
+            "ENTRANCE",
+            "COLUMN",
+            "NO_PLACEMENT",
+            "CHANNEL"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "\\S"
+        },
+        "x": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "depth": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "channelThreshold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelThreshold"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "not": {
+              "const": "CHANNEL"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "channelThreshold": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "channelThreshold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimumWidth",
+        "sourceDetail"
+      ],
+      "properties": {
+        "minimumWidth": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sourceDetail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "\\S"
+        }
+      }
+    }
+  }
+}
