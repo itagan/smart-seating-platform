@@ -17,7 +17,9 @@ import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import com.seating.venue.draft.VenueDraftContracts.GenerateMeetingLayout;
 import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
+import com.seating.venue.draft.VenueDraftContracts.MeetingOptions;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueDraftContracts.TablePreview;
@@ -111,6 +113,9 @@ class VenueDraftController {
             case "BatchObjects":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, BatchObjects.class));
+            case "GenerateMeetingLayout":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, GenerateMeetingLayout.class));
             case "UndoDraft":
             case "RedoDraft":
                 return service.apply(eventId, draftId, actor.getName(), key,
@@ -118,6 +123,14 @@ class VenueDraftController {
             default:
                 throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
         }
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/meeting-options", consumes = MediaType.APPLICATION_JSON_VALUE)
+    MeetingOptions previewMeeting(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                                  @RequestBody String body) throws JsonProcessingException {
+        GenerateMeetingLayout command = input.readValue(body, GenerateMeetingLayout.class);
+        requireBody(command);
+        return service.previewMeeting(eventId, draftId, actor.getName(), command);
     }
 
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/batch-preview", consumes = MediaType.APPLICATION_JSON_VALUE)

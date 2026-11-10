@@ -16,8 +16,10 @@ import com.seating.venue.draft.VenueDraftContracts.DraftCommand;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import com.seating.venue.draft.VenueDraftContracts.GenerateMeetingLayout;
 import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
 import com.seating.venue.draft.VenueDraftContracts.HistoryStatus;
+import com.seating.venue.draft.VenueDraftContracts.MeetingOptions;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
@@ -33,6 +35,7 @@ import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueSceneValidator;
 import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
+import com.seating.venue.model.VenueMeetingLayout;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -188,12 +191,41 @@ class VenueDraftService {
         } else if (request instanceof BatchObjects) {
             VenueBatchLayout.Plan plan = batchPlan(before, (BatchObjects) request, currentRevision);
             return new Edit(plan.apply(before, VenueDraftService::newId), batchLabel(plan.mode()));
+        } else if (request instanceof GenerateMeetingLayout) {
+            GenerateMeetingLayout meeting = (GenerateMeetingLayout) request;
+            VenueMeetingLayout.Proposal proposal;
+            try {
+                proposal = VenueMeetingLayout.proposal(before, meeting.layout(), meeting.density());
+            } catch (IllegalArgumentException invalid) {
+                throw failure(422, "INVALID_MEETING_LAYOUT", invalid.getMessage(), currentRevision);
+            }
+            if (!proposal.canGenerate()) {
+                throw failure(422, "MEETING_LAYOUT_BLOCKED", proposal.risks().get(0), currentRevision);
+            }
+            return new Edit(proposal.apply(before, VenueDraftService::newId), "生成会议布局");
         } else {
             throw failure(422, "INVALID_COMMAND", "不支持此命令", currentRevision);
         }
     }
 
     private record Edit(VenueSceneDocument document, String label) { }
+
+    /** 比选不分配 ID，也不写审计或撤销记录。确认时在锁定修订后重新计算。 */
+    @Transactional(readOnly = true)
+    public MeetingOptions previewMeeting(String eventId, String draftId, String actor, GenerateMeetingLayout request) {
+        authorize(eventId, actor, true);
+        if (!"GenerateMeetingLayout".equals(request.type()) || request.density() != null) {
+            throw failure(422, "INVALID_COMMAND", "比选时无需指定密度", null);
+        }
+        validateId(request.commandId(), "INVALID_COMMAND_ID");
+        DraftRow row = currentDraft(eventId, draftId, false);
+        requireRevision(request, row);
+        try {
+            return new MeetingOptions(row.revision(), VenueMeetingLayout.proposals(readDocument(row.document()), request.layout()));
+        } catch (IllegalArgumentException invalid) {
+            throw failure(422, "INVALID_MEETING_LAYOUT", invalid.getMessage(), row.revision());
+        }
+    }
 
     @Transactional(readOnly = true)
     public BatchPreview previewBatch(String eventId, String draftId, String actor, BatchObjects request) {

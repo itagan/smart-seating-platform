@@ -6,6 +6,7 @@ import com.seating.venue.draft.VenueDraftContracts.BatchObjects;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
+import com.seating.venue.draft.VenueDraftContracts.GenerateMeetingLayout;
 import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
@@ -15,6 +16,7 @@ import com.seating.venue.model.VenueSceneDocument.SourceKind;
 import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
 import com.seating.venue.model.VenueBatchLayout.Mode;
+import com.seating.venue.model.VenueMeetingLayout;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -415,6 +417,50 @@ class VenueDraftIntegrationTest {
         assertThat(entities.get(3).path("anchors").isEmpty()).isTrue();
         assertThat(post("editor", commands, "copy", copy).getBody()).isEqualTo(copied);
         assertThat(post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 4L, "copy"))
+                .getBody().at("/state/document")).isEqualTo(baseline.path("document"));
+    }
+
+    @Test
+    void meetingComparisonDoesNotWriteAndCommitReusesEquipmentWithOneUndoStep() {
+        String id = "meeting-presets";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        String options = path + "/meeting-options";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18));
+        JsonNode baseline = post("editor", commands, "screen",
+                new PlaceObject("PlaceObject", "screen", 1L, "screen-v1", 9.0, .5)).getBody().path("state");
+        VenueMeetingLayout.Input input = new VenueMeetingLayout.Input(VenueMeetingLayout.VERSION, VenueMeetingLayout.Kind.THEATER,
+                48, false, null, null, VenueMeetingLayout.Direction.AUTO, null);
+        GenerateMeetingLayout compare = new GenerateMeetingLayout("GenerateMeetingLayout", "meeting", 2L, input, null);
+        assertThat(post("viewer", options, "meeting", compare).getStatusCode().value()).isEqualTo(403);
+        JsonNode preview = post("editor", options, "meeting", compare).getBody();
+        assertThat(preview.path("baseRevision").asLong()).isEqualTo(2);
+        assertThat(preview.path("proposals").findValuesAsText("density")).containsExactly("COMPACT", "BALANCED", "SPACIOUS");
+        JsonNode balanced = preview.at("/proposals/1");
+        assertThat(balanced.path("canGenerate").asBoolean()).as("%s", balanced).isTrue();
+        assertThat(balanced.path("seatCount").asInt()).isEqualTo(48);
+        assertThat(balanced.path("directionSource").asText()).isEqualTo("EXISTING_EQUIPMENT");
+        assertThat(balanced.at("/reusedEquipmentIds/0")).isEqualTo(baseline.at("/document/entities/0/entityId"));
+        assertThat(balanced.findValues("seatId")).isEmpty();
+        assertThat(balanced.findValues("entityId")).isEmpty();
+        assertThat(get("editor", path).getBody()).isEqualTo(baseline);
+        assertThat(count("command_result", id)).isEqualTo(2);
+        assertThat(count("scene_audit", id)).isEqualTo(2);
+        GenerateMeetingLayout save = new GenerateMeetingLayout("GenerateMeetingLayout", "meeting", 2L, input,
+                VenueMeetingLayout.Density.BALANCED);
+        JsonNode saved = post("editor", commands, "meeting", save).getBody();
+        assertThat(saved.at("/state/revision").asInt()).isEqualTo(3);
+        assertThat(saved.at("/state/document/entities").size()).isEqualTo(6);
+        assertThat(saved.at("/state/document/entities/0")).isEqualTo(baseline.at("/document/entities/0"));
+        assertThat(saved.at("/state/document/entities").findValuesAsText("seatId")).hasSize(48).doesNotHaveDuplicates();
+        assertThat(post("editor", commands, "meeting", save).getBody()).isEqualTo(saved);
+        assertThat(post("editor", options, "meeting", compare).getStatusCode().value()).isEqualTo(409);
+        GenerateMeetingLayout blocked = new GenerateMeetingLayout("GenerateMeetingLayout", "blocked", 3L, input,
+                VenueMeetingLayout.Density.COMPACT);
+        assertThat(post("editor", commands, "blocked", blocked).getBody().path("code").asText()).isEqualTo("MEETING_LAYOUT_BLOCKED");
+        assertThat(count("command_result", id)).isEqualTo(3);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
+        assertThat(post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 3L, "meeting"))
                 .getBody().at("/state/document")).isEqualTo(baseline.path("document"));
     }
 

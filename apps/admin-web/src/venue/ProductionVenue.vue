@@ -8,10 +8,12 @@ import VenueObjectForm from "./VenueObjectForm.vue";
 import VenueTableForm from "./VenueTableForm.vue";
 import VenueBatchForm from "./VenueBatchForm.vue";
 import VenueBatchImpact from "./VenueBatchImpact.vue";
+import VenueMeetingDialog from "./VenueMeetingDialog.vue";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
 import { canConfigureTable } from "./venue-table-form";
+import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 
 // This shell binds service state to the desktop workbench; it never writes a scene directly.
 const {
@@ -21,6 +23,7 @@ const {
   tableForm, tableCandidate, startTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
   batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
+  meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -41,6 +44,9 @@ watch(candidate, async (next, previous) => {
   if (!next && !previous) return;
   await nextTick();
   if (next) candidateHeading.value?.focus();
+  else if (previous && "meeting" in previous) {
+    if (!editMode.value) focusMeetingTrigger();
+  }
   else if (editMode.value) inspector.value?.querySelector("input")?.focus();
   else if (previous && "batch" in previous) batchFocus();
   else if (previous && "history" in previous) workspaceHeading.value?.focus();
@@ -49,6 +55,14 @@ watch(candidate, async (next, previous) => {
   else workspaceHeading.value?.focus();
 });
 const room = computed(() => state.value?.document.room);
+const zones = computed(() => meetingZones(state.value?.document.features ?? []));
+const focusMeetingTrigger = () => workspaceHeading.value?.parentElement?.querySelector<HTMLElement>("[data-start-meeting]")?.focus();
+
+async function closeMeeting() {
+  cancelEdit();
+  await nextTick();
+  focusMeetingTrigger();
+}
 const entities = computed(() => editMode.value === "create" ? [] : state.value?.document.entities || []);
 const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
@@ -83,6 +97,7 @@ async function selectPreset(preset: ObjectPreset) {
 function escapeEditor() {
   if (phase.value === "unknown") return;
   if (candidate.value) cancelPreview();
+  else if (editMode.value === "meeting") return; // 方案弹窗自行处理 Escape 及焦点。
   else if (editMode.value && !["create", "configure"].includes(editMode.value)) cancelEdit();
   else selectObject();
 }
@@ -237,12 +252,14 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
               {{ state.history.redo ? `重做：${state.history.redo.label}` : '重做' }}
             </ElButton>
           </div>
+          <ElButton v-if="state && event?.canEdit && editMode !== 'create'" size="small" data-start-meeting
+                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
         </div>
         <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="roomCandidate"
                          :entities="entities" :placement="placedGhost"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="canSelectObject"
                          :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
-                         :batch="batchCandidate"
+                         :batch="batchCandidate" :meeting="meetingCandidate"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
@@ -252,13 +269,19 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           </template>
         </VenueRoomCanvas>
         <p class="status" role="status">{{ message }}</p>
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="error && (editMode !== 'meeting' || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
-          <VenueBatchImpact v-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
+          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <template v-if="meetingCandidate">
+            <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
+            <p class="hint">新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席<br>
+              原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
+            <p class="hint">尚未执行现场空间检查。</p>
+          </template>
+          <VenueBatchImpact v-else-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
                             :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
                             :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
           <p v-else-if="candidate && 'batch' in candidate" class="hint">
@@ -342,7 +365,11 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <VenueObjectForm v-model="transformForm" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
                            @preview="preview" @cancel="cancelEdit" />
         </template>
-        <template v-else-if="editMode">
+        <template v-else-if="editMode === 'meeting'">
+          <h2>房间属性</h2>
+          <p class="hint">选择一档会议布局后，可在当前画布核对摆放位置。</p>
+        </template>
+        <template v-else-if="editMode === 'create' || editMode === 'configure'">
           <h2>{{ editMode === 'create' ? '房间尺寸与来源' : '调整房间' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
@@ -396,6 +423,11 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <p class="hint">选择草稿后查看尺寸和来源。</p>
         </template>
       </aside>
+      <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
+                          :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
+                          :conflict="phase === 'conflict'" :zones="zones"
+                          @update="updateMeeting" @compare="compareMeeting" @choose="chooseMeeting"
+                          @close="closeMeeting" @reload="reloadForReview" />
     </div>
   </div>
 </template>

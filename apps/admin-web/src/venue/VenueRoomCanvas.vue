@@ -4,6 +4,7 @@ import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
+import type { MeetingProposal } from "./venue-meeting";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
@@ -12,7 +13,7 @@ const props = defineProps<{
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
   removing?: string;
-  selectedIds?: readonly string[]; batch?: BatchPreview;
+  selectedIds?: readonly string[]; batch?: BatchPreview; meeting?: MeetingProposal;
   draftId?: string;
 }>();
 const emit = defineEmits<{
@@ -110,6 +111,9 @@ function begin(event: PointerEvent) {
         <VenueObjectGlyph v-for="(ghost, index) in batchGhosts" :key="`${ghost.sourceId}-${index}`"
                           :kind="ghost.source.kind" :width="ghost.source.width" :depth="ghost.source.depth"
                           :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" preview />
+        <VenueObjectGlyph v-for="object in meeting?.objects" :key="object.key" :kind="object.kind"
+                          :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
+                          :rotation-y="object.rotationY" :slots="object.slots" preview />
         <VenueObjectGlyph v-for="ghost in drag?.ghosts" :key="`drag-${ghost.entity.entityId}`" :kind="ghost.entity.kind"
                           :width="ghost.entity.width" :depth="ghost.entity.depth" :x="ghost.pose.x" :z="ghost.pose.z"
                           :rotation-y="ghost.pose.rotationY" :slots="ghost.entity.anchors" :removing="!!drag?.issue" preview />
@@ -121,7 +125,7 @@ function begin(event: PointerEvent) {
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存` }}
       </div>
-      <p>{{ candidate ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
+      <p>{{ candidate || meeting ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
       <strong>从一个有尺寸的房间开始</strong>

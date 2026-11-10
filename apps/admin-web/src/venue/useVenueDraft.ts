@@ -2,12 +2,13 @@ import { computed, ref, shallowRef } from "vue";
 import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
-  type ObjectPose, type PendingBatch, type PendingTable, type PendingVenueCommand, type PlacementInput, type RoomInput,
+  type ObjectPose, type PendingBatch, type PendingMeeting, type PendingTable, type PendingVenueCommand, type PlacementInput, type RoomInput,
   type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
 import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
+import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
 import type { GestureBase } from "./useVenuePointer";
 
 const blankRoom = (): RoomInput => ({
@@ -64,7 +65,11 @@ export function useVenueDraft() {
   const batchForm = shallowRef<BatchForm>();
   const batchCandidate = shallowRef<BatchPreview>();
   const batchTargets = shallowRef<readonly string[]>([]);
-  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch">();
+  const meetingForm = shallowRef(newMeetingInput());
+  const meetingOptions = shallowRef<MeetingOptions>();
+  const meetingCandidate = shallowRef<MeetingProposal>();
+  let meetingRequest: PendingMeeting | undefined;
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
@@ -330,6 +335,65 @@ export function useVenueDraft() {
     });
   }
 
+  function clearMeetingOptions() {
+    meetingRequest = undefined;
+    meetingOptions.value = meetingCandidate.value = undefined;
+  }
+
+  function startMeeting() {
+    if (!event.value?.canEdit || !state.value || lockedNavigation.value) return;
+    meetingForm.value = newMeetingInput();
+    clearMeetingOptions();
+    editMode.value = "meeting";
+    error.value = message.value = "";
+  }
+
+  function updateMeeting(input: MeetingInput) {
+    if (editMode.value !== "meeting" || busy.value || candidate.value || phase.value !== "ready") return;
+    meetingForm.value = input;
+    clearMeetingOptions();
+    error.value = "";
+  }
+
+  /** 冻结同一份参数与基线；修改表单、冲突或拒绝都会使旧方案失效。 */
+  async function compareMeeting() {
+    if (editMode.value !== "meeting" || phase.value !== "ready" || candidate.value || busy.value
+        || !event.value?.canEdit || !state.value || !client || meetingInputIssue(meetingForm.value)) return;
+    const pending: PendingMeeting = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
+      commandId: crypto.randomUUID(), meeting: { ...meetingForm.value }, density: null,
+    };
+    clearMeetingOptions();
+    await run(async () => {
+      try {
+        const options = await client!.previewMeeting(pending);
+        if (options.baseRevision !== pending.baseRevision) {
+          phase.value = "conflict";
+          error.value = "方案对应的草稿已变化，请加载最新修订后重新比选。";
+          return;
+        }
+        meetingOptions.value = options;
+        meetingRequest = pending;
+      } catch (cause) {
+        if (cause instanceof VenueHttpError && cause.code === "REVISION_CONFLICT") phase.value = "conflict";
+        if (!(cause instanceof VenueHttpError) || cause.status >= 500) {
+          error.value = "无法读取会议方案，请重新比选。";
+          return;
+        }
+        throw cause;
+      }
+    });
+  }
+
+  function chooseMeeting(density: MeetingDensity) {
+    const proposal = meetingOptions.value?.proposals.find(item => item.density === density && item.canGenerate);
+    if (editMode.value !== "meeting" || phase.value !== "ready" || busy.value || candidate.value
+        || !proposal || !meetingRequest || meetingRequest.baseRevision !== state.value?.revision) return;
+    meetingCandidate.value = proposal;
+    candidate.value = { ...meetingRequest, density };
+    message.value = "会议布局尚未保存，请在画布核对后确认。";
+  }
+
   /** One release maps to one BatchObjects receipt. Keep the offsets on a stale/unknown result. */
   async function commitBatchGesture(base: GestureBase, ids: readonly string[], dx: number, dz: number) {
     if (!state.value || state.value.draftId !== base.draftId || state.value.revision !== base.revision || lockedNavigation.value
@@ -371,6 +435,7 @@ export function useVenueDraft() {
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
+    if (editMode.value === "meeting") return;
     if (editMode.value === "table") {
       void previewTable();
       return;
@@ -418,6 +483,7 @@ export function useVenueDraft() {
     candidate.value = undefined;
     tableCandidate.value = undefined;
     batchCandidate.value = undefined;
+    meetingCandidate.value = undefined;
     if (editMode.value === "delete") editMode.value = undefined;
     message.value = "已取消预览，服务端草稿不变。";
   }
@@ -431,6 +497,7 @@ export function useVenueDraft() {
     tableForm.value = tableCandidate.value = undefined;
     batchForm.value = batchCandidate.value = undefined;
     batchTargets.value = [];
+    clearMeetingOptions();
     phase.value = "ready";
     error.value = "";
     message.value = "已结束编辑，未保存的输入已清除。";
@@ -448,6 +515,7 @@ export function useVenueDraft() {
     tableForm.value = tableCandidate.value = undefined;
     batchForm.value = batchCandidate.value = undefined;
     batchTargets.value = [];
+    clearMeetingOptions();
     phase.value = "ready";
     message.value = `已保存到服务端 · 修订 ${next.revision}。`;
   }
@@ -473,6 +541,7 @@ export function useVenueDraft() {
         candidate.value = undefined;
         tableCandidate.value = undefined;
         batchCandidate.value = undefined;
+        if ("meeting" in pending) clearMeetingOptions();
         phase.value = cause.code === "REVISION_CONFLICT" ? "conflict" : "ready";
         error.value = cause.message;
         message.value = "";
@@ -519,6 +588,7 @@ export function useVenueDraft() {
     tableForm, tableCandidate, startTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
     batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
+    meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
+import com.seating.venue.model.VenueMeetingLayout;
 
 import java.util.List;
 
@@ -55,6 +56,12 @@ public final class VenueDraftContracts {
 
     public record BatchObjects(String type, String commandId, Long baseRevision, VenueBatchLayout.Input batch)
             implements DraftCommand { }
+
+    /** 只接受配方参数和密度；坐标、席位及业务 ID 由服务端生成。 */
+    public record GenerateMeetingLayout(String type, String commandId, Long baseRevision, VenueMeetingLayout.Input layout,
+                                        VenueMeetingLayout.Density density) implements DraftCommand { }
+
+    public record MeetingOptions(long baseRevision, List<VenueMeetingLayout.Proposal> proposals) { }
 
     /** A proposal points to confirmed source geometry; it never pretends to own new entity IDs. */
     public record BatchGhost(String sourceId, double x, double z, double rotationY, boolean copy) { }

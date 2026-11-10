@@ -14,6 +14,52 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+test("meeting options compare side by side, preview without saving and undo as one edit", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(`剧院布局-${crypto.randomUUID().slice(0, 8)}`);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+  const start = button(page, "标准会议布局");
+  await start.click();
+  const dialog = page.getByRole("dialog", { name: "标准会议布局" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(start).toBeFocused();
+  await start.click();
+  await button(page, "比选三档方案").click();
+  const cards = dialog.getByRole("article");
+  await expect(cards).toHaveCount(3);
+  const positions = await cards.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+  expect(new Set(positions).size).toBe(1);
+  const attendance = dialog.getByLabel("目标人数");
+  await attendance.fill("99");
+  await attendance.press("Tab");
+  await expect(cards).toHaveCount(0);
+  await button(page, "比选三档方案").click();
+  await expect(dialog.getByText("不可生成").first()).toBeVisible();
+  await attendance.fill("48");
+  await attendance.press("Tab");
+  await button(page, "比选三档方案").click();
+  await button(page, "预览均衡方案").click();
+  await expect(page.getByRole("heading", { name: "确认会议布局" })).toBeFocused();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+  await expect(page.getByText("预览 · 尚未保存 · 剧院布局-", { exact: false })).toBeVisible();
+  await button(page, "取消预览").click();
+  await expect(dialog).toBeVisible();
+  await expect(attendance).toHaveValue("48");
+  await button(page, "预览均衡方案").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await expect(page.getByText("6 件物品 · 48 席", { exact: true }).first()).toBeVisible();
+  await button(page, "撤销：生成会议布局").click();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+});
+
 test("desktop venue persists create, recovers a dropped reply and fences a stale edit", async ({ page, context }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await connect(page);

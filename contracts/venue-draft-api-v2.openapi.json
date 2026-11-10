@@ -193,6 +193,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/BatchObjects"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GenerateMeetingLayout"
                   }
                 ]
               }
@@ -377,6 +380,52 @@
           },
           "default": {
             "description": "Preview rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/meeting-options": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "compareVenueMeetingLayouts",
+        "description": "Evaluates all three densities against one draft revision; allocates no identities and writes no draft or audit data.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareMeetingLayouts"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Three proposals for the same revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingOptions"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Comparison rejected",
             "content": {
               "application/json": {
                 "schema": {
@@ -1255,6 +1304,392 @@
                 }
               }
             }
+          }
+        }
+      },
+      "CompareMeetingLayouts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "layout",
+          "density"
+        ],
+        "properties": {
+          "type": {
+            "const": "GenerateMeetingLayout"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "layout": {
+            "$ref": "#/components/schemas/MeetingLayoutInput"
+          },
+          "density": {
+            "type": "null"
+          }
+        }
+      },
+      "GenerateMeetingLayout": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "layout",
+          "density"
+        ],
+        "properties": {
+          "type": {
+            "const": "GenerateMeetingLayout"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "layout": {
+            "$ref": "#/components/schemas/MeetingLayoutInput"
+          },
+          "density": {
+            "enum": [
+              "COMPACT",
+              "BALANCED",
+              "SPACIOUS"
+            ]
+          }
+        }
+      },
+      "MeetingLayoutInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "kind",
+          "targetAttendance",
+          "includeStage",
+          "unitSeatCount",
+          "workshopTableKind",
+          "direction",
+          "targetFeatureId"
+        ],
+        "properties": {
+          "version": {
+            "const": "standard-meeting-v1"
+          },
+          "kind": {
+            "enum": [
+              "BOARDROOM",
+              "U_SHAPE",
+              "CLASSROOM",
+              "THEATER",
+              "BANQUET",
+              "WORKSHOP"
+            ]
+          },
+          "targetAttendance": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 2000
+          },
+          "includeStage": {
+            "type": "boolean"
+          },
+          "unitSeatCount": {
+            "enum": [
+              6,
+              8,
+              10,
+              12,
+              null
+            ]
+          },
+          "workshopTableKind": {
+            "enum": [
+              "LONG_TABLE",
+              "CLASSROOM",
+              null
+            ]
+          },
+          "direction": {
+            "enum": [
+              "AUTO",
+              "NORTH",
+              "EAST",
+              "SOUTH",
+              "WEST"
+            ]
+          },
+          "targetFeatureId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MeetingOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "baseRevision",
+          "proposals"
+        ],
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeetingProposal"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      },
+      "MeetingProposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "density",
+          "objects",
+          "itemCount",
+          "tableCount",
+          "equipmentCount",
+          "seatCount",
+          "canGenerate",
+          "bounds",
+          "risks",
+          "direction",
+          "directionSource",
+          "reusedEquipmentIds",
+          "targetRegionLabel",
+          "avoidedFeatureCount"
+        ],
+        "properties": {
+          "density": {
+            "enum": [
+              "COMPACT",
+              "BALANCED",
+              "SPACIOUS"
+            ]
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeetingObject"
+            }
+          },
+          "itemCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tableCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "equipmentCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "canGenerate": {
+            "type": "boolean"
+          },
+          "bounds": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "minX",
+                  "maxX",
+                  "minZ",
+                  "maxZ"
+                ],
+                "properties": {
+                  "minX": {
+                    "type": "number"
+                  },
+                  "maxX": {
+                    "type": "number"
+                  },
+                  "minZ": {
+                    "type": "number"
+                  },
+                  "maxZ": {
+                    "type": "number"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "direction": {
+            "enum": [
+              "NORTH",
+              "EAST",
+              "SOUTH",
+              "WEST"
+            ]
+          },
+          "directionSource": {
+            "enum": [
+              "USER",
+              "EXISTING_EQUIPMENT",
+              "ENTRANCE",
+              "DEFAULT"
+            ]
+          },
+          "reusedEquipmentIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "targetRegionLabel": {
+            "type": "string"
+          },
+          "avoidedFeatureCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "MeetingObject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "x",
+          "z",
+          "rotationY",
+          "width",
+          "depth",
+          "height",
+          "templateVersionId",
+          "slots",
+          "numbering"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ROUND_TABLE",
+              "LONG_TABLE",
+              "U_SHAPE",
+              "CLASSROOM",
+              "THEATER",
+              "STAGE",
+              "SCREEN",
+              "PODIUM"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "slot",
+                "code",
+                "x",
+                "z"
+              ],
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "numbering": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "prefix",
+                  "start"
+                ],
+                "properties": {
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }
