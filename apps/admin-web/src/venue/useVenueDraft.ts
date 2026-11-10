@@ -8,6 +8,7 @@ import {
 import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
+import type { GestureBase } from "./useVenuePointer";
 
 const blankRoom = (): RoomInput => ({
   name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
@@ -234,6 +235,12 @@ export function useVenueDraft() {
     }
   }
 
+  function selectMany(ids: readonly string[]) {
+    if (lockedNavigation.value) return;
+    const requested = new Set(ids);
+    selectedIds.value = state.value?.document.entities.filter(entity => requested.has(entity.entityId)).map(entity => entity.entityId) ?? [];
+  }
+
   function startTransform() {
     const entity = selectedEntity.value;
     if (!event.value?.canEdit || !entity || entity.locked || lockedNavigation.value) return;
@@ -321,6 +328,19 @@ export function useVenueDraft() {
         throw cause;
       }
     });
+  }
+
+  /** One release maps to one BatchObjects receipt. Keep the offsets on a stale/unknown result. */
+  async function commitBatchGesture(base: GestureBase, ids: readonly string[], dx: number, dz: number) {
+    if (!state.value || state.value.draftId !== base.draftId || state.value.revision !== base.revision || lockedNavigation.value
+        || !event.value?.canEdit || ids.length < 2 || ids.length !== selectedIds.value.length
+        || ids.some(id => !selectedIds.value.includes(id))) return;
+    startBatch("move", ids);
+    batchForm.value = { ...newBatchForm(), dx, dz };
+    candidate.value = { eventId: event.value.eventId, draftId: base.draftId, baseRevision: base.revision,
+      commandId: crypto.randomUUID(), batch: batchInput(batchForm.value, batchTargets.value) };
+    message.value = "正在保存整体位移。";
+    await submit();
   }
 
   function previewDelete() {
@@ -495,10 +515,10 @@ export function useVenueDraft() {
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
-    selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
+    selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
-    batchForm, batchCandidate, batchTargets, startBatch,
+    batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

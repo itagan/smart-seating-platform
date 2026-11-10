@@ -17,10 +17,10 @@ import { canConfigureTable } from "./venue-table-form";
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
   presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
-  selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
+  selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
-  batchForm, batchCandidate, batchTargets, startBatch,
+  batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -240,11 +240,12 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
         </div>
         <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="roomCandidate"
                          :entities="entities" :placement="placedGhost"
-                         :selected-id="selectedId" :selected-ids="selectedIds" :revision="state?.revision" :selectable="canSelectObject"
+                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="canSelectObject"
                          :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
-                         @locate="canvasPlacement" @select="selectObject" @commit="commitGesture">
+                         @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
+                         @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
           <template v-if="selectedEntity && !selectedEntity.locked && canTransform" #tools>
             <ElButton size="small" @click="rotateSelected(-15)">旋转 −15°</ElButton>
             <ElButton size="small" @click="rotateSelected(15)">旋转 +15°</ElButton>
@@ -260,6 +261,9 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <VenueBatchImpact v-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
                             :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
                             :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
+          <p v-else-if="candidate && 'batch' in candidate" class="hint">
+            整体移动 {{ candidate.batch.entityIds.length }} 件物品 · X {{ candidate.batch.dx }} 米 · Z {{ candidate.batch.dz }} 米
+          </p>
           <template v-else-if="deleting">
             <p>{{ deleting.name }}</p>
             <p class="hint">将移除 1 件物品和 {{ deleting.anchors.length }} 个业务席位。确认前不改变当前布局。</p>

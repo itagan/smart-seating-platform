@@ -324,3 +324,127 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
   await expect(page.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
 });
+
+test("canvas box selection and group drag preserve one revision and recover a stale release", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connect(page);
+  const draft = `框选验收-${crypto.randomUUID().slice(0, 8)}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(draft);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await button(page, "物品库").click();
+  for (const [kind, x, z] of [["圆桌 10 席", "5", "5"], ["舞台 0 席", "12", "3"]]) {
+    await button(page, kind).click();
+    await page.getByLabel("X 坐标（米）", { exact: true }).fill(x);
+    await page.getByLabel("Z 坐标（米）", { exact: true }).fill(z);
+    await button(page, "预览放置").click();
+    await button(page, "确认保存").click();
+  }
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+  const svg = page.getByRole("region", { name: "会场平面" }).locator("svg");
+  const screen = (x: number, z: number) => svg.evaluate((node, p) => {
+    const xy = new DOMPoint(p.x, p.z).matrixTransform((node as SVGSVGElement).getScreenCTM()!);
+    return { x: xy.x, y: xy.y };
+  }, { x, z });
+  const move = async (x: number, z: number) => {
+    const p = await screen(x, z);
+    await page.mouse.move(p.x, p.y, { steps: 3 });
+  };
+  const box = async () => {
+    await move(3, 1); await page.mouse.down(); await move(13, 7); await page.mouse.up();
+  };
+  await box();
+  await expect(page.getByRole("heading", { name: /^圆桌 / })).toBeVisible();
+  await page.keyboard.down("Control");
+  await box();
+  await page.keyboard.up("Control");
+  await expect(page.getByRole("heading", { name: "已选 2 件物品" })).toBeVisible();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+
+  await move(5, 5); await page.mouse.down(); await move(6, 5.5);
+  await expect(page.getByText("正在移动 2 件物品 · 松手保存", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape"); await page.mouse.up();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+
+  await move(5, 5); await page.mouse.down(); await move(9, 5);
+  await page.mouse.up();
+  await expect(page.getByRole("alert")).toContainText("舞台");
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+
+  await move(5, 5); await page.mouse.down(); await page.keyboard.down("Shift");
+  await move(6, 5.5); await page.mouse.up(); await page.keyboard.up("Shift");
+  await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
+  const confirmed = svg.locator("g[data-venue-entity]");
+  const translations = await confirmed.evaluateAll(nodes => nodes.map(node =>
+    node.getAttribute("transform")!.match(/translate\(([-\d.]+) ([-\d.]+)\)/)!.slice(1, 3).map(Number)));
+  expect(translations[0][1]).toBe(5);
+  expect(translations[1][1]).toBe(3);
+  expect(translations[1][0] - translations[0][0]).toBeCloseTo(7, 8);
+  expect(translations[0][0]).toBeCloseTo(6, 1);
+
+  const peer = await context.newPage();
+  await connect(peer);
+  await peer.getByRole("button", { name: new RegExp(draft) }).click();
+  await button(peer, "撤销：批量变换").click();
+  await expect(peer.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
+  await move(6, 5); await page.mouse.down(); await move(7, 5); await page.mouse.up();
+  await expect(page.getByRole("alert")).toContainText("草稿已变化");
+  await button(page, "加载最新修订并保留输入").click();
+  await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("水平偏移 dX（米）", { exact: true })).not.toHaveValue("0");
+  await expect(button(page, "确认保存")).toHaveCount(0);
+});
+
+test("desktop arrangement, array and batch removal share the same preview and history", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await connect(page);
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(`排列验收-${crypto.randomUUID().slice(0, 8)}`);
+  await button(page, "预览房间").click(); await button(page, "确认保存").click();
+  await button(page, "物品库").click();
+  for (const [kind, x, z] of [["圆桌 10 席", "5", "3"], ["讲台 0 席", "10", "5"], ["舞台 0 席", "13", "6"]]) {
+    await button(page, kind).click();
+    await page.getByLabel("X 坐标（米）", { exact: true }).fill(x);
+    await page.getByLabel("Z 坐标（米）", { exact: true }).fill(z);
+    await button(page, "预览放置").click(); await button(page, "确认保存").click();
+  }
+  await button(page, "已放置").click();
+  const library = page.getByRole("complementary", { name: "活动与会场草稿" });
+  const podium = library.getByRole("button", { name: /^讲台 .+ 0 席$/ });
+  const stage = library.getByRole("button", { name: /^舞台 .+ 0 席$/ });
+  const round = library.getByRole("button", { name: /^圆桌 .+ 10 席$/ });
+  await round.click(); await podium.click(); await stage.click();
+  await button(page, "批量操作").click();
+  await pickOption(page, "批量模式", "对齐");
+  await pickOption(page, "对齐目标", "前缘");
+  await button(page, "预览批量操作").click();
+  await expect(page.getByText("对齐物品", { exact: true })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
+  await button(page, "批量操作").click();
+  await pickOption(page, "批量模式", "分布");
+  await button(page, "预览批量操作").click();
+  await expect(page.getByText("等距分布", { exact: true })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 6", { exact: true })).toBeVisible();
+
+  await podium.click(); await stage.click();
+  await button(page, "复制与阵列").click();
+  await button(page, "预览批量操作").click();
+  await expect(page.getByText("生成阵列", { exact: true })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
+  await stage.click();
+  await button(page, "批量操作").click();
+  await pickOption(page, "批量模式", "删除");
+  await button(page, "预览批量操作").click();
+  await expect(page.getByText("批量删除", { exact: true })).toBeVisible();
+  await button(page, "取消预览").click();
+  await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
+  await button(page, "预览批量操作").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 8", { exact: true })).toBeVisible();
+  await button(page, "撤销：批量删除").click();
+  await expect(page.getByText("已确认 · 修订 9", { exact: true })).toBeVisible();
+});

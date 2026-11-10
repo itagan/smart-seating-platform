@@ -1,25 +1,32 @@
 import { onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from "vue";
 import type { ObjectPose, VenueEntity } from "./venue-draft-api";
+import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, type RoomPoint } from "./venue-footprint";
 
-type RoomPoint = { x: number; z: number };
-type PointerSession = {
-  pointerId: number; entity: VenueEntity; revision: number;
-  screenX: number; screenY: number; start: RoomPoint;
-};
+export type GestureBase = Readonly<{ draftId: string; revision: number }>;
+type PointerStart = GestureBase & { pointerId: number; screenX: number; screenY: number; start: RoomPoint };
+type PointerSession = PointerStart & ({ kind: "frame" } | { kind: "move"; hit: string; entities: readonly VenueEntity[] });
+type Ghost = { entity: VenueEntity; pose: ObjectPose };
 
-/** Only a single primary pointer can own a gesture. The canvas ghost is never a scene mutation. */
+/** Single pointer ownership; preview overlays never change the draft or its selection before release. */
 export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
+  draftId: () => string | undefined;
   revision: () => number | undefined;
   selectable: () => boolean;
   editable: () => boolean;
-  findEntity: (id: string) => VenueEntity | undefined;
+  entities: () => readonly VenueEntity[];
+  selection: () => readonly string[];
   select: (id?: string, toggle?: boolean) => void;
+  selectMany: (ids: readonly string[]) => void;
+  fits: (item: Ghost) => boolean;
+  reject: (message: string) => void;
   commit: (id: string, revision: number, pose: ObjectPose) => void;
+  commitBatch: (base: GestureBase, ids: readonly string[], dx: number, dz: number) => void;
 }) {
   let session: PointerSession | undefined;
-  const ghost = shallowRef<{ entity: VenueEntity; pose: ObjectPose }>();
+  const drag = shallowRef<{ ghosts: readonly Ghost[]; issue: string }>();
+  const frame = shallowRef<{ bounds: RoomBounds; crossing: boolean }>();
 
-  // Invert letterboxing and zoom along with the SVG's world transform.
+  /** Invert letterboxing and zoom along with the SVG's world transform. */
   function world(event: MouseEvent): RoomPoint | undefined {
     const matrix = svg.value?.getScreenCTM();
     if (!matrix) return;
@@ -30,8 +37,13 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   function cancel() {
     const owner = session;
     session = undefined;
-    ghost.value = undefined;
+    drag.value = frame.value = undefined;
     if (owner && svg.value?.hasPointerCapture(owner.pointerId)) svg.value.releasePointerCapture(owner.pointerId);
+  }
+
+  function crossing(event: PointerEvent) { return event.ctrlKey || event.metaKey; }
+  function moved(owner: PointerStart, event: PointerEvent) {
+    return Math.hypot(event.clientX - owner.screenX, event.clientY - owner.screenY) >= 4;
   }
 
   function down(event: PointerEvent) {
@@ -39,41 +51,73 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     const id = event.target instanceof Element
       ? event.target.closest("[data-venue-entity]")?.getAttribute("data-venue-entity") ?? undefined
       : undefined;
-    const toggle = event.shiftKey || event.metaKey || event.ctrlKey;
-    options.select(id, toggle);
-    if (toggle) return;
-    const entity = id && options.findEntity(id);
-    const revision = options.revision();
+    const entity = options.entities().find(item => item.entityId === id);
     const start = world(event);
-    if (!options.editable() || !entity || entity.locked || revision === undefined || !start || !svg.value) return;
-    session = { pointerId: event.pointerId, entity, revision, screenX: event.clientX, screenY: event.clientY, start };
+    const draftId = options.draftId(), revision = options.revision();
+    if (!start || !draftId || revision === undefined || !svg.value) return;
+    const base = { draftId, revision, pointerId: event.pointerId, screenX: event.clientX, screenY: event.clientY, start };
+    if (entity) {
+      if (crossing(event)) { options.select(entity.entityId, true); return; }
+      if (!options.editable()) { options.select(entity.entityId); return; }
+      const selected = options.selection();
+      const keepGroup = selected.includes(entity.entityId);
+      if (!keepGroup) options.select(entity.entityId);
+      const entities = keepGroup ? options.entities().filter(item => selected.includes(item.entityId)) : [entity];
+      session = { ...base, kind: "move", hit: entity.entityId, entities };
+    } else {
+      session = { ...base, kind: "frame" };
+    }
     svg.value.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
 
-  function poseAt(owner: PointerSession, event: PointerEvent): ObjectPose | undefined {
-    if (Math.hypot(event.clientX - owner.screenX, event.clientY - owner.screenY) < 4) return;
-    const current = world(event);
-    if (!current) return;
-    const { x, z, name, rotationY } = owner.entity;
+  function translation(owner: Extract<PointerSession, { kind: "move" }>, point: RoomPoint, constrain: boolean) {
     const round = (value: number) => Math.round(value * 1000) / 1000;
-    return { name, x: round(x + current.x - owner.start.x), z: round(z + current.z - owner.start.z), rotationY };
+    let dx = point.x - owner.start.x, dz = point.z - owner.start.z;
+    if (constrain) {
+      if (Math.abs(dx) >= Math.abs(dz)) dz = 0;
+      else dx = 0;
+    }
+    dx = round(dx); dz = round(dz);
+    const ghosts = owner.entities.map(entity => ({
+      entity, pose: { name: entity.name, x: entity.x + dx, z: entity.z + dz, rotationY: entity.rotationY },
+    }));
+    const locked = owner.entities.find(entity => entity.locked);
+    const outside = locked ? undefined : ghosts.find(item => !options.fits(item));
+    return { dx, dz, ghosts, issue: locked ? `物品已锁定：${locked.name}` : outside ? `物品或座位超出房间：${outside.entity.name}` : "" };
   }
 
   function move(event: PointerEvent) {
     if (!session || session.pointerId !== event.pointerId) return;
-    const pose = poseAt(session, event);
-    ghost.value = pose ? { entity: session.entity, pose } : undefined;
+    const point = moved(session, event) ? world(event) : undefined;
+    if (session.kind === "frame") {
+      frame.value = point ? { bounds: selectionBounds(session.start, point), crossing: crossing(event) } : undefined;
+    } else {
+      drag.value = point ? translation(session, point, event.shiftKey) : undefined;
+    }
   }
 
   function end(event: PointerEvent) {
     const owner = session;
     if (!owner || owner.pointerId !== event.pointerId) return;
-    // Sample the release coordinates, even when there was no final pointermove.
-    const pose = poseAt(owner, event);
+    // Sample the actual release position, even when no pointermove preceded it.
+    const point = moved(owner, event) ? world(event) : undefined;
     cancel();
-    if (pose && options.editable() && options.revision() === owner.revision) {
-      options.commit(owner.entity.entityId, owner.revision, pose);
+    if (options.draftId() !== owner.draftId || options.revision() !== owner.revision || !options.selectable()) return;
+    if (owner.kind === "frame") {
+      if (!point) { options.select(); return; }
+      const bounds = selectionBounds(owner.start, point);
+      options.selectMany(options.entities().filter(entity => withinSelection(
+        footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY), bounds, crossing(event)))
+        .map(entity => entity.entityId));
+    } else if (!point) {
+      options.select(owner.hit);
+    } else if (options.editable()) {
+      const result = translation(owner, point, event.shiftKey);
+      if (result.issue) { options.reject(result.issue); return; }
+      if (!result.dx && !result.dz) return;
+      if (result.ghosts.length === 1) options.commit(owner.hit, owner.revision, result.ghosts[0].pose);
+      else options.commitBatch(owner, owner.entities.map(entity => entity.entityId), result.dx, result.dz);
     }
   }
 
@@ -89,7 +133,12 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     event.stopPropagation();
   }
 
-  watch([options.revision, options.editable, options.selectable], cancel, { flush: "sync" });
+  watch([options.draftId, options.revision, options.editable, options.selectable], cancel, { flush: "sync" });
+  watch(options.selection, ids => {
+    if (session?.kind !== "move") return;
+    const frozen = session.entities;
+    if (ids.length !== frozen.length || frozen.some(item => !ids.includes(item.entityId))) cancel();
+  }, { flush: "sync" });
   onMounted(() => {
     window.addEventListener("keydown", keydown, true);
     window.addEventListener("blur", cancel);
@@ -103,5 +152,5 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     window.removeEventListener("resize", cancel);
     document.removeEventListener("visibilitychange", cancel);
   });
-  return { ghost, world, down, move, end, interrupt };
+  return { drag, frame, world, down, move, end, interrupt };
 }

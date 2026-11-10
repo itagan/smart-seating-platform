@@ -1,33 +1,44 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
-import { useVenuePointer } from "./useVenuePointer";
+import { useVenuePointer, type GestureBase } from "./useVenuePointer";
+import { fitsVenueRoom } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 
-type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth">;
+type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
   removing?: string;
   selectedIds?: readonly string[]; batch?: BatchPreview;
+  draftId?: string;
 }>();
 const emit = defineEmits<{
   locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
+  selectMany: [ids: readonly string[]]; commitBatch: [base: GestureBase, ids: readonly string[], dx: number, dz: number];
+  reject: [message: string];
 }>();
 const svg = ref<SVGSVGElement>();
 const stage = ref<HTMLElement>();
 const pointer = useVenuePointer(svg, {
+  draftId: () => props.draftId,
   revision: () => props.revision,
   selectable: () => !!props.selectable,
   editable: () => !!props.editable,
-  findEntity: id => props.entities?.find(entity => entity.entityId === id),
+  entities: () => props.entities ?? [],
+  selection: () => props.selectedIds ?? [],
   select: (id, toggle) => emit("select", id, toggle),
   commit: (id, revision, pose) => emit("commit", id, revision, pose),
+  selectMany: ids => emit("selectMany", ids),
+  commitBatch: (base, ids, dx, dz) => emit("commitBatch", base, ids, dx, dz),
+  reject: message => emit("reject", message),
+  fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
 });
+const { drag, frame } = pointer;
+const draggingIds = computed(() => new Set(drag.value?.ghosts.map(item => item.entity.entityId)));
 const transformGhost = computed(() => {
-  if (pointer.ghost.value) return pointer.ghost.value;
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
   return entity && props.transform ? { entity, pose: props.transform } : undefined;
 });
@@ -86,7 +97,7 @@ function begin(event: PointerEvent) {
                           :entity-id="entity.entityId" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
                           :selectable="selectable" :movable="editable && !entity.locked"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
-                          :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId)" />
+                          :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
                           :depth="placement.preset.depth" :x="placement.x" :z="placement.z"
                           :slots="placement.preset.slots" preview />
@@ -99,8 +110,17 @@ function begin(event: PointerEvent) {
         <VenueObjectGlyph v-for="(ghost, index) in batchGhosts" :key="`${ghost.sourceId}-${index}`"
                           :kind="ghost.source.kind" :width="ghost.source.width" :depth="ghost.source.depth"
                           :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" preview />
+        <VenueObjectGlyph v-for="ghost in drag?.ghosts" :key="`drag-${ghost.entity.entityId}`" :kind="ghost.entity.kind"
+                          :width="ghost.entity.width" :depth="ghost.entity.depth" :x="ghost.pose.x" :z="ghost.pose.z"
+                          :rotation-y="ghost.pose.rotationY" :slots="ghost.entity.anchors" :removing="!!drag?.issue" preview />
+        <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
+              :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
+              vector-effect="non-scaling-stroke" />
       </svg>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
+      <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
+        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存` }}
+      </div>
       <p>{{ candidate ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
@@ -116,6 +136,10 @@ function begin(event: PointerEvent) {
 .room-canvas svg.locating { cursor:crosshair; }
 .canvas-tools { position:absolute; inset:12px 12px auto auto; display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
+.selection-frame { fill:#5568dc20; stroke:#4359bc; stroke-width:1.5; pointer-events:none; }
+.selection-frame.crossing { stroke-dasharray:5 3; }
+.gesture-note { position:absolute; inset:auto auto 42px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:5px; background:#fff; pointer-events:none; }
+.gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .room-canvas p { margin:0; text-align:center; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
 .empty { place-self:center; text-align:center; }
