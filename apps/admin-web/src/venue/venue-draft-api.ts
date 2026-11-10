@@ -1,5 +1,6 @@
 import type { batchInput, BatchPreview } from "./venue-batch";
 import type { MeetingDensity, MeetingInput, MeetingOptions } from "./venue-meeting";
+import type { FixedTemplate, TemplateDetail, TemplateObject, TemplateSaveCommand, TemplateSavePreview, TemplateSummary, TemplateVersion } from "./venue-templates";
 
 /** Editable dimensions in declared metres. The form cannot claim a surveyed source. */
 export type RoomInput = {
@@ -53,7 +54,7 @@ export type PendingRoomCommand = Readonly<{
   baseRevision: number | null;
   room: RoomInput;
 }>;
-export type PlacementInput = { preset: ObjectPreset; x: number; z: number };
+export type PlacementInput = { preset: ObjectPreset; x: number; z: number; rotationY?: number; template?: FixedTemplate };
 export type PendingPlacement = Readonly<{
   eventId: string; draftId: string; commandId: string; baseRevision: number; placement: Readonly<PlacementInput>;
 }>;
@@ -79,7 +80,10 @@ export type PendingDelete = PendingEditIdentity & { readonly remove: string };
 export type PendingHistory = PendingEditIdentity & { readonly history: HistoryItem; readonly undo: boolean };
 export type PendingBatch = PendingEditIdentity & { readonly batch: ReturnType<typeof batchInput> };
 export type PendingMeeting = PendingEditIdentity & { readonly meeting: Readonly<MeetingInput>; readonly density: MeetingDensity | null };
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting;
+export type PendingTemplateRoom = Omit<PendingRoomCommand, "baseRevision"> & Readonly<{
+  baseRevision: null; roomTemplate: FixedTemplate; objects: readonly TemplateObject[]; featureCount: number; templateName: string;
+}>;
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting | PendingTemplateRoom;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -97,6 +101,7 @@ export function venueDraftApi(authorization: string) {
   const root = "/api/v2/events";
   const draftsPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/scene-drafts`;
   const draftPath = (eventId: string, draftId: string) => `${draftsPath(eventId)}/${encodeURIComponent(draftId)}`;
+  const templatesPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/venue-templates`;
   const tableBody = ({ commandId, baseRevision, entityId, table }: PendingTable) =>
     ({ type: "ConfigureTable", commandId, baseRevision, entityId, table });
   const batchBody = ({ commandId, baseRevision, batch }: PendingBatch) =>
@@ -134,11 +139,26 @@ export function venueDraftApi(authorization: string) {
       `${draftPath(command.eventId, command.draftId)}/batch-preview`, batchBody(command)),
     previewMeeting: (command: PendingMeeting) => request<MeetingOptions>(
       `${draftPath(command.eventId, command.draftId)}/meeting-options`, meetingBody(command)),
+    templates: (eventId: string) => request<TemplateSummary[]>(templatesPath(eventId)),
+    template: (eventId: string, template: FixedTemplate) => request<TemplateDetail>(
+      `${templatesPath(eventId)}/${encodeURIComponent(template.templateId)}/versions/${template.version}`),
+    previewTemplateSave: ({ eventId, draftId, ...command }: TemplateSaveCommand) => request<TemplateSavePreview>(
+      `${draftPath(eventId, draftId)}/template-save-preview`, command),
+    saveTemplate: ({ eventId, draftId, ...command }: TemplateSaveCommand) => request<TemplateVersion>(
+      `${draftPath(eventId, draftId)}/template-versions`, command, command.commandId),
     commit: (command: PendingVenueCommand) => {
       const { eventId, draftId, commandId, baseRevision } = command;
       const commands = `${draftPath(eventId, draftId)}/commands`;
+      if ("roomTemplate" in command) {
+        return request<CommandResult>(`${draftsPath(eventId)}/from-template`, {
+          draftId, commandId, ...command.roomTemplate, roomName: command.room.name,
+        }, commandId);
+      }
       if ("placement" in command) {
-        const { preset, x, z } = command.placement;
+        const { preset, x, z, template } = command.placement;
+        if (template) return request<CommandResult>(commands, {
+          type: "PlaceTableTemplate", commandId, baseRevision, ...template, x, z,
+        }, commandId);
         return request<CommandResult>(commands, {
           type: "PlaceObject", commandId, baseRevision, templateVersionId: preset.templateVersionId, x, z,
         }, commandId);

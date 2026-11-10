@@ -9,6 +9,8 @@ import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
 import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
+import { templateRoomInput } from "./venue-templates";
+import { useVenueTemplates } from "./useVenueTemplates";
 import type { GestureBase } from "./useVenuePointer";
 
 const blankRoom = (): RoomInput => ({
@@ -33,9 +35,9 @@ function roomInputIssue(room: RoomInput) {
 }
 
 /** Same conservative extent as the service; spatial conflict and clearances are later checks. */
-function placementIssue(room: VenueRoom, { preset, x, z }: PlacementInput) {
+function placementIssue(room: VenueRoom, { preset, x, z, rotationY = 0 }: PlacementInput) {
   if (![x, z].every(Number.isFinite)) return "请输入有效的 X、Z 坐标。";
-  if (!fitsVenueRoom(room, preset, preset.slots, x, z, 0)) {
+  if (!fitsVenueRoom(room, preset, preset.slots, x, z, rotationY)) {
     return "物品或座位超出房间，请调整放置位置。";
   }
   return "";
@@ -69,9 +71,10 @@ export function useVenueDraft() {
   const meetingOptions = shallowRef<MeetingOptions>();
   const meetingCandidate = shallowRef<MeetingProposal>();
   let meetingRequest: PendingMeeting | undefined;
-  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting">();
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting" | "template-create">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
+  const templateRoomCandidate = computed(() => candidate.value && "roomTemplate" in candidate.value ? candidate.value : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
   const transformCandidate = computed(() => candidate.value && "transform" in candidate.value ? candidate.value.transform : undefined);
   const deleting = computed(() => candidate.value && "remove" in candidate.value ? selectedEntity.value : undefined);
@@ -80,6 +83,15 @@ export function useVenueDraft() {
   const busy = ref(false);
   const error = ref("");
   const message = ref("");
+  const templates = useVenueTemplates({
+    api: () => client, event, state, selectedEntity,
+    available: () => !busy.value && !editMode.value,
+    acceptReload: next => {
+      state.value = next;
+      selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
+    },
+    report: text => { message.value = text; },
+  });
   const deleteIssue = computed(() => {
     const target = selectedEntity.value;
     if (!target) return "该物品已不在最新草稿中。";
@@ -127,7 +139,7 @@ export function useVenueDraft() {
   const canPreview = computed(() => !!event.value?.canEdit && !previewIssue.value &&
     !busy.value && !candidate.value && phase.value === "ready");
   // Opening another event while editing could silently discard input or lose an unknown command.
-  const lockedNavigation = computed(() => busy.value || !!editMode.value);
+  const lockedNavigation = computed(() => busy.value || !!editMode.value || !!templates.view.value);
 
   async function run(work: () => Promise<void>) {
     if (busy.value) return;
@@ -222,6 +234,33 @@ export function useVenueDraft() {
     editMode.value = "place";
     error.value = "";
     message.value = "在画布上选位置，或调整右侧坐标后预览。";
+  }
+
+  /** 先关闭模板弹窗再进入统一的草稿候选流程；只记录用户实际选择的固定版本。 */
+  function useTemplate(roomName: string) {
+    const detail = templates.detail.value;
+    const selectedEvent = event.value;
+    if (!detail || !selectedEvent?.canEdit || busy.value || editMode.value) return;
+    const { templateId, version, kind, name } = detail.version;
+    if (kind === "ROOM") {
+      const room = templateRoomInput(detail, roomName);
+      if (!room || !templates.dismissForUse()) return;
+      editMode.value = "template-create";
+      candidate.value = {
+        eventId: selectedEvent.eventId, draftId: crypto.randomUUID(), commandId: crypto.randomUUID(), baseRevision: null,
+        room, roomTemplate: { templateId, version }, objects: detail.snapshot.objects,
+        featureCount: detail.version.featureCount, templateName: name,
+      };
+      error.value = "";
+      message.value = "模板草稿预览尚未创建，确认后才保存。";
+    } else {
+      const preset = detail.snapshot.objects[0];
+      const room = state.value?.document.room;
+      if (!room || !preset || !templates.dismissForUse()) return;
+      startPlacement(preset);
+      placement.value = { preset, x: room.width / 2, z: room.depth / 2, rotationY: preset.rotationY, template: { templateId, version } };
+      message.value = `使用「${name}」v${version}，请选择位置后预览。`;
+    }
   }
 
   function locatePlacement(x: number, z: number) {
@@ -435,7 +474,7 @@ export function useVenueDraft() {
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
-    if (editMode.value === "meeting") return;
+    if (editMode.value === "meeting" || editMode.value === "template-create") return;
     if (editMode.value === "table") {
       void previewTable();
       return;
@@ -480,6 +519,12 @@ export function useVenueDraft() {
 
   function cancelPreview() {
     if (busy.value || phase.value === "unknown") return;
+    if (editMode.value === "template-create") {
+      cancelEdit();
+      templates.returnToLibrary();
+      message.value = "已取消模板草稿预览，原草稿不变。";
+      return;
+    }
     candidate.value = undefined;
     tableCandidate.value = undefined;
     batchCandidate.value = undefined;
@@ -542,6 +587,11 @@ export function useVenueDraft() {
         tableCandidate.value = undefined;
         batchCandidate.value = undefined;
         if ("meeting" in pending) clearMeetingOptions();
+        if ("roomTemplate" in pending) {
+          editMode.value = undefined;
+          templates.returnToLibrary();
+          templates.error.value = cause.message;
+        }
         phase.value = cause.code === "REVISION_CONFLICT" ? "conflict" : "ready";
         error.value = cause.message;
         message.value = "";
@@ -589,6 +639,7 @@ export function useVenueDraft() {
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
     batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
+    templates, templateRoomCandidate, useTemplate,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

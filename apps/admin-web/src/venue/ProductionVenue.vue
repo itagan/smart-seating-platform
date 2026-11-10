@@ -9,6 +9,8 @@ import VenueTableForm from "./VenueTableForm.vue";
 import VenueBatchForm from "./VenueBatchForm.vue";
 import VenueBatchImpact from "./VenueBatchImpact.vue";
 import VenueMeetingDialog from "./VenueMeetingDialog.vue";
+import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
+import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
@@ -24,14 +26,21 @@ const {
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
   batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
+  templates, templateRoomCandidate, useTemplate,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
+const {
+  view: templateView, list: templateList, choice: templateChoice, detail: templateDetail, error: templateError,
+  busy: templateBusy, phase: templatePhase, input: templateInput, saveKind: templateSaveKind, preview: templateSavePreview,
+  roomName: templateRoomName,
+} = templates;
 const account = ref("");
 const password = ref("");
 const inspector = ref<HTMLElement>();
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
+const templateButton = ref<InstanceType<typeof ElButton>>();
 const showLibrary = ref(false);
 const showObjects = ref(false);
 // Clipboard stays in this workbench and carries the exact source snapshot. Pasting a
@@ -44,6 +53,9 @@ watch(candidate, async (next, previous) => {
   if (!next && !previous) return;
   await nextTick();
   if (next) candidateHeading.value?.focus();
+  else if (previous && "roomTemplate" in previous) {
+    if (!templateView.value) workspaceHeading.value?.focus();
+  }
   else if (previous && "meeting" in previous) {
     if (!editMode.value) focusMeetingTrigger();
   }
@@ -63,7 +75,13 @@ async function closeMeeting() {
   await nextTick();
   focusMeetingTrigger();
 }
-const entities = computed(() => editMode.value === "create" ? [] : state.value?.document.entities || []);
+async function closeTemplates() {
+  templates.close();
+  await nextTick();
+  if (!templateView.value) templateButton.value?.ref?.focus();
+}
+const creatingRoom = computed(() => editMode.value === "create" || editMode.value === "template-create");
+const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
 const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
 const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch]")?.focus();
@@ -192,6 +210,8 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
         </ElSelect>
         <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
+        <ElButton v-if="event" ref="templateButton" size="small" :disabled="lockedNavigation"
+                  @click="templates.open">模板库</ElButton>
         <nav v-if="room" class="library-nav" aria-label="会场资源">
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects" :disabled="lockedNavigation"
                     @click="showLibrary = showObjects = false">草稿</ElButton>
@@ -241,10 +261,10 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 
       <main class="workspace">
         <div class="workspace-heading">
-          <h1 ref="workspaceHeading" tabindex="-1">{{ editMode === 'create' ? '新建会场' : room?.name || '会场搭建' }}</h1>
-          <span v-if="state && editMode !== 'create'" class="revision">已确认 · 修订 {{ state.revision }}</span>
-          <span v-if="state && editMode !== 'create'" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
-          <div v-if="state?.history && event?.canEdit && editMode !== 'create'" class="history-actions" aria-label="场景历史">
+          <h1 ref="workspaceHeading" tabindex="-1">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
+          <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
+          <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
+          <div v-if="state?.history && event?.canEdit && !creatingRoom" class="history-actions" aria-label="场景历史">
             <ElButton size="small" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
               {{ state.history.undo ? `撤销：${state.history.undo.label}` : '撤销' }}
             </ElButton>
@@ -252,14 +272,15 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
               {{ state.history.redo ? `重做：${state.history.redo.label}` : '重做' }}
             </ElButton>
           </div>
-          <ElButton v-if="state && event?.canEdit && editMode !== 'create'" size="small" data-start-meeting
+          <ElButton v-if="state && event?.canEdit && !creatingRoom" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
         </div>
-        <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="roomCandidate"
+        <VenueRoomCanvas :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="entities" :placement="placedGhost"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="canSelectObject"
                          :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
+                         :template-objects="templateRoomCandidate?.objects"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
@@ -274,7 +295,7 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
           <template v-if="meetingCandidate">
             <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
             <p class="hint">新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席<br>
@@ -310,6 +331,12 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <template v-else-if="placementCandidate">
             <p>{{ placementCandidate.preset.name }} · {{ placementCandidate.preset.slots.length }} 席</p>
             <p class="hint">X {{ placementCandidate.x }} 米 · Z {{ placementCandidate.z }} 米</p>
+            <p v-if="placementCandidate.template" class="hint">固定来源 · 桌型模板 v{{ placementCandidate.template.version }}</p>
+          </template>
+          <template v-else-if="templateRoomCandidate">
+            <p>{{ templateRoomCandidate.room.name }} · {{ templateRoomCandidate.templateName }} v{{ templateRoomCandidate.roomTemplate.version }}</p>
+            <p class="hint">复制 {{ templateRoomCandidate.objects.length }} 件物品 · {{ templateRoomCandidate.objects.reduce((count, item) => count + item.slots.length, 0) }} 席 · {{ templateRoomCandidate.featureCount }} 个空间要素。</p>
+            <p class="hint">新草稿拥有独立的物品与席位身份。原草稿不会改变。</p>
           </template>
           <template v-else-if="roomCandidate">
             <p>{{ roomCandidate.name }} · {{ roomCandidate.width }} × {{ roomCandidate.depth }} × {{ roomCandidate.height }} 米</p>
@@ -428,6 +455,18 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
                           :conflict="phase === 'conflict'" :zones="zones"
                           @update="updateMeeting" @compare="compareMeeting" @choose="chooseMeeting"
                           @close="closeMeeting" @reload="reloadForReview" />
+      <VenueTemplateLibraryDialog v-if="templateView === 'library'" :list="templateList" :choice="templateChoice"
+                                  :detail="templateDetail" :error="templateError" :busy="templateBusy"
+                                  :can-edit="!!event?.canEdit" :has-room="!!room"
+                                  :can-save-table="!!selectedEntity && selectedEntity.anchors.length > 0"
+                                  v-model:room-name="templateRoomName"
+                                  @select="templates.select" @save="templates.startSave" @use="useTemplate" @close="closeTemplates" />
+      <VenueTemplateSaveDialog v-else-if="templateView === 'save'" :input="templateInput"
+                               :choices="templateList.filter(item => item.kind === templateSaveKind)"
+                               :kind="templateSaveKind" :preview="templateSavePreview" :busy="templateBusy"
+                               :phase="templatePhase" :error="templateError" @update="templates.update"
+                               @preview="templates.previewSave" @confirm="templates.confirmSave" @retry="templates.confirmSave"
+                               @back="templates.back" @close="closeTemplates" @reload="templates.reload" />
     </div>
   </div>
 </template>

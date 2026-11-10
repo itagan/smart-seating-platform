@@ -5,6 +5,7 @@ import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
+import type { TemplateObject } from "./venue-templates";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
@@ -14,6 +15,7 @@ const props = defineProps<{
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
   removing?: string;
   selectedIds?: readonly string[]; batch?: BatchPreview; meeting?: MeetingProposal;
+  templateObjects?: readonly TemplateObject[];
   draftId?: string;
 }>();
 const emit = defineEmits<{
@@ -101,7 +103,7 @@ function begin(event: PointerEvent) {
                           :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
                           :depth="placement.preset.depth" :x="placement.x" :z="placement.z"
-                          :slots="placement.preset.slots" preview />
+                          :rotation-y="placement.rotationY" :slots="placement.preset.slots" preview />
         <VenueObjectGlyph v-if="transformGhost" :kind="transformGhost.entity.kind" :width="transformGhost.entity.width"
                           :depth="transformGhost.entity.depth" :x="transformGhost.pose.x" :z="transformGhost.pose.z"
                           :rotation-y="transformGhost.pose.rotationY" :slots="transformGhost.entity.anchors" preview />
@@ -112,6 +114,9 @@ function begin(event: PointerEvent) {
                           :kind="ghost.source.kind" :width="ghost.source.width" :depth="ghost.source.depth"
                           :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" preview />
         <VenueObjectGlyph v-for="object in meeting?.objects" :key="object.key" :kind="object.kind"
+                          :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
+                          :rotation-y="object.rotationY" :slots="object.slots" preview />
+        <VenueObjectGlyph v-for="object in templateObjects" :key="object.key" :kind="object.kind"
                           :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
                           :rotation-y="object.rotationY" :slots="object.slots" preview />
         <VenueObjectGlyph v-for="ghost in drag?.ghosts" :key="`drag-${ghost.entity.entityId}`" :kind="ghost.entity.kind"

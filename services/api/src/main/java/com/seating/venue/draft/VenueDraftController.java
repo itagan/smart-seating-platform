@@ -23,6 +23,13 @@ import com.seating.venue.draft.VenueDraftContracts.MeetingOptions;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueDraftContracts.TablePreview;
+import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.SavePreview;
+import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.Summary;
+import com.seating.venue.draft.VenueTemplateContracts.VersionDetail;
+import com.seating.venue.draft.VenueTemplateContracts.VersionSummary;
 import com.seating.venue.model.VenuePlacementCatalog;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
@@ -44,6 +51,7 @@ import java.util.UUID;
 @RequestMapping(value = "/api/v2/events", produces = MediaType.APPLICATION_JSON_VALUE)
 class VenueDraftController {
     private final VenueDraftService service;
+    private final VenueTemplateService templates;
     // Use a v2-only parser so strict input checks cannot change the legacy fixture API.
     private final ObjectMapper input = JsonMapper.builder()
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
@@ -54,8 +62,9 @@ class VenueDraftController {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
 
-    VenueDraftController(VenueDraftService service) {
+    VenueDraftController(VenueDraftService service, VenueTemplateService templates) {
         this.service = service;
+        this.templates = templates;
     }
 
     @GetMapping
@@ -87,6 +96,43 @@ class VenueDraftController {
         return ResponseEntity.status(201).body(service.create(eventId, actor.getName(), key, command));
     }
 
+    @GetMapping("/{eventId}/venue-templates")
+    List<Summary> templateList(@PathVariable String eventId, Principal actor) {
+        return templates.list(eventId, actor.getName());
+    }
+
+    @GetMapping("/{eventId}/venue-templates/{templateId}/versions/{version}")
+    VersionDetail templateVersion(@PathVariable String eventId, @PathVariable String templateId,
+                                  @PathVariable int version, Principal actor) {
+        return templates.version(eventId, templateId, version, actor.getName());
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/template-save-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    SavePreview previewTemplateSave(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                                    @RequestBody String body) throws JsonProcessingException {
+        SaveTemplate command = input.readValue(body, SaveTemplate.class);
+        requireBody(command);
+        return templates.preview(eventId, draftId, actor.getName(), command);
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/template-versions", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<VersionSummary> saveTemplate(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                                                @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                                @RequestBody String body) throws JsonProcessingException {
+        SaveTemplate command = input.readValue(body, SaveTemplate.class);
+        requireBody(command);
+        return ResponseEntity.status(201).body(templates.save(eventId, draftId, actor.getName(), key, command));
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/from-template", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CommandResult> createFromTemplate(@PathVariable String eventId, Principal actor,
+                                                    @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                                    @RequestBody String body) throws JsonProcessingException {
+        CreateFromTemplate command = input.readValue(body, CreateFromTemplate.class);
+        requireBody(command);
+        return ResponseEntity.status(201).body(service.createFromTemplate(eventId, actor.getName(), key, command));
+    }
+
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/commands", consumes = MediaType.APPLICATION_JSON_VALUE)
     CommandResult command(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
                           @RequestHeader(value = "Idempotency-Key", required = false) String key,
@@ -101,6 +147,8 @@ class VenueDraftController {
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, ConfigureRoom.class));
             case "PlaceObject":
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, PlaceObject.class));
+            case "PlaceTableTemplate":
+                return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, PlaceTableTemplate.class));
             case "TransformObject":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, TransformObject.class));

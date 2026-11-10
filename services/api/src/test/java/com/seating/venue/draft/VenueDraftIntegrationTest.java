@@ -11,12 +11,16 @@ import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
+import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
 import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
 import com.seating.venue.model.VenueBatchLayout.Mode;
 import com.seating.venue.model.VenueMeetingLayout;
+import com.seating.venue.model.VenueTemplateSnapshot.Kind;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +34,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
@@ -462,6 +467,144 @@ class VenueDraftIntegrationTest {
         assertThat(count("scene_audit", id)).isEqualTo(3);
         assertThat(post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 3L, "meeting"))
                 .getBody().at("/state/document")).isEqualTo(baseline.path("document"));
+    }
+
+    @Test
+    void templateVersionsAreImmutableAndRoomReuseAllocatesNewBusinessIdentities() {
+        String id = "template-room-source";
+        String path = EVENT_A + "/" + id;
+        String templates = EVENTS + "/venue-event-a/venue-templates";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18));
+        JsonNode source = post("editor", path + "/commands", "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0)).getBody().path("state");
+        SaveTemplate create = new SaveTemplate("save-room", 2L, Kind.ROOM, null, "重复使用会场", null, null);
+        assertThat(post("viewer", path + "/template-save-preview", "save-room", create).getStatusCode().value()).isEqualTo(403);
+        JsonNode preview = post("editor", path + "/template-save-preview", "save-room", create).getBody();
+        assertThat(preview.path("seatCount").asInt()).isEqualTo(10);
+        assertThat(get("editor", templates).getBody().findValuesAsText("name")).doesNotContain("重复使用会场");
+        assertThat(count("scene_audit", id)).isEqualTo(2);
+        JsonNode saved = post("editor", path + "/template-versions", "save-room", create).getBody();
+        assertThat(saved.path("version").asInt()).isEqualTo(1);
+        String templateId = saved.path("templateId").asText();
+        String versionPath = templates + "/" + templateId + "/versions/";
+        JsonNode original = get("viewer", versionPath + "1").getBody();
+        String round = source.at("/document/entities/0/entityId").asText();
+        assertThat(original.toString()).doesNotContain(round, "anchorId", "seatId", "locked");
+        post("editor", path + "/commands", "round-move",
+                new TransformObject("TransformObject", "round-move", 2L, round, "新版圆桌", 7.0, 5.0, 0.0));
+        SaveTemplate stale = new SaveTemplate("save-stale", 2L, Kind.ROOM, null, "重复使用会场", templateId, 1);
+        assertThat(post("editor", path + "/template-versions", "save-stale", stale).getBody().path("code").asText())
+                .isEqualTo("REVISION_CONFLICT");
+        SaveTemplate append = new SaveTemplate("save-v2", 3L, Kind.ROOM, null, "重复使用会场", templateId, 1);
+        assertThat(post("editor", path + "/template-versions", "save-v2", append).getBody().path("version").asInt()).isEqualTo(2);
+        assertThat(post("editor", path + "/template-versions", "save-room", create).getBody()).isEqualTo(saved);
+        SaveTemplate staleVersion = new SaveTemplate("save-v3-stale", 3L, Kind.ROOM, null, "重复使用会场", templateId, 1);
+        assertThat(post("editor", path + "/template-versions", "save-v3-stale", staleVersion).getBody().path("code").asText())
+                .isEqualTo("TEMPLATE_VERSION_CONFLICT");
+        JsonNode latest = get("editor", versionPath + "2").getBody();
+        assertThat(latest.at("/snapshot/objects/0/key")).isEqualTo(original.at("/snapshot/objects/0/key"));
+        assertThat(latest.at("/snapshot/objects/0/slots/0/key")).isEqualTo(original.at("/snapshot/objects/0/slots/0/key"));
+        assertThat(latest.at("/snapshot/objects/0/x").asDouble()).isEqualTo(7);
+        assertThat(get("editor", versionPath + "1").getBody()).isEqualTo(original);
+        assertThat(get("editor", versionPath.replace("venue-event-a", "venue-event-b") + "1").getStatusCode().value())
+                .isEqualTo(404);
+
+        CreateFromTemplate reuse = new CreateFromTemplate("template-room-reuse", "reuse", templateId, 1, "复用旧版");
+        String reuseRoute = EVENT_A + "/from-template";
+        assertThat(post("viewer", reuseRoute, "reuse", reuse).getStatusCode().value()).isEqualTo(403);
+        JsonNode reused = post("editor", reuseRoute, "reuse", reuse).getBody().path("state");
+        JsonNode entity = reused.at("/document/entities/0");
+        assertThat(entity.path("x").asDouble()).isEqualTo(5);
+        assertThat(entity.path("entityId").asText()).isNotEqualTo(round);
+        assertThat(reused.at("/document/room/roomId")).isNotEqualTo(source.at("/document/room/roomId"));
+        assertThat(entity.findValuesAsText("seatId")).doesNotContainAnyElementsOf(source.findValuesAsText("seatId"));
+        assertThat(count("venue_template_application", "template-room-reuse")).isEqualTo(1);
+        assertThat(post("editor", reuseRoute, "reuse", reuse).getBody().path("state")).isEqualTo(reused);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
+    }
+
+    @Test
+    void tableTemplateKeepsConfiguredSlotsAndPlacementIsOneUndoableCommand() {
+        String id = "template-table-source";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18));
+        JsonNode round = post("editor", commands, "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0)).getBody().at("/state/document/entities/0");
+        String entityId = round.path("entityId").asText();
+        post("editor", commands, "configure", new ConfigureTable("ConfigureTable", "configure", 2L, entityId,
+                new VenueTableLayout.Input(2.2, 2.2, 12, 0, "A", 5)));
+        jdbc.update("""
+                UPDATE scene_draft SET document = JSON_SET(document, '$.entities[0].locked', CAST('true' AS JSON),
+                    '$.entities[0].anchors[0].locked', CAST('true' AS JSON))
+                WHERE event_id = ? AND draft_id = ?
+                """, "venue-event-a", id);
+        SaveTemplate request = new SaveTemplate("save-table", 3L, Kind.TABLE, entityId, "常用十二席圆桌", null, null);
+        JsonNode saved = post("editor", path + "/template-versions", "save-table", request).getBody();
+        assertThat(saved.path("seatCount").asInt()).isEqualTo(12);
+        String template = saved.path("templateId").asText();
+        PlaceTableTemplate outside = new PlaceTableTemplate("PlaceTableTemplate", "outside", 3L, template, 1, .1, .1);
+        assertThat(post("editor", commands, "outside", outside).getBody().path("code").asText()).isEqualTo("PLACEMENT_OUT_OF_ROOM");
+        assertThat(count("venue_template_application", id)).isZero();
+        PlaceTableTemplate place = new PlaceTableTemplate("PlaceTableTemplate", "use-table", 3L, template, 1, 12.0, 6.0);
+        JsonNode applied = post("editor", commands, "use-table", place).getBody().path("state");
+        assertThat(applied.path("revision").asLong()).isEqualTo(4);
+        JsonNode second = applied.at("/document/entities/1");
+        assertThat(second.path("width").asDouble()).isEqualTo(2.2);
+        assertThat(second.path("anchors").size()).isEqualTo(12);
+        assertThat(second.at("/anchors/0/code").asText()).isEqualTo("A05");
+        assertThat(applied.at("/document/entities/0/anchors/0/locked").asBoolean()).isTrue();
+        assertThat(second.path("locked").asBoolean()).isFalse();
+        assertThat(second.at("/anchors/0/locked").asBoolean()).isFalse();
+        assertThat(second.findValuesAsText("seatId")).doesNotContainAnyElementsOf(applied.at("/document/entities/0").findValuesAsText("seatId"));
+        assertThat(count("venue_template_application", id)).isEqualTo(1);
+        JsonNode undone = post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 4L, "use-table")).getBody();
+        assertThat(undone.at("/state/document/entities").size()).isEqualTo(1);
+        JsonNode redone = post("editor", commands, "redo", new HistoryAction("RedoDraft", "redo", 5L, "use-table")).getBody();
+        assertThat(redone.at("/state/document/entities/1")).isEqualTo(second);
+    }
+
+    @Test
+    void failedTemplateWriteRollsBackHeaderAndConcurrentAppendAcceptsOneVersion() throws Exception {
+        String draftId = "template-save-race";
+        String route = EVENT_A + "/" + draftId + "/template-versions";
+        post("editor", EVENT_A, "seed", create(draftId, "seed", 18));
+        String templateName = "并发模板验收";
+        SaveTemplate first = new SaveTemplate("template-race-v1", 1L, Kind.ROOM, null, templateName, null, null);
+        jdbc.execute("""
+                CREATE TRIGGER reject_template_version BEFORE INSERT ON venue_template_version FOR EACH ROW
+                BEGIN
+                    IF NEW.command_id = 'template-race-v1' THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'template rollback integration probe';
+                    END IF;
+                END
+                """);
+        try {
+            assertThat(post("editor", route, first.commandId(), first).getStatusCode().value()).isEqualTo(503);
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_template_version");
+        }
+        assertThat(get("editor", EVENTS + "/venue-event-a/venue-templates").getBody().findValuesAsText("name"))
+                .doesNotContain(templateName);
+        JsonNode created = post("editor", route, first.commandId(), first).getBody();
+        String templateId = created.path("templateId").asText();
+        CountDownLatch start = new CountDownLatch(1);
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var results = List.of("append-a", "append-b").stream().map(commandId -> workers.submit(() -> {
+                start.await();
+                SaveTemplate request = new SaveTemplate(commandId, 1L, Kind.ROOM, null, templateName, templateId, 1);
+                return post("editor", route, commandId, request).getStatusCode().value();
+            })).toList();
+            start.countDown();
+            assertThat(List.of(results.get(0).get(10, TimeUnit.SECONDS), results.get(1).get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        } finally {
+            workers.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM venue_template_version WHERE template_id = ?",
+                Integer.class, templateId)).isEqualTo(2);
+        assertThat(count("scene_audit", draftId)).isEqualTo(1);
     }
 
     private static BatchObjects batch(String commandId, long revision, Mode mode, List<String> ids, double dx, double dz) {

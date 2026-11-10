@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.5.0",
+    "version": "2.6.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -196,6 +196,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/GenerateMeetingLayout"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PlaceTableTemplate"
                   }
                 ]
               }
@@ -426,6 +429,233 @@
           },
           "default": {
             "description": "Comparison rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/venue-templates": {
+      "get": {
+        "operationId": "listVenueTemplates",
+        "description": "Lists the templates available within the current event.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/eventId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VenueTemplateSummary"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/venue-templates/{templateId}/versions/{version}": {
+      "get": {
+        "operationId": "getVenueTemplateVersion",
+        "description": "Reads one immutable version; does not fall back to latest.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/eventId"
+          },
+          {
+            "name": "templateId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueTemplateDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/template-save-preview": {
+      "post": {
+        "operationId": "previewVenueTemplateSave",
+        "description": "Checks the confirmed source and target version without writing.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/eventId"
+          },
+          {
+            "$ref": "#/components/parameters/draftId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveVenueTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueTemplateSavePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/template-versions": {
+      "post": {
+        "operationId": "saveVenueTemplateVersion",
+        "description": "Captures the confirmed source as a new immutable version without editing the draft.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/eventId"
+          },
+          {
+            "$ref": "#/components/parameters/draftId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveVenueTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Accepted or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueTemplateVersion"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/from-template": {
+      "post": {
+        "operationId": "createVenueDraftFromTemplate",
+        "description": "Creates a new independent draft from a fixed room template version.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/eventId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVenueDraftFromTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Accepted or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
             "content": {
               "application/json": {
                 "schema": {
@@ -1690,6 +1920,550 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "SaveVenueTemplate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "baseRevision",
+          "kind",
+          "entityId",
+          "name",
+          "templateId",
+          "expectedLatestVersion"
+        ],
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "enum": [
+              "ROOM",
+              "TABLE"
+            ]
+          },
+          "entityId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "templateId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedLatestVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VenueTemplateSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "templateId",
+          "kind",
+          "name",
+          "latestVersion"
+        ],
+        "properties": {
+          "templateId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "ROOM",
+              "TABLE"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "latestVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "VenueTemplateSavePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "nextVersion",
+          "sourceRevision",
+          "objectCount",
+          "seatCount",
+          "featureCount"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "nextVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourceRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "objectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "featureCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "VenueTemplateVersion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "templateId",
+          "kind",
+          "name",
+          "version",
+          "sourceRevision",
+          "objectCount",
+          "seatCount",
+          "featureCount"
+        ],
+        "properties": {
+          "templateId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "ROOM",
+              "TABLE"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourceRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "objectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "featureCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "VenueTemplateDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "snapshot"
+        ],
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/VenueTemplateVersion"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/VenueTemplateSnapshot"
+          }
+        }
+      },
+      "VenueTemplateSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schemaVersion",
+          "kind",
+          "room",
+          "objects",
+          "features"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "kind": {
+            "enum": [
+              "ROOM",
+              "TABLE"
+            ]
+          },
+          "room": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "width",
+                  "depth",
+                  "height",
+                  "sourceKind"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "width": {
+                    "type": "number"
+                  },
+                  "depth": {
+                    "type": "number"
+                  },
+                  "height": {
+                    "type": "number"
+                  },
+                  "sourceKind": {
+                    "enum": [
+                      "SYNTHETIC",
+                      "USER_UNVERIFIED",
+                      "SURVEYED"
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueTemplateObject"
+            }
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueTemplateFeature"
+            }
+          }
+        }
+      },
+      "VenueTemplateObject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "x",
+          "z",
+          "rotationY",
+          "width",
+          "depth",
+          "height",
+          "templateVersionId",
+          "assetVersionId",
+          "slots",
+          "numbering"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "ROUND_TABLE",
+              "LONG_TABLE",
+              "U_SHAPE",
+              "CLASSROOM",
+              "THEATER",
+              "STAGE",
+              "SCREEN",
+              "PODIUM"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "assetVersionId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "slot",
+                "code",
+                "x",
+                "z"
+              ],
+              "properties": {
+                "key": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "slot": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              }
+            }
+          },
+          "numbering": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "prefix",
+                  "start"
+                ],
+                "properties": {
+                  "prefix": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VenueTemplateFeature": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "x",
+          "z",
+          "width",
+          "depth",
+          "sourceKind",
+          "channelThreshold"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "kind": {
+            "enum": [
+              "ZONE",
+              "ENTRANCE",
+              "COLUMN",
+              "NO_PLACEMENT",
+              "CHANNEL"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "sourceKind": {
+            "enum": [
+              "SYNTHETIC",
+              "USER_UNVERIFIED",
+              "SURVEYED"
+            ]
+          },
+          "channelThreshold": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "minimumWidth",
+                  "sourceDetail"
+                ],
+                "properties": {
+                  "minimumWidth": {
+                    "type": "number"
+                  },
+                  "sourceDetail": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CreateVenueDraftFromTemplate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "draftId",
+          "commandId",
+          "templateId",
+          "version",
+          "roomName"
+        ],
+        "properties": {
+          "draftId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "templateId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "roomName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      },
+      "PlaceTableTemplate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "templateId",
+          "version",
+          "x",
+          "z"
+        ],
+        "properties": {
+          "type": {
+            "const": "PlaceTableTemplate"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "templateId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
           }
         }
       }

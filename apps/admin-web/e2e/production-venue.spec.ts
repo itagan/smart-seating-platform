@@ -14,6 +14,89 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+test("template library saves versions without editing the source and reuses pinned room and table snapshots", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  const tag = crypto.randomUUID().slice(0, 7);
+  const roomTemplate = `会场模板-${tag}`, tableTemplate = `桌型模板-${tag}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(`模板来源-${tag}`);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+  await button(page, "模板库").click();
+  await button(page, "保存场馆模板").click();
+  await page.getByLabel("模板名称", { exact: true }).fill(roomTemplate);
+  await button(page, "预览保存").click();
+  await expect(page.getByRole("heading", { name: "保存预览" })).toBeFocused();
+  await button(page, "返回编辑").click();
+  await expect(page.getByLabel("模板名称", { exact: true })).toHaveValue(roomTemplate);
+  await button(page, "预览保存").click();
+
+  // 丢弃一次已经保存的响应；使用原请求重试时必须查到 v1，而不是追加重复版本。
+  await page.route("**/template-versions", async route => {
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(201);
+    await route.abort();
+  }, { times: 1 });
+  await button(page, "确认保存模板").click();
+  await expect(page.getByRole("alert")).toContainText("保存结果待确认");
+  await expect(button(page, "返回编辑")).toBeDisabled();
+  await button(page, "使用原请求重试").click();
+  await expect(page.getByRole("button", { name: `${roomTemplate} 场馆模板 · 最新 v1` })).toBeVisible();
+  await button(page, "关闭模板库").click();
+  await expect(button(page, "模板库")).toBeFocused();
+  await expect(page.getByText("已确认 · 修订 1", { exact: true })).toBeVisible();
+
+  await button(page, "物品库").click();
+  await page.getByRole("button", { name: /^圆桌/ }).click();
+  await button(page, "预览放置").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await page.getByRole("complementary", { name: "房间属性" }).getByRole("button", { name: /^圆桌.*10 席$/ }).click();
+  await button(page, "模板库").click();
+  await button(page, "保存桌型模板").click();
+  await page.getByLabel("模板名称", { exact: true }).fill(tableTemplate);
+  await button(page, "预览保存").click();
+  await button(page, "确认保存模板").click();
+  await expect(page.getByRole("button", { name: `${tableTemplate} 桌型模板 · 最新 v1` })).toBeVisible();
+  await button(page, "保存场馆模板").click();
+  await pickOption(page, "保存方式", `${roomTemplate} · v1（保存新版）`);
+  await expect(page.getByLabel("模板名称", { exact: true })).toBeDisabled();
+  await button(page, "预览保存").click();
+  await expect(page.getByRole("region", { name: "模板保存预览" })).toContainText("v2");
+  await button(page, "确认保存模板").click();
+  await expect(page.getByRole("button", { name: `${roomTemplate} 场馆模板 · 最新 v2` })).toBeVisible();
+  await pickOption(page, "固定版本", "v1");
+  await page.getByLabel("新草稿房间名称", { exact: true }).fill(`复用旧版-${tag}`);
+  await button(page, "预览创建草稿").click();
+  await expect(page.getByRole("heading", { name: "确认从模板创建草稿" })).toBeFocused();
+  await expect(page.getByRole("complementary", { name: "房间属性" })).toContainText("复制 0 件物品");
+  await button(page, "取消预览").click();
+  await expect(page.getByLabel("新草稿房间名称", { exact: true })).toHaveValue(`复用旧版-${tag}`);
+  await button(page, "预览创建草稿").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByRole("heading", { name: `复用旧版-${tag}`, exact: true })).toBeVisible();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+
+  await button(page, "模板库").click();
+  await page.getByRole("button", { name: `${tableTemplate} 桌型模板 · 最新 v1` }).click();
+  await button(page, "在当前草稿放置").click();
+  await button(page, "预览放置").click();
+  await expect(page.getByText("固定来源 · 桌型模板 v1")).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await button(page, "撤销：放置桌型模板").click();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+
+  const viewer = await context.newPage();
+  await connect(viewer, "viewer");
+  await button(viewer, "模板库").click();
+  await viewer.getByRole("button", { name: `${roomTemplate} 场馆模板 · 最新 v2` }).click();
+  await expect(viewer.getByText("当前活动只读，可查看固定版本。")).toBeVisible();
+  await expect(button(viewer, "预览创建草稿")).toHaveCount(0);
+});
+
 test("meeting options compare side by side, preview without saving and undo as one edit", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);

@@ -26,6 +26,9 @@ import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueDraftContracts.TablePreview;
 import com.seating.venue.draft.VenueDraftRepository.DraftRow;
 import com.seating.venue.draft.VenueDraftRepository.RecordedCommand;
+import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
+import com.seating.venue.draft.VenueTemplateService.AppliedSource;
 import com.seating.venue.model.VenuePlacementCatalog;
 import com.seating.venue.model.VenuePlacementCatalog.Preset;
 import com.seating.venue.model.VenueFootprint;
@@ -36,6 +39,7 @@ import com.seating.venue.model.VenueSceneValidator;
 import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
 import com.seating.venue.model.VenueMeetingLayout;
+import com.seating.venue.model.VenueTemplateSnapshot;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +50,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -59,12 +64,14 @@ class VenueDraftService {
 
     private final VenueDraftRepository repository;
     private final VenueHistoryRepository history;
+    private final VenueTemplateService templates;
     private final ObjectMapper mapper;
     private final VenueSceneCodec codec = new VenueSceneCodec();
 
-    VenueDraftService(VenueDraftRepository repository, VenueHistoryRepository history, ObjectMapper mapper) {
+    VenueDraftService(VenueDraftRepository repository, VenueHistoryRepository history, VenueTemplateService templates, ObjectMapper mapper) {
         this.repository = repository;
         this.history = history;
+        this.templates = templates;
         this.mapper = mapper;
     }
 
@@ -108,18 +115,43 @@ class VenueDraftService {
      */
     @Transactional
     public CommandResult create(String eventId, String actor, String key, CreateDraft request) {
+        return createDraft(eventId, request.draftId(), actor, key, request.commandId(),
+                hash(mapper, actor, "CreateDraft", request), () -> {
+                    try {
+                        return new Created(VenueSceneDocument.empty(newId(), room(newId(), request.room())), null);
+                    } catch (IllegalArgumentException error) {
+                        throw failure(422, "INVALID_ROOM", "请核对房间名称、尺寸和来源", null);
+                    }
+                });
+    }
+
+    @Transactional
+    public CommandResult createFromTemplate(String eventId, String actor, String key, CreateFromTemplate request) {
+        return createDraft(eventId, request.draftId(), actor, key, request.commandId(),
+                hash(mapper, actor, "CreateFromTemplate", request), () -> {
+                    VenueTemplateSnapshot snapshot = templates.snapshot(eventId, request.templateId(), request.version(),
+                            VenueTemplateSnapshot.Kind.ROOM);
+                    VenueSceneDocument document = snapshot.instantiateRoom(VenueDraftService::newId,
+                            VenueTemplateService.requiredName(request.roomName()));
+                    AppliedSource source = new AppliedSource(request.templateId(), request.version(), null, snapshot.roomInstanceKeys(document));
+                    return new Created(document, source);
+                });
+    }
+
+    /** 普通建房和固定模板建房共享权限、幂等和首次写入事务。 */
+    private CommandResult createDraft(String eventId, String draftId, String actor, String key, String commandId,
+                                      String requestHash, Supplier<Created> createDocument) {
         authorize(eventId, actor, true);
-        validateId(request.draftId(), "INVALID_DRAFT_ID");
-        validateCommandKey(key, request.commandId());
+        validateId(draftId, "INVALID_DRAFT_ID");
+        validateCommandKey(key, commandId);
         if (!repository.lockEvent(eventId)) {
             throw failure(404, "EVENT_NOT_FOUND", "活动不存在", null);
         }
 
-        String requestHash = hash(actor, "CreateDraft", request);
-        DraftRow existing = repository.find(eventId, request.draftId(), true).orElse(null);
+        DraftRow existing = repository.find(eventId, draftId, true).orElse(null);
         if (existing != null) {
             if (existing.documentVersion() == VenueSceneDocument.CURRENT_VERSION) {
-                RecordedCommand prior = repository.findCommand(eventId, request.draftId(), request.commandId(), true)
+                RecordedCommand prior = repository.findCommand(eventId, draftId, commandId, true)
                         .orElse(null);
                 if (prior != null) {
                     return replay(prior, requestHash, existing.revision());
@@ -128,16 +160,12 @@ class VenueDraftService {
             throw failure(409, "DRAFT_ALREADY_EXISTS", "草稿已存在，请重新打开", null);
         }
 
-        VenueSceneDocument document;
-        try {
-            document = VenueSceneDocument.empty(newId(), room(newId(), request.room()));
-        } catch (IllegalArgumentException e) {
-            throw failure(422, "INVALID_ROOM", "请核对房间名称、尺寸和来源", null);
-        }
-        String after = writeDocument(document);
-        repository.insert(eventId, request.draftId(), after);
-        return record(eventId, request.draftId(), actor, request.commandId(), requestHash, 1,
-                document, new HistoryStatus(null, null), "null", after);
+        Created created = createDocument.get();
+        String after = writeDocument(created.document());
+        repository.insert(eventId, draftId, after);
+        if (created.source() != null) templates.recordApplication(eventId, draftId, commandId, created.source());
+        return record(eventId, draftId, actor, commandId, requestHash, 1,
+                created.document(), new HistoryStatus(null, null), "null", after);
     }
 
     /**
@@ -149,7 +177,7 @@ class VenueDraftService {
         authorize(eventId, actor, true);
         validateCommandKey(key, request.commandId());
         DraftRow row = currentDraft(eventId, draftId, true);
-        String requestHash = hash(actor, request.type(), request);
+        String requestHash = hash(mapper, actor, request.type(), request);
         RecordedCommand prior = repository.findCommand(eventId, draftId, request.commandId(), true).orElse(null);
         if (prior != null) {
             return replay(prior, requestHash, row.revision());
@@ -166,10 +194,11 @@ class VenueDraftService {
             cursor = row.historyCursor() + (undo ? -1 : 1);
             after = historyTarget(eventId, draftId, row, before, action, undo);
         } else {
-            Edit edit = edit(before, request, row.revision(), revision);
+            Edit edit = edit(eventId, before, request, row.revision(), revision);
             after = edit.document();
             cursor = Math.addExact(row.historyCursor(), 1L);
             history.append(eventId, draftId, cursor, request.commandId(), edit.label());
+            if (edit.source() != null) templates.recordApplication(eventId, draftId, request.commandId(), edit.source());
         }
         String encoded = writeDocument(after);
         repository.update(eventId, draftId, revision, encoded, cursor);
@@ -177,11 +206,13 @@ class VenueDraftService {
                 history.status(eventId, draftId, cursor), row.document(), encoded);
     }
 
-    private Edit edit(VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
+    private Edit edit(String eventId, VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
         if (request instanceof ConfigureRoom) {
             return new Edit(configure(before, (ConfigureRoom) request, currentRevision), "调整房间");
         } else if (request instanceof PlaceObject) {
             return new Edit(place(before, (PlaceObject) request, currentRevision, nextRevision), "放置物品");
+        } else if (request instanceof PlaceTableTemplate) {
+            return placeTableTemplate(eventId, before, (PlaceTableTemplate) request, currentRevision);
         } else if (request instanceof TransformObject) {
             return new Edit(transform(before, (TransformObject) request, currentRevision), "调整物品位姿");
         } else if (request instanceof ConfigureTable) {
@@ -208,7 +239,34 @@ class VenueDraftService {
         }
     }
 
-    private record Edit(VenueSceneDocument document, String label) { }
+    private record Edit(VenueSceneDocument document, String label, AppliedSource source) {
+        private Edit(VenueSceneDocument document, String label) {
+            this(document, label, null);
+        }
+    }
+
+    private record Created(VenueSceneDocument document, AppliedSource source) { }
+
+    private Edit placeTableTemplate(String eventId, VenueSceneDocument before, PlaceTableTemplate request, long revision) {
+        if (before.entities().size() >= VenueBatchLayout.MAX_OBJECTS) {
+            throw failure(422, "OBJECT_LIMIT_REACHED", "草稿已达到当前 200 件物品上限", revision);
+        }
+        VenueTemplateSnapshot snapshot = templates.snapshot(eventId, request.templateId(), request.version(),
+                VenueTemplateSnapshot.Kind.TABLE);
+        VenueTemplateSnapshot.ObjectSpec spec = snapshot.objects().get(0);
+        if (request.x() == null || request.z() == null || !VenueFootprint.fits(before.room(), spec.width(), spec.depth(),
+                spec.height(), spec.slots().stream().map(slot -> new SeatPoint(slot.x(), slot.z())).toList(),
+                request.x(), request.z(), spec.rotationY())) {
+            throw failure(422, "PLACEMENT_OUT_OF_ROOM", "桌组或席位超出房间，请调整位置", revision);
+        }
+        VenueSceneDocument.Entity entity = spec.instantiate(VenueDraftService::newId, request.x(), request.z());
+        List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
+        entities.add(entity);
+        VenueSceneDocument document = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
+                before.origin(), before.room(), entities, before.features());
+        AppliedSource source = new AppliedSource(request.templateId(), request.version(), entity.entityId(), snapshot.tableInstanceKeys(entity));
+        return new Edit(document, "放置桌型模板", source);
+    }
 
     /** 比选不分配 ID，也不写审计或撤销记录。确认时在锁定修订后重新计算。 */
     @Transactional(readOnly = true)
@@ -468,6 +526,10 @@ class VenueDraftService {
     }
 
     private void authorize(String eventId, String actor, boolean write) {
+        authorize(repository, eventId, actor, write);
+    }
+
+    static void authorize(VenueDraftRepository repository, String eventId, String actor, boolean write) {
         Boolean canEdit = repository.memberAccess(eventId, actor, write).orElse(null);
         if (canEdit == null || write && !canEdit) {
             throw failure(403, "FORBIDDEN", "当前账户无此活动权限", null);
@@ -475,6 +537,10 @@ class VenueDraftService {
     }
 
     private DraftRow currentDraft(String eventId, String draftId, boolean lock) {
+        return currentDraft(repository, eventId, draftId, lock);
+    }
+
+    static DraftRow currentDraft(VenueDraftRepository repository, String eventId, String draftId, boolean lock) {
         return repository.find(eventId, draftId, lock)
                 .filter(row -> row.documentVersion() == VenueSceneDocument.CURRENT_VERSION)
                 .orElseThrow(() -> failure(404, "DRAFT_NOT_FOUND", "草稿不存在", null));
@@ -488,14 +554,14 @@ class VenueDraftService {
         return new VenueSceneDocument.Room(roomId, input.name(), input.width(), input.depth(), input.height(), input.source());
     }
 
-    private static void validateCommandKey(String key, String commandId) {
+    static void validateCommandKey(String key, String commandId) {
         validateId(commandId, "INVALID_COMMAND_ID");
         if (!commandId.equals(key)) {
             throw failure(422, "INVALID_IDEMPOTENCY_KEY", "幂等键须与命令身份一致", null);
         }
     }
 
-    private static void validateId(String id, String code) {
+    static void validateId(String id, String code) {
         if (id == null || !SAFE_ID.matcher(id).matches()) {
             throw failure(422, code, "身份格式不受支持", null);
         }
@@ -517,13 +583,13 @@ class VenueDraftService {
     }
 
     /** Bind idempotency to both actor and action, not just the generated command ID. */
-    private String hash(String actor, String action, Object request) {
+    static String hash(ObjectMapper mapper, String actor, String action, Object request) {
         try {
-            String input = encode(List.of(actor, action, request));
+            String input = mapper.writeValueAsString(List.of(actor, action, request));
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(input.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
+        } catch (NoSuchAlgorithmException | JsonProcessingException error) {
+            throw new IllegalStateException("无法计算命令请求摘要", error);
         }
     }
 
@@ -565,7 +631,7 @@ class VenueDraftService {
         }
     }
 
-    private static String newId() {
+    static String newId() {
         return UUID.randomUUID().toString();
     }
 
