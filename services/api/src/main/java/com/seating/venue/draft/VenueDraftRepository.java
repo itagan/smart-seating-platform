@@ -47,9 +47,9 @@ class VenueDraftRepository {
     }
 
     Optional<DraftRow> find(String eventId, String draftId, boolean lock) {
-        String sql = "SELECT document_version, revision, document FROM scene_draft WHERE event_id = ? AND draft_id = ?";
+        String sql = "SELECT document_version, revision, document, history_cursor FROM scene_draft WHERE event_id = ? AND draft_id = ?";
         return jdbc.query(sql + (lock ? " FOR UPDATE" : ""),
-                (row, index) -> new DraftRow(row.getInt(1), row.getLong(2), row.getString(3)), eventId, draftId)
+                (row, index) -> new DraftRow(row.getInt(1), row.getLong(2), row.getString(3), row.getLong(4)), eventId, draftId)
                 .stream().findFirst();
     }
 
@@ -58,11 +58,11 @@ class VenueDraftRepository {
                 eventId, draftId, document);
     }
 
-    void update(String eventId, String draftId, long revision, String document) {
+    void update(String eventId, String draftId, long revision, String document, long historyCursor) {
         int updated = jdbc.update("""
-                UPDATE scene_draft SET revision = ?, document = ?
+                UPDATE scene_draft SET revision = ?, document = ?, history_cursor = ?
                 WHERE event_id = ? AND draft_id = ? AND document_version = 2 AND revision = ?
-                """, revision, document, eventId, draftId, revision - 1);
+                """, revision, document, historyCursor, eventId, draftId, revision - 1);
         if (updated != 1) {
             throw new IllegalStateException("Locked venue draft changed during commit");
         }
@@ -92,7 +92,7 @@ class VenueDraftRepository {
                 eventId, draftId, commandId, result);
     }
 
-    record DraftRow(int documentVersion, long revision, String document) { }
+    record DraftRow(int documentVersion, long revision, String document, long historyCursor) { }
 
     record RecordedCommand(String requestHash, String result) { }
 }

@@ -1,5 +1,6 @@
 package com.seating.venue.draft;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueTableLayout;
 
@@ -13,7 +14,13 @@ public final class VenueDraftContracts {
 
     public record DraftSummary(String draftId, long revision, String roomName) { }
 
-    public record DraftState(String draftId, long revision, VenueSceneDocument document) { }
+    public record DraftState(String draftId, long revision, VenueSceneDocument document,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) HistoryStatus history) { }
+
+    public record HistoryItem(String commandId, String label) { }
+
+    /** These are the next actions for this exact confirmed revision. */
+    public record HistoryStatus(HistoryItem undo, HistoryItem redo) { }
 
     public record RoomInput(String name, Double width, Double depth, Double height, VenueSceneDocument.Source source) { }
 
@@ -38,6 +45,12 @@ public final class VenueDraftContracts {
 
     public record ConfigureTable(String type, String commandId, Long baseRevision, String entityId,
                                  VenueTableLayout.Input table) implements DraftCommand { }
+
+    public record DeleteObject(String type, String commandId, Long baseRevision, String entityId) implements DraftCommand { }
+
+    /** Clients identify the visible step; they never upload or choose a historical snapshot. */
+    public record HistoryAction(String type, String commandId, Long baseRevision, String targetCommandId)
+            implements DraftCommand { }
 
     /** The candidate carries labels and geometry, with no allocated business identities. */
     public record TablePreview(long baseRevision, double width, double depth,

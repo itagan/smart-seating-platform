@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
+import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
+import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
@@ -299,6 +301,80 @@ class VenueDraftIntegrationTest {
         }
         assertThat(get("editor", path).getBody().path("revision").asLong()).isEqualTo(3);
         assertThat(count("scene_audit", id)).isEqualTo(3);
+    }
+
+    @Test
+    void deletionAndHistoryUseAdjacentStepsAndPreserveOriginalSeatIdentities() {
+        String id = "history-round-trip";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode placed = post("editor", commands, "place",
+                new PlaceObject("PlaceObject", "place", 1L, "round-v1", 5.0, 5.0)).getBody();
+        JsonNode original = placed.at("/state/document/entities/0");
+        String entity = original.path("entityId").asText();
+        DeleteObject delete = new DeleteObject("DeleteObject", "delete", 2L, entity);
+        assertThat(post("viewer", commands, "delete", delete).getStatusCode().value()).isEqualTo(403);
+        JsonNode removed = post("editor", commands, "delete", delete).getBody().path("state");
+        assertThat(removed.at("/document/entities").isEmpty()).isTrue();
+        assertThat(removed.at("/history/undo/label").asText()).isEqualTo("删除物品");
+        assertThat(post("editor", commands, "stale",
+                new HistoryAction("UndoDraft", "stale", 2L, "delete")).getBody().path("code").asText())
+                .isEqualTo("REVISION_CONFLICT");
+        assertThat(post("editor", commands, "skip",
+                new HistoryAction("UndoDraft", "skip", 3L, "place")).getBody().path("code").asText())
+                .isEqualTo("HISTORY_STEP_UNAVAILABLE");
+        HistoryAction undo = new HistoryAction("UndoDraft", "undo", 3L, "delete");
+        assertThat(post("viewer", commands, "undo", undo).getStatusCode().value()).isEqualTo(403);
+        JsonNode restored = post("editor", commands, "undo", undo).getBody();
+        assertThat(restored.at("/state/document/entities/0")).isEqualTo(original);
+        assertThat(restored.at("/state/history/redo/commandId").asText()).isEqualTo("delete");
+        assertThat(get("editor", path).getBody()).isEqualTo(restored.path("state"));
+        JsonNode twice = post("editor", commands, "undo-place",
+                new HistoryAction("UndoDraft", "undo-place", 4L, "place")).getBody().path("state");
+        assertThat(twice.at("/document/entities").isEmpty()).isTrue();
+        assertThat(twice.at("/history/undo").isNull()).isTrue();
+        assertThat(post("editor", commands, "redo-place",
+                new HistoryAction("RedoDraft", "redo-place", 5L, "place")).getBody()
+                .at("/state/document/entities/0")).isEqualTo(original);
+        assertThat(post("editor", commands, "redo-delete",
+                new HistoryAction("RedoDraft", "redo-delete", 6L, "delete")).getBody()
+                .at("/state/document/entities").isEmpty()).isTrue();
+        assertThat(post("editor", commands, "undo", undo).getBody()).isEqualTo(restored);
+        assertThat(count("scene_audit", id)).isEqualTo(7);
+    }
+
+    @Test
+    void branchingHistoryKeepsReceiptsAndProtectedStateCannotBeRestoredOver() {
+        String id = "history-branch";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode placed = post("editor", commands, "place",
+                new PlaceObject("PlaceObject", "place", 1L, "round-v1", 5.0, 5.0)).getBody();
+        String entity = placed.at("/state/document/entities/0/entityId").asText();
+        JsonNode deleted = post("editor", commands, "delete",
+                new DeleteObject("DeleteObject", "delete", 2L, entity)).getBody();
+        post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 3L, "delete"));
+        JsonNode branch = post("editor", commands, "move",
+                new TransformObject("TransformObject", "move", 4L, entity, "分支桌", 6.0, 5.0, 0.0)).getBody();
+        assertThat(branch.at("/state/history/redo").isNull()).isTrue();
+        assertThat(get("editor", commands + "/delete").getBody()).isEqualTo(deleted);
+        assertThat(post("editor", commands, "abandoned",
+                new HistoryAction("RedoDraft", "abandoned", 5L, "delete")).getBody().path("code").asText())
+                .isEqualTo("HISTORY_STEP_UNAVAILABLE");
+        jdbc.update("UPDATE scene_draft SET document = JSON_SET(document, '$.entities[0].anchors[0].locked', CAST('true' AS JSON)) "
+                + "WHERE event_id = 'venue-event-a' AND draft_id = ?", id);
+        assertThat(post("editor", commands, "remove-locked",
+                new DeleteObject("DeleteObject", "remove-locked", 5L, entity)).getBody().path("code").asText())
+                .isEqualTo("LOCKED_SEAT_REMOVAL");
+        assertThat(post("editor", commands, "old-protection",
+                new HistoryAction("UndoDraft", "old-protection", 5L, "move")).getBody().path("code").asText())
+                .isEqualTo("HISTORY_DIVERGED");
+        JsonNode current = get("editor", path).getBody();
+        assertThat(current.path("revision").asLong()).isEqualTo(5);
+        assertThat(current.at("/document/entities/0/anchors/0/locked").asBoolean()).isTrue();
+        assertThat(count("scene_audit", id)).isEqualTo(5);
     }
 
     private ResponseEntity<JsonNode> get(String actor, String path) {

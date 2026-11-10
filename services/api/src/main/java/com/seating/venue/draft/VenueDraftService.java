@@ -3,14 +3,18 @@ package com.seating.venue.draft;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.seating.venue.draft.VenueDraftContracts.CommandResult;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
+import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
 import com.seating.venue.draft.VenueDraftContracts.DraftCommand;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
+import com.seating.venue.draft.VenueDraftContracts.HistoryStatus;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
@@ -48,11 +52,13 @@ class VenueDraftService {
     private static final int MAX_PLACED_OBJECTS = 200;
 
     private final VenueDraftRepository repository;
+    private final VenueHistoryRepository history;
     private final ObjectMapper mapper;
     private final VenueSceneCodec codec = new VenueSceneCodec();
 
-    VenueDraftService(VenueDraftRepository repository, ObjectMapper mapper) {
+    VenueDraftService(VenueDraftRepository repository, VenueHistoryRepository history, ObjectMapper mapper) {
         this.repository = repository;
+        this.history = history;
         this.mapper = mapper;
     }
 
@@ -77,7 +83,8 @@ class VenueDraftService {
     public DraftState load(String eventId, String draftId, String actor) {
         authorize(eventId, actor, false);
         DraftRow row = currentDraft(eventId, draftId, false);
-        return new DraftState(draftId, row.revision(), readDocument(row.document()));
+        return new DraftState(draftId, row.revision(), readDocument(row.document()),
+                history.status(eventId, draftId, row.historyCursor()));
     }
 
     @Transactional(readOnly = true)
@@ -123,7 +130,8 @@ class VenueDraftService {
         }
         String after = writeDocument(document);
         repository.insert(eventId, request.draftId(), after);
-        return record(eventId, request.draftId(), actor, request.commandId(), requestHash, 1, document, "null", after);
+        return record(eventId, request.draftId(), actor, request.commandId(), requestHash, 1,
+                document, new HistoryStatus(null, null), "null", after);
     }
 
     /**
@@ -145,20 +153,82 @@ class VenueDraftService {
         VenueSceneDocument before = readDocument(row.document());
         long revision = Math.addExact(row.revision(), 1L);
         VenueSceneDocument after;
-        if (request instanceof ConfigureRoom) {
-            after = configure(before, (ConfigureRoom) request, row.revision());
-        } else if (request instanceof PlaceObject) {
-            after = place(before, (PlaceObject) request, row.revision(), revision);
-        } else if (request instanceof TransformObject) {
-            after = transform(before, (TransformObject) request, row.revision());
-        } else if (request instanceof ConfigureTable) {
-            after = configureTable(before, (ConfigureTable) request, row.revision());
+        long cursor;
+        if (request instanceof HistoryAction) {
+            HistoryAction action = (HistoryAction) request;
+            boolean undo = "UndoDraft".equals(action.type());
+            cursor = row.historyCursor() + (undo ? -1 : 1);
+            after = historyTarget(eventId, draftId, row, before, action, undo);
         } else {
-            throw failure(422, "INVALID_COMMAND", "不支持此命令", row.revision());
+            Edit edit = edit(before, request, row.revision(), revision);
+            after = edit.document();
+            cursor = Math.addExact(row.historyCursor(), 1L);
+            history.append(eventId, draftId, cursor, request.commandId(), edit.label());
         }
         String encoded = writeDocument(after);
-        repository.update(eventId, draftId, revision, encoded);
-        return record(eventId, draftId, actor, request.commandId(), requestHash, revision, after, row.document(), encoded);
+        repository.update(eventId, draftId, revision, encoded, cursor);
+        return record(eventId, draftId, actor, request.commandId(), requestHash, revision, after,
+                history.status(eventId, draftId, cursor), row.document(), encoded);
+    }
+
+    private Edit edit(VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
+        if (request instanceof ConfigureRoom) {
+            return new Edit(configure(before, (ConfigureRoom) request, currentRevision), "调整房间");
+        } else if (request instanceof PlaceObject) {
+            return new Edit(place(before, (PlaceObject) request, currentRevision, nextRevision), "放置物品");
+        } else if (request instanceof TransformObject) {
+            return new Edit(transform(before, (TransformObject) request, currentRevision), "调整物品位姿");
+        } else if (request instanceof ConfigureTable) {
+            return new Edit(configureTable(before, (ConfigureTable) request, currentRevision), "配置桌型与席位");
+        } else if (request instanceof DeleteObject) {
+            return new Edit(deleteObject(before, (DeleteObject) request, currentRevision), "删除物品");
+        } else {
+            throw failure(422, "INVALID_COMMAND", "不支持此命令", currentRevision);
+        }
+    }
+
+    private record Edit(VenueSceneDocument document, String label) { }
+
+    private VenueSceneDocument deleteObject(VenueSceneDocument before, DeleteObject request, long revision) {
+        VenueSceneDocument.Entity entity = editableEntity(before, request.entityId(), revision);
+        protectLockedSeats(entity, null, revision);
+        return replaceEntity(before, entity, null);
+    }
+
+    /** Restore only the adjacent server-owned step and only from its matching geometry baseline. */
+    private VenueSceneDocument historyTarget(String eventId, String draftId, DraftRow row, VenueSceneDocument current,
+                                             HistoryAction action, boolean undo) {
+        validateId(action.targetCommandId(), "INVALID_TARGET_ID");
+        long position = undo ? row.historyCursor() : row.historyCursor() + 1;
+        VenueHistoryRepository.Entry entry = history.entry(eventId, draftId, position)
+                .filter(item -> item.commandId().equals(action.targetCommandId()))
+                .orElseThrow(() -> failure(422, "HISTORY_STEP_UNAVAILABLE", "该历史步骤已不可用，请重新打开草稿", row.revision()));
+        VenueSceneDocument expected = readDocument(undo ? entry.after() : entry.before());
+        VenueSceneDocument target = readDocument(undo ? entry.before() : entry.after());
+        if (!current.equals(expected)) {
+            throw failure(422, "HISTORY_DIVERGED", "当前布局或保护状态已变化，无法回退此步骤", row.revision());
+        }
+        // Layout restores never carry allocations. If assignment writes are introduced,
+        // this same transaction must also recheck references before retiring any seat.
+        for (VenueSceneDocument.Entity entity : current.entities()) {
+            VenueSceneDocument.Entity next = target.entities().stream()
+                    .filter(item -> item.entityId().equals(entity.entityId())).findFirst().orElse(null);
+            if (entity.locked() && !entity.equals(next)) {
+                throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能回退：" + entity.name(), row.revision());
+            }
+            protectLockedSeats(entity, next, row.revision());
+        }
+        return target;
+    }
+
+    private static void protectLockedSeats(VenueSceneDocument.Entity current, VenueSceneDocument.Entity next, long revision) {
+        List<String> blocked = current.anchors().stream().filter(VenueSceneDocument.SeatAnchor::locked)
+                .filter(seat -> next == null || next.anchors().stream().noneMatch(
+                        item -> item.seatId().equals(seat.seatId()) && item.locked()))
+                .map(VenueSceneDocument.SeatAnchor::code).toList();
+        if (!blocked.isEmpty()) {
+            throw failure(422, "LOCKED_SEAT_REMOVAL", "不能移除锁定席位：" + String.join("、", blocked), revision);
+        }
     }
 
     /** Computes the same restrictions as commit against the visible revision, without writes or ID allocation. */
@@ -310,7 +380,12 @@ class VenueDraftService {
     private static VenueSceneDocument replaceEntity(VenueSceneDocument before, VenueSceneDocument.Entity current,
                                                      VenueSceneDocument.Entity updated) {
         List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
-        entities.set(entities.indexOf(current), updated);
+        int index = entities.indexOf(current);
+        if (updated == null) {
+            entities.remove(index);
+        } else {
+            entities.set(index, updated);
+        }
         return new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
                 before.origin(), before.room(), entities, before.features());
     }
@@ -358,8 +433,8 @@ class VenueDraftService {
 
     private CommandResult record(String eventId, String draftId, String actor, String commandId,
                                  String requestHash, long revision, VenueSceneDocument document,
-                                 String before, String after) {
-        CommandResult result = new CommandResult(commandId, new DraftState(draftId, revision, document));
+                                 HistoryStatus status, String before, String after) {
+        CommandResult result = new CommandResult(commandId, new DraftState(draftId, revision, document, status));
         repository.record(eventId, draftId, commandId, actor, requestHash, before, after, encode(result));
         return result;
     }
@@ -402,7 +477,11 @@ class VenueDraftService {
     private CommandResult readResult(String result) {
         try {
             JsonNode tree = mapper.readTree(result);
-            VenueSceneCodec.restoreOptionalNumbering(tree.path("state").path("document"));
+            JsonNode state = tree.path("state");
+            VenueSceneCodec.restoreOptionalNumbering(state.path("document"));
+            if (state instanceof ObjectNode && !state.has("history")) {
+                ((ObjectNode) state).putNull("history");
+            }
             return mapper.treeToValue(tree, CommandResult.class);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Invalid persisted venue result", e);

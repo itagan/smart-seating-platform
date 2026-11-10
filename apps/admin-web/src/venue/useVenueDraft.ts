@@ -58,15 +58,24 @@ export function useVenueDraft() {
   const transformForm = shallowRef<ObjectPose>();
   const tableForm = shallowRef<TableInput>();
   const tableCandidate = shallowRef<TablePreview>();
-  const editMode = ref<"create" | "configure" | "place" | "transform" | "table">();
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
   const transformCandidate = computed(() => candidate.value && "transform" in candidate.value ? candidate.value.transform : undefined);
+  const deleting = computed(() => candidate.value && "remove" in candidate.value ? selectedEntity.value : undefined);
+  const historyCandidate = computed(() => candidate.value && "history" in candidate.value ? candidate.value : undefined);
   const phase = ref<"ready" | "unknown" | "conflict">("ready");
   const busy = ref(false);
   const error = ref("");
   const message = ref("");
+  const deleteIssue = computed(() => {
+    const target = selectedEntity.value;
+    if (!target) return "该物品已不在最新草稿中。";
+    if (target.locked) return "物品已锁定，不能删除。";
+    const locked = target.anchors.filter(seat => seat.locked);
+    return locked.length ? `不能移除锁定席位：${locked.map(seat => seat.code).join("、")}` : "";
+  });
   function transformIssue(input: ObjectPose) {
     const entity = selectedEntity.value;
     if (!entity || !state.value) return "物品已不在最新草稿中，请结束编辑。";
@@ -268,6 +277,31 @@ export function useVenueDraft() {
     });
   }
 
+  function previewDelete() {
+    const entity = selectedEntity.value;
+    if (!entity || !state.value || !event.value?.canEdit || deleteIssue.value || busy.value || candidate.value ||
+        phase.value !== "ready" || (editMode.value && editMode.value !== "delete")) return;
+    editMode.value = "delete";
+    candidate.value = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
+      commandId: crypto.randomUUID(), remove: entity.entityId,
+    };
+    error.value = "";
+    message.value = "删除尚未确认，当前物品与席位不变。";
+  }
+
+  /** Send only the action shown for this confirmed revision. A conflict is never silently retargeted. */
+  async function runHistory(undo: boolean) {
+    const history = state.value?.history?.[undo ? "undo" : "redo"];
+    if (!history || !state.value || !event.value?.canEdit || lockedNavigation.value) return;
+    editMode.value = "history";
+    candidate.value = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
+      commandId: crypto.randomUUID(), undo, history,
+    };
+    await submit();
+  }
+
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
@@ -313,6 +347,7 @@ export function useVenueDraft() {
     if (busy.value || phase.value === "unknown") return;
     candidate.value = undefined;
     tableCandidate.value = undefined;
+    if (editMode.value === "delete") editMode.value = undefined;
     message.value = "已取消预览，服务端草稿不变。";
   }
 
@@ -330,6 +365,7 @@ export function useVenueDraft() {
 
   function accept(next: DraftState) {
     state.value = next;
+    if (!next.document.entities.some(entity => entity.entityId === selectedId.value)) selectedId.value = undefined;
     const summary = { draftId: next.draftId, revision: next.revision, roomName: next.document.room.name };
     drafts.value = [...drafts.value.filter(item => item.draftId !== next.draftId), summary];
     candidate.value = undefined;
@@ -391,7 +427,12 @@ export function useVenueDraft() {
     await run(async () => {
       state.value = await client!.load(event.value!.eventId, state.value!.draftId);
       phase.value = "ready";
-      message.value = `已加载修订 ${state.value.revision}，输入仍保留，请重新预览。`;
+      if (editMode.value === "history") {
+        editMode.value = undefined;
+        message.value = `已加载修订 ${state.value.revision}，请核对后重新选择历史操作。`;
+      } else {
+        message.value = `已加载修订 ${state.value.revision}，输入仍保留，请重新预览。`;
+      }
     });
   }
 
@@ -400,6 +441,7 @@ export function useVenueDraft() {
     presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
     selectedId, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
+    deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

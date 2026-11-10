@@ -27,6 +27,7 @@ export type VenueEntity = Readonly<Omit<ObjectPreset, "slots"> & {
 export type DraftState = {
   draftId: string;
   revision: number;
+  history?: { undo: HistoryItem | null; redo: HistoryItem | null };
   document: {
     schemaVersion: 2;
     sceneId: string;
@@ -37,6 +38,7 @@ export type DraftState = {
     features: readonly unknown[];
   };
 };
+export type HistoryItem = Readonly<{ commandId: string; label: string }>;
 
 export type DraftSummary = { draftId: string; revision: number; roomName: string };
 export type EventSummary = { eventId: string; name: string; canEdit: boolean };
@@ -69,7 +71,10 @@ export type PendingTable = Readonly<{
   eventId: string; draftId: string; commandId: string; baseRevision: number;
   entityId: string; table: Readonly<TableInput>;
 }>;
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable;
+type PendingEditIdentity = Readonly<{ eventId: string; draftId: string; commandId: string; baseRevision: number }>;
+export type PendingDelete = PendingEditIdentity & { readonly remove: string };
+export type PendingHistory = PendingEditIdentity & { readonly history: HistoryItem; readonly undo: boolean };
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -131,6 +136,16 @@ export function venueDraftApi(authorization: string) {
         }, commandId);
       }
       if ("table" in command) return request<CommandResult>(commands, tableBody(command), commandId);
+      if ("remove" in command) {
+        return request<CommandResult>(commands, {
+          type: "DeleteObject", commandId, baseRevision, entityId: command.remove,
+        }, commandId);
+      }
+      if ("history" in command) {
+        return request<CommandResult>(commands, {
+          type: command.undo ? "UndoDraft" : "RedoDraft", commandId, baseRevision, targetCommandId: command.history.commandId,
+        }, commandId);
+      }
       return baseRevision === null
         ? request<CommandResult>(draftsPath(eventId), { draftId, commandId, room: command.room }, commandId)
         : request<CommandResult>(commands, { type: "ConfigureRoom", commandId, baseRevision, room: command.room }, commandId);

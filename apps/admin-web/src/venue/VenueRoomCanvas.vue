@@ -9,6 +9,7 @@ const props = defineProps<{
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
+  removing?: string;
 }>();
 const emit = defineEmits<{
   locate: [x: number, z: number]; select: [id?: string]; commit: [id: string, revision: number, pose: ObjectPose];
@@ -68,6 +69,7 @@ function locate(event: MouseEvent) {
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
                           :entity-id="entity.entityId" :selected="selectedId === entity.entityId"
                           :selectable="selectable" :movable="editable && !entity.locked"
+                          :removing="removing === entity.entityId"
                           :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
                           :depth="placement.preset.depth" :x="placement.x" :z="placement.z"

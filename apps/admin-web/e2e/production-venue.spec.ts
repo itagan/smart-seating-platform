@@ -241,3 +241,42 @@ test("table configuration previews capacity and labels before saving the same ta
   await expect(page.getByLabel("起始编号", { exact: true })).toHaveValue("7");
   await expect(count).toHaveValue("12");
 });
+
+test("deletion can be cancelled, undone and redone after reopening the draft", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  const draft = `删除验收-${crypto.randomUUID().slice(0, 8)}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(draft);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await button(page, "物品库").click();
+  await button(page, "圆桌 10 席").click();
+  await button(page, "预览放置").click();
+  await button(page, "确认保存").click();
+  const glyph = page.locator("g[data-venue-entity]");
+  const identity = await glyph.getAttribute("data-venue-entity");
+  const round = page.getByRole("button", { name: /^圆桌 .+ · 10 席$/ });
+  await round.click();
+  await button(page, "预览删除").click();
+  await expect(page.getByRole("heading", { name: "确认删除物品" })).toBeFocused();
+  await expect(page.getByText("1 件物品 · 10 席", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "预览删除")).toBeFocused();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await button(page, "预览删除").click();
+  await button(page, "确认删除").click();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+
+  const undo = button(page, "撤销：删除物品");
+  await undo.focus();
+  await page.keyboard.press("Control+z");
+  await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
+  await expect(glyph).toHaveAttribute("data-venue-entity", identity!);
+  await connect(page);
+  await page.getByRole("button", { name: new RegExp(draft) }).click();
+  await button(page, "重做：删除物品").click();
+  await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
+  await expect(glyph).toHaveCount(0);
+});

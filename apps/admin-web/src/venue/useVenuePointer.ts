@@ -80,7 +80,8 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !session) return;
+    const history = (event.metaKey || event.ctrlKey) && !event.altKey && ["z", "y"].includes(event.key.toLowerCase());
+    if (!session || (event.key !== "Escape" && !history)) return;
     cancel();
     event.preventDefault();
     event.stopPropagation();

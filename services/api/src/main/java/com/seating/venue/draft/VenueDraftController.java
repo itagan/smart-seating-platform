@@ -11,9 +11,11 @@ import com.seating.venue.draft.VenueDraftContracts.CommandResult;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
+import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
 import com.seating.venue.draft.VenueDraftContracts.DraftState;
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueDraftContracts.TablePreview;
@@ -101,6 +103,13 @@ class VenueDraftController {
             case "ConfigureTable":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, ConfigureTable.class));
+            case "DeleteObject":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, DeleteObject.class));
+            case "UndoDraft":
+            case "RedoDraft":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, HistoryAction.class));
             default:
                 throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
         }

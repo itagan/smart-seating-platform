@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.3.0",
-    "description": "Desktop venue drafts, object placement, transforms and table seat configuration. Local Basic accounts are integration fixtures only."
+    "version": "2.4.0",
+    "description": "Desktop venue drafts, object editing and revisioned undo and redo. Local Basic accounts are integration fixtures only."
   },
   "security": [
     {
@@ -184,6 +184,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/ConfigureTable"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeleteObject"
+                  },
+                  {
+                    "$ref": "#/components/schemas/HistoryAction"
                   }
                 ]
               }
@@ -445,6 +451,37 @@
           },
           "document": {
             "$ref": "./venue-scene-v2.schema.json"
+          },
+          "history": {
+            "description": "Adjacent actions for the confirmed revision. Older command receipts omit it.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "undo",
+              "redo"
+            ],
+            "properties": {
+              "undo": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HistoryItem"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "redo": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HistoryItem"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
           }
         }
       },
@@ -866,6 +903,75 @@
           "removed": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "DeleteObject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "entityId"
+        ],
+        "properties": {
+          "type": {
+            "const": "DeleteObject"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "entityId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "HistoryAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "targetCommandId"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "UndoDraft",
+              "RedoDraft"
+            ]
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "targetCommandId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "HistoryItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "label"
+        ],
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "label": {
+            "type": "string"
           }
         }
       }
