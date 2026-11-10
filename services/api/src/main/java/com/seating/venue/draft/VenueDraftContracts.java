@@ -3,6 +3,7 @@ package com.seating.venue.draft;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueTableLayout;
+import com.seating.venue.model.VenueBatchLayout;
 
 import java.util.List;
 
@@ -51,6 +52,16 @@ public final class VenueDraftContracts {
     /** Clients identify the visible step; they never upload or choose a historical snapshot. */
     public record HistoryAction(String type, String commandId, Long baseRevision, String targetCommandId)
             implements DraftCommand { }
+
+    public record BatchObjects(String type, String commandId, Long baseRevision, VenueBatchLayout.Input batch)
+            implements DraftCommand { }
+
+    /** A proposal points to confirmed source geometry; it never pretends to own new entity IDs. */
+    public record BatchGhost(String sourceId, double x, double z, double rotationY, boolean copy) { }
+
+    public record BatchPreview(long baseRevision, String modeLabel, int affectedCount, int objectDelta,
+                               int seatDelta, List<String> affectedNames, List<BatchGhost> ghosts,
+                               List<String> removedIds) { }
 
     /** The candidate carries labels and geometry, with no allocated business identities. */
     public record TablePreview(long baseRevision, double width, double depth,

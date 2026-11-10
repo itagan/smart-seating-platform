@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.seating.venue.draft.VenueDraftContracts.CommandResult;
+import com.seating.venue.draft.VenueDraftContracts.BatchObjects;
+import com.seating.venue.draft.VenueDraftContracts.BatchPreview;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
@@ -106,6 +108,9 @@ class VenueDraftController {
             case "DeleteObject":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, DeleteObject.class));
+            case "BatchObjects":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, BatchObjects.class));
             case "UndoDraft":
             case "RedoDraft":
                 return service.apply(eventId, draftId, actor.getName(), key,
@@ -113,6 +118,14 @@ class VenueDraftController {
             default:
                 throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
         }
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/batch-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    BatchPreview previewBatch(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                              @RequestBody String body) throws JsonProcessingException {
+        BatchObjects command = input.readValue(body, BatchObjects.class);
+        requireBody(command);
+        return service.previewBatch(eventId, draftId, actor.getName(), command);
     }
 
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/table-preview", consumes = MediaType.APPLICATION_JSON_VALUE)

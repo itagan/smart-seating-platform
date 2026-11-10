@@ -2,6 +2,7 @@ package com.seating.venue.draft;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
+import com.seating.venue.draft.VenueDraftContracts.BatchObjects;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
@@ -12,6 +13,8 @@ import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
 import com.seating.venue.model.VenueTableLayout;
+import com.seating.venue.model.VenueBatchLayout;
+import com.seating.venue.model.VenueBatchLayout.Mode;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -375,6 +378,49 @@ class VenueDraftIntegrationTest {
         assertThat(current.path("revision").asLong()).isEqualTo(5);
         assertThat(current.at("/document/entities/0/anchors/0/locked").asBoolean()).isTrue();
         assertThat(count("scene_audit", id)).isEqualTo(5);
+    }
+
+    @Test
+    void mixedBatchIsAtomicAndCopiesUseNewIdentitiesWithOneUndoStep() {
+        String id = "batch-atomic";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        post("editor", commands, "round", new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0));
+        JsonNode baseline = post("editor", commands, "stage",
+                new PlaceObject("PlaceObject", "stage", 2L, "stage-v1", 12.0, 3.0)).getBody().path("state");
+        List<String> ids = baseline.at("/document/entities").findValuesAsText("entityId");
+        BatchObjects outside = batch("outside", 3, Mode.MOVE, ids, 4.0, 0.0);
+        for (String route : List.of(path + "/batch-preview", commands)) {
+            assertThat(post("editor", route, "outside", outside).getBody().path("code").asText())
+                    .isEqualTo("PLACEMENT_OUT_OF_ROOM");
+        }
+        assertThat(get("editor", path).getBody()).isEqualTo(baseline);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
+
+        BatchObjects copy = batch("copy", 3, Mode.COPY, ids, 0.0, 4.0);
+        assertThat(post("viewer", path + "/batch-preview", "copy", copy).getStatusCode().value()).isEqualTo(403);
+        JsonNode preview = post("editor", path + "/batch-preview", "copy", copy).getBody();
+        assertThat(preview.path("objectDelta").asInt()).isEqualTo(2);
+        assertThat(preview.path("seatDelta").asInt()).isEqualTo(10);
+        assertThat(preview.at("/ghosts/0/entityId").isMissingNode()).isTrue();
+        assertThat(count("command_result", id)).isEqualTo(3);
+        JsonNode copied = post("editor", commands, "copy", copy).getBody();
+        JsonNode entities = copied.at("/state/document/entities");
+        assertThat(entities.size()).isEqualTo(4);
+        assertThat(entities.get(0)).isEqualTo(baseline.at("/document/entities/0"));
+        assertThat(entities.get(1)).isEqualTo(baseline.at("/document/entities/1"));
+        assertThat(entities.get(2).findValuesAsText("seatId"))
+                .doesNotContainAnyElementsOf(entities.get(0).findValuesAsText("seatId"));
+        assertThat(entities.get(3).path("anchors").isEmpty()).isTrue();
+        assertThat(post("editor", commands, "copy", copy).getBody()).isEqualTo(copied);
+        assertThat(post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 4L, "copy"))
+                .getBody().at("/state/document")).isEqualTo(baseline.path("document"));
+    }
+
+    private static BatchObjects batch(String commandId, long revision, Mode mode, List<String> ids, double dx, double dz) {
+        return new BatchObjects("BatchObjects", commandId, revision,
+                new VenueBatchLayout.Input(mode, ids, dx, dz, 0.0, null, null, null, null, null, null));
     }
 
     private ResponseEntity<JsonNode> get(String actor, String path) {

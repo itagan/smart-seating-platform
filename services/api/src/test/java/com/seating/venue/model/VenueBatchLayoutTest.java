@@ -1,0 +1,65 @@
+package com.seating.venue.model;
+
+import com.seating.venue.model.VenueBatchLayout.Axis;
+import com.seating.venue.model.VenueBatchLayout.Edge;
+import com.seating.venue.model.VenueBatchLayout.Input;
+import com.seating.venue.model.VenueBatchLayout.Mode;
+import com.seating.venue.model.VenueSceneDocument.Entity;
+import com.seating.venue.model.VenueSceneDocument.EntityKind;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
+
+class VenueBatchLayoutTest {
+    @Test
+    void alignmentAndDistributionUseRotatedLeadingEdgesAndKeepEndpointIdentities() {
+        VenueSceneDocument scene = scene(List.of(podium("a", 3, 5, 0),
+                podium("b", 6, 5, Math.PI / 2), podium("c", 13, 5, 0)));
+        List<String> ids = List.of("c", "b", "a");
+        VenueBatchLayout.Plan align = VenueBatchLayout.plan(scene,
+                new Input(Mode.ALIGN, ids, null, null, null, null, null, null, null, Edge.LEFT, null));
+        assertThat(align.items()).extracting(item -> item.source().entityId()).containsExactly("c", "b");
+        assertThat(align.items().get(1).x()).isCloseTo(2.9, within(1e-9));
+        VenueBatchLayout.Plan distribution = VenueBatchLayout.plan(scene,
+                new Input(Mode.DISTRIBUTE, ids, null, null, null, null, null, null, null, null, Axis.X));
+        assertThat(distribution.items()).hasSize(1);
+        assertThat(distribution.items().get(0).source().entityId()).isEqualTo("b");
+        assertThat(distribution.items().get(0).x()).isCloseTo(7.9, within(1e-9));
+    }
+
+    @Test
+    void arrayKeepsSourceAndChecksEveryCellBeforeAllocatingCopies() {
+        VenueSceneDocument scene = scene(List.of(podium("source", 4, 4, 0)));
+        VenueBatchLayout.Plan proposal = VenueBatchLayout.plan(scene,
+                new Input(Mode.ARRAY, List.of("source"), null, null, null, 2, 3, 2.0, 3.0, null, null));
+        assertThat(proposal.objectDelta()).isEqualTo(5);
+        assertThat(proposal.seatDelta()).isZero();
+        AtomicInteger id = new AtomicInteger();
+        VenueSceneDocument applied = proposal.apply(scene, () -> "copy-" + id.incrementAndGet());
+        assertThat(applied.entities()).hasSize(6);
+        assertThat(applied.entities().get(0)).isSameAs(scene.entities().get(0));
+        assertThat(applied.entities().get(5).x()).isEqualTo(8.0);
+        assertThat(applied.entities().get(5).z()).isEqualTo(7.0);
+        assertThatThrownBy(() -> VenueBatchLayout.plan(scene,
+                new Input(Mode.ARRAY, List.of("source"), null, null, null, 2, 3, 10.0, 3.0, null, null)))
+                .isInstanceOf(VenueBatchLayout.Rejected.class).hasMessageContaining("超出房间");
+        assertThat(scene.entities()).hasSize(1);
+    }
+
+    private static VenueSceneDocument scene(List<Entity> entities) {
+        return new VenueSceneDocument(2, "scene", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
+                VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "会议厅",
+                18, 12.5, 4.5, new VenueSceneDocument.Source(VenueSceneDocument.SourceKind.SYNTHETIC, "测试")),
+                entities, List.of());
+    }
+
+    private static Entity podium(String id, double x, double z, double rotation) {
+        return new Entity(id, EntityKind.PODIUM, id, x, z, rotation, .8, .6, 1.2, "podium-v1", null,
+                false, List.of(), null);
+    }
+}

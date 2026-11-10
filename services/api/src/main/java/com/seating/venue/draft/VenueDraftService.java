@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.seating.venue.draft.VenueDraftContracts.CommandResult;
+import com.seating.venue.draft.VenueDraftContracts.BatchObjects;
+import com.seating.venue.draft.VenueDraftContracts.BatchPreview;
+import com.seating.venue.draft.VenueDraftContracts.BatchGhost;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
@@ -29,6 +32,7 @@ import com.seating.venue.model.VenueSceneCodec;
 import com.seating.venue.model.VenueSceneDocument;
 import com.seating.venue.model.VenueSceneValidator;
 import com.seating.venue.model.VenueTableLayout;
+import com.seating.venue.model.VenueBatchLayout;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,7 +53,6 @@ import java.util.regex.Pattern;
 @Service
 class VenueDraftService {
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
-    private static final int MAX_PLACED_OBJECTS = 200;
 
     private final VenueDraftRepository repository;
     private final VenueHistoryRepository history;
@@ -182,12 +185,54 @@ class VenueDraftService {
             return new Edit(configureTable(before, (ConfigureTable) request, currentRevision), "配置桌型与席位");
         } else if (request instanceof DeleteObject) {
             return new Edit(deleteObject(before, (DeleteObject) request, currentRevision), "删除物品");
+        } else if (request instanceof BatchObjects) {
+            VenueBatchLayout.Plan plan = batchPlan(before, (BatchObjects) request, currentRevision);
+            return new Edit(plan.apply(before, VenueDraftService::newId), batchLabel(plan.mode()));
         } else {
             throw failure(422, "INVALID_COMMAND", "不支持此命令", currentRevision);
         }
     }
 
     private record Edit(VenueSceneDocument document, String label) { }
+
+    @Transactional(readOnly = true)
+    public BatchPreview previewBatch(String eventId, String draftId, String actor, BatchObjects request) {
+        authorize(eventId, actor, true);
+        if (!"BatchObjects".equals(request.type())) {
+            throw failure(422, "INVALID_COMMAND", "只支持批量物品预览", null);
+        }
+        validateId(request.commandId(), "INVALID_COMMAND_ID");
+        DraftRow row = currentDraft(eventId, draftId, false);
+        requireRevision(request, row);
+        VenueBatchLayout.Plan plan = batchPlan(readDocument(row.document()), request, row.revision());
+        List<String> names = new ArrayList<>();
+        List<BatchGhost> ghosts = plan.items().stream().map(item -> {
+            names.add(item.copy() ? VenueBatchLayout.copyName(item.source().name()) : item.source().name());
+            return new BatchGhost(item.source().entityId(), item.x(), item.z(), item.yaw(), item.copy());
+        }).toList();
+        plan.removed().forEach(entity -> names.add(entity.name()));
+        return new BatchPreview(row.revision(), batchLabel(plan.mode()), names.size(), plan.objectDelta(), plan.seatDelta(),
+                names, ghosts, plan.removed().stream().map(VenueSceneDocument.Entity::entityId).toList());
+    }
+
+    private static VenueBatchLayout.Plan batchPlan(VenueSceneDocument document, BatchObjects request, long revision) {
+        try {
+            return VenueBatchLayout.plan(document, request.batch());
+        } catch (VenueBatchLayout.Rejected rejected) {
+            throw failure(422, rejected.code(), rejected.getMessage(), revision);
+        }
+    }
+
+    private static String batchLabel(VenueBatchLayout.Mode mode) {
+        return switch (mode) {
+            case MOVE -> "批量变换";
+            case COPY -> "复制物品";
+            case ARRAY -> "生成阵列";
+            case ALIGN -> "对齐物品";
+            case DISTRIBUTE -> "等距分布";
+            case DELETE -> "批量删除";
+        };
+    }
 
     private VenueSceneDocument deleteObject(VenueSceneDocument before, DeleteObject request, long revision) {
         VenueSceneDocument.Entity entity = editableEntity(before, request.entityId(), revision);
@@ -314,7 +359,7 @@ class VenueDraftService {
 
     /** Validate the immutable preset and position before minting any persisted identities. */
     private VenueSceneDocument place(VenueSceneDocument before, PlaceObject command, long currentRevision, long nextRevision) {
-        if (before.entities().size() >= MAX_PLACED_OBJECTS) {
+        if (before.entities().size() >= VenueBatchLayout.MAX_OBJECTS) {
             throw failure(422, "OBJECT_LIMIT", "此草稿已达到 200 件物品", currentRevision);
         }
         Preset preset = VenuePlacementCatalog.find(command.templateVersionId())

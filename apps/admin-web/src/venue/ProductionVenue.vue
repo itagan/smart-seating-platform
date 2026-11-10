@@ -6,6 +6,8 @@ import VenueRoomForm from "./VenueRoomForm.vue";
 import VenuePlacementForm from "./VenuePlacementForm.vue";
 import VenueObjectForm from "./VenueObjectForm.vue";
 import VenueTableForm from "./VenueTableForm.vue";
+import VenueBatchForm from "./VenueBatchForm.vue";
+import VenueBatchImpact from "./VenueBatchImpact.vue";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
@@ -15,9 +17,10 @@ import { canConfigureTable } from "./venue-table-form";
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
   presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
-  selectedId, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
+  selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
+  batchForm, batchCandidate, batchTargets, startBatch,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -27,6 +30,10 @@ const inspector = ref<HTMLElement>();
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
 const showLibrary = ref(false);
+const showObjects = ref(false);
+// Clipboard stays in this workbench and carries the exact source snapshot. Pasting a
+// changed or retired source requires copying it again; switching drafts clears it.
+const clipboard = ref<{ draftId: string; sources: { id: string; snapshot: string }[] }>();
 
 // The form and the confirmation controls are mutually exclusive. Move focus when
 // switching so keyboard users do not lose their place when a button disappears.
@@ -35,6 +42,7 @@ watch(candidate, async (next, previous) => {
   await nextTick();
   if (next) candidateHeading.value?.focus();
   else if (editMode.value) inspector.value?.querySelector("input")?.focus();
+  else if (previous && "batch" in previous) batchFocus();
   else if (previous && "history" in previous) workspaceHeading.value?.focus();
   else if (selectedEntity.value) inspector.value?.querySelector<HTMLElement>(
     previous && "table" in previous ? "[data-edit-table]" : previous && "remove" in previous ? "[data-remove-object]" : "[data-edit-object]")?.focus();
@@ -43,6 +51,8 @@ watch(candidate, async (next, previous) => {
 const room = computed(() => state.value?.document.room);
 const entities = computed(() => editMode.value === "create" ? [] : state.value?.document.entities || []);
 const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
+const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
+const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch]")?.focus();
 const placedGhost = computed(() => {
   const item = placementCandidate.value ?? placement.value;
   return editMode.value === "place" && item && Number.isFinite(item.x) && Number.isFinite(item.z) && !previewIssue.value
@@ -61,7 +71,7 @@ async function connect() {
 
 async function selectLibrary() {
   await openLibrary();
-  if (presets.value.length) showLibrary.value = true;
+  if (presets.value.length) { showLibrary.value = true; showObjects.value = false; }
 }
 
 async function selectPreset(preset: ObjectPreset) {
@@ -81,11 +91,29 @@ function escapeEditor() {
 function workspaceKey(event: KeyboardEvent) {
   if (event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
-  if (event.key === "Delete" && canTransform.value && selectedEntity.value && !deleteIssue.value) {
+  if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1) {
+    event.preventDefault();
+    startBatch("delete");
+  } else if (event.key === "Delete" && canTransform.value && selectedEntity.value && !deleteIssue.value) {
     event.preventDefault();
     previewDelete();
   } else if ((event.metaKey || event.ctrlKey) && !lockedNavigation.value && canTransform.value) {
     const key = event.key.toLowerCase();
+    if (key === "c" && selectedObjects.value.length && state.value) {
+      event.preventDefault();
+      clipboard.value = { draftId: state.value.draftId, sources: selectedObjects.value.map(entity =>
+        ({ id: entity.entityId, snapshot: JSON.stringify(entity) })) };
+      message.value = `已复制 ${selectedObjects.value.length} 件物品，粘贴后可预览位置。`;
+      return;
+    }
+    if (key === "v" && clipboard.value && state.value?.draftId === clipboard.value.draftId) {
+      event.preventDefault();
+      const items = clipboard.value.sources;
+      if (items.some(item => JSON.stringify(entities.value.find(entity => entity.entityId === item.id)) !== item.snapshot)) {
+        error.value = "复制来源已变化，请重新选择并复制。";
+      } else startBatch("copy", items.map(item => item.id));
+      return;
+    }
     if (key !== "z" && key !== "y") return;
     const undo = key === "z" && !event.shiftKey;
     if (!state.value?.history?.[undo ? "undo" : "redo"]) return;
@@ -111,7 +139,8 @@ function canvasPlacement(x: number, z: number) {
   if (canPreview.value) preview();
 }
 
-watch(event, () => { showLibrary.value = false; });
+watch(event, () => { showLibrary.value = showObjects.value = false; });
+watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 
 </script>
 
@@ -148,11 +177,27 @@ watch(event, () => { showLibrary.value = false; });
           <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
         </ElSelect>
         <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
-        <nav v-if="room && event?.canEdit" class="library-nav" aria-label="会场资源">
-          <ElButton :aria-pressed="!showLibrary" :disabled="lockedNavigation" @click="showLibrary = false">草稿</ElButton>
-          <ElButton :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
+        <nav v-if="room" class="library-nav" aria-label="会场资源">
+          <ElButton size="small" :aria-pressed="!showLibrary && !showObjects" :disabled="lockedNavigation"
+                    @click="showLibrary = showObjects = false">草稿</ElButton>
+          <ElButton v-if="event?.canEdit" size="small" :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
+          <ElButton size="small" :aria-pressed="showObjects" :disabled="lockedNavigation"
+                    @click="showObjects = true; showLibrary = false">已放置</ElButton>
         </nav>
-        <template v-if="showLibrary && room && event?.canEdit">
+        <template v-if="showObjects && room">
+          <h2>已放置物品</h2>
+          <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
+          <ul v-else class="placed-options">
+            <li v-for="entity in entities" :key="entity.entityId">
+              <ElButton :class="{ selected: selectedIds.includes(entity.entityId) }" :aria-pressed="selectedIds.includes(entity.entityId)"
+                        :disabled="lockedNavigation" @click="selectObject(entity.entityId, true)">
+                <span class="draft-entry"><span>{{ entity.name }}</span><small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}</small></span>
+              </ElButton>
+            </li>
+          </ul>
+          <ElButton v-if="selectedIds.length" :disabled="lockedNavigation" @click="selectObject()">清空选择</ElButton>
+        </template>
+        <template v-else-if="showLibrary && room && event?.canEdit">
           <h2>物品库</h2>
           <ul>
             <li v-for="preset in presets" :key="preset.templateVersionId">
@@ -195,8 +240,9 @@ watch(event, () => { showLibrary.value = false; });
         </div>
         <VenueRoomCanvas :confirmed="editMode === 'create' ? null : room" :candidate="roomCandidate"
                          :entities="entities" :placement="placedGhost"
-                         :selected-id="selectedId" :revision="state?.revision" :selectable="canSelectObject"
+                         :selected-id="selectedId" :selected-ids="selectedIds" :revision="state?.revision" :selectable="canSelectObject"
                          :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
+                         :batch="batchCandidate"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @commit="commitGesture">
           <template v-if="selectedEntity && !selectedEntity.locked && canTransform" #tools>
@@ -210,8 +256,11 @@ watch(event, () => { showLibrary.value = false; });
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
-          <template v-if="deleting">
+          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <VenueBatchImpact v-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
+                            :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
+                            :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
+          <template v-else-if="deleting">
             <p>{{ deleting.name }}</p>
             <p class="hint">将移除 1 件物品和 {{ deleting.anchors.length }} 个业务席位。确认前不改变当前布局。</p>
           </template>
@@ -248,6 +297,13 @@ watch(event, () => { showLibrary.value = false; });
             <ElButton :type="deleting ? 'danger' : 'primary'" :disabled="busy" @click="submit">{{ deleting ? '确认删除' : '确认保存' }}</ElButton>
             <ElButton :disabled="busy" @click="cancelPreview">取消预览</ElButton>
           </template>
+        </template>
+        <template v-else-if="editMode === 'batch' && batchForm">
+          <h2>批量操作</h2>
+          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <VenueBatchForm v-model="batchForm" :selected-count="batchTargets.length" :disabled="busy || phase === 'conflict'"
+                          :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
         </template>
         <template v-else-if="editMode === 'delete' || editMode === 'history'">
           <h2>{{ editMode === 'delete' ? '删除未完成' : '历史操作未完成' }}</h2>
@@ -303,11 +359,18 @@ watch(event, () => { showLibrary.value = false; });
           <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
                     :disabled="!!deleteIssue" @click="previewDelete">预览删除</ElButton>
           <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
+          <ElButton v-if="event?.canEdit" data-start-batch @click="startBatch('array')">复制与阵列</ElButton>
           <details v-if="selectedEntity.anchors.length">
             <summary>查看席号</summary>
             <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
           </details>
           <ElButton @click="selectObject()">返回物品列表</ElButton>
+        </template>
+        <template v-else-if="selectedObjects.length > 1">
+          <h2>已选 {{ selectedObjects.length }} 件物品</h2>
+          <p class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>
+          <ElButton v-if="event?.canEdit" data-start-batch type="primary" @click="startBatch()">批量操作</ElButton>
+          <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">
           <h2>房间属性</h2>
@@ -344,6 +407,7 @@ watch(event, () => { showLibrary.value = false; });
 .draft-list,.inspector { display:flex; flex-direction:column; gap:10px; min-width:0; padding:16px; background:#fff; }
 .draft-list { border-right:1px solid #dbe2ee; }
 .library-nav { display:flex; gap:8px; }
+.draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; }
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector { border-left:1px solid #dbe2ee; }

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.4.0",
-    "description": "Desktop venue drafts, object editing and revisioned undo and redo. Local Basic accounts are integration fixtures only."
+    "version": "2.5.0",
+    "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
     {
@@ -190,6 +190,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/HistoryAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BatchObjects"
                   }
                 ]
               }
@@ -322,6 +325,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TablePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Preview rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/batch-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "previewVenueBatch",
+        "description": "Checks the complete batch without persisting changes or allocating identities.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchObjects"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch candidate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchPreview"
                 }
               }
             }
@@ -972,6 +1021,240 @@
           },
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "BatchObjects": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "batch"
+        ],
+        "properties": {
+          "type": {
+            "const": "BatchObjects"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "batch": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "entityIds",
+              "dx",
+              "dz",
+              "yawDegrees",
+              "spacingX",
+              "spacingZ",
+              "rows",
+              "columns",
+              "edge",
+              "axis"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "MOVE",
+                  "COPY",
+                  "ARRAY",
+                  "ALIGN",
+                  "DISTRIBUTE",
+                  "DELETE"
+                ]
+              },
+              "entityIds": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "minItems": 1,
+                "maxItems": 200,
+                "uniqueItems": true
+              },
+              "dx": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "dz": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "yawDegrees": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "spacingX": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "spacingZ": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rows": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "columns": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "edge": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "LEFT",
+                      "RIGHT",
+                      "FRONT",
+                      "BACK",
+                      "CENTER_X",
+                      "CENTER_Z"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "axis": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "X",
+                      "Z"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "BatchPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "baseRevision",
+          "modeLabel",
+          "affectedCount",
+          "objectDelta",
+          "seatDelta",
+          "affectedNames",
+          "removedIds",
+          "ghosts"
+        ],
+        "properties": {
+          "baseRevision": {
+            "type": "integer"
+          },
+          "modeLabel": {
+            "type": "string"
+          },
+          "affectedCount": {
+            "type": "integer"
+          },
+          "objectDelta": {
+            "type": "integer"
+          },
+          "seatDelta": {
+            "type": "integer"
+          },
+          "affectedNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "removedIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "ghosts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "sourceId",
+                "x",
+                "z",
+                "rotationY",
+                "copy"
+              ],
+              "properties": {
+                "sourceId": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                },
+                "rotationY": {
+                  "type": "number"
+                },
+                "copy": {
+                  "type": "boolean"
+                }
+              }
+            }
           }
         }
       }

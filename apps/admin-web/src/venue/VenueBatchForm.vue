@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import { computed, useId } from "vue";
+import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
+import type { BatchForm } from "./venue-batch";
+
+/**
+ * 批量操作检查器的模型契约。字段名与取值域由父级命令语义固定,不可改名;
+ * 本组件是纯呈现表单:不做几何/数量校验、不发请求、无异步状态,
+ * 是否允许预览(disabled/canPreview)及命令解释全部归父级。
+ */
+const model = defineModel<BatchForm>({ required: true });
+const props = defineProps<{ selectedCount: number; disabled: boolean; canPreview: boolean }>();
+const emit = defineEmits<{ preview: []; cancel: [] }>();
+
+// useId 保证同页多份检查器实例的控件 id 不冲突,label 依赖它关联输入。
+const formId = useId();
+const fieldId = (field: string) => `${formId}-${field}`;
+
+/** 下拉选项:label 只描述界面含义,边缘/轴的几何解释留给父级命令。 */
+const modeOptions: { value: BatchForm["mode"]; label: string }[] = [
+  { value: "move", label: "移动" },
+  { value: "copy", label: "复制" },
+  { value: "array", label: "阵列" },
+  { value: "align", label: "对齐" },
+  { value: "distribute", label: "分布" },
+  { value: "delete", label: "删除" },
+];
+const edgeOptions: { value: BatchForm["edge"]; label: string }[] = [
+  { value: "left", label: "左缘" },
+  { value: "right", label: "右缘" },
+  { value: "front", label: "前缘" },
+  { value: "back", label: "后缘" },
+  { value: "centerX", label: "水平居中" },
+  { value: "centerZ", label: "垂直居中" },
+];
+const axisOptions: { value: BatchForm["axis"]; label: string }[] = [
+  { value: "x", label: "X 轴" },
+  { value: "z", label: "Z 轴" },
+];
+
+/** 各模式的用途说明;删除模式只说明显式复核,不提供数值输入。 */
+const modeHints: Record<BatchForm["mode"], string> = {
+  move: "按同一偏移和角度调整所选物品。",
+  copy: "以相同偏移复制所选物品，保留原件。",
+  array: "从选中物品起，沿 X 排列各列，沿 Z 排列各行。",
+  align: "按占地外缘或中心线对齐所选物品。",
+  distribute: "沿所选轴将物品起始边等距排列。",
+  delete: "先核对将移除的物品和席位，再确认删除。",
+};
+
+// 枚举字段整体替换模型并保留其余字段值,来回切换模式不丢已输入内容。
+const mode = computed({
+  get: () => model.value.mode,
+  set: (value: BatchForm["mode"]) => { model.value = { ...model.value, mode: value }; },
+});
+const edge = computed({
+  get: () => model.value.edge,
+  set: (value: BatchForm["edge"]) => { model.value = { ...model.value, edge: value }; },
+});
+const axis = computed({
+  get: () => model.value.axis,
+  set: (value: BatchForm["axis"]) => { model.value = { ...model.value, axis: value }; },
+});
+
+// 数值字段只在表单边界转换空值:清空记为 NaN 交给父级裁决,渲染时 NaN 显示为空串。
+// 永不原地修改模型,始终以展开替换传播更新。
+type NumberField = "dx" | "dz" | "yawDegrees" | "rows" | "columns" | "spacingX" | "spacingZ";
+function numeric(field: NumberField) {
+  return computed<number | "">({
+    get: () => Number.isFinite(model.value[field]) ? model.value[field] : "",
+    set: value => { model.value = { ...model.value, [field]: typeof value === "number" ? value : Number.NaN }; },
+  });
+}
+const dx = numeric("dx");
+const dz = numeric("dz");
+const yaw = numeric("yawDegrees");
+const rows = numeric("rows");
+const columns = numeric("columns");
+const spacingX = numeric("spacingX");
+const spacingZ = numeric("spacingZ");
+
+// 输入过程不 emit 任何命令;只有点击“预览批量操作”(或等效提交键)才发出 preview。
+function submitForm() {
+  if (props.disabled || !props.canPreview) return;
+  emit("preview");
+}
+</script>
+
+<template>
+  <form class="batch-form" novalidate @submit.prevent="submitForm">
+    <p class="summary">已选 {{ selectedCount }} 个对象</p>
+    <div class="field">
+      <label :for="fieldId('mode')">批量模式</label>
+      <ElSelect :id="fieldId('mode')" v-model="mode" aria-label="批量模式" :disabled="disabled">
+        <ElOption v-for="option in modeOptions" :key="option.value" :value="option.value" :label="option.label" />
+      </ElSelect>
+    </div>
+    <p class="hint">{{ modeHints[model.mode] ?? "" }}</p>
+
+    <div v-if="model.mode === 'move'" class="fields">
+      <div>
+        <label :for="fieldId('dx')">水平偏移 dX（米）</label>
+        <ElInput :id="fieldId('dx')" v-model.number="dx" type="number" step="0.1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('dz')">进深偏移 dZ（米）</label>
+        <ElInput :id="fieldId('dz')" v-model.number="dz" type="number" step="0.1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('yaw')">朝向增量（°）</label>
+        <ElInput :id="fieldId('yaw')" v-model.number="yaw" type="number" step="1" :disabled="disabled" />
+      </div>
+    </div>
+
+    <div v-else-if="model.mode === 'copy'" class="fields">
+      <div>
+        <label :for="fieldId('dx')">复制偏移 dX（米）</label>
+        <ElInput :id="fieldId('dx')" v-model.number="dx" type="number" step="0.1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('dz')">复制偏移 dZ（米）</label>
+        <ElInput :id="fieldId('dz')" v-model.number="dz" type="number" step="0.1" :disabled="disabled" />
+      </div>
+    </div>
+
+    <div v-else-if="model.mode === 'array'" class="fields">
+      <div>
+        <label :for="fieldId('rows')">行数</label>
+        <ElInput :id="fieldId('rows')" v-model.number="rows" type="number" step="1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('columns')">列数</label>
+        <ElInput :id="fieldId('columns')" v-model.number="columns" type="number" step="1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('spacing-x')">X 间距（米）</label>
+        <ElInput :id="fieldId('spacing-x')" v-model.number="spacingX" type="number" step="0.1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('spacing-z')">Z 间距（米）</label>
+        <ElInput :id="fieldId('spacing-z')" v-model.number="spacingZ" type="number" step="0.1" :disabled="disabled" />
+      </div>
+    </div>
+
+    <div v-else-if="model.mode === 'align'" class="field">
+      <label :for="fieldId('edge')">对齐目标</label>
+      <ElSelect :id="fieldId('edge')" v-model="edge" aria-label="对齐目标" :disabled="disabled">
+        <ElOption v-for="option in edgeOptions" :key="option.value" :value="option.value" :label="option.label" />
+      </ElSelect>
+    </div>
+
+    <div v-else-if="model.mode === 'distribute'" class="field">
+      <label :for="fieldId('axis')">分布轴</label>
+      <ElSelect :id="fieldId('axis')" v-model="axis" aria-label="分布轴" :disabled="disabled">
+        <ElOption v-for="option in axisOptions" :key="option.value" :value="option.value" :label="option.label" />
+      </ElSelect>
+    </div>
+
+    <div class="actions">
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">预览批量操作</ElButton>
+      <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
+      <ElButton native-type="button" @click="emit('cancel')">取消</ElButton>
+    </div>
+  </form>
+</template>
+
+<style scoped>
+/* 与 VenueTableForm 相同的紧凑两栏结构与配色,适配 272px 检查栏。 */
+.batch-form { display: grid; gap: 8px; min-width: 0; }
+.batch-form label { color: #485770; font-size: 13px; }
+.field { display: grid; gap: 6px; min-width: 0; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fields > div { display: grid; gap: 6px; min-width: 0; }
+.summary, .hint { margin: 0; color: var(--muted, #586a84); font-size: 12px; }
+.delete-note { white-space: pre-line; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+</style>

@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer } from "./useVenuePointer";
+import type { BatchPreview } from "./venue-batch";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth">;
@@ -10,17 +11,19 @@ const props = defineProps<{
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
   removing?: string;
+  selectedIds?: readonly string[]; batch?: BatchPreview;
 }>();
 const emit = defineEmits<{
-  locate: [x: number, z: number]; select: [id?: string]; commit: [id: string, revision: number, pose: ObjectPose];
+  locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
 }>();
 const svg = ref<SVGSVGElement>();
+const stage = ref<HTMLElement>();
 const pointer = useVenuePointer(svg, {
   revision: () => props.revision,
   selectable: () => !!props.selectable,
   editable: () => !!props.editable,
   findEntity: id => props.entities?.find(entity => entity.entityId === id),
-  select: id => emit("select", id),
+  select: (id, toggle) => emit("select", id, toggle),
   commit: (id, revision, pose) => emit("commit", id, revision, pose),
 });
 const transformGhost = computed(() => {
@@ -32,6 +35,14 @@ const tableGhost = computed(() => {
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
   return entity && props.table ? { entity, preview: props.table } : undefined;
 });
+const batchGhosts = computed(() => {
+  const sources = new Map(props.entities?.map(entity => [entity.entityId, entity]));
+  return (props.batch?.ghosts ?? []).flatMap(ghost => {
+    const source = sources.get(ghost.sourceId);
+    return source ? [{ ...ghost, source }] : [];
+  });
+});
+const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
 
 // Both candidate and confirmed views share the same metres-based projection.
 // The extra viewBox margin leaves the room border visible for every aspect ratio.
@@ -49,13 +60,18 @@ function locate(event: MouseEvent) {
   if (!point || point.x < 0 || point.z < 0 || point.x > shown.value.width || point.z > shown.value.depth) return;
   emit("locate", Math.round(point.x * 1000) / 1000, Math.round(point.z * 1000) / 1000);
 }
+
+function begin(event: PointerEvent) {
+  if (props.selectable && event.button === 0) stage.value?.focus({ preventScroll: true });
+  pointer.down(event);
+}
 </script>
 
 <template>
-  <section class="room-canvas" aria-label="会场平面">
+  <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0">
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" aria-hidden="true"
-           :class="{ locating }" @click="locate" @pointerdown="pointer.down" @pointermove="pointer.move"
+           :class="{ locating }" @click="locate" @pointerdown="begin" @pointermove="pointer.move"
            @pointerup="pointer.end" @pointercancel="pointer.interrupt" @lostpointercapture="pointer.interrupt">
         <defs>
           <pattern id="venue-empty-grid" width="1" height="1" patternUnits="userSpaceOnUse">
@@ -67,10 +83,10 @@ function locate(event: MouseEvent) {
         <circle cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
-                          :entity-id="entity.entityId" :selected="selectedId === entity.entityId"
+                          :entity-id="entity.entityId" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
                           :selectable="selectable" :movable="editable && !entity.locked"
-                          :removing="removing === entity.entityId"
-                          :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId" />
+                          :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
+                          :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId)" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
                           :depth="placement.preset.depth" :x="placement.x" :z="placement.z"
                           :slots="placement.preset.slots" preview />
@@ -80,6 +96,9 @@ function locate(event: MouseEvent) {
         <VenueObjectGlyph v-if="tableGhost" :kind="tableGhost.entity.kind" :width="tableGhost.preview.width"
                           :depth="tableGhost.preview.depth" :x="tableGhost.entity.x" :z="tableGhost.entity.z"
                           :rotation-y="tableGhost.entity.rotationY" :slots="tableGhost.preview.slots" preview />
+        <VenueObjectGlyph v-for="(ghost, index) in batchGhosts" :key="`${ghost.sourceId}-${index}`"
+                          :kind="ghost.source.kind" :width="ghost.source.width" :depth="ghost.source.depth"
+                          :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" preview />
       </svg>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <p>{{ candidate ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>

@@ -280,3 +280,47 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
   await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
   await expect(glyph).toHaveCount(0);
 });
+
+test("mixed multi-selection rejects an invalid move and pastes both objects as one edit", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await connect(page);
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(`批量验收-${crypto.randomUUID().slice(0, 8)}`);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await button(page, "物品库").click();
+  for (const [kind, x, z] of [["圆桌 10 席", "5", "5"], ["舞台 0 席", "12", "3"]]) {
+    await button(page, kind).click();
+    await page.getByLabel("X 坐标（米）", { exact: true }).fill(x);
+    await page.getByLabel("Z 坐标（米）", { exact: true }).fill(z);
+    await button(page, "预览放置").click();
+    await button(page, "确认保存").click();
+  }
+  await button(page, "已放置").click();
+  const library = page.getByRole("complementary", { name: "活动与会场草稿" });
+  await library.getByRole("button", { name: /^圆桌 .+ 10 席$/ }).click();
+  await library.getByRole("button", { name: /^舞台 .+ 0 席$/ }).click();
+  await expect(page.getByRole("heading", { name: "已选 2 件物品" })).toBeVisible();
+  await button(page, "批量操作").click();
+  await page.getByLabel("水平偏移 dX（米）", { exact: true }).fill("4");
+  await button(page, "预览批量操作").click();
+  await expect(page.getByRole("alert")).toContainText("物品或座位超出房间");
+  await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
+  await page.getByRole("complementary", { name: "房间属性" }).getByRole("button", { name: "取消", exact: true }).click();
+
+  const canvas = page.getByRole("region", { name: "会场平面" });
+  await canvas.focus();
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  await page.getByLabel("复制偏移 dX（米）", { exact: true }).fill("0");
+  await page.getByLabel("复制偏移 dZ（米）", { exact: true }).fill("4");
+  await button(page, "预览批量操作").click();
+  await expect(page.getByRole("heading", { name: "确认批量操作" })).toBeVisible();
+  await expect(page.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
+  await expect(page.getByText("4 件物品 · 20 席", { exact: true })).toBeVisible();
+  await button(page, "撤销：复制物品").click();
+  await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
+});

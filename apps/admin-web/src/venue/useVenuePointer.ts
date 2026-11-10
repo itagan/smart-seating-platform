@@ -13,7 +13,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   selectable: () => boolean;
   editable: () => boolean;
   findEntity: (id: string) => VenueEntity | undefined;
-  select: (id?: string) => void;
+  select: (id?: string, toggle?: boolean) => void;
   commit: (id: string, revision: number, pose: ObjectPose) => void;
 }) {
   let session: PointerSession | undefined;
@@ -39,7 +39,9 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     const id = event.target instanceof Element
       ? event.target.closest("[data-venue-entity]")?.getAttribute("data-venue-entity") ?? undefined
       : undefined;
-    options.select(id);
+    const toggle = event.shiftKey || event.metaKey || event.ctrlKey;
+    options.select(id, toggle);
+    if (toggle) return;
     const entity = id && options.findEntity(id);
     const revision = options.revision();
     const start = world(event);

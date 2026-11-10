@@ -2,11 +2,12 @@ import { computed, ref, shallowRef } from "vue";
 import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
-  type ObjectPose, type PendingTable, type PendingVenueCommand, type PlacementInput, type RoomInput,
+  type ObjectPose, type PendingBatch, type PendingTable, type PendingVenueCommand, type PlacementInput, type RoomInput,
   type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
 import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
+import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
 
 const blankRoom = (): RoomInput => ({
   name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
@@ -53,12 +54,16 @@ export function useVenueDraft() {
   const form = ref(blankRoom());
   const presets = shallowRef<ObjectPreset[]>([]);
   const placement = shallowRef<PlacementInput>();
-  const selectedId = ref<string>();
+  const selectedIds = shallowRef<readonly string[]>([]);
+  const selectedId = computed(() => selectedIds.value.length === 1 ? selectedIds.value[0] : undefined);
   const selectedEntity = computed(() => state.value?.document.entities.find(item => item.entityId === selectedId.value));
   const transformForm = shallowRef<ObjectPose>();
   const tableForm = shallowRef<TableInput>();
   const tableCandidate = shallowRef<TablePreview>();
-  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history">();
+  const batchForm = shallowRef<BatchForm>();
+  const batchCandidate = shallowRef<BatchPreview>();
+  const batchTargets = shallowRef<readonly string[]>([]);
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
@@ -91,6 +96,12 @@ export function useVenueDraft() {
     return "";
   }
   const previewIssue = computed(() => {
+    if (editMode.value === "batch" && batchForm.value) {
+      if (batchTargets.value.some(id => !state.value?.document.entities.some(entity => entity.entityId === id))) {
+        return "有物品已不在最新草稿中，请退出后重新选择。";
+      }
+      return batchIssue(batchForm.value, batchTargets.value.length);
+    }
     if (editMode.value === "table" && tableForm.value) {
       if (!selectedEntity.value || selectedEntity.value.locked || !canConfigureTable(selectedEntity.value)) {
         return "最新草稿中此桌型不可调整，请结束编辑。";
@@ -143,7 +154,7 @@ export function useVenueDraft() {
     events.value = [];
     drafts.value = [];
     presets.value = [];
-    selectedId.value = undefined;
+    selectedIds.value = [];
     event.value = state.value = undefined;
     error.value = message.value = "";
   }
@@ -156,7 +167,7 @@ export function useVenueDraft() {
       drafts.value = await client!.drafts(next.eventId);
       event.value = next;
       state.value = undefined;
-      selectedId.value = undefined;
+      selectedIds.value = [];
       presets.value = [];
       message.value = drafts.value.length ? "可打开已保存的会场草稿。" : "该活动还没有会场草稿。";
     });
@@ -166,7 +177,7 @@ export function useVenueDraft() {
     if (!client || !event.value || lockedNavigation.value) return;
     await run(async () => {
       state.value = await client!.load(event.value!.eventId, draftId);
-      selectedId.value = undefined;
+      selectedIds.value = [];
       message.value = `已从服务端加载修订 ${state.value.revision}。`;
     });
   }
@@ -212,9 +223,15 @@ export function useVenueDraft() {
     placement.value = { ...placement.value, x, z };
   }
 
-  function selectObject(id?: string) {
+  function selectObject(id?: string, toggle = false) {
     if (lockedNavigation.value) return;
-    selectedId.value = state.value?.document.entities.some(item => item.entityId === id) ? id : undefined;
+    if (!id || !state.value?.document.entities.some(item => item.entityId === id)) {
+      if (!toggle) selectedIds.value = [];
+    } else if (toggle) {
+      selectedIds.value = selectedIds.value.includes(id) ? selectedIds.value.filter(item => item !== id) : [...selectedIds.value, id];
+    } else {
+      selectedIds.value = [id];
+    }
   }
 
   function startTransform() {
@@ -277,6 +294,35 @@ export function useVenueDraft() {
     });
   }
 
+  /** Selection is frozen as stable IDs for the entire inspector operation. */
+  function startBatch(mode: BatchForm["mode"] = "move", ids = selectedIds.value) {
+    if (!event.value?.canEdit || !state.value || !ids.length || lockedNavigation.value) return;
+    selectedIds.value = [...ids];
+    batchTargets.value = [...ids];
+    batchForm.value = newBatchForm(mode);
+    editMode.value = "batch";
+    error.value = "";
+    message.value = "设置批量参数，核对影响后确认。";
+  }
+
+  async function previewBatch() {
+    if (!canPreview.value || !event.value || !state.value || !batchForm.value || !client) return;
+    const pending: PendingBatch = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
+      commandId: crypto.randomUUID(), batch: batchInput(batchForm.value, batchTargets.value),
+    };
+    await run(async () => {
+      try {
+        batchCandidate.value = await client!.previewBatch(pending);
+        candidate.value = pending;
+        message.value = "批量候选尚未保存。";
+      } catch (cause) {
+        if (cause instanceof VenueHttpError && cause.code === "REVISION_CONFLICT") phase.value = "conflict";
+        throw cause;
+      }
+    });
+  }
+
   function previewDelete() {
     const entity = selectedEntity.value;
     if (!entity || !state.value || !event.value?.canEdit || deleteIssue.value || busy.value || candidate.value ||
@@ -307,6 +353,10 @@ export function useVenueDraft() {
     if (!canPreview.value || !editMode.value || !event.value) return;
     if (editMode.value === "table") {
       void previewTable();
+      return;
+    }
+    if (editMode.value === "batch") {
+      void previewBatch();
       return;
     }
     if (editMode.value === "transform") {
@@ -347,6 +397,7 @@ export function useVenueDraft() {
     if (busy.value || phase.value === "unknown") return;
     candidate.value = undefined;
     tableCandidate.value = undefined;
+    batchCandidate.value = undefined;
     if (editMode.value === "delete") editMode.value = undefined;
     message.value = "已取消预览，服务端草稿不变。";
   }
@@ -358,6 +409,8 @@ export function useVenueDraft() {
     placement.value = undefined;
     transformForm.value = undefined;
     tableForm.value = tableCandidate.value = undefined;
+    batchForm.value = batchCandidate.value = undefined;
+    batchTargets.value = [];
     phase.value = "ready";
     error.value = "";
     message.value = "已结束编辑，未保存的输入已清除。";
@@ -365,7 +418,7 @@ export function useVenueDraft() {
 
   function accept(next: DraftState) {
     state.value = next;
-    if (!next.document.entities.some(entity => entity.entityId === selectedId.value)) selectedId.value = undefined;
+    selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
     const summary = { draftId: next.draftId, revision: next.revision, roomName: next.document.room.name };
     drafts.value = [...drafts.value.filter(item => item.draftId !== next.draftId), summary];
     candidate.value = undefined;
@@ -373,6 +426,8 @@ export function useVenueDraft() {
     placement.value = undefined;
     transformForm.value = undefined;
     tableForm.value = tableCandidate.value = undefined;
+    batchForm.value = batchCandidate.value = undefined;
+    batchTargets.value = [];
     phase.value = "ready";
     message.value = `已保存到服务端 · 修订 ${next.revision}。`;
   }
@@ -397,6 +452,7 @@ export function useVenueDraft() {
         }
         candidate.value = undefined;
         tableCandidate.value = undefined;
+        batchCandidate.value = undefined;
         phase.value = cause.code === "REVISION_CONFLICT" ? "conflict" : "ready";
         error.value = cause.message;
         message.value = "";
@@ -439,9 +495,10 @@ export function useVenueDraft() {
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
-    selectedId, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
+    selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
+    batchForm, batchCandidate, batchTargets, startBatch,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

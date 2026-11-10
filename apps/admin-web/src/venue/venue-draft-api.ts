@@ -1,3 +1,5 @@
+import type { batchInput, BatchPreview } from "./venue-batch";
+
 /** Editable dimensions in declared metres. The form cannot claim a surveyed source. */
 export type RoomInput = {
   name: string;
@@ -74,7 +76,8 @@ export type PendingTable = Readonly<{
 type PendingEditIdentity = Readonly<{ eventId: string; draftId: string; commandId: string; baseRevision: number }>;
 export type PendingDelete = PendingEditIdentity & { readonly remove: string };
 export type PendingHistory = PendingEditIdentity & { readonly history: HistoryItem; readonly undo: boolean };
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory;
+export type PendingBatch = PendingEditIdentity & { readonly batch: ReturnType<typeof batchInput> };
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -94,6 +97,8 @@ export function venueDraftApi(authorization: string) {
   const draftPath = (eventId: string, draftId: string) => `${draftsPath(eventId)}/${encodeURIComponent(draftId)}`;
   const tableBody = ({ commandId, baseRevision, entityId, table }: PendingTable) =>
     ({ type: "ConfigureTable", commandId, baseRevision, entityId, table });
+  const batchBody = ({ commandId, baseRevision, batch }: PendingBatch) =>
+    ({ type: "BatchObjects", commandId, baseRevision, batch });
 
   async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
     const response = await fetch(url, {
@@ -121,6 +126,8 @@ export function venueDraftApi(authorization: string) {
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
     previewTable: (command: PendingTable) => request<TablePreview>(
       `${draftPath(command.eventId, command.draftId)}/table-preview`, tableBody(command)),
+    previewBatch: (command: PendingBatch) => request<BatchPreview>(
+      `${draftPath(command.eventId, command.draftId)}/batch-preview`, batchBody(command)),
     commit: (command: PendingVenueCommand) => {
       const { eventId, draftId, commandId, baseRevision } = command;
       const commands = `${draftPath(eventId, draftId)}/commands`;
@@ -136,6 +143,7 @@ export function venueDraftApi(authorization: string) {
         }, commandId);
       }
       if ("table" in command) return request<CommandResult>(commands, tableBody(command), commandId);
+      if ("batch" in command) return request<CommandResult>(commands, batchBody(command), commandId);
       if ("remove" in command) {
         return request<CommandResult>(commands, {
           type: "DeleteObject", commandId, baseRevision, entityId: command.remove,

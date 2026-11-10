@@ -13,6 +13,8 @@ public final class VenueFootprint {
 
     public record SeatPoint(double x, double z) { }
 
+    public record Bounds(double minX, double maxX, double minZ, double maxZ) { }
+
     /** World centre in metres, right-handed yaw about +Y in radians; seats are local. */
     public static boolean fits(VenueSceneDocument.Room room, double width, double depth, double height,
                                List<SeatPoint> seats, double x, double z, double yaw) {
@@ -20,21 +22,30 @@ public final class VenueFootprint {
                 || Math.max(height, seats.isEmpty() ? 0 : SEAT_HEIGHT) > room.height()) {
             return false;
         }
+        Bounds bounds = bounds(width, depth, seats, x, z, yaw);
+        return bounds.minX() >= -EPSILON && bounds.maxX() <= room.width() + EPSILON
+                && bounds.minZ() >= -EPSILON && bounds.maxZ() <= room.depth() + EPSILON;
+    }
+
+    /** Exact rectangular proxies used for both room bounds and leading-edge alignment. */
+    public static Bounds bounds(double width, double depth, List<SeatPoint> seats, double x, double z, double yaw) {
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
         double halfX = (Math.abs(cos) * width + Math.abs(sin) * depth) / 2;
         double halfZ = (Math.abs(sin) * width + Math.abs(cos) * depth) / 2;
-        if (!inside(room, x, z, halfX, halfZ)) {
-            return false;
-        }
+        double minX = x - halfX;
+        double maxX = x + halfX;
+        double minZ = z - halfZ;
+        double maxZ = z + halfZ;
         double seatHalf = (Math.abs(cos) + Math.abs(sin)) * SEAT_HALF;
-        return seats.stream().allMatch(seat -> inside(room,
-                x + cos * seat.x() + sin * seat.z(),
-                z - sin * seat.x() + cos * seat.z(), seatHalf, seatHalf));
-    }
-
-    private static boolean inside(VenueSceneDocument.Room room, double x, double z, double halfX, double halfZ) {
-        return x - halfX >= -EPSILON && x + halfX <= room.width() + EPSILON
-                && z - halfZ >= -EPSILON && z + halfZ <= room.depth() + EPSILON;
+        for (SeatPoint seat : seats) {
+            double sx = x + cos * seat.x() + sin * seat.z();
+            double sz = z - sin * seat.x() + cos * seat.z();
+            minX = Math.min(minX, sx - seatHalf);
+            maxX = Math.max(maxX, sx + seatHalf);
+            minZ = Math.min(minZ, sz - seatHalf);
+            maxZ = Math.max(maxZ, sz + seatHalf);
+        }
+        return new Bounds(minX, maxX, minZ, maxZ);
     }
 }

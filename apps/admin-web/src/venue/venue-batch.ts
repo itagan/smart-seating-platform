@@ -1,0 +1,53 @@
+/** UI parameters are separate from selection and the versioned command envelope. */
+export type BatchForm = {
+  mode: "move" | "copy" | "array" | "align" | "distribute" | "delete";
+  dx: number; dz: number; yawDegrees: number;
+  rows: number; columns: number; spacingX: number; spacingZ: number;
+  edge: "left" | "right" | "front" | "back" | "centerX" | "centerZ";
+  axis: "x" | "z";
+};
+
+export const newBatchForm = (mode: BatchForm["mode"] = "move"): BatchForm => ({
+  mode, dx: mode === "copy" ? 1 : 0, dz: mode === "copy" ? 1 : 0, yawDegrees: 0,
+  rows: 2, columns: 2, spacingX: 3, spacingZ: 3, edge: "left", axis: "x",
+});
+
+export type BatchPreview = Readonly<{
+  baseRevision: number; modeLabel: string; affectedCount: number; objectDelta: number; seatDelta: number;
+  affectedNames: readonly string[];
+  ghosts: readonly { sourceId: string; x: number; z: number; rotationY: number; copy: boolean }[];
+  removedIds: readonly string[];
+}>;
+
+/** Disabled-mode values are nulled, so request identity represents only the active intent. */
+export function batchInput(form: BatchForm, entityIds: readonly string[]) {
+  const offset = form.mode === "move" || form.mode === "copy";
+  const array = form.mode === "array";
+  return {
+    mode: form.mode.toUpperCase(), entityIds,
+    dx: offset ? form.dx : null, dz: offset ? form.dz : null,
+    yawDegrees: form.mode === "move" ? form.yawDegrees : null,
+    rows: array ? form.rows : null, columns: array ? form.columns : null,
+    spacingX: array ? form.spacingX : null, spacingZ: array ? form.spacingZ : null,
+    edge: form.mode === "align" ? form.edge.replace(/([XZ])$/, "_$1").toUpperCase() : null,
+    axis: form.mode === "distribute" ? form.axis.toUpperCase() : null,
+  };
+}
+
+export function batchIssue(form: BatchForm, count: number) {
+  if (!count) return "请选择物品。";
+  if (form.mode === "move" || form.mode === "copy") {
+    if (![form.dx, form.dz].every(Number.isFinite)) return "请填写有效的 X/Z 偏移。";
+    if (form.mode === "move" && (!Number.isFinite(form.yawDegrees) || Math.abs(form.yawDegrees) > 180)) {
+      return "旋转增量须为 −180° 到 180°。";
+    }
+  }
+  if (form.mode === "array") {
+    const countOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= 10;
+    if (count !== 1 || !countOk(form.rows) || !countOk(form.columns)) return "阵列需选一个物品，行列各 1–10。";
+    if (![form.spacingX, form.spacingZ].every(n => Number.isFinite(n) && n >= .2)) return "阵列间距不能小于 0.2 米。";
+  }
+  if (form.mode === "align" && count < 2) return "对齐需至少选择两个物品。";
+  if (form.mode === "distribute" && count < 3) return "等距分布需至少选择三个物品。";
+  return "";
+}
