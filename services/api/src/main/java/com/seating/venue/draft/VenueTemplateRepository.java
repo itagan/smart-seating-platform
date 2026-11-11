@@ -20,6 +20,13 @@ class VenueTemplateRepository {
               ON t.event_id = v.event_id AND t.template_id = v.template_id
             WHERE t.event_id = ?
             """;
+    private static final String APPLICATION_SELECT = """
+            SELECT a.template_id, a.version_no, a.target_entity_id, a.instance_keys, a.anchor_ids,
+                CASE WHEN a.anchor_ids IS NULL THEN j.after_document END
+            FROM venue_template_application a JOIN scene_audit j
+              ON a.event_id = j.event_id AND a.draft_id = j.draft_id AND a.command_id = j.command_id
+            WHERE a.event_id = ? AND a.draft_id = ?
+            """;
     private final JdbcTemplate jdbc;
 
     VenueTemplateRepository(JdbcTemplate jdbc) {
@@ -57,19 +64,32 @@ class VenueTemplateRepository {
                 (row, index) -> version(row), eventId, commandId).stream().findFirst();
     }
 
-    Optional<String> instanceKeys(String eventId, String draftId, String templateId, String entityId) {
-        return jdbc.query("""
-                SELECT instance_keys FROM venue_template_application
-                WHERE event_id = ? AND draft_id = ? AND template_id = ? AND target_entity_id <=> ?
-                """, (row, index) -> row.getString(1), eventId, draftId, templateId, entityId).stream().findFirst();
+    /** 源草稿撤销几何后再次保存时，仍能找到该稳定身份第一次使用的模板局部键。 */
+    List<String> sourceKeys(String eventId, String templateId, String draftId, boolean lock) {
+        return jdbc.queryForList("""
+                SELECT source_keys FROM venue_template_version
+                WHERE event_id = ? AND template_id = ? AND source_draft_id = ?
+                ORDER BY version_no
+                """ + (lock ? " FOR SHARE" : ""), String.class, eventId, templateId, draftId);
+    }
+
+    List<ApplicationRow> legacyApplications(String eventId, String draftId) {
+        return jdbc.query(APPLICATION_SELECT + " AND a.initial_application = TRUE AND a.anchor_ids IS NULL ORDER BY j.id",
+                (row, index) -> application(row), eventId, draftId);
+    }
+
+    List<ApplicationRow> applications(String eventId, String draftId, String templateId, String entityId) {
+        return jdbc.query(APPLICATION_SELECT + " AND a.template_id = ? AND a.target_entity_id <=> ? ORDER BY j.id, a.snapshot_phase DESC",
+                (row, index) -> application(row), eventId, draftId, templateId, entityId);
     }
 
     void recordApplication(String eventId, String draftId, String commandId, String templateId, int version,
-                           String entityId, String instanceKeys) {
+                           String entityId, String instanceKeys, String anchorIds, boolean initial, boolean before) {
         jdbc.update("""
                 INSERT INTO venue_template_application(event_id, draft_id, command_id, template_id,
-                    version_no, target_entity_id, instance_keys) VALUES (?,?,?,?,?,?,?)
-                """, eventId, draftId, commandId, templateId, version, entityId, instanceKeys);
+                    version_no, target_entity_id, instance_keys, anchor_ids, initial_application, snapshot_phase)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                """, eventId, draftId, commandId, templateId, version, entityId, instanceKeys, anchorIds, initial, before ? "BEFORE" : "AFTER");
     }
 
     void create(String eventId, Summary header) {
@@ -103,6 +123,14 @@ class VenueTemplateRepository {
                 row.getString(5), row.getString(6), row.getString(7), row.getLong(8), row.getString(9));
     }
 
+    private static ApplicationRow application(ResultSet row) throws SQLException {
+        return new ApplicationRow(row.getString(1), row.getInt(2), row.getString(3),
+                row.getString(4), row.getString(5), row.getString(6));
+    }
+
     record VersionRow(String templateId, Kind kind, String name, int version, String snapshot, String sourceKeys,
                       String sourceDraftId, long sourceRevision, String requestHash) { }
+
+    record ApplicationRow(String templateId, int version, String entityId, String keys, String anchorIds,
+                          String legacyDocument) { }
 }

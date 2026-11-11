@@ -12,13 +12,25 @@ public record VenueSceneDocument(
         Origin origin,
         Room room,
         List<Entity> entities,
-        List<SpaceFeature> features) {
+        List<SpaceFeature> features,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<VenueTemplateBinding> templateBindings) {
 
     public static final int CURRENT_VERSION = 2;
 
     public VenueSceneDocument {
         entities = List.copyOf(entities);
         features = List.copyOf(features);
+        templateBindings = templateBindings == null ? null : List.copyOf(templateBindings);
+    }
+
+    public VenueSceneDocument(int schemaVersion, String sceneId, CoordinateSystem coordinateSystem, Origin origin,
+                              Room room, List<Entity> entities, List<SpaceFeature> features) {
+        this(schemaVersion, sceneId, coordinateSystem, origin, room, entities, features, null);
+    }
+
+    /** null 表示旧文档尚未写入来源状态；空列表表示已记录且确实没有活跃来源。 */
+    public VenueSceneDocument withBindings(List<VenueTemplateBinding> bindings) {
+        return new VenueSceneDocument(schemaVersion, sceneId, coordinateSystem, origin, room, entities, features, bindings);
     }
 
     public static VenueSceneDocument empty(String sceneId, Room room) {

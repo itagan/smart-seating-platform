@@ -30,6 +30,31 @@ public final class VenueSceneValidator {
             unique(featureIds, feature.featureId(), "featureId");
             validateFeature(feature);
         }
+        if (document.templateBindings() != null) validateBindings(document, entityIds);
+    }
+
+    /** 草稿可保留被本地删除的场馆来源键，但独立桌型绑定必须仍指向当前实例。 */
+    private static void validateBindings(VenueSceneDocument document, Set<String> entities) {
+        Set<String> targets = new HashSet<>();
+        Set<String> ownedEntities = new HashSet<>();
+        boolean hasRoomBinding = false;
+        for (VenueTemplateBinding binding : document.templateBindings()) {
+            id(binding.templateId(), "template binding");
+            if (binding.roomBinding()) {
+                require(!hasRoomBinding, "duplicate room template binding");
+                hasRoomBinding = true;
+            } else {
+                id(binding.targetEntityId(), "template target");
+                require(entities.contains(binding.targetEntityId()) && binding.keys().entities().size() == 1
+                        && binding.keys().entities().containsKey(binding.targetEntityId()), "invalid table template target");
+                require(targets.add(binding.targetEntityId()), "duplicate table template target");
+            }
+            for (String entityId : binding.keys().entities().keySet()) {
+                unique(ownedEntities, entityId, "template entity");
+            }
+            require(binding.keys().seats().keySet().containsAll(binding.anchorIds().keySet())
+                    && binding.keys().entities().keySet().containsAll(binding.overrides().keySet()), "invalid template override references");
+        }
     }
 
     private static void validateRoom(VenueSceneDocument.Room room) {

@@ -2,14 +2,15 @@ import { computed, ref, shallowRef } from "vue";
 import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
-  type ObjectPose, type PendingBatch, type PendingMeeting, type PendingTable, type PendingVenueCommand, type PlacementInput, type RoomInput,
+  type ObjectPose, type PendingBatch, type PendingMeeting, type PendingTable, type PendingTemplateInstance,
+  type PendingVenueCommand, type PlacementInput, type RoomInput,
   type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
 import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
 import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
-import { templateRoomInput } from "./venue-templates";
+import { templateRoomInput, type TemplateInstance, type TemplateInstancePreview, type TemplateReconciliation } from "./venue-templates";
 import { useVenueTemplates } from "./useVenueTemplates";
 import type { GestureBase } from "./useVenuePointer";
 
@@ -71,9 +72,13 @@ export function useVenueDraft() {
   const meetingOptions = shallowRef<MeetingOptions>();
   const meetingCandidate = shallowRef<MeetingProposal>();
   let meetingRequest: PendingMeeting | undefined;
-  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting" | "template-create">();
+  const instanceSources = shallowRef<TemplateInstance[]>([]);
+  const instancePreview = shallowRef<TemplateInstancePreview>();
+  const instanceIntent = shallowRef<{ entityId: string | null; type: TemplateReconciliation["type"]; target: number }>();
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting" | "template-create" | "template-instance">();
   const candidate = shallowRef<PendingVenueCommand>();
-  const roomCandidate = computed(() => candidate.value && "room" in candidate.value ? candidate.value.room : undefined);
+  const roomCandidate = computed(() => instancePreview.value?.room ??
+    (candidate.value && "room" in candidate.value ? candidate.value.room : undefined));
   const templateRoomCandidate = computed(() => candidate.value && "roomTemplate" in candidate.value ? candidate.value : undefined);
   const placementCandidate = computed(() => candidate.value && "placement" in candidate.value ? candidate.value.placement : undefined);
   const transformCandidate = computed(() => candidate.value && "transform" in candidate.value ? candidate.value.transform : undefined);
@@ -261,6 +266,78 @@ export function useVenueDraft() {
       placement.value = { preset, x: room.width / 2, z: room.depth / 2, rotationY: preset.rotationY, template: { templateId, version } };
       message.value = `使用「${name}」v${version}，请选择位置后预览。`;
     }
+  }
+
+  async function readInstanceSources() {
+    if (!client || !state.value || !event.value) return;
+    const sources = await client.templateInstances(event.value.eventId, state.value.draftId);
+    const current = instanceIntent.value;
+    const matching = sources.find(item => current ? item.entityId === current.entityId : item.entityId === selectedId.value);
+    const selected = current ? matching : matching ?? sources[0];
+    instanceSources.value = sources;
+    // 重新加载不能把已消失的目标悄悄换成另一个场馆或桌组。
+    if (current && !selected) return;
+    if (!selected) {
+      instanceIntent.value = undefined;
+    } else if (current && selected.entityId === current.entityId) {
+      instanceIntent.value = { ...current, target: current.type === "ResetTemplate" ? selected.version : current.target };
+    } else {
+      instanceIntent.value = { entityId: selected.entityId, type: "ResetTemplate", target: selected.version };
+    }
+  }
+
+  async function startTemplateInstance() {
+    if (!state.value?.document.templateBindings?.length || !event.value || lockedNavigation.value) return;
+    instanceSources.value = [];
+    instanceIntent.value = undefined;
+    editMode.value = "template-instance";
+    phase.value = "ready";
+    message.value = "";
+    await run(readInstanceSources);
+  }
+
+  async function reloadTemplateInstance() {
+    if (phase.value === "conflict") await reloadForReview();
+    else await run(readInstanceSources);
+  }
+
+  function updateInstanceIntent(next: NonNullable<typeof instanceIntent.value>) {
+    if (busy.value || phase.value !== "ready" || candidate.value) return;
+    instanceIntent.value = next;
+    error.value = "";
+  }
+
+  /** 预览只读，冻结来源、目标和草稿修订；确认重用同一请求，冲突时要求重新预览。 */
+  async function previewInstance() {
+    const intent = instanceIntent.value;
+    const source = intent && instanceSources.value.find(item => item.entityId === intent.entityId);
+    if (!source || !intent || editMode.value !== "template-instance" || !event.value?.canEdit || !state.value || !client
+        || busy.value || candidate.value || phase.value !== "ready") return;
+    const pending: PendingTemplateInstance = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision, commandId: crypto.randomUUID(),
+      reconciliation: { type: intent.type, entityId: source.entityId, sourceVersion: source.version, targetVersion: intent.target,
+        expectedLatestVersion: intent.type === "UpgradeTemplate" ? source.latestVersion : null },
+    };
+    await run(async () => {
+      try {
+        const preview = await client!.previewTemplateInstance(pending);
+        if (preview.baseRevision !== pending.baseRevision) {
+          phase.value = "conflict";
+          error.value = "草稿已变化，请加载后重新预览。";
+          return;
+        }
+        instancePreview.value = preview;
+        candidate.value = pending;
+        message.value = "模板变更预览尚未保存。";
+      } catch (cause) {
+        if (cause instanceof VenueHttpError && cause.status === 409) phase.value = "conflict";
+        if (cause instanceof VenueHttpError && cause.status >= 500) {
+          error.value = "无法读取模板变更预览，请重试。";
+          return;
+        }
+        throw cause;
+      }
+    });
   }
 
   function locatePlacement(x: number, z: number) {
@@ -474,7 +551,7 @@ export function useVenueDraft() {
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
-    if (editMode.value === "meeting" || editMode.value === "template-create") return;
+    if (editMode.value === "meeting" || editMode.value === "template-create" || editMode.value === "template-instance") return;
     if (editMode.value === "table") {
       void previewTable();
       return;
@@ -529,6 +606,7 @@ export function useVenueDraft() {
     tableCandidate.value = undefined;
     batchCandidate.value = undefined;
     meetingCandidate.value = undefined;
+    instancePreview.value = undefined;
     if (editMode.value === "delete") editMode.value = undefined;
     message.value = "已取消预览，服务端草稿不变。";
   }
@@ -543,6 +621,8 @@ export function useVenueDraft() {
     batchForm.value = batchCandidate.value = undefined;
     batchTargets.value = [];
     clearMeetingOptions();
+    instancePreview.value = instanceIntent.value = undefined;
+    instanceSources.value = [];
     phase.value = "ready";
     error.value = "";
     message.value = "已结束编辑，未保存的输入已清除。";
@@ -561,6 +641,8 @@ export function useVenueDraft() {
     batchForm.value = batchCandidate.value = undefined;
     batchTargets.value = [];
     clearMeetingOptions();
+    instancePreview.value = instanceIntent.value = undefined;
+    instanceSources.value = [];
     phase.value = "ready";
     message.value = `已保存到服务端 · 修订 ${next.revision}。`;
   }
@@ -579,7 +661,8 @@ export function useVenueDraft() {
           return;
         }
         // A rejected retry cannot prove that a previously uncertain request did not commit.
-        if (phase.value === "unknown" && !["REVISION_CONFLICT", "DRAFT_ALREADY_EXISTS", "IDEMPOTENCY_KEY_REUSED"].includes(cause.code)) {
+        if (phase.value === "unknown" && !["REVISION_CONFLICT", "DRAFT_ALREADY_EXISTS", "IDEMPOTENCY_KEY_REUSED",
+          "TEMPLATE_VERSION_CONFLICT", "TEMPLATE_SOURCE_CONFLICT"].includes(cause.code)) {
           error.value = "本次重试被拒绝，之前的保存结果仍待查回。";
           return;
         }
@@ -587,12 +670,14 @@ export function useVenueDraft() {
         tableCandidate.value = undefined;
         batchCandidate.value = undefined;
         if ("meeting" in pending) clearMeetingOptions();
+        if ("reconciliation" in pending) instancePreview.value = undefined;
         if ("roomTemplate" in pending) {
           editMode.value = undefined;
           templates.returnToLibrary();
           templates.error.value = cause.message;
         }
-        phase.value = cause.code === "REVISION_CONFLICT" ? "conflict" : "ready";
+        phase.value = cause.code === "REVISION_CONFLICT" || "reconciliation" in pending && cause.status === 409
+          ? "conflict" : "ready";
         error.value = cause.message;
         message.value = "";
       }
@@ -621,6 +706,7 @@ export function useVenueDraft() {
     if (!state.value || !event.value || !client || phase.value !== "conflict") return;
     await run(async () => {
       state.value = await client!.load(event.value!.eventId, state.value!.draftId);
+      if (editMode.value === "template-instance") await readInstanceSources();
       phase.value = "ready";
       if (editMode.value === "history") {
         editMode.value = undefined;
@@ -640,6 +726,7 @@ export function useVenueDraft() {
     batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     templates, templateRoomCandidate, useTemplate,
+    instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,
   };

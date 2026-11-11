@@ -1,6 +1,7 @@
 package com.seating.venue.draft;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.BatchObjects;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureTable;
@@ -13,6 +14,7 @@ import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.ReconcileTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
@@ -21,6 +23,10 @@ import com.seating.venue.model.VenueBatchLayout;
 import com.seating.venue.model.VenueBatchLayout.Mode;
 import com.seating.venue.model.VenueMeetingLayout;
 import com.seating.venue.model.VenueTemplateSnapshot.Kind;
+import com.seating.venue.model.VenueSceneCodec;
+import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueTemplateSnapshot;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,8 +38,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -605,6 +613,213 @@ class VenueDraftIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM venue_template_version WHERE template_id = ?",
                 Integer.class, templateId)).isEqualTo(2);
         assertThat(count("scene_audit", draftId)).isEqualTo(1);
+    }
+
+    @Test
+    void tableUpgradePreservesOverridesAndRetainsReservedSeatIdentitiesAfterUndo() {
+        String source = EVENT_A + "/instance-table-source";
+        String target = EVENT_A + "/instance-table-target";
+        post("editor", EVENT_A, "seed", create("instance-table-source", "seed", 18));
+        post("editor", EVENT_A, "seed", create("instance-table-target", "seed", 18));
+        String sourceId = post("editor", source + "/commands", "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0))
+                .getBody().at("/state/document/entities/0/entityId").asText();
+        SaveTemplate first = new SaveTemplate("instance-table-v1", 2L, Kind.TABLE, sourceId, "版本验收圆桌", null, null);
+        String templateId = post("editor", source + "/template-versions", first.commandId(), first).getBody().path("templateId").asText();
+        JsonNode placed = post("editor", target + "/commands", "place",
+                new PlaceTableTemplate("PlaceTableTemplate", "place", 1L, templateId, 1, 9.0, 6.0)).getBody().path("state");
+        String entityId = placed.at("/document/entities/0/entityId").asText();
+        assertThat(post("editor", target + "/commands", "override", new TransformObject("TransformObject", "override", 2L,
+                entityId, "桌名覆盖", 8.0, 6.0, 0.0)).getBody().at("/state/revision").asInt()).isEqualTo(3);
+        post("editor", source + "/commands", "larger", new ConfigureTable("ConfigureTable", "larger", 2L, sourceId,
+                new VenueTableLayout.Input(2.2, 2.2, 12, 0, "R", 1)));
+        SaveTemplate second = new SaveTemplate("instance-table-v2", 3L, Kind.TABLE, sourceId, "版本验收圆桌", templateId, 1);
+        assertThat(post("editor", source + "/template-versions", second.commandId(), second).getBody().path("version").asInt()).isEqualTo(2);
+        ReconcileTemplate upgrade = new ReconcileTemplate("UpgradeTemplate", "up", 3L, entityId, 1, 2, 2);
+        JsonNode preview = post("editor", target + "/template-instance-preview", "up", upgrade).getBody();
+        assertThat(preview.path("seatCount").asInt()).as("%s", preview).isEqualTo(12);
+        assertThat(preview.path("differences").findValuesAsText("field")).contains("名称", "位置", "席位身份");
+        assertThat(preview.path("objects").findValues("seatId")).isEmpty();
+        assertThat(count("scene_audit", "instance-table-target")).isEqualTo(3);
+        JsonNode confirmed = post("editor", target + "/commands", "up", upgrade).getBody().path("state");
+        JsonNode entity = confirmed.at("/document/entities/0");
+        assertThat(entity.path("entityId").asText()).isEqualTo(entityId);
+        assertThat(entity.path("name").asText()).isEqualTo("桌名覆盖");
+        assertThat(entity.path("x").asDouble()).isEqualTo(8);
+        assertThat(entity.findValuesAsText("seatId")).containsAll(placed.findValuesAsText("seatId")).hasSize(12);
+        JsonNode undo = post("editor", target + "/commands", "undo", new HistoryAction("UndoDraft", "undo", 4L, "up")).getBody();
+        assertThat(undo.at("/state/document/templateBindings/0/version").asInt()).isEqualTo(1);
+        ReconcileTemplate again = new ReconcileTemplate("UpgradeTemplate", "up-again", 5L, entityId, 1, 2, 2);
+        assertThat(post("editor", target + "/commands", "up-again", again).getBody().at("/state/document/entities/0"))
+                .isEqualTo(entity);
+        post("editor", source + "/commands", "smaller", new ConfigureTable("ConfigureTable", "smaller", 3L, sourceId,
+                new VenueTableLayout.Input(1.8, 1.8, 10, 0, "R", 1)));
+        SaveTemplate third = new SaveTemplate("instance-table-v3", 4L, Kind.TABLE, sourceId, "版本验收圆桌", templateId, 2);
+        post("editor", source + "/template-versions", third.commandId(), third);
+        ReconcileTemplate staleTemplate = new ReconcileTemplate("UpgradeTemplate", "stale-template", 6L, entityId, 2, 3, 2);
+        assertThat(post("editor", target + "/commands", "stale-template", staleTemplate).getBody().path("code").asText())
+                .isEqualTo("TEMPLATE_VERSION_CONFLICT");
+        ReconcileTemplate reset = new ReconcileTemplate("ResetTemplate", "reset", 6L, entityId, 2, 2, null);
+        JsonNode restored = post("editor", target + "/commands", "reset", reset).getBody().path("state");
+        assertThat(restored.at("/document/templateBindings/0/version").asInt()).isEqualTo(2);
+        assertThat(restored.at("/document/entities/0/x").asDouble()).isEqualTo(9);
+        assertThat(restored.at("/document/entities/0/anchors").size()).isEqualTo(12);
+        jdbc.update("""
+                UPDATE scene_draft SET document = JSON_SET(document, '$.entities[0].anchors[11].locked', CAST('true' AS JSON))
+                WHERE event_id = 'venue-event-a' AND draft_id = 'instance-table-target'
+                """);
+        ReconcileTemplate blocked = new ReconcileTemplate("UpgradeTemplate", "blocked", 7L, entityId, 2, 3, 3);
+        assertThat(post("editor", target + "/commands", "blocked", blocked).getBody().path("code").asText())
+                .isEqualTo("LOCKED_SEAT_REMOVAL");
+        assertThat(get("editor", target).getBody().path("revision").asInt()).isEqualTo(7);
+    }
+
+    @Test
+    void roomUpgradeAdoptsLocalTableWithoutCopyAndUndoRestoresIndependentSource() {
+        String origin = EVENT_A + "/instance-room-origin";
+        String target = EVENT_A + "/instance-room-target";
+        post("editor", EVENT_A, "seed", create("instance-room-origin", "seed", 18));
+        SaveTemplate roomV1 = new SaveTemplate("instance-room-v1", 1L, Kind.ROOM, null, "实例场馆模板", null, null);
+        String roomTemplate = post("editor", origin + "/template-versions", roomV1.commandId(), roomV1)
+                .getBody().path("templateId").asText();
+        String tableId = post("editor", origin + "/commands", "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0))
+                .getBody().at("/state/document/entities/0/entityId").asText();
+        SaveTemplate table = new SaveTemplate("instance-room-table", 2L, Kind.TABLE, tableId, "独立桌型模板", null, null);
+        String tableTemplate = post("editor", origin + "/template-versions", table.commandId(), table)
+                .getBody().path("templateId").asText();
+        post("editor", EVENT_A + "/from-template", "new", new CreateFromTemplate("instance-room-target", "new", roomTemplate, 1, "活动覆盖名称"));
+        JsonNode baseline = post("editor", target + "/commands", "table",
+                new PlaceTableTemplate("PlaceTableTemplate", "table", 1L, tableTemplate, 1, 9.0, 6.0)).getBody().path("state");
+        SaveTemplate roomV2 = new SaveTemplate("instance-room-v2", 2L, Kind.ROOM, null, "实例场馆模板", roomTemplate, 1);
+        post("editor", target + "/template-versions", roomV2.commandId(), roomV2);
+        ReconcileTemplate upgrade = new ReconcileTemplate("UpgradeTemplate", "up", 2L, null, 1, 2, 2);
+        JsonNode preview = post("editor", target + "/template-instance-preview", "up", upgrade).getBody();
+        assertThat(preview.path("adoptedCount").asInt()).as("%s", preview).isEqualTo(1);
+        assertThat(preview.path("objectCount").asInt()).isEqualTo(1);
+        assertThat(get("viewer", target + "/template-instances").getBody()).hasSize(2);
+        JsonNode current = post("editor", target + "/commands", "up", upgrade).getBody().path("state");
+        assertThat(current.at("/document/entities")).isEqualTo(baseline.at("/document/entities"));
+        assertThat(current.at("/document/templateBindings")).hasSize(1);
+        assertThat(current.at("/document/room/name").asText()).isEqualTo("活动覆盖名称");
+        JsonNode undo = post("editor", target + "/commands", "undo", new HistoryAction("UndoDraft", "undo", 3L, "up")).getBody();
+        assertThat(undo.at("/state/document")).isEqualTo(baseline.path("document"));
+    }
+
+    @Test
+    void v6ApplicationWithoutEmbeddedBindingCanRestoreSourceAndUndo() {
+        String oldId = "legacy-instance-room";
+        String origin = EVENT_A + "/legacy-template-origin";
+        String target = EVENT_A + "/" + oldId;
+        post("editor", EVENT_A, "seed", create("legacy-template-origin", "seed", 18));
+        SaveTemplate save = new SaveTemplate("legacy-room-template", 1L, Kind.ROOM, null, "旧版场馆来源", null, null);
+        String templateId = post("editor", origin + "/template-versions", save.commandId(), save).getBody().path("templateId").asText();
+        post("editor", EVENT_A + "/from-template", "v6-apply", new CreateFromTemplate(oldId, "v6-apply", templateId, 1, "旧实例覆盖名"));
+        // 模拟 V6 的现行草稿与原应用快照。迁移不重写这些记录。
+        jdbc.update("""
+                UPDATE scene_draft SET document = JSON_REMOVE(document, '$.templateBindings')
+                WHERE event_id = ? AND draft_id = ?
+                """, "venue-event-a", oldId);
+        jdbc.update("""
+                UPDATE scene_audit SET after_document = JSON_REMOVE(after_document, '$.templateBindings')
+                WHERE event_id = ? AND draft_id = ?
+                """, "venue-event-a", oldId);
+        jdbc.update("""
+                UPDATE venue_template_application SET anchor_ids = NULL WHERE event_id = ? AND draft_id = ?
+                """, "venue-event-a", oldId);
+        JsonNode loaded = get("editor", target).getBody();
+        assertThat(loaded.at("/document/templateBindings/0/version").asInt()).isEqualTo(1);
+        assertThat(loaded.at("/document/templateBindings/0/roomOverrides/0").asText()).isEqualTo("ROOM_NAME");
+        ReconcileTemplate reset = new ReconcileTemplate("ResetTemplate", "reset-legacy", 1L, null, 1, 1, null);
+        JsonNode resetResult = post("editor", target + "/commands", "reset-legacy", reset).getBody();
+        assertThat(resetResult.at("/state/document/room/name").asText()).isEqualTo("场务合成会议厅");
+        JsonNode undo = post("editor", target + "/commands", "undo-legacy",
+                new HistoryAction("UndoDraft", "undo-legacy", 2L, "reset-legacy")).getBody();
+        assertThat(undo.at("/state/document")).isEqualTo(loaded.path("document"));
+    }
+
+    @Test
+    void copiedTemplateKeepsRetiredSourceIdentitiesWhenLaterVersionRestoresTheSameKeys() {
+        String origin = EVENT_A + "/copy-instance-origin";
+        String target = EVENT_A + "/copy-instance-target";
+        post("editor", EVENT_A, "seed", create("copy-instance-origin", "seed", 18));
+        post("editor", EVENT_A, "seed", create("copy-instance-target", "seed", 18));
+        String entityId = post("editor", origin + "/commands", "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0))
+                .getBody().at("/state/document/entities/0/entityId").asText();
+        post("editor", origin + "/commands", "twelve", new ConfigureTable("ConfigureTable", "twelve", 2L, entityId,
+                new VenueTableLayout.Input(2.2, 2.2, 12, 0, "", 1)));
+        SaveTemplate v1 = new SaveTemplate("copy-source-v1", 3L, Kind.TABLE, entityId, "复制来源映射", null, null);
+        String templateId = post("editor", origin + "/template-versions", v1.commandId(), v1).getBody().path("templateId").asText();
+        post("editor", origin + "/commands", "ten", new ConfigureTable("ConfigureTable", "ten", 3L, entityId,
+                new VenueTableLayout.Input(1.8, 1.8, 10, 0, "", 1)));
+        SaveTemplate v2 = new SaveTemplate("copy-source-v2", 4L, Kind.TABLE, entityId, "复制来源映射", templateId, 1);
+        post("editor", origin + "/template-versions", v2.commandId(), v2);
+        post("editor", origin + "/commands", "restore-twelve", new HistoryAction("UndoDraft", "restore-twelve", 4L, "ten"));
+        SaveTemplate v3 = new SaveTemplate("copy-source-v3", 5L, Kind.TABLE, entityId, "复制来源映射", templateId, 2);
+        post("editor", origin + "/template-versions", v3.commandId(), v3);
+
+        String first = post("editor", target + "/commands", "place",
+                new PlaceTableTemplate("PlaceTableTemplate", "place", 1L, templateId, 1, 9.0, 6.0))
+                .getBody().at("/state/document/entities/0/entityId").asText();
+        JsonNode copy = post("editor", target + "/commands", "copy",
+                batch("copy", 2L, Mode.COPY, List.of(first), -4, 0)).getBody().at("/state/document/entities/1");
+        String copiedId = copy.path("entityId").asText();
+        assertThat(get("editor", target + "/template-instances").getBody()).hasSize(2);
+        ReconcileTemplate upgrade2 = new ReconcileTemplate("UpgradeTemplate", "copy-up2", 3L, copiedId, 1, 2, 3);
+        assertThat(post("editor", target + "/commands", "copy-up2", upgrade2).getBody().at("/state/document/entities/1/anchors"))
+                .hasSize(10);
+        ReconcileTemplate upgrade3 = new ReconcileTemplate("UpgradeTemplate", "copy-up3", 4L, copiedId, 2, 3, 3);
+        JsonNode restored = post("editor", target + "/commands", "copy-up3", upgrade3).getBody().at("/state/document/entities/1");
+        assertThat(restored.findValuesAsText("seatId")).containsExactlyElementsOf(copy.findValuesAsText("seatId"));
+        assertThat(restored.findValuesAsText("anchorId")).containsExactlyElementsOf(copy.findValuesAsText("anchorId"));
+    }
+
+    @Test
+    void flywayUpgradesPopulatedV6TemplateApplicationsWithoutRewritingTheirData() throws Exception {
+        String probe = "seating_v6_" + UUID.randomUUID().toString().replace("-", "");
+        String url = System.getenv("DB_URL").replace("/seating_test", "/" + probe);
+        String user = System.getenv("DB_USER");
+        String password = System.getenv("DB_PASSWORD");
+        jdbc.execute("CREATE DATABASE " + probe + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");
+        try {
+            Flyway.configure().dataSource(url, user, password).locations("classpath:db/migration", "classpath:db/local")
+                    .target("6").load().migrate();
+            JdbcTemplate old = new JdbcTemplate(new DriverManagerDataSource(url, user, password));
+            VenueSceneDocument document = VenueSceneDocument.empty("v6-scene", new VenueSceneDocument.Room("v6-room",
+                    "旧版来源会场", 18, 12.5, 4.5, new Source(SourceKind.SYNTHETIC, "合成尺寸")));
+            String scene = new VenueSceneCodec().write(document);
+            String snapshot = new ObjectMapper().writeValueAsString(VenueTemplateSnapshot.capture(document, Kind.ROOM, null,
+                    VenueTemplateSnapshot.SourceKeys.empty(), () -> "unused").snapshot());
+            String keys = "{\"entities\":{},\"seats\":{},\"features\":{}}";
+            old.update("INSERT INTO scene_draft(event_id,draft_id,revision,document,document_version) VALUES (?,?,1,?,2)",
+                    "venue-event-a", "v6-instance", scene);
+            old.update("INSERT INTO venue_template(event_id,template_id,kind,name,latest_version) VALUES (?,?,?, ?,1)",
+                    "venue-event-a", "v6-template", "ROOM", "迁移保留模板");
+            old.update("""
+                    INSERT INTO venue_template_version(event_id,template_id,version_no,snapshot,source_keys,
+                        source_draft_id,source_revision,command_id,request_hash,actor) VALUES (?,?,1,?,?,?,1,?,?,?)
+                    """, "venue-event-a", "v6-template", snapshot, keys, "v6-source", "v6-save", "0".repeat(64), "editor");
+            old.update("""
+                    INSERT INTO venue_template_application(event_id,draft_id,command_id,template_id,version_no,instance_keys)
+                    VALUES (?,?,?,?,1,?)
+                    """, "venue-event-a", "v6-instance", "v6-apply", "v6-template", keys);
+            String stored = old.queryForObject("SELECT snapshot FROM venue_template_version WHERE template_id='v6-template'", String.class);
+            Flyway.configure().dataSource(url, user, password).locations("classpath:db/migration", "classpath:db/local")
+                    .load().migrate();
+            assertThat(old.queryForObject("SELECT snapshot FROM venue_template_version WHERE template_id='v6-template'", String.class))
+                    .isEqualTo(stored);
+            assertThat(old.queryForObject("SELECT snapshot_phase FROM venue_template_application", String.class)).isEqualTo("AFTER");
+            assertThat(old.queryForObject("SELECT initial_application FROM venue_template_application", Boolean.class)).isTrue();
+            assertThat(old.queryForObject("SELECT anchor_ids IS NULL FROM venue_template_application", Boolean.class)).isTrue();
+            old.update("""
+                    INSERT INTO venue_template_application(event_id,draft_id,command_id,template_id,version_no,
+                        instance_keys,anchor_ids,initial_application,snapshot_phase) VALUES (?,?,?,?,1,?,'{}',FALSE,'BEFORE')
+                    """, "venue-event-a", "v6-instance", "v6-apply", "v6-template", keys);
+            assertThat(old.queryForObject("SELECT COUNT(*) FROM venue_template_application", Integer.class)).isEqualTo(2);
+        } finally {
+            jdbc.execute("DROP DATABASE " + probe);
+        }
     }
 
     private static BatchObjects batch(String commandId, long revision, Mode mode, List<String> ids, double dx, double dz) {

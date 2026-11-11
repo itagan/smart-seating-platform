@@ -9,7 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** Strict reader for v2 layout documents; no coercion or implicit v1 migration. */
+/** 严格读取场景 v2；不强转数值、不隐式迁移 v1，只补充明确声明可缺省的历史字段。 */
 public final class VenueSceneCodec {
     private final ObjectMapper mapper = JsonMapper.builder()
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
@@ -24,17 +24,19 @@ public final class VenueSceneCodec {
 
     public VenueSceneDocument read(String json) throws JsonProcessingException {
         JsonNode tree = mapper.readTree(json);
-        restoreOptionalNumbering(tree);
+        restoreOptionalFields(tree);
         VenueSceneDocument document = mapper.treeToValue(tree, VenueSceneDocument.class);
         VenueSceneValidator.validate(document);
         return document;
     }
 
-    /** Existing command receipts contain the same older scene shape as drafts. */
-    public static void restoreOptionalNumbering(JsonNode document) {
-        // Pre-configuration v2 entities omit the optional numbering input. Keep strict
-        // missing-field checks for every required property, including nested inputs.
+    /** 旧命令回执也使用历史文档形状，因此与草稿共用可选字段兼容入口。 */
+    public static void restoreOptionalFields(JsonNode document) {
+        // 早期 v2 未保存编号输入或模板来源。必填及嵌套输入仍执行严格缺失校验。
         if (document != null) {
+            if (document instanceof ObjectNode && !document.has("templateBindings")) {
+                ((ObjectNode) document).putNull("templateBindings");
+            }
             for (JsonNode entity : document.path("entities")) {
                 if (entity instanceof ObjectNode && !entity.has("numbering")) {
                     ((ObjectNode) entity).putNull("numbering");

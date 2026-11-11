@@ -24,7 +24,10 @@ import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueDraftContracts.TablePreview;
 import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.Instance;
+import com.seating.venue.draft.VenueTemplateContracts.InstancePreview;
 import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
+import com.seating.venue.draft.VenueTemplateContracts.ReconcileTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.SavePreview;
 import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.Summary;
@@ -85,6 +88,19 @@ class VenueDraftController {
     @GetMapping("/{eventId}/scene-drafts/{draftId}")
     DraftState load(@PathVariable String eventId, @PathVariable String draftId, Principal actor) {
         return service.load(eventId, draftId, actor.getName());
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/template-instances")
+    List<Instance> templateInstances(@PathVariable String eventId, @PathVariable String draftId, Principal actor) {
+        return service.templateInstances(eventId, draftId, actor.getName());
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/template-instance-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    InstancePreview previewTemplateInstance(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                                             @RequestBody String body) throws JsonProcessingException {
+        ReconcileTemplate command = input.readValue(body, ReconcileTemplate.class);
+        requireBody(command);
+        return service.previewTemplateInstance(eventId, draftId, actor.getName(), command);
     }
 
     @PostMapping(value = "/{eventId}/scene-drafts", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -149,6 +165,9 @@ class VenueDraftController {
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, PlaceObject.class));
             case "PlaceTableTemplate":
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, PlaceTableTemplate.class));
+            case "UpgradeTemplate":
+            case "ResetTemplate":
+                return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, ReconcileTemplate.class));
             case "TransformObject":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, TransformObject.class));

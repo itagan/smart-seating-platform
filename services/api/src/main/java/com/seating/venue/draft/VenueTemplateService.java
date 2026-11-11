@@ -8,9 +8,17 @@ import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.Summary;
 import com.seating.venue.draft.VenueTemplateContracts.VersionDetail;
 import com.seating.venue.draft.VenueTemplateContracts.VersionSummary;
+import com.seating.venue.draft.VenueTemplateContracts.Instance;
+import com.seating.venue.draft.VenueTemplateContracts.ReconcileTemplate;
 import com.seating.venue.draft.VenueTemplateRepository.VersionRow;
+import com.seating.venue.draft.VenueTemplateRepository.ApplicationRow;
 import com.seating.venue.model.VenueSceneCodec;
 import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueTemplateBinding;
+import com.seating.venue.model.VenueTemplateBinding.Field;
+import com.seating.venue.model.VenueTemplateChanges;
+import com.seating.venue.model.VenueTemplateReconciler;
+import com.seating.venue.model.VenueTemplateReconciler.Identities;
 import com.seating.venue.model.VenueTemplateSnapshot;
 import com.seating.venue.model.VenueTemplateSnapshot.Captured;
 import com.seating.venue.model.VenueTemplateSnapshot.Kind;
@@ -18,7 +26,12 @@ import com.seating.venue.model.VenueTemplateSnapshot.SourceKeys;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -101,9 +114,104 @@ class VenueTemplateService {
     }
 
     /** 与草稿命令使用同一事务；创建或放置失败时，来源关系也不会写入。 */
-    void recordApplication(String eventId, String draftId, String commandId, AppliedSource source) {
-        templates.recordApplication(eventId, draftId, commandId, source.templateId(), source.version(),
-                source.entityId(), write(source.keys()));
+    void recordApplication(String eventId, String draftId, String commandId, VenueTemplateBinding binding, boolean initial) {
+        recordApplication(eventId, draftId, commandId, binding, initial, false);
+    }
+
+    void recordApplication(String eventId, String draftId, String commandId, VenueTemplateBinding binding, boolean initial, boolean before) {
+        templates.recordApplication(eventId, draftId, commandId, binding.templateId(), binding.version(),
+                binding.targetEntityId(), write(binding.keys()), write(binding.anchorIds()), initial, before);
+    }
+
+    /** 旧草稿按原确认快照恢复来源与仍可观察到的覆盖；不重写旧命令回执。 */
+    VenueSceneDocument restoreBindings(String eventId, String draftId, VenueSceneDocument document) {
+        if (document.templateBindings() != null) return document;
+        List<VenueTemplateBinding> bindings = new ArrayList<>();
+        for (ApplicationRow row : templates.legacyApplications(eventId, draftId)) {
+            if (row.entityId() != null && document.entities().stream().noneMatch(entity -> entity.entityId().equals(row.entityId()))) continue;
+            VenueSceneDocument original = readScene(row.legacyDocument());
+            Set<Field> roomFields = Set.of();
+            if (row.entityId() == null) {
+                VenueTemplateSnapshot fixed = snapshot(eventId, row.templateId(), row.version(), Kind.ROOM);
+                if (!original.room().name().equals(fixed.room().name())) roomFields = Set.of(Field.ROOM_NAME);
+            }
+            VenueTemplateBinding initial = VenueTemplateBinding.initial(row.templateId(), row.version(), row.entityId(),
+                    read(row.keys(), SourceKeys.class), original, roomFields);
+            bindings.add(VenueTemplateChanges.trackLegacy(initial, original, document));
+        }
+        return bindings.isEmpty() ? document : document.withBindings(bindings);
+    }
+
+    private List<Identities> reservations(String eventId, String draftId, VenueTemplateBinding binding) {
+        return templates.applications(eventId, draftId, binding.templateId(), binding.targetEntityId()).stream()
+                .map(row -> {
+                    SourceKeys keys = read(row.keys(), SourceKeys.class);
+                    Map<String, String> anchors = row.anchorIds() == null
+                            ? VenueTemplateBinding.anchorIds(readScene(row.legacyDocument()), keys)
+                            : readAnchors(row.anchorIds());
+                    return new Identities(keys, anchors);
+                }).toList();
+    }
+
+    List<Instance> instances(String eventId, VenueSceneDocument document) {
+        if (document.templateBindings() == null) return List.of();
+        return document.templateBindings().stream().map(binding -> {
+            Summary header = header(eventId, binding.templateId(), false);
+            String entityId = binding.targetEntityId();
+            String entityName = entityId == null ? document.room().name() : document.entities().stream()
+                    .filter(entity -> entity.entityId().equals(entityId)).findFirst().orElseThrow().name();
+            int count = binding.roomOverrides().size() + binding.overrides().values().stream().mapToInt(Set::size).sum();
+            return new Instance(binding.templateId(), header.name(), header.kind(), entityId, entityName,
+                    binding.version(), header.latestVersion(), count);
+        }).toList();
+    }
+
+    /** 目标版本与最新号均在确认事务内核对；恢复只依赖原来固定的版本。 */
+    Reconciliation reconcile(String eventId, String draftId, VenueSceneDocument document, ReconcileTemplate request,
+                             long revision, boolean commit) {
+        boolean reset = "ResetTemplate".equals(request.type());
+        if (!reset && !"UpgradeTemplate".equals(request.type()) || request.sourceVersion() == null
+                || request.targetVersion() == null || request.sourceVersion() < 1) {
+            throw rejected(422, "INVALID_TEMPLATE_VERSION", "请选择固定来源及目标版本", revision);
+        }
+        if (request.entityId() != null) VenueDraftService.validateId(request.entityId(), "INVALID_ENTITY_ID");
+        List<VenueTemplateBinding> bindings = document.templateBindings() == null ? List.of() : document.templateBindings();
+        VenueTemplateBinding binding = bindings.stream().filter(item -> Objects.equals(item.targetEntityId(), request.entityId()))
+                .findFirst().orElseThrow(() -> rejected(422, "TEMPLATE_INSTANCE_NOT_FOUND", "当前草稿中没有这个模板来源", revision));
+        if (binding.version() != request.sourceVersion()) {
+            throw rejected(409, "TEMPLATE_SOURCE_CONFLICT", "实例固定版本已变化，请重新预览", revision);
+        }
+        Summary header = header(eventId, binding.templateId(), commit);
+        if (reset) {
+            if (!request.targetVersion().equals(request.sourceVersion()) || request.expectedLatestVersion() != null) {
+                throw rejected(422, "INVALID_TEMPLATE_VERSION", "恢复只能使用实例当前固定版本", revision);
+            }
+        } else {
+            if (request.expectedLatestVersion() == null || request.expectedLatestVersion() != header.latestVersion()) {
+                throw rejected(409, "TEMPLATE_VERSION_CONFLICT", "模板版本已变化，请刷新后重新预览", revision);
+            }
+            if (request.targetVersion() <= binding.version() || request.targetVersion() > header.latestVersion()) {
+                throw rejected(422, "INVALID_TEMPLATE_VERSION", "请选择同一模板的较新固定版本", revision);
+            }
+        }
+        VersionRow fixedRow = requireVersion(eventId, binding.templateId(), binding.version(), commit);
+        VersionRow targetRow = reset ? fixedRow : requireVersion(eventId, binding.templateId(), request.targetVersion(), commit);
+        VenueTemplateSnapshot fixed = read(fixedRow.snapshot(), VenueTemplateSnapshot.class);
+        VenueTemplateSnapshot target = reset ? fixed : read(targetRow.snapshot(), VenueTemplateSnapshot.class);
+        SourceKeys adoption = binding.roomBinding() && !reset && targetRow.sourceDraftId().equals(draftId)
+                ? read(targetRow.sourceKeys(), SourceKeys.class) : SourceKeys.empty();
+        AtomicInteger ephemeral = new AtomicInteger();
+        try {
+            VenueTemplateReconciler.Plan plan = VenueTemplateReconciler.plan(document, binding, fixed, target,
+                    request.targetVersion(), reset, adoption, reservations(eventId, draftId, binding),
+                    commit ? VenueDraftService::newId : () -> "preview-template-" + ephemeral.incrementAndGet());
+            if (reset && plan.document().equals(document)) {
+                throw rejected(422, "NO_CHANGE", "没有需要恢复的本地覆盖", revision);
+            }
+            return new Reconciliation(binding, fixed, plan);
+        } catch (VenueTemplateReconciler.Rejected invalid) {
+            throw rejected(422, invalid.code(), invalid.getMessage(), revision);
+        }
     }
 
     private SavePlan plan(String eventId, String draftId, SaveTemplate request, boolean lock) {
@@ -119,6 +227,7 @@ class VenueTemplateService {
             throw rejected(409, "REVISION_CONFLICT", "草稿已变化，请加载最新修订后重新预览", draft.revision());
         }
         String name = requiredName(request.name());
+        VenueSceneDocument document = restoreBindings(eventId, draftId, readScene(draft.document()));
         int nextVersion = 1;
         SourceKeys previous = SourceKeys.empty();
         if (request.templateId() == null) {
@@ -127,8 +236,7 @@ class VenueTemplateService {
             }
         } else {
             VenueDraftService.validateId(request.templateId(), "INVALID_TEMPLATE_ID");
-            Summary header = templates.find(eventId, request.templateId(), lock)
-                    .orElseThrow(() -> rejected(404, "TEMPLATE_NOT_FOUND", "模板不存在", null));
+            Summary header = header(eventId, request.templateId(), lock);
             if (header.kind() != request.kind() || !header.name().equals(name)) {
                 throw rejected(422, "TEMPLATE_KIND_MISMATCH", "保存新版须使用同类型的既有模板名称", draft.revision());
             }
@@ -136,15 +244,20 @@ class VenueTemplateService {
                 throw rejected(409, "TEMPLATE_VERSION_CONFLICT", "模板已有新版，请刷新后重新预览", draft.revision());
             }
             nextVersion = Math.addExact(header.latestVersion(), 1);
-            VersionRow prior = requireVersion(eventId, header.templateId(), header.latestVersion(), lock);
-            previous = templates.instanceKeys(eventId, draftId, header.templateId(), request.entityId())
-                    .map(json -> read(json, SourceKeys.class)).orElseGet(SourceKeys::empty);
-            if (prior.sourceDraftId().equals(draftId)) {
-                previous = previous.withPrevious(read(prior.sourceKeys(), SourceKeys.class));
+            if (document.templateBindings() != null) {
+                previous = document.templateBindings().stream()
+                        .filter(binding -> binding.templateId().equals(header.templateId())
+                                && Objects.equals(binding.targetEntityId(), request.entityId()))
+                        .map(VenueTemplateBinding::keys).findFirst().orElseGet(SourceKeys::empty);
             }
+            SourceKeys historical = SourceKeys.empty();
+            for (String savedKeys : templates.sourceKeys(eventId, header.templateId(), draftId, lock)) {
+                // 先前不存在于最新版本、但由撤销恢复的源身份也沿用最初局部键。
+                historical = read(savedKeys, SourceKeys.class).withPrevious(historical);
+            }
+            previous = previous.withPrevious(historical);
         }
         AtomicInteger ephemeral = new AtomicInteger();
-        VenueSceneDocument document = readScene(draft.document());
         try {
             Captured captured = VenueTemplateSnapshot.capture(document, request.kind(), request.entityId(), previous,
                     lock ? VenueDraftService::newId : () -> "preview-" + ephemeral.incrementAndGet());
@@ -171,6 +284,11 @@ class VenueTemplateService {
                 .orElseThrow(() -> rejected(404, "TEMPLATE_NOT_FOUND", "模板版本不存在", null));
     }
 
+    private Summary header(String eventId, String templateId, boolean lock) {
+        return templates.find(eventId, templateId, lock)
+                .orElseThrow(() -> rejected(404, "TEMPLATE_NOT_FOUND", "模板不存在", null));
+    }
+
     private static VersionSummary summary(String templateId, String name, int version, long revision,
                                           VenueTemplateSnapshot snapshot) {
         return new VersionSummary(templateId, snapshot.kind(), name, version, revision,
@@ -182,6 +300,14 @@ class VenueTemplateService {
             return mapper.readValue(json, type);
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("无法读取已保存模板", error);
+        }
+    }
+
+    private Map<String, String> readAnchors(String json) {
+        try {
+            return mapper.readValue(json, new TypeReference<Map<String, String>>() { });
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("无法读取席位身份分配记录", error);
         }
     }
 
@@ -207,5 +333,5 @@ class VenueTemplateService {
 
     private record SavePlan(String name, int version, long sourceRevision, Captured captured) { }
 
-    record AppliedSource(String templateId, int version, String entityId, SourceKeys keys) { }
+    record Reconciliation(VenueTemplateBinding binding, VenueTemplateSnapshot fixed, VenueTemplateReconciler.Plan plan) { }
 }

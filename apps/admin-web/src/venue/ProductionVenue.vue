@@ -11,6 +11,8 @@ import VenueBatchImpact from "./VenueBatchImpact.vue";
 import VenueMeetingDialog from "./VenueMeetingDialog.vue";
 import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
 import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
+import VenueTemplateInstanceDialog from "./VenueTemplateInstanceDialog.vue";
+import VenueTemplateDiffDialog from "./VenueTemplateDiffDialog.vue";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
@@ -27,6 +29,7 @@ const {
   batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
+  instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -41,6 +44,9 @@ const inspector = ref<HTMLElement>();
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
 const templateButton = ref<InstanceType<typeof ElButton>>();
+const sourceButton = ref<InstanceType<typeof ElButton>>();
+const differencesButton = ref<InstanceType<typeof ElButton>>();
+const showDifferences = ref(false);
 const showLibrary = ref(false);
 const showObjects = ref(false);
 // Clipboard stays in this workbench and carries the exact source snapshot. Pasting a
@@ -53,6 +59,10 @@ watch(candidate, async (next, previous) => {
   if (!next && !previous) return;
   await nextTick();
   if (next) candidateHeading.value?.focus();
+  else if (previous && "reconciliation" in previous) {
+    showDifferences.value = false;
+    if (!editMode.value) sourceButton.value?.ref?.focus();
+  }
   else if (previous && "roomTemplate" in previous) {
     if (!templateView.value) workspaceHeading.value?.focus();
   }
@@ -79,6 +89,16 @@ async function closeTemplates() {
   templates.close();
   await nextTick();
   if (!templateView.value) templateButton.value?.ref?.focus();
+}
+async function closeInstance() {
+  cancelEdit();
+  await nextTick();
+  sourceButton.value?.ref?.focus();
+}
+async function closeDifferences() {
+  showDifferences.value = false;
+  await nextTick();
+  differencesButton.value?.ref?.focus();
 }
 const creatingRoom = computed(() => editMode.value === "create" || editMode.value === "template-create");
 const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
@@ -115,7 +135,7 @@ async function selectPreset(preset: ObjectPreset) {
 function escapeEditor() {
   if (phase.value === "unknown") return;
   if (candidate.value) cancelPreview();
-  else if (editMode.value === "meeting") return; // 方案弹窗自行处理 Escape 及焦点。
+  else if (editMode.value === "meeting" || editMode.value === "template-instance") return; // 弹窗自行处理 Escape 及焦点。
   else if (editMode.value && !["create", "configure"].includes(editMode.value)) cancelEdit();
   else selectObject();
 }
@@ -210,8 +230,11 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
         </ElSelect>
         <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
-        <ElButton v-if="event" ref="templateButton" size="small" :disabled="lockedNavigation"
-                  @click="templates.open">模板库</ElButton>
+        <div v-if="event" class="library-nav">
+          <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
+          <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
+                    @click="startTemplateInstance">模板来源</ElButton>
+        </div>
         <nav v-if="room" class="library-nav" aria-label="会场资源">
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects" :disabled="lockedNavigation"
                     @click="showLibrary = showObjects = false">草稿</ElButton>
@@ -276,11 +299,11 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
         </div>
         <VenueRoomCanvas :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
-                         :entities="entities" :placement="placedGhost"
+                         :entities="instancePreview ? [] : entities" :placement="placedGhost"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="canSelectObject"
                          :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
-                         :template-objects="templateRoomCandidate?.objects"
+                         :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
@@ -290,13 +313,20 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           </template>
         </VenueRoomCanvas>
         <p class="status" role="status">{{ message }}</p>
-        <p v-if="error && (editMode !== 'meeting' || candidate)" class="error" role="alert">{{ error }}</p>
+        <p v-if="error && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
-          <template v-if="meetingCandidate">
+          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <template v-if="instancePreview">
+            <p v-if="instancePreview.sourceVersion === instancePreview.targetVersion">恢复固定 v{{ instancePreview.sourceVersion }}</p>
+            <p v-else>升级 v{{ instancePreview.sourceVersion }} → v{{ instancePreview.targetVersion }}</p>
+            <p class="hint">预计 {{ instancePreview.objectCount }} 件物品 · {{ instancePreview.seatCount }} 席 · {{ instancePreview.featureCount }} 个空间要素。</p>
+            <p v-if="instancePreview.adoptedCount" class="hint">{{ instancePreview.adoptedCount }} 件本地物品归入模板，保留原身份和当前值。</p>
+            <ElButton ref="differencesButton" :disabled="busy" @click="showDifferences = true">查看变更明细</ElButton>
+          </template>
+          <template v-else-if="meetingCandidate">
             <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
             <p class="hint">新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席<br>
               原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
@@ -396,6 +426,10 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <h2>房间属性</h2>
           <p class="hint">选择一档会议布局后，可在当前画布核对摆放位置。</p>
         </template>
+        <template v-else-if="editMode === 'template-instance'">
+          <h2>模板来源</h2>
+          <p class="hint">先核对固定版本，再选择升级或恢复。</p>
+        </template>
         <template v-else-if="editMode === 'create' || editMode === 'configure'">
           <h2>{{ editMode === 'create' ? '房间尺寸与来源' : '调整房间' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -455,6 +489,12 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
                           :conflict="phase === 'conflict'" :zones="zones"
                           @update="updateMeeting" @compare="compareMeeting" @choose="chooseMeeting"
                           @close="closeMeeting" @reload="reloadForReview" />
+      <VenueTemplateInstanceDialog v-if="editMode === 'template-instance' && !candidate"
+                                   :sources="instanceSources" :intent="instanceIntent" :busy="busy" :error="error"
+                                   :conflict="phase === 'conflict'" :can-edit="!!event?.canEdit"
+                                   @update="updateInstanceIntent" @preview="previewInstance"
+                                   @reload="reloadTemplateInstance" @close="closeInstance" />
+      <VenueTemplateDiffDialog v-if="showDifferences && instancePreview" :preview="instancePreview" @close="closeDifferences" />
       <VenueTemplateLibraryDialog v-if="templateView === 'library'" :list="templateList" :choice="templateChoice"
                                   :detail="templateDetail" :error="templateError" :busy="templateBusy"
                                   :can-edit="!!event?.canEdit" :has-room="!!room"

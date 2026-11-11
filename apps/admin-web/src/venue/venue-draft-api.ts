@@ -1,6 +1,7 @@
 import type { batchInput, BatchPreview } from "./venue-batch";
 import type { MeetingDensity, MeetingInput, MeetingOptions } from "./venue-meeting";
-import type { FixedTemplate, TemplateDetail, TemplateObject, TemplateSaveCommand, TemplateSavePreview, TemplateSummary, TemplateVersion } from "./venue-templates";
+import type { FixedTemplate, TemplateDetail, TemplateInstance, TemplateInstancePreview, TemplateObject, TemplateReconciliation,
+  TemplateSaveCommand, TemplateSavePreview, TemplateSummary, TemplateVersion } from "./venue-templates";
 
 /** Editable dimensions in declared metres. The form cannot claim a surveyed source. */
 export type RoomInput = {
@@ -40,6 +41,7 @@ export type DraftState = {
     room: VenueRoom;
     entities: readonly VenueEntity[];
     features: readonly unknown[];
+    templateBindings?: readonly { templateId: string; targetEntityId: string | null; version: number }[];
   };
 };
 export type HistoryItem = Readonly<{ commandId: string; label: string }>;
@@ -83,7 +85,8 @@ export type PendingMeeting = PendingEditIdentity & { readonly meeting: Readonly<
 export type PendingTemplateRoom = Omit<PendingRoomCommand, "baseRevision"> & Readonly<{
   baseRevision: null; roomTemplate: FixedTemplate; objects: readonly TemplateObject[]; featureCount: number; templateName: string;
 }>;
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting | PendingTemplateRoom;
+export type PendingTemplateInstance = PendingEditIdentity & { readonly reconciliation: TemplateReconciliation };
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting | PendingTemplateRoom | PendingTemplateInstance;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -108,6 +111,8 @@ export function venueDraftApi(authorization: string) {
     ({ type: "BatchObjects", commandId, baseRevision, batch });
   const meetingBody = ({ commandId, baseRevision, meeting, density }: PendingMeeting) =>
     ({ type: "GenerateMeetingLayout", commandId, baseRevision, layout: meeting, density });
+  const instanceBody = ({ commandId, baseRevision, reconciliation }: PendingTemplateInstance) =>
+    ({ commandId, baseRevision, ...reconciliation });
 
   async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
     const response = await fetch(url, {
@@ -146,6 +151,10 @@ export function venueDraftApi(authorization: string) {
       `${draftPath(eventId, draftId)}/template-save-preview`, command),
     saveTemplate: ({ eventId, draftId, ...command }: TemplateSaveCommand) => request<TemplateVersion>(
       `${draftPath(eventId, draftId)}/template-versions`, command, command.commandId),
+    templateInstances: (eventId: string, draftId: string) => request<TemplateInstance[]>(
+      `${draftPath(eventId, draftId)}/template-instances`),
+    previewTemplateInstance: (command: PendingTemplateInstance) => request<TemplateInstancePreview>(
+      `${draftPath(command.eventId, command.draftId)}/template-instance-preview`, instanceBody(command)),
     commit: (command: PendingVenueCommand) => {
       const { eventId, draftId, commandId, baseRevision } = command;
       const commands = `${draftPath(eventId, draftId)}/commands`;
@@ -171,6 +180,7 @@ export function venueDraftApi(authorization: string) {
       if ("table" in command) return request<CommandResult>(commands, tableBody(command), commandId);
       if ("batch" in command) return request<CommandResult>(commands, batchBody(command), commandId);
       if ("meeting" in command) return request<CommandResult>(commands, meetingBody(command), commandId);
+      if ("reconciliation" in command) return request<CommandResult>(commands, instanceBody(command), commandId);
       if ("remove" in command) {
         return request<CommandResult>(commands, {
           type: "DeleteObject", commandId, baseRevision, entityId: command.remove,

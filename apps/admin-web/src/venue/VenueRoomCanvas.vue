@@ -5,7 +5,7 @@ import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
-import type { TemplateObject } from "./venue-templates";
+import type { LayoutGhost } from "./venue-templates";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
@@ -15,7 +15,7 @@ const props = defineProps<{
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
   removing?: string;
   selectedIds?: readonly string[]; batch?: BatchPreview; meeting?: MeetingProposal;
-  templateObjects?: readonly TemplateObject[];
+  templateObjects?: readonly LayoutGhost[];
   draftId?: string;
 }>();
 const emit = defineEmits<{

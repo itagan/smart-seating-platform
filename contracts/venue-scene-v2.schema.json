@@ -39,6 +39,12 @@
       "items": {
         "$ref": "#/$defs/feature"
       }
+    },
+    "templateBindings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/templateBinding"
+      }
     }
   },
   "$defs": {
@@ -379,6 +385,145 @@
           "minLength": 1,
           "maxLength": 120,
           "pattern": "\\S"
+        }
+      }
+    },
+    "templateBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "templateId",
+        "version",
+        "targetEntityId",
+        "placementX",
+        "placementZ",
+        "keys",
+        "anchorIds",
+        "overrides",
+        "roomOverrides"
+      ],
+      "properties": {
+        "templateId": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "targetEntityId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "placementX": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "placementZ": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "keys": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entities",
+            "seats",
+            "features"
+          ],
+          "properties": {
+            "entities": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/id"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "seats": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/id"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/id"
+              }
+            },
+            "features": {
+              "type": "object",
+              "propertyNames": {
+                "$ref": "#/$defs/id"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        },
+        "anchorIds": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "overrides": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/id"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "NAME",
+                "POSITION",
+                "ROTATION",
+                "CONFIGURATION",
+                "REMOVED",
+                "ROOM_NAME",
+                "ROOM_SIZE",
+                "ROOM_SOURCE"
+              ]
+            },
+            "uniqueItems": true
+          }
+        },
+        "roomOverrides": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "NAME",
+              "POSITION",
+              "ROTATION",
+              "CONFIGURATION",
+              "REMOVED",
+              "ROOM_NAME",
+              "ROOM_SIZE",
+              "ROOM_SOURCE"
+            ]
+          },
+          "uniqueItems": true
         }
       }
     }

@@ -1,4 +1,4 @@
-import type { ObjectPreset, RoomInput } from "./venue-draft-api";
+import type { EntityKind, ObjectPreset, PresetSlot, RoomInput, VenueRoom } from "./venue-draft-api";
 
 export type TemplateKind = "ROOM" | "TABLE";
 export type TemplateSummary = Readonly<{
@@ -25,6 +25,26 @@ export type TemplateDetail = Readonly<{
   };
 }>;
 export type FixedTemplate = Readonly<{ templateId: string; version: number }>;
+export type TemplateInstance = Readonly<{
+  templateId: string; name: string; kind: TemplateKind; entityId: string | null; entityName: string;
+  version: number; latestVersion: number; overrideCount: number;
+}>;
+export type TemplateReconciliation = Readonly<{
+  type: "UpgradeTemplate" | "ResetTemplate"; entityId: string | null; sourceVersion: number;
+  targetVersion: number; expectedLatestVersion: number | null;
+}>;
+export type LayoutGhost = Readonly<{
+  key: string; kind: EntityKind; x: number; z: number; rotationY: number; width: number; depth: number;
+  slots: readonly PresetSlot[];
+}>;
+export type TemplateDifference = Readonly<{
+  subject: string; field: string; fixed: string; current: string; next: string; override: boolean;
+}>;
+export type TemplateInstancePreview = Readonly<{
+  baseRevision: number; sourceVersion: number; targetVersion: number; adoptedCount: number;
+  objectCount: number; seatCount: number; featureCount: number; room: VenueRoom;
+  objects: readonly LayoutGhost[]; differences: readonly TemplateDifference[];
+}>;
 
 /** 复用的是模板尺寸；新草稿的来源不会继续声明实测。 */
 export function templateRoomInput(detail: TemplateDetail, name: string): RoomInput | undefined {

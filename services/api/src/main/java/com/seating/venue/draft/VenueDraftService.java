@@ -28,7 +28,10 @@ import com.seating.venue.draft.VenueDraftRepository.DraftRow;
 import com.seating.venue.draft.VenueDraftRepository.RecordedCommand;
 import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
-import com.seating.venue.draft.VenueTemplateService.AppliedSource;
+import com.seating.venue.draft.VenueTemplateContracts.Instance;
+import com.seating.venue.draft.VenueTemplateContracts.InstancePreview;
+import com.seating.venue.draft.VenueTemplateContracts.ReconcileTemplate;
+import com.seating.venue.draft.VenueTemplateService.Reconciliation;
 import com.seating.venue.model.VenuePlacementCatalog;
 import com.seating.venue.model.VenuePlacementCatalog.Preset;
 import com.seating.venue.model.VenueFootprint;
@@ -40,6 +43,9 @@ import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
 import com.seating.venue.model.VenueMeetingLayout;
 import com.seating.venue.model.VenueTemplateSnapshot;
+import com.seating.venue.model.VenueTemplateBinding;
+import com.seating.venue.model.VenueTemplateBinding.Field;
+import com.seating.venue.model.VenueTemplateChanges;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,14 +55,14 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
- * Application use cases for v2 room drafts and object commands. Authorization uses stored
- * membership, not client capabilities. Each mutation owns the draft and ledger
- * writes in a single transaction; rendering and network calls stay outside it.
+ * 会场 v2 的草稿和物品用例。权限取自服务端活动成员，不能相信客户端能力开关。
+ * 每次修改在同一事务中写入草稿、来源状态、回执和审计；渲染与网络请求不进入事务。
  */
 @Service
 class VenueDraftService {
@@ -96,8 +102,26 @@ class VenueDraftService {
     public DraftState load(String eventId, String draftId, String actor) {
         authorize(eventId, actor, false);
         DraftRow row = currentDraft(eventId, draftId, false);
-        return new DraftState(draftId, row.revision(), readDocument(row.document()),
+        return new DraftState(draftId, row.revision(), readBound(eventId, draftId, row.document()),
                 history.status(eventId, draftId, row.historyCursor()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Instance> templateInstances(String eventId, String draftId, String actor) {
+        authorize(eventId, actor, false);
+        DraftRow row = currentDraft(eventId, draftId, false);
+        return templates.instances(eventId, readBound(eventId, draftId, row.document()));
+    }
+
+    @Transactional(readOnly = true)
+    public InstancePreview previewTemplateInstance(String eventId, String draftId, String actor, ReconcileTemplate request) {
+        authorize(eventId, actor, true);
+        validateId(request.commandId(), "INVALID_COMMAND_ID");
+        DraftRow row = currentDraft(eventId, draftId, false);
+        requireRevision(request, row);
+        VenueSceneDocument document = readBound(eventId, draftId, row.document());
+        Reconciliation planned = templates.reconcile(eventId, draftId, document, request, row.revision(), false);
+        return VenueTemplateDiff.preview(row.revision(), document, planned.binding(), planned.fixed(), planned.plan());
     }
 
     @Transactional(readOnly = true)
@@ -109,10 +133,7 @@ class VenueDraftService {
                 .orElseThrow(() -> failure(404, "COMMAND_NOT_FOUND", "尚未查到已接纳的命令", null));
     }
 
-    /**
-     * There is no draft row to lock before creation. Lock the event after the
-     * membership read so concurrent create/replay requests agree on one result.
-     */
+    /** 建房前还没有草稿行可锁；成员校验后锁活动，使并发创建和重放得到同一结果。 */
     @Transactional
     public CommandResult create(String eventId, String actor, String key, CreateDraft request) {
         return createDraft(eventId, request.draftId(), actor, key, request.commandId(),
@@ -133,8 +154,10 @@ class VenueDraftService {
                             VenueTemplateSnapshot.Kind.ROOM);
                     VenueSceneDocument document = snapshot.instantiateRoom(VenueDraftService::newId,
                             VenueTemplateService.requiredName(request.roomName()));
-                    AppliedSource source = new AppliedSource(request.templateId(), request.version(), null, snapshot.roomInstanceKeys(document));
-                    return new Created(document, source);
+                    Set<Field> overrides = snapshot.room().name().equals(document.room().name()) ? Set.of() : Set.of(Field.ROOM_NAME);
+                    VenueTemplateBinding source = VenueTemplateBinding.initial(request.templateId(), request.version(), null,
+                            snapshot.roomInstanceKeys(document), document, overrides);
+                    return new Created(document.withBindings(List.of(source)), source);
                 });
     }
 
@@ -163,15 +186,12 @@ class VenueDraftService {
         Created created = createDocument.get();
         String after = writeDocument(created.document());
         repository.insert(eventId, draftId, after);
-        if (created.source() != null) templates.recordApplication(eventId, draftId, commandId, created.source());
+        if (created.source() != null) templates.recordApplication(eventId, draftId, commandId, created.source(), true);
         return record(eventId, draftId, actor, commandId, requestHash, 1,
                 created.document(), new HistoryStatus(null, null), "null", after);
     }
 
-    /**
-     * Lock the draft first, then check replay before the revision gate. A replay
-     * returns its original result even when a later command has advanced the draft.
-     */
+    /** 先锁草稿，再查幂等回执，最后校验修订；后续编辑不得改变原命令的重放结果。 */
     @Transactional
     public CommandResult apply(String eventId, String draftId, String actor, String key, DraftCommand request) {
         authorize(eventId, actor, true);
@@ -184,7 +204,7 @@ class VenueDraftService {
         }
         requireRevision(request, row);
 
-        VenueSceneDocument before = readDocument(row.document());
+        VenueSceneDocument before = readBound(eventId, draftId, row.document());
         long revision = Math.addExact(row.revision(), 1L);
         VenueSceneDocument after;
         long cursor;
@@ -194,11 +214,23 @@ class VenueDraftService {
             cursor = row.historyCursor() + (undo ? -1 : 1);
             after = historyTarget(eventId, draftId, row, before, action, undo);
         } else {
-            Edit edit = edit(eventId, before, request, row.revision(), revision);
+            Edit edit = edit(eventId, draftId, before, request, row.revision(), revision);
             after = edit.document();
+            if (after.templateBindings() == null) after = VenueTemplateChanges.track(before, after);
             cursor = Math.addExact(row.historyCursor(), 1L);
             history.append(eventId, draftId, cursor, request.commandId(), edit.label());
-            if (edit.source() != null) templates.recordApplication(eventId, draftId, request.commandId(), edit.source());
+            if (edit.source() != null) {
+                boolean initial = request instanceof PlaceTableTemplate;
+                if (initial) {
+                    List<VenueTemplateBinding> bindings = new ArrayList<>(after.templateBindings() == null ? List.of() : after.templateBindings());
+                    bindings.add(edit.source());
+                    after = after.withBindings(bindings);
+                }
+                templates.recordApplication(eventId, draftId, request.commandId(), edit.source(), initial);
+            }
+            if (edit.previousSource() != null) {
+                templates.recordApplication(eventId, draftId, request.commandId(), edit.previousSource(), false, true);
+            }
         }
         String encoded = writeDocument(after);
         repository.update(eventId, draftId, revision, encoded, cursor);
@@ -206,7 +238,7 @@ class VenueDraftService {
                 history.status(eventId, draftId, cursor), row.document(), encoded);
     }
 
-    private Edit edit(String eventId, VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
+    private Edit edit(String eventId, String draftId, VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
         if (request instanceof ConfigureRoom) {
             return new Edit(configure(before, (ConfigureRoom) request, currentRevision), "调整房间");
         } else if (request instanceof PlaceObject) {
@@ -221,7 +253,12 @@ class VenueDraftService {
             return new Edit(deleteObject(before, (DeleteObject) request, currentRevision), "删除物品");
         } else if (request instanceof BatchObjects) {
             VenueBatchLayout.Plan plan = batchPlan(before, (BatchObjects) request, currentRevision);
-            return new Edit(plan.apply(before, VenueDraftService::newId), batchLabel(plan.mode()));
+            VenueSceneDocument geometry = plan.apply(before, VenueDraftService::newId);
+            return new Edit(VenueTemplateChanges.trackBatch(before, geometry, plan), batchLabel(plan.mode()));
+        } else if (request instanceof ReconcileTemplate) {
+            Reconciliation operation = templates.reconcile(eventId, draftId, before, (ReconcileTemplate) request, currentRevision, true);
+            return new Edit(operation.plan().document(), "ResetTemplate".equals(request.type()) ? "恢复固定模板" : "升级模板版本",
+                    operation.plan().binding(), operation.binding());
         } else if (request instanceof GenerateMeetingLayout) {
             GenerateMeetingLayout meeting = (GenerateMeetingLayout) request;
             VenueMeetingLayout.Proposal proposal;
@@ -239,13 +276,17 @@ class VenueDraftService {
         }
     }
 
-    private record Edit(VenueSceneDocument document, String label, AppliedSource source) {
+    private record Edit(VenueSceneDocument document, String label, VenueTemplateBinding source, VenueTemplateBinding previousSource) {
         private Edit(VenueSceneDocument document, String label) {
-            this(document, label, null);
+            this(document, label, null, null);
+        }
+
+        private Edit(VenueSceneDocument document, String label, VenueTemplateBinding source) {
+            this(document, label, source, null);
         }
     }
 
-    private record Created(VenueSceneDocument document, AppliedSource source) { }
+    private record Created(VenueSceneDocument document, VenueTemplateBinding source) { }
 
     private Edit placeTableTemplate(String eventId, VenueSceneDocument before, PlaceTableTemplate request, long revision) {
         if (before.entities().size() >= VenueBatchLayout.MAX_OBJECTS) {
@@ -264,7 +305,8 @@ class VenueDraftService {
         entities.add(entity);
         VenueSceneDocument document = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
                 before.origin(), before.room(), entities, before.features());
-        AppliedSource source = new AppliedSource(request.templateId(), request.version(), entity.entityId(), snapshot.tableInstanceKeys(entity));
+        VenueTemplateBinding source = VenueTemplateBinding.initial(request.templateId(), request.version(), entity.entityId(),
+                snapshot.tableInstanceKeys(entity), document, Set.of());
         return new Edit(document, "放置桌型模板", source);
     }
 
@@ -330,7 +372,7 @@ class VenueDraftService {
         return replaceEntity(before, entity, null);
     }
 
-    /** Restore only the adjacent server-owned step and only from its matching geometry baseline. */
+    /** 只恢复相邻服务端快照，并比对几何、保护和来源状态，避免旧历史覆盖当前状态。 */
     private VenueSceneDocument historyTarget(String eventId, String draftId, DraftRow row, VenueSceneDocument current,
                                              HistoryAction action, boolean undo) {
         validateId(action.targetCommandId(), "INVALID_TARGET_ID");
@@ -338,8 +380,8 @@ class VenueDraftService {
         VenueHistoryRepository.Entry entry = history.entry(eventId, draftId, position)
                 .filter(item -> item.commandId().equals(action.targetCommandId()))
                 .orElseThrow(() -> failure(422, "HISTORY_STEP_UNAVAILABLE", "该历史步骤已不可用，请重新打开草稿", row.revision()));
-        VenueSceneDocument expected = readDocument(undo ? entry.after() : entry.before());
-        VenueSceneDocument target = readDocument(undo ? entry.before() : entry.after());
+        VenueSceneDocument expected = readBound(eventId, draftId, undo ? entry.after() : entry.before());
+        VenueSceneDocument target = readBound(eventId, draftId, undo ? entry.before() : entry.after());
         if (!current.equals(expected)) {
             throw failure(422, "HISTORY_DIVERGED", "当前布局或保护状态已变化，无法回退此步骤", row.revision());
         }
@@ -609,6 +651,10 @@ class VenueDraftService {
         }
     }
 
+    private VenueSceneDocument readBound(String eventId, String draftId, String document) {
+        return templates.restoreBindings(eventId, draftId, readDocument(document));
+    }
+
     private String writeDocument(VenueSceneDocument document) {
         try {
             return codec.write(document);
@@ -621,7 +667,7 @@ class VenueDraftService {
         try {
             JsonNode tree = mapper.readTree(result);
             JsonNode state = tree.path("state");
-            VenueSceneCodec.restoreOptionalNumbering(state.path("document"));
+            VenueSceneCodec.restoreOptionalFields(state.path("document"));
             if (state instanceof ObjectNode && !state.has("history")) {
                 ((ObjectNode) state).putNull("history");
             }

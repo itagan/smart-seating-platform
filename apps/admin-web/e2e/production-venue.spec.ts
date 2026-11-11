@@ -14,6 +14,96 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+test("template instance reviews changes on canvas, upgrades and resets the fixed source with undo", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  const tag = crypto.randomUUID().slice(0, 7);
+  const origin = `升级来源-${tag}`, clone = `活动覆盖-${tag}`, template = `升级模板-${tag}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(origin);
+  await button(page, "预览房间").click();
+  await button(page, "确认保存").click();
+  await button(page, "模板库").click();
+  await button(page, "保存场馆模板").click();
+  await page.getByLabel("模板名称", { exact: true }).fill(template);
+  await button(page, "预览保存").click();
+  await button(page, "确认保存模板").click();
+  await page.getByLabel("新草稿房间名称", { exact: true }).fill(clone);
+  await button(page, "预览创建草稿").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByRole("heading", { name: clone, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: `${origin} 修订 1`, exact: true }).click();
+  await button(page, "物品库").click();
+  await button(page, "舞台 0 席").click();
+  await button(page, "预览放置").click();
+  await button(page, "确认保存").click();
+  await button(page, "模板库").click();
+  await button(page, "保存场馆模板").click();
+  await pickOption(page, "保存方式", `${template} · v1（保存新版）`);
+  await button(page, "预览保存").click();
+  await button(page, "确认保存模板").click();
+  await expect(page.getByRole("button", { name: `${template} 场馆模板 · 最新 v2` })).toBeVisible();
+  await button(page, "关闭模板库").click();
+  await button(page, "草稿").click();
+  await page.getByRole("button", { name: `${clone} 修订 1`, exact: true }).click();
+
+  await button(page, "模板来源").click();
+  await expect(page.getByText("固定 v1 · 最新 v2 · 1 项本地覆盖")).toBeVisible();
+  await button(page, "升级版本").click();
+
+  // 另一个编辑者追加 v3。当前用户重载后仍应保持已选择的 v2，不自动切换目标。
+  const peer = await context.newPage();
+  await connect(peer);
+  await peer.getByRole("button", { name: `${origin} 修订 2`, exact: true }).click();
+  await button(peer, "模板库").click();
+  await button(peer, "保存场馆模板").click();
+  await pickOption(peer, "保存方式", `${template} · v2（保存新版）`);
+  await button(peer, "预览保存").click();
+  await button(peer, "确认保存模板").click();
+  await expect(peer.getByRole("button", { name: `${template} 场馆模板 · 最新 v3` })).toBeVisible();
+  await peer.close();
+  await button(page, "预览模板变更").click();
+  await expect(page.getByRole("alert")).toContainText("模板版本已变化");
+  await expect(button(page, "预览模板变更")).toBeDisabled();
+  await button(page, "加载最新状态并保留选择").click();
+  await expect(page.getByRole("dialog", { name: "模板来源" }).getByText("v2", { exact: true })).toBeVisible();
+  await button(page, "预览模板变更").click();
+  await expect(page.getByRole("heading", { name: "确认模板变更" })).toBeFocused();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+  await button(page, "查看变更明细").click();
+  const diff = page.getByRole("dialog", { name: "模板变更明细" });
+  await expect(diff.getByRole("columnheader", { name: "待应用值" })).toBeVisible();
+  await expect(diff.getByText("添加 · 0 席")).toBeVisible();
+  await expect(diff.getByText("保留覆盖")).toBeVisible();
+  await button(page, "返回画布确认").click();
+  await expect(button(page, "查看变更明细")).toBeFocused();
+  await button(page, "取消预览").click();
+  await expect(page.getByRole("dialog", { name: "模板来源" })).toBeVisible();
+  await button(page, "预览模板变更").click();
+  await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: clone, exact: true })).toBeVisible();
+  await expect(page.getByText("1 件物品 · 0 席", { exact: true }).first()).toBeVisible();
+
+  await button(page, "模板来源").click();
+  await button(page, "恢复固定版本").click();
+  await button(page, "预览模板变更").click();
+  await expect(page.getByText("恢复固定 v2", { exact: true })).toBeVisible();
+  await button(page, "确认保存").click();
+  await expect(page.getByRole("heading", { name: origin, exact: true })).toBeVisible();
+  await button(page, "撤销：恢复固定模板").click();
+  await expect(page.getByRole("heading", { name: clone, exact: true })).toBeVisible();
+  await button(page, "撤销：升级模板版本").click();
+  await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
+  const viewer = await context.newPage();
+  await connect(viewer, "viewer");
+  await viewer.getByRole("button", { name: `${clone} 修订 5`, exact: true }).click();
+  await button(viewer, "模板来源").click();
+  await expect(viewer.getByText("当前活动只读，可查看固定来源。")).toBeVisible();
+  await expect(button(viewer, "预览模板变更")).toHaveCount(0);
+  await viewer.close();
+});
+
 test("template library saves versions without editing the source and reuses pinned room and table snapshots", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);

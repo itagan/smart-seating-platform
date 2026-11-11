@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.6.0",
+    "version": "2.7.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -199,6 +199,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/PlaceTableTemplate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReconcileVenueTemplate"
                   }
                 ]
               }
@@ -650,6 +653,91 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/template-instances": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "get": {
+        "operationId": "listVenueTemplateInstances",
+        "description": "Read fixed template sources visible in this draft.",
+        "responses": {
+          "200": {
+            "description": "Active sources",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VenueTemplateInstance"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/template-instance-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "previewVenueTemplateReconciliation",
+        "description": "Reconciles a fixed source in memory without writing or allocating business IDs.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileVenueTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Proposed layout and differences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueTemplateInstancePreview"
                 }
               }
             }
@@ -2464,6 +2552,299 @@
           },
           "z": {
             "type": "number"
+          }
+        }
+      },
+      "ReconcileVenueTemplate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "entityId",
+          "sourceVersion",
+          "targetVersion",
+          "expectedLatestVersion"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "UpgradeTemplate",
+              "ResetTemplate"
+            ]
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "entityId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "targetVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expectedLatestVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VenueTemplateInstance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "templateId",
+          "name",
+          "kind",
+          "entityId",
+          "entityName",
+          "version",
+          "latestVersion",
+          "overrideCount"
+        ],
+        "properties": {
+          "templateId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ROOM",
+              "TABLE"
+            ]
+          },
+          "entityId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entityName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "latestVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "overrideCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "VenueTemplateInstancePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "baseRevision",
+          "sourceVersion",
+          "targetVersion",
+          "adoptedCount",
+          "objectCount",
+          "seatCount",
+          "featureCount",
+          "room",
+          "objects",
+          "differences",
+          "retainedRoomOverrides"
+        ],
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourceVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "targetVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "adoptedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "objectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "featureCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "room": {
+            "$ref": "./venue-scene-v2.schema.json#/$defs/room"
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueTemplateInstanceGhost"
+            }
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VenueTemplateDifference"
+            }
+          },
+          "retainedRoomOverrides": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "NAME",
+                "POSITION",
+                "ROTATION",
+                "CONFIGURATION",
+                "REMOVED",
+                "ROOM_NAME",
+                "ROOM_SIZE",
+                "ROOM_SOURCE"
+              ]
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "VenueTemplateInstanceGhost": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "kind",
+          "x",
+          "z",
+          "rotationY",
+          "width",
+          "depth",
+          "slots"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ROUND_TABLE",
+              "LONG_TABLE",
+              "U_SHAPE",
+              "CLASSROOM",
+              "THEATER",
+              "STAGE",
+              "SCREEN",
+              "PODIUM"
+            ]
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "slot",
+                "code",
+                "x",
+                "z"
+              ],
+              "properties": {
+                "slot": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      },
+      "VenueTemplateDifference": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subject",
+          "field",
+          "fixed",
+          "current",
+          "next",
+          "override"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fixed": {
+            "type": "string"
+          },
+          "current": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string"
+          },
+          "override": {
+            "type": "boolean"
           }
         }
       }
