@@ -1,6 +1,7 @@
 import type { batchInput, BatchPreview } from "./venue-batch";
 import type { MeetingDensity, MeetingInput, MeetingOptions } from "./venue-meeting";
 import type { FeatureOperation, FeaturePreview, VenueFeature } from "./venue-features";
+import type { PendingSpaceReport, SpaceReportReply } from "./venue-spatial-review";
 import type { FixedTemplate, TemplateDetail, TemplateFeature, TemplateInstance, TemplateInstancePreview, TemplateObject, TemplateReconciliation,
   TemplateSaveCommand, TemplateSavePreview, TemplateSummary, TemplateVersion } from "./venue-templates";
 
@@ -142,6 +143,9 @@ export function venueDraftApi(authorization: string) {
     drafts: (eventId: string) => request<DraftSummary[]>(draftsPath(eventId)),
     presets: (eventId: string) => request<ObjectPreset[]>(`${root}/${encodeURIComponent(eventId)}/object-presets`),
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
+    latestSpaceReport: (eventId: string, draftId: string) => request<SpaceReportReply>(`${draftPath(eventId, draftId)}/space-reports/latest`),
+    runSpaceReport: ({ eventId, draftId, commandId, baseRevision }: PendingSpaceReport) => request<SpaceReportReply>(
+      `${draftPath(eventId, draftId)}/space-reports`, { commandId, baseRevision }, commandId),
     previewTable: (command: PendingTable) => request<TablePreview>(
       `${draftPath(command.eventId, command.draftId)}/table-preview`, tableBody(command)),
     previewBatch: (command: PendingBatch) => request<BatchPreview>(

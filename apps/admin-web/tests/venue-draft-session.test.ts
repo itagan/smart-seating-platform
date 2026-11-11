@@ -135,6 +135,41 @@ describe("venue draft session", () => {
     expect(session.state.value?.document.features).toEqual([]);
   });
 
+  it("retains the report request after a lost response and marks its original revision stale", async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state("draft-1", 1)));
+    await session.openDraft("draft-1");
+    fetch.mockRejectedValueOnce(new TypeError("connection lost"));
+    await session.spatial.run();
+    expect(session.spatial.phase.value).toBe("unknown");
+    expect(session.phase.value).toBe("ready");
+    const request = fetch.mock.calls.at(-1)?.[1];
+    fetch.mockResolvedValueOnce(response(state("draft-1", 2)));
+    await session.openDraft("draft-1");
+    fetch.mockResolvedValueOnce(response({ currentRevision: 2, report: { reportId: "original", baseRevision: 1, issues: [] } }));
+    await session.spatial.run(true);
+    expect(fetch.mock.calls.at(-1)?.[1]?.body).toBe(request?.body);
+    expect(session.spatial.stale.value).toBe(true);
+    expect(session.state.value?.revision).toBe(2);
+  });
+
+  it("does not call a report current when the server has a newer draft than this page", async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state("draft-1", 1)));
+    await session.openDraft("draft-1");
+    fetch.mockResolvedValueOnce(response({ currentRevision: 2, report: { reportId: "old", baseRevision: 1, issues: [] } }));
+    await session.spatial.load();
+    expect(session.spatial.phase.value).toBe("conflict");
+    expect(session.spatial.revision.value).toBe(2);
+    expect(session.spatial.stale.value).toBe(true);
+    fetch.mockResolvedValueOnce(response(state("draft-1", 2)))
+      .mockResolvedValueOnce(response({ currentRevision: 2, report: { reportId: "old", baseRevision: 1, issues: [] } }));
+    await session.spatial.reload();
+    expect(session.state.value?.revision).toBe(2);
+    expect(session.spatial.phase.value).toBe("ready");
+    expect(session.spatial.stale.value).toBe(true);
+  });
+
   it("includes legacy template spatial geometry in a creation candidate without allocating feature identities", async () => {
     const { fetch, session } = await setup();
     const version = { templateId: "legacy", version: 1, kind: "ROOM", name: "旧模板", sourceRevision: 1,

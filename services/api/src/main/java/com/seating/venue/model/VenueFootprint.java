@@ -5,7 +5,8 @@ import java.util.List;
 /** Conservative room-edge check shared by initial placement and object transforms. */
 public final class VenueFootprint {
     private static final double SEAT_HALF = 0.25;
-    private static final double SEAT_HEIGHT = 0.9;
+    // 空间检查与编辑边界共用同一座椅高度代理，不能各自猜测高度。
+    static final double SEAT_HEIGHT = 0.9;
     // Floating-point tolerance for a mathematically exact boundary; in metres.
     private static final double EPSILON = 1e-9;
 

@@ -830,6 +830,34 @@ class VenueDraftIntegrationTest {
     }
 
     @Test
+    void spatialReportsPersistWithoutChangingGeometryHistoryAndReplayAgainstTheirOriginalInput() {
+        String draft = "space-report-test", path = EVENT_A + "/" + draft;
+        post("editor", EVENT_A, "report-room", create(draft, "report-room", 18));
+        VenueSpaceReportContracts.Run request = new VenueSpaceReportContracts.Run("report-run", 1L);
+        ResponseEntity<JsonNode> generated = post("editor", path + "/space-reports", request.commandId(), request);
+        assertThat(generated.getStatusCode().value()).isEqualTo(200);
+        JsonNode frozen = generated.getBody().get("report");
+        assertThat(frozen.path("baseRevision").asLong()).isEqualTo(1);
+        assertThat(frozen.path("inputHash").asText()).hasSize(64);
+        assertThat(get("viewer", path + "/space-reports/latest").getBody().get("report")).isEqualTo(frozen);
+        assertThat(post("viewer", path + "/space-reports", "viewer-report", new VenueSpaceReportContracts.Run("viewer-report", 1L))
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(get("outsider", path + "/space-reports/latest").getStatusCode().value()).isEqualTo(403);
+        assertThat(count("scene_audit", draft)).isEqualTo(1);
+        post("editor", path + "/commands", "report-place", new PlaceObject("PlaceObject", "report-place", 1L, "round-v1", 9.0, 6.0));
+        JsonNode replay = post("editor", path + "/space-reports", request.commandId(), request).getBody();
+        assertThat(replay.get("report")).isEqualTo(frozen);
+        assertThat(replay.path("currentRevision").asLong()).isEqualTo(2);
+        assertThat(post("editor", path + "/space-reports", "old-report", new VenueSpaceReportContracts.Run("old-report", 1L))
+                .getStatusCode().value()).isEqualTo(409);
+        assertThat(post("editor", path + "/space-reports", "report-run", new VenueSpaceReportContracts.Run("report-run", 2L))
+                .getStatusCode().value()).isEqualTo(409);
+        assertThat(count("venue_space_report", draft)).isEqualTo(1);
+        assertThat(get("editor", path).getBody().path("revision").asLong()).isEqualTo(2);
+        assertThat(get("editor", path + "/space-reports/report-run").getBody().get("report")).isEqualTo(frozen);
+    }
+
+    @Test
     void fiveSpaceFeatureKindsPreviewWithoutWritesAndKeepSeatIdentitiesThroughEditDeleteAndUndo() {
         String id = "space-feature-edit";
         String path = EVENT_A + "/" + id;

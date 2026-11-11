@@ -59,6 +59,7 @@ import java.util.UUID;
 class VenueDraftController {
     private final VenueDraftService service;
     private final VenueTemplateService templates;
+    private final VenueSpaceReportService spaceReports;
     // Use a v2-only parser so strict input checks cannot change the legacy fixture API.
     private final ObjectMapper input = JsonMapper.builder()
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
@@ -69,9 +70,29 @@ class VenueDraftController {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
 
-    VenueDraftController(VenueDraftService service, VenueTemplateService templates) {
+    VenueDraftController(VenueDraftService service, VenueTemplateService templates, VenueSpaceReportService spaceReports) {
         this.service = service;
         this.templates = templates;
+        this.spaceReports = spaceReports;
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/space-reports", consumes = MediaType.APPLICATION_JSON_VALUE)
+    VenueSpaceReportContracts.Reply runSpaceReport(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key, @RequestBody String body) throws JsonProcessingException {
+        VenueSpaceReportContracts.Run request = input.readValue(body, VenueSpaceReportContracts.Run.class);
+        requireBody(request);
+        return spaceReports.run(eventId, draftId, actor.getName(), key, request);
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/space-reports/latest")
+    VenueSpaceReportContracts.Reply latestSpaceReport(@PathVariable String eventId, @PathVariable String draftId, Principal actor) {
+        return spaceReports.load(eventId, draftId, actor.getName(), null);
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/space-reports/{reportId}")
+    VenueSpaceReportContracts.Reply spaceReport(@PathVariable String eventId, @PathVariable String draftId,
+                                               @PathVariable String reportId, Principal actor) {
+        return spaceReports.load(eventId, draftId, actor.getName(), reportId);
     }
 
     @GetMapping

@@ -9,6 +9,12 @@ import type { LayoutGhost, TemplateFeature } from "./venue-templates";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
 import type { FeatureKind, FeaturePreview, VenueFeature } from "./venue-features";
 import VenueFeatureGlyph from "./VenueFeatureGlyph.vue";
+import VenueSpatialMarkers from "./VenueSpatialMarkers.vue";
+import { useCanvasMeasure } from "./useCanvasMeasure";
+import { measureLabel } from "../venue-measure";
+import { rulerTicks } from "../venue-ruler";
+import { ElButton } from "../ep";
+import type { SpatialIssue } from "./venue-spatial-review";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
@@ -22,6 +28,7 @@ const props = defineProps<{
   draftId?: string;
   features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
   featureSelectable?: boolean; visibleFeatureKinds?: readonly FeatureKind[];
+  reviewable?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
 }>();
 const emit = defineEmits<{
   locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
@@ -31,6 +38,9 @@ const emit = defineEmits<{
 }>();
 const svg = ref<SVGSVGElement>();
 const stage = ref<HTMLElement>();
+const rulers = ref(false);
+const measure = useCanvasMeasure(() => `${props.draftId ?? ''}:${props.revision ?? ''}`,
+  () => !!props.reviewable, () => props.revision);
 const svgSize = ref({ width: 0, height: 0 });
 let resize: ResizeObserver | undefined;
 watch(svg, element => {
@@ -46,8 +56,8 @@ onBeforeUnmount(() => resize?.disconnect());
 const pointer = useVenuePointer(svg, {
   draftId: () => props.draftId,
   revision: () => props.revision,
-  selectable: () => !!props.selectable,
-  editable: () => !!props.editable,
+  selectable: () => !!props.selectable && !measure.active.value,
+  editable: () => !!props.editable && !measure.active.value,
   entities: () => props.entities ?? [],
   selection: () => props.selectedIds ?? [],
   select: (id, toggle) => emit("select", id, toggle),
@@ -92,11 +102,28 @@ const featureLabelSize = computed(() => {
   const scale = Math.min(svgSize.value.width / (room.width + margin), svgSize.value.height / (room.depth + margin));
   return 12 / scale;
 });
+const rulerScale = computed(() => 12 / featureLabelSize.value);
+const horizontalTicks = computed(() => rulerTicks(0, shown.value?.width ?? 0, rulerScale.value));
+const verticalTicks = computed(() => rulerTicks(0, shown.value?.depth ?? 0, rulerScale.value));
+
+function escapeMeasure(event: KeyboardEvent) {
+  if (!measure.active.value) return;
+  if (event.key === 'Escape' || ((event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase()))) {
+    event.preventDefault(); event.stopPropagation(); measure.cancel();
+  } else if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault(); event.stopPropagation();
+  }
+}
+function leaveMeasure(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && stage.value?.contains(event.relatedTarget)) return;
+  measure.cancel();
+}
 
 function locate(event: MouseEvent) {
-  if (!props.locating || !shown.value) return;
+  if ((!props.locating && !measure.active.value) || !shown.value) return;
   const point = pointer.world(event);
   if (!point || point.x < 0 || point.z < 0 || point.x > shown.value.width || point.z > shown.value.depth) return;
+  if (measure.active.value) { measure.point(point); return; }
   emit("locate", Math.round(point.x * 1000) / 1000, Math.round(point.z * 1000) / 1000);
 }
 
@@ -107,10 +134,10 @@ function begin(event: PointerEvent) {
 </script>
 
 <template>
-  <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0">
+  <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0" @keydown="escapeMeasure" @focusout="leaveMeasure">
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" aria-hidden="true"
-           :class="{ locating }" @click="locate" @pointerdown="begin" @pointermove="pointer.move"
+           :class="{ locating: locating || measure.active.value }" @click="locate" @pointerdown="begin" @pointermove="pointer.move"
            @pointerup="pointer.end" @pointercancel="pointer.interrupt" @lostpointercapture="pointer.interrupt">
         <defs>
           <pattern id="venue-empty-grid" width="1" height="1" patternUnits="userSpaceOnUse">
@@ -121,7 +148,7 @@ function begin(event: PointerEvent) {
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
         <VenueFeatureGlyph v-for="feature in features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))"
                            :key="feature.featureId" :feature="feature" :feature-id="feature.featureId"
-                           :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable"
+                           :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable && !measure.active.value"
                            :muted="featurePreview?.featureId === feature.featureId" :label-size="featureLabelSize"
                            @select="emit('selectFeature', $event)" />
         <VenueFeatureGlyph v-if="featurePreview" :feature="featurePreview.feature" :label-size="featureLabelSize"
@@ -132,7 +159,7 @@ function begin(event: PointerEvent) {
         <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
                           :entity-id="entity.entityId" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
-                          :selectable="selectable" :movable="editable && !entity.locked"
+                          :selectable="selectable && !measure.active.value" :movable="editable && !entity.locked && !measure.active.value"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
                           :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
@@ -159,7 +186,29 @@ function begin(event: PointerEvent) {
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
+        <g v-if="rulers" class="rulers" :font-size="featureLabelSize">
+          <!-- 下/右轴避开左上查看工具和右上对象快捷条，不改变绘图区尺寸。 -->
+          <g v-for="tick in horizontalTicks" :key="`x${tick.value}`"><path :d="`M${tick.value},${shown.depth} v${featureLabelSize * .4}`" vector-effect="non-scaling-stroke" />
+            <text v-if="tick.label" :x="tick.value" :y="shown.depth + featureLabelSize * 1.4" text-anchor="middle">{{ tick.label }}</text></g>
+          <g v-for="tick in verticalTicks" :key="`z${tick.value}`"><path :d="`M${shown.width},${tick.value} h${featureLabelSize * .4}`" vector-effect="non-scaling-stroke" />
+            <text v-if="tick.label" :x="shown.width + featureLabelSize * .7" :y="tick.value" text-anchor="start" dominant-baseline="central">{{ tick.label }}</text></g>
+        </g>
+        <VenueSpatialMarkers :issues="issues ?? []" :stale="!!reportStale" :located-id="locatedIssueId" :label-size="featureLabelSize" />
+        <g v-if="measure.result.value" class="measure-line">
+          <line :x1="measure.result.value.points[0].x" :y1="measure.result.value.points[0].z"
+            :x2="measure.result.value.points[1].x" :y2="measure.result.value.points[1].z" vector-effect="non-scaling-stroke" />
+          <circle v-for="(point, index) in measure.result.value.points" :key="index" :cx="point.x" :cy="point.z" :r="featureLabelSize * .3" />
+        </g>
+        <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
       </svg>
+      <div v-if="confirmed" class="review-tools" aria-label="画布查看工具">
+        <ElButton size="small" :aria-pressed="rulers" @click="rulers = !rulers">标尺</ElButton>
+        <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
+        <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
+      </div>
+      <div v-if="measure.hint.value || measure.result.value" class="measure-note" role="status">
+        {{ measure.hint.value || (measure.result.value && measureLabel(measure.result.value)) }}<br>声明米 · 非实测核验，不写草稿历史
+      </div>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存` }}
@@ -179,6 +228,11 @@ function begin(event: PointerEvent) {
 .room-canvas svg.locating { cursor:crosshair; }
 .canvas-tools { position:absolute; inset:12px 12px auto auto; display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
+.review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:6px; }
+.review-tools :deep(.el-button + .el-button) { margin-left:0; }
+.measure-note { position:absolute; inset:62px auto auto 12px; width:max-content; max-width:calc(100% - 24px); padding:6px 10px; background:#fff; border:1px solid #b8c8eb; border-radius:5px; font-size:12px; pointer-events:none; }
+.rulers { fill:#52617b; pointer-events:none; }.rulers path { stroke:#76849a; stroke-width:1; }
+.measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }
 .selection-frame { fill:#5568dc20; stroke:#4359bc; stroke-width:1.5; pointer-events:none; }
 .selection-frame.crossing { stroke-dasharray:5 3; }
 .gesture-note { position:absolute; inset:auto auto 42px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:5px; background:#fff; pointer-events:none; }

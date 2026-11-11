@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.8.0",
+    "version": "2.9.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -849,6 +849,137 @@
           },
           "default": {
             "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/space-reports": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "runSpaceReport",
+        "description": "Editor-only synchronous proxy checks. Locks the draft revision, appends a report and leaves geometry/history unchanged. Same request and actor replay the original report; stale new requests are rejected.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunSpaceReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Immutable report plus current draft revision; latest may have a null report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceReportReply"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/space-reports/latest": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "get": {
+        "operationId": "latestSpaceReport",
+        "description": "Members may read the latest persisted report; compare its baseRevision to currentRevision.",
+        "responses": {
+          "200": {
+            "description": "Immutable report plus current draft revision; latest may have a null report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceReportReply"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/space-reports/{reportId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        },
+        {
+          "name": "reportId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "loadSpaceReport",
+        "description": "Read a fixed old report or recover a specific request. A 404 does not prove a concurrent request permanently failed.",
+        "responses": {
+          "200": {
+            "description": "Immutable report plus current draft revision; latest may have a null report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceReportReply"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3252,6 +3383,269 @@
           "featureCount": {
             "type": "integer",
             "minimum": 0
+          }
+        }
+      },
+      "RunSpaceReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "baseRevision"
+        ],
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "SpatialIssue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issueId",
+          "checkId",
+          "status",
+          "title",
+          "detail",
+          "objectIds",
+          "featureIds",
+          "x",
+          "z",
+          "measured",
+          "expected",
+          "next"
+        ],
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "checkId": {
+            "enum": [
+              "SP01",
+              "SP02",
+              "SP03",
+              "SP04",
+              "SP05",
+              "SP06",
+              "SP07"
+            ]
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "FAIL",
+              "UNKNOWN"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "objectIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "featureIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "z": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "type": "string"
+          }
+        }
+      },
+      "SpatialTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "category",
+          "kind",
+          "name",
+          "x",
+          "z",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "category": {
+            "enum": [
+              "ENTITY",
+              "FEATURE"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "source": {
+            "$ref": "./venue-scene-v2.schema.json#/$defs/source"
+          }
+        }
+      },
+      "SpaceReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reportId",
+          "baseRevision",
+          "inputHash",
+          "generatedAt",
+          "checkVersion",
+          "proxyVersion",
+          "gridResolutionMeters",
+          "sources",
+          "targets",
+          "issues"
+        ],
+        "properties": {
+          "reportId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "inputHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checkVersion": {
+            "const": "space-check-lite-v1"
+          },
+          "proxyVersion": {
+            "const": "venue-footprint-v1"
+          },
+          "gridResolutionMeters": {
+            "const": 0.25
+          },
+          "sources": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "room",
+              "syntheticFeatures",
+              "unverifiedFeatures",
+              "surveyedFeatures"
+            ],
+            "properties": {
+              "room": {
+                "$ref": "./venue-scene-v2.schema.json#/$defs/source"
+              },
+              "syntheticFeatures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unverifiedFeatures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "surveyedFeatures": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpatialTarget"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpatialIssue"
+            }
+          }
+        }
+      },
+      "SpaceReportReply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currentRevision",
+          "report"
+        ],
+        "properties": {
+          "currentRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpaceReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

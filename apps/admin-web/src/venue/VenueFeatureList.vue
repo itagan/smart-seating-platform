@@ -12,7 +12,7 @@ const membership = (feature: VenueFeature) => zoneMembership(feature, props.enti
 
 <template>
   <h2>空间要素 · {{ features.length }}</h2>
-  <p class="hint">平层矩形，不计入物品或业务席位。空间检查尚未执行。</p>
+  <p class="hint">平层矩形，不计入物品或业务席位。空间报告按确认修订单独生成。</p>
   <ElButton v-if="canEdit" type="primary" :disabled="disabled || features.length >= 100" @click="emit('create')">新增空间要素</ElButton>
   <details class="layers"><summary>要素图层</summary>
     <div class="layer-items"><ElCheckbox v-for="(label, kind) in featureKinds" :key="kind" :disabled="disabled"

@@ -15,6 +15,8 @@ import VenueTemplateInstanceDialog from "./VenueTemplateInstanceDialog.vue";
 import VenueTemplateDiffDialog from "./VenueTemplateDiffDialog.vue";
 import VenueFeatureList from "./VenueFeatureList.vue";
 import VenueFeatureForm from "./VenueFeatureForm.vue";
+import VenueSpatialReportDialog from "./VenueSpatialReportDialog.vue";
+import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
@@ -33,7 +35,7 @@ const {
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
-  features,
+  features, spatial,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -48,6 +50,31 @@ const {
 const account = ref("");
 const password = ref("");
 const inspector = ref<HTMLElement>();
+const reportView = ref(false);
+const reportButton = ref<InstanceType<typeof ElButton>>();
+const locatedIssueId = ref<string>();
+const spatialMarkers = computed(() => candidate.value ? [] : spatial.report.value?.issues.filter(i =>
+  i.status !== 'PASS' && i.x !== null && i.z !== null) ?? []);
+const spatialSummary = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '上次报告已过期，请重检' : '已有当前修订的受限报告');
+async function openReport() { reportView.value = true; await spatial.load(); }
+async function closeReport() { reportView.value = false; await nextTick(); reportButton.value?.ref?.focus(); }
+async function locateIssue(issue: SpatialIssue) {
+  reportView.value = false; locatedIssueId.value = issue.issueId;
+  const entity = entities.value.find(item => issue.objectIds.includes(item.entityId));
+  // 报告引用按“主目标、关联障碍”排列，不能被当前空间列表的顺序抢走定位。
+  const feature = issue.featureIds.map(id => state.value?.document.features.find(item => item.featureId === id)).find(item => !!item);
+  if (feature && (issue.checkId === 'SP03' || !entity)) {
+    showSpaces.value = true; showLibrary.value = showObjects.value = false;
+    toggleFeatureLayer(feature.kind, true); features.select(feature.featureId);
+  } else if (entity) selectObject(entity.entityId);
+  await nextTick();
+  document.querySelector<HTMLElement>('.room-canvas')?.focus({ preventScroll: true });
+}
+async function inputForReport(kind: FeatureKind) {
+  reportView.value = false; showSpaces.value = true; showLibrary.value = showObjects.value = false;
+  await startFeature(true);
+  if (featureMode.value === 'create') featureForm.value = { ...featureForm.value, kind };
+}
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
 const templateButton = ref<InstanceType<typeof ElButton>>();
@@ -169,7 +196,7 @@ function escapeEditor() {
 
 /** Shortcut handling stays outside text fields and never consumes an in-flight candidate. */
 function workspaceKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.repeat || event.altKey ||
+  if (reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
   if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1) {
     event.preventDefault();
@@ -221,6 +248,7 @@ function canvasPlacement(x: number, z: number) {
 
 watch(event, () => { showLibrary.value = showObjects.value = showSpaces.value = false; });
 watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
+watch(() => state.value?.draftId, () => { reportView.value = false; locatedIssueId.value = undefined; });
 watch(featureForm, () => {
   if (editMode.value === "feature" && !busy.value && !candidate.value && phase.value === "ready") error.value = "";
 });
@@ -274,6 +302,7 @@ watch(featureForm, () => {
           <ElButton size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
                     @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
         </nav>
+        <ElButton v-if="room" ref="reportButton" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
         <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
                           :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :disabled="lockedNavigation"
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
@@ -343,6 +372,7 @@ watch(featureForm, () => {
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
                          :selected-feature-id="selectedFeatureId" :feature-selectable="showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
+                         :reviewable="!!state && !lockedNavigation && !reportView" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
@@ -363,7 +393,7 @@ watch(featureForm, () => {
             <p class="hint">空间要素 {{ featurePreview.beforeCount }} → {{ featurePreview.afterCount }}；保留 {{ featurePreview.objectCount }} 件物品 / {{ featurePreview.seatCount }} 席。</p>
             <p class="hint">中心 X {{ featurePreview.feature.x }} / Z {{ featurePreview.feature.z }} 米 · {{ featurePreview.feature.width }}×{{ featurePreview.feature.depth }} 米</p>
             <p class="hint">{{ featurePreview.feature.source.detail }}<template v-if="featurePreview.feature.channelThreshold"><br>阈值 {{ featurePreview.feature.channelThreshold.minimumWidth }} 米 · {{ featurePreview.feature.channelThreshold.sourceDetail }}</template></p>
-            <p class="hint">空间检查未执行。</p>
+            <p class="hint">此候选尚未执行检查；确认后须按新修订重新检查。</p>
           </template>
           <template v-else-if="instancePreview">
             <p v-if="instancePreview.sourceVersion === instancePreview.targetVersion">恢复固定 v{{ instancePreview.sourceVersion }}</p>
@@ -503,7 +533,7 @@ watch(featureForm, () => {
           <ElButton v-if="selectedFeatureHidden" @click="toggleFeatureLayer(selectedFeature.kind, true)">显示所选要素分类</ElButton>
           <ElButton v-if="event?.canEdit" type="primary" :disabled="selectedFeatureHidden" @click="startFeature(false)">编辑空间要素</ElButton>
           <ElButton v-if="event?.canEdit" type="danger" plain :disabled="selectedFeatureHidden" @click="features.compare(true)">预览删除要素</ElButton>
-          <p class="hint">空间检查尚未执行。</p>
+          <p class="hint">空间检查：{{ spatialSummary }}。</p>
           <ElButton @click="features.select()">返回房间属性</ElButton>
         </template>
         <template v-else-if="selectedEntity">
@@ -578,6 +608,11 @@ watch(featureForm, () => {
                                @preview="templates.previewSave" @confirm="templates.confirmSave" @retry="templates.confirmSave"
                                @back="templates.back" @close="closeTemplates" @reload="templates.reload" />
     </div>
+    <VenueSpatialReportDialog v-if="reportView && state" :report="spatial.report.value" :current-revision="spatial.revision.value"
+      :can-edit="!!event?.canEdit" :busy="spatial.busy.value" :error="spatial.error.value" :phase="spatial.phase.value"
+      :present-kinds="state.document.features.map(item => item.kind)" :located-id="locatedIssueId"
+      @close="closeReport" @run="spatial.run()" @retry="spatial.run(true)" @reload="spatial.reload"
+      @locate="locateIssue" @input="inputForReport" />
   </div>
 </template>
 

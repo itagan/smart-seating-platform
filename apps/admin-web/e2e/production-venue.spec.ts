@@ -14,6 +14,93 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+test("spatial reports persist, recover a lost response, go stale and keep measurement outside history", async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  const name = `报告验收-${crypto.randomUUID().slice(0, 7)}`;
+  await button(page, "新建房间").click();
+  await page.getByLabel("房间名称", { exact: true }).fill(name);
+  await button(page, "预览房间").click(); await button(page, "确认保存").click();
+  await button(page, "物品库").click(); await button(page, "圆桌 10 席").click();
+  await button(page, "预览放置").click(); await button(page, "确认保存").click();
+  await button(page, "空间要素").click();
+  for (const [kind, title, x, z, width, depth] of [
+    ["柱体", "中央柱", "9", "6.25", "1", "1"], ["分区", "东分区", "14", "9", "3", "3"],
+    ["入口", "东入口", "17.5", "6", "1", "2"], ["主通道", "中央通道", "9", "6", "2", "10"],
+  ]) {
+    await button(page, "新增空间要素").click(); await pickOption(page, "空间要素类型", kind!);
+    await page.getByLabel("空间要素名称", { exact: true }).fill(title!);
+    for (const [label, value] of [["要素中心X", x], ["要素中心Z", z], ["要素宽X", width], ["要素深Z", depth]])
+      await page.getByLabel(label!, { exact: true }).fill(value!);
+    await page.getByLabel("要素来源说明", { exact: true }).fill("合成测试，待核验");
+    if (kind === "主通道") {
+      await page.getByLabel("通道最小净宽", { exact: true }).fill("1.8");
+      await page.getByLabel("通道阈值来源", { exact: true }).fill("工程阈值，非合规标准");
+    }
+    await button(page, "预览新增要素").click(); await button(page, "确认保存").click();
+  }
+  const canvas = page.getByRole("region", { name: "会场平面" });
+  const baseline = await canvas.boundingBox();
+  await page.getByText("要素图层", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "柱体", exact: true }).press("Space");
+  await button(page, "空间检查报告").click();
+  const dialog = page.getByRole("dialog", { name: "基础空间检查" });
+  await expect(dialog.getByText("尚未检查", { exact: true })).toBeVisible();
+  let dropped = false;
+  const requests: string[] = [];
+  await page.route("**/space-reports", async route => {
+    requests.push(route.request().postData()!);
+    if (!dropped) { dropped = true; await route.fetch(); await route.abort("connectionfailed"); }
+    else await route.continue();
+  });
+  await button(page, "执行基础检查").click();
+  await expect(dialog.getByRole("alert")).toContainText("结果待确认");
+  await expect(dialog.getByText("报告生成结果待确认", { exact: true })).toBeVisible();
+  await button(page, "使用原检查请求重试").click();
+  await expect(dialog.locator('[data-check-id="SP02"][data-check-status="FAIL"]')).toContainText("中央柱");
+  await expect(dialog.getByLabel("空间检查摘要", { exact: true })).toBeFocused();
+  expect(requests).toHaveLength(2); expect(requests[0]).toBe(requests[1]);
+  await expect(dialog.locator('[data-check-id="SP05"][data-check-status="UNKNOWN"]')).toBeVisible();
+  await dialog.locator('[data-check-id="SP03"]').getByRole("button", { name: "定位并查看属性", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "中央通道", exact: true })).toBeVisible();
+  await button(page, "空间检查报告").click();
+  await dialog.locator('[data-check-id="SP02"]').getByRole("button", { name: "定位并查看属性", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(canvas.locator('[data-spatial-marker^="SP02:"][data-stale="false"]')).toHaveCount(1);
+  await expect(page.getByText("已确认 · 修订 6", { exact: true })).toBeVisible();
+  expect((await canvas.boundingBox())?.height).toBe(baseline?.height);
+  await button(page, "标尺").click(); await button(page, "两点测量").click();
+  await canvas.press("Escape");
+  await expect(button(page, "两点测量")).toHaveAttribute("aria-pressed", "false");
+  await button(page, "两点测量").click();
+  const point = async (x: number, z: number) => canvas.locator("svg").evaluate((svg, value) => {
+    const matrix = (svg as SVGSVGElement).getScreenCTM()!; const p = new DOMPoint(value.x, value.z).matrixTransform(matrix); return { x: p.x, y: p.y };
+  }, { x, z });
+  for (const coordinates of [[1, 1], [4, 5]]) { const p = await point(coordinates[0]!, coordinates[1]!); await page.mouse.click(p.x, p.y); }
+  await expect(canvas.getByRole("status")).toContainText("距离");
+  const distance = (await canvas.getByRole("status").innerText()).match(/距离 ([\d.]+) 米/);
+  expect(Math.abs(Number(distance?.[1]) - 5)).toBeLessThan(0.03); // 屏幕取点有像素量化误差。
+  await expect(page.getByText("已确认 · 修订 6", { exact: true })).toBeVisible();
+  await button(page, "编辑属性").click();
+  await page.getByLabel("X 坐标（米）", { exact: true }).fill("5");
+  await button(page, "预览修改").click(); await button(page, "确认保存").click();
+  await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
+  await expect(canvas.getByText(/距离 [\d.]+ 米/)).toHaveCount(0);
+  await expect(canvas.locator('[data-spatial-marker^="SP02:"][data-stale="true"]')).toHaveCount(1);
+  await button(page, "空间检查报告").click();
+  await expect(dialog.getByText("上次检查已过期", { exact: true })).toBeVisible();
+  await button(page, "重新检查当前布局").click();
+  await expect(dialog.locator('[data-check-id="SP02"][data-check-status="PASS"]')).toBeVisible();
+  await button(page, "返回画布").click();
+  await expect(button(page, "空间检查报告")).toBeFocused();
+  const viewer = await context.newPage(); await connect(viewer, "viewer");
+  await viewer.getByRole("button", { name: `${name} 修订 7`, exact: true }).click();
+  await button(viewer, "空间检查报告").click();
+  await expect(viewer.getByRole("dialog", { name: "基础空间检查" })).toContainText("当前活动只读");
+  await expect(button(viewer, "重新检查当前布局")).toHaveCount(0);
+  await viewer.close();
+});
+
 test("space features preserve seats, support reversible edits and prevent invalid room resizing", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);
