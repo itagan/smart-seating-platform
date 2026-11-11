@@ -16,7 +16,9 @@ import {
 } from "./room-objects";
 import type { RoomState, RoomObject, ObjectKind } from "./room-core";
 import { guardActivityGeometry } from "./activity-core";
-export type Point = { x: number; z: number };
+import type { Point } from './venue-viewport';
+export type { Point, Viewport } from './venue-viewport';
+export { fitViewport, zoomViewport, panViewport, focusViewport } from './venue-viewport';
 export type Matrix = {
   a: number;
   b: number;
@@ -25,7 +27,6 @@ export type Matrix = {
   e: number;
   f: number;
 };
-export type Viewport = Point & { width: number; depth: number };
 export type VenueEdit = {
   activityId: string;
   workspaceRevision: number;
@@ -48,49 +49,6 @@ export function screenPoint(
   return {
     x: (m.d * x - m.c * y) / determinant,
     z: (-m.b * x + m.a * y) / determinant,
-  };
-}
-export function fitViewport(width: number, depth: number): Viewport {
-  const pad = Math.max(width, depth) * 0.04;
-  return { x: -pad, z: -pad, width: width + 2 * pad, depth: depth + 2 * pad };
-}
-export function zoomViewport(
-  v: Viewport,
-  fit: Viewport,
-  anchor: Point,
-  factor: number,
-): Viewport {
-  const zoom = Math.max(0.25, Math.min(8, (fit.width / v.width) * factor));
-  const width = fit.width / zoom,
-    depth = fit.depth / zoom;
-  return {
-    x: anchor.x - ((anchor.x - v.x) * width) / v.width,
-    z: anchor.z - ((anchor.z - v.z) * depth) / v.depth,
-    width,
-    depth,
-  };
-}
-export function panViewport(start: Viewport, from: Point, to: Point): Viewport {
-  return { ...start, x: start.x + (from.x - to.x), z: start.z + (from.z - to.z) };
-}
-export function focusViewport(fit: Viewport, o: Pick<RoomObject,"minX"|"maxX"|"minZ"|"maxZ">): Viewport {
-  const zoom = Math.max(
-    0.25,
-    Math.min(
-      8,
-      Math.min(
-        fit.width / (o.maxX - o.minX + 1.6),
-        fit.depth / (o.maxZ - o.minZ + 1.6),
-      ),
-    ),
-  );
-  const width = fit.width / zoom,
-    depth = fit.depth / zoom;
-  return {
-    x: (o.minX + o.maxX - width) / 2,
-    z: (o.minZ + o.maxZ - depth) / 2,
-    width,
-    depth,
   };
 }
 export const roundPosition = (n: number) => Math.round(n * 1000) / 1000;

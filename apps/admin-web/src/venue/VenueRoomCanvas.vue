@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
-import { fitsVenueRoom } from "./venue-footprint";
+import { fitsVenueRoom, footprintBounds } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
 import type { LayoutGhost, TemplateFeature } from "./venue-templates";
@@ -16,9 +16,13 @@ import { rulerTicks } from "../venue-ruler";
 import { ElButton } from "../ep";
 import type { SpatialIssue } from "./venue-spatial-review";
 import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
+import { useVenueViewport } from './useVenueViewport';
+import { fitViewport } from '../venue-viewport';
+import VenueViewportToolbar from './VenueViewportToolbar.vue';
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
+  inactive?: boolean;
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
@@ -54,11 +58,33 @@ watch(svg, element => {
   resize.observe(element);
 }, { flush: "post" });
 onBeforeUnmount(() => resize?.disconnect());
+// 候选与确认态使用同一个观察视口；尺寸/草稿改变才重新适应全场，几何修订不重置已完成的相机操作。
+const shown = computed(() => props.candidate ?? props.confirmed);
+const fit = computed(() => fitViewport(shown.value?.width ?? 18, shown.value?.depth ?? 12.5));
+const selectedBounds = computed(() => {
+  const ids = props.selectedIds?.length ? props.selectedIds : props.selectedId ? [props.selectedId] : [];
+  const bounds = (props.entities ?? []).filter(entity => ids.includes(entity.entityId)).map(entity =>
+    footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY));
+  const feature = props.features?.find(item => item.featureId === props.selectedFeatureId &&
+    (!props.visibleFeatureKinds || props.visibleFeatureKinds.includes(item.kind)));
+  if (feature) bounds.push({ minX: feature.x - feature.width / 2, maxX: feature.x + feature.width / 2,
+    minZ: feature.z - feature.depth / 2, maxZ: feature.z + feature.depth / 2 });
+  return bounds.length ? { minX: Math.min(...bounds.map(b => b.minX)), maxX: Math.max(...bounds.map(b => b.maxX)),
+    minZ: Math.min(...bounds.map(b => b.minZ)), maxZ: Math.max(...bounds.map(b => b.maxZ)) } : undefined;
+});
+const viewport = useVenueViewport(svg, stage, {
+  fit: () => fit.value,
+  context: () => `${props.draftId ?? ''}:${shown.value?.width}:${shown.value?.depth}`,
+  enabled: () => !props.inactive && !!shown.value,
+  blocked: () => pointer.active(),
+  beforeChange: () => keyboard.cancel(), selectedBounds: () => selectedBounds.value,
+});
+const { viewBox, zoom, panTool, panMode, panning } = viewport;
 const pointer = useVenuePointer(svg, {
   draftId: () => props.draftId,
   revision: () => props.revision,
-  selectable: () => !!props.selectable && !measure.active.value,
-  editable: () => !!props.editable && !measure.active.value,
+  selectable: () => !!props.selectable && !measure.active.value && !panMode.value,
+  editable: () => !!props.editable && !measure.active.value && !panMode.value,
   entities: () => props.entities ?? [],
   selection: () => props.selectedIds ?? [],
   select: (id, toggle) => emit("select", id, toggle),
@@ -71,7 +97,7 @@ const pointer = useVenuePointer(svg, {
 const { drag, frame } = pointer;
 const keyboard = useVenueKeyboardNudge(stage, {
   draftId: () => props.draftId, revision: () => props.revision,
-  editable: () => !!props.editable && !!props.selectable && !props.locating && !measure.active.value,
+  editable: () => !!props.editable && !!props.selectable && !props.locating && !measure.active.value && !panMode.value,
   blocked: pointer.active, entities: () => props.entities ?? [], selection: () => props.selectedIds ?? [],
   fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
   reject: message => emit('reject', message), commit: (id, revision, pose) => emit('commit', id, revision, pose),
@@ -79,7 +105,8 @@ const keyboard = useVenueKeyboardNudge(stage, {
 });
 const { preview: nudgePreview } = keyboard;
 // 内部布局变化可能先于 window.resize/keyup 到达；投影尺寸变化立即取消键盘候选。
-watch(svgSize, keyboard.cancel, { flush: 'sync' });
+watch(svgSize, () => { keyboard.cancel(); viewport.cancel(); }, { flush: 'sync' });
+watch(viewport.view, keyboard.cancel, { flush: 'sync' });
 const draggingIds = computed(() => new Set([
   ...(drag.value?.ghosts.map(item => item.entity.entityId) ?? []),
   ...(nudgePreview.value?.ghosts.map(item => item.entity.entityId) ?? []),
@@ -101,20 +128,10 @@ const batchGhosts = computed(() => {
 });
 const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
 
-// Both candidate and confirmed views share the same metres-based projection.
-// The extra viewBox margin leaves the room border visible for every aspect ratio.
-const shown = computed(() => props.candidate ?? props.confirmed);
-const viewBox = computed(() => {
-  const room = shown.value;
-  if (!room) return "";
-  const margin = Math.max(room.width, room.depth) * 0.05;
-  return `${-margin} ${-margin} ${room.width + margin * 2} ${room.depth + margin * 2}`;
-});
 const featureLabelSize = computed(() => {
   const room = shown.value;
   if (!room || !svgSize.value.width || !svgSize.value.height) return .3;
-  const margin = Math.max(room.width, room.depth) * .1;
-  const scale = Math.min(svgSize.value.width / (room.width + margin), svgSize.value.height / (room.depth + margin));
+  const scale = Math.min(svgSize.value.width / viewport.view.value.width, svgSize.value.height / viewport.view.value.depth);
   return 12 / scale;
 });
 const rulerScale = computed(() => 12 / featureLabelSize.value);
@@ -135,13 +152,17 @@ function leaveMeasure(event: FocusEvent) {
 }
 
 function locate(event: MouseEvent) {
-  if ((!props.locating && !measure.active.value) || !shown.value) return;
+  if (panMode.value || (!props.locating && !measure.active.value) || !shown.value) return;
   const point = pointer.world(event);
   if (!point || point.x < 0 || point.z < 0 || point.x > shown.value.width || point.z > shown.value.depth) return;
   if (measure.active.value) { measure.point(point); return; }
   emit("locate", Math.round(point.x * 1000) / 1000, Math.round(point.z * 1000) / 1000);
 }
 
+function beginPan(event: PointerEvent) { viewport.down(event); }
+function move(event: PointerEvent) { if (!viewport.move(event)) pointer.move(event); }
+function end(event: PointerEvent) { if (!viewport.end(event)) pointer.end(event); }
+function interrupt(event: PointerEvent) { viewport.interrupt(event); pointer.interrupt(event); }
 function begin(event: PointerEvent) {
   if (props.selectable && event.button === 0) stage.value?.focus({ preventScroll: true });
   pointer.down(event);
@@ -152,8 +173,10 @@ function begin(event: PointerEvent) {
   <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0" @keydown="escapeMeasure" @focusout="leaveMeasure">
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" aria-hidden="true"
-           :class="{ locating: locating || measure.active.value }" @click="locate" @pointerdown="begin" @pointermove="pointer.move"
-           @pointerup="pointer.end" @pointercancel="pointer.interrupt" @lostpointercapture="pointer.interrupt">
+           :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="viewport.wheel"
+           @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent
+           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove="move"
+           @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
           <pattern id="venue-empty-grid" width="1" height="1" patternUnits="userSpaceOnUse">
             <path d="M 1 0 H 0 V 1" fill="none" stroke="#e1e8f2" stroke-width="0.025" />
@@ -226,6 +249,12 @@ function begin(event: PointerEvent) {
         <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
+      <div class="viewport-tools">
+        <VenueViewportToolbar :zoom="zoom" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
+          @zoom="factor => { viewport.zoomBy(factor); viewport.focus(); }" @fit="viewport.fit" @locate="viewport.locate"
+          @pan="() => { measure.cancel(); viewport.togglePan(); }" />
+      </div>
+      <p v-if="panMode" class="pan-note" role="status">平移画布 · 拖动只改变观察位置 · Esc 返回选择</p>
       <p v-if="nudgePreview" class="nudge-note" role="status">{{ nudgePreview.issue || `键盘微调 ${nudgePreview.step} 米/次 × ${nudgePreview.ticks}；松键保存，Esc取消` }}</p>
       <div v-if="measure.hint.value || measure.result.value" class="measure-note" role="status">
         {{ measure.hint.value || (measure.result.value && measureLabel(measure.result.value)) }}<br>声明米 · 非实测核验，不写草稿历史
@@ -245,8 +274,12 @@ function begin(event: PointerEvent) {
 
 <style scoped>
 .room-canvas { position:relative; display:grid; grid-template-rows:minmax(0,1fr) auto; flex:1; min-height:360px; padding:16px; background:#f8f9fc; color:#485770; border:1px solid #dbe2ee; border-radius:8px; }
-.room-canvas svg { display:block; width:100%; height:100%; min-height:0; }
+.room-canvas > svg { display:block; width:100%; height:100%; min-height:0; }
 .room-canvas svg.locating { cursor:crosshair; }
+.room-canvas svg.pan-mode, .room-canvas svg.pan-mode :deep(*) { cursor:grab; }
+.room-canvas svg.panning, .room-canvas svg.panning :deep(*) { cursor:grabbing; }
+.viewport-tools { position:absolute; inset:auto auto 44px 12px; max-width:calc(100% - 24px); }
+.pan-note { position:absolute; inset:62px auto auto 12px; padding:6px 10px; background:#fff; border:1px solid #b8c8eb; border-radius:5px; pointer-events:none; font-size:12px; }
 .canvas-tools { position:absolute; inset:12px 12px auto auto; display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
 .review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:6px; }
@@ -256,9 +289,9 @@ function begin(event: PointerEvent) {
 .measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }
 .selection-frame { fill:#5568dc20; stroke:#4359bc; stroke-width:1.5; pointer-events:none; }
 .selection-frame.crossing { stroke-dasharray:5 3; }
-.gesture-note { position:absolute; inset:auto auto 42px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:5px; background:#fff; pointer-events:none; }
+.gesture-note { position:absolute; inset:auto auto 88px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:5px; background:#fff; pointer-events:none; }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
-.nudge-note { position:absolute; inset:auto 12px 40px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
+.nudge-note { position:absolute; inset:auto 12px 88px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .room-canvas p { margin:0; text-align:center; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }

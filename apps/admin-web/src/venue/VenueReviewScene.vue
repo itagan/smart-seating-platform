@@ -43,10 +43,12 @@ function selectThree(value: { entityId: string; seatId?: string } | { featureId:
   <section class="review-scene" aria-label="固定评审布局" :data-review-id="detail.summary.reviewId">
     <VenueSceneViewport :view="view" :selection="selection" :visible-kinds="layers" :context-key="detail.summary.reviewId"
       :revision="detail.summary.baseRevision" :source-label="document.room.source.detail" :readonly="true" @select="selectThree">
-      <VenueRoomCanvas :confirmed="document.room" :entities="document.entities" :features="document.features"
+      <template #default="{ active }">
+      <VenueRoomCanvas :inactive="!active" :confirmed="document.room" :entities="document.entities" :features="document.features"
         :selected-id="selectedId" :selected-ids="selection.entityIds" :selected-feature-id="featureId"
         :visible-feature-kinds="layers" :selectable="true" :feature-selectable="true" :editable="false"
         :reviewable="false" :hide-review-tools="true" @select="selectObject" @select-feature="selectFeature" />
+      </template>
     </VenueSceneViewport>
     <!-- 状态行预留固定高度，选择不会拉高画布；完整稳定身份可经 title 阅读。 -->
     <p class="selection" role="status" :title="seat?.seatId ?? selectedId ?? featureId">

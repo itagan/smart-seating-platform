@@ -139,7 +139,7 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await canvas.press("Escape");
   await expect(button(page, "两点测量")).toHaveAttribute("aria-pressed", "false");
   await button(page, "两点测量").click();
-  const point = async (x: number, z: number) => canvas.locator("svg").evaluate((svg, value) => {
+  const point = async (x: number, z: number) => canvas.locator(":scope > svg").evaluate((svg, value) => {
     const matrix = (svg as SVGSVGElement).getScreenCTM()!; const p = new DOMPoint(value.x, value.z).matrixTransform(matrix); return { x: p.x, y: p.y };
   }, { x, z });
   for (const coordinates of [[1, 1], [4, 5]]) { const p = await point(coordinates[0]!, coordinates[1]!); await page.mouse.click(p.x, p.y); }
@@ -591,7 +591,7 @@ test("places a round table and zero-seat equipment without writing the candidate
 
   await page.getByRole("button", { name: /^舞台 0 席$/ }).click();
   // A physical click at the center of the SVG resolves to the room center.
-  await page.getByRole("region", { name: "会场平面" }).locator("svg").click();
+  await page.getByRole("region", { name: "会场平面" }).locator(":scope > svg").click();
   await expect(page.getByRole("heading", { name: "确认物品预览" })).toBeVisible();
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
@@ -809,7 +809,7 @@ test("canvas box selection and group drag preserve one revision and recover a st
     await button(page, "确认保存").click();
   }
   await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
-  const svg = page.getByRole("region", { name: "会场平面" }).locator("svg");
+  const svg = page.getByRole("region", { name: "会场平面" }).locator(":scope > svg");
   const screen = (x: number, z: number) => svg.evaluate((node, p) => {
     const xy = new DOMPoint(p.x, p.z).matrixTransform((node as SVGSVGElement).getScreenCTM()!);
     return { x: xy.x, y: xy.y };

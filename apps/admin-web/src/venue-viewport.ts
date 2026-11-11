@@ -1,0 +1,48 @@
+/** 纯视口数学：原型与正式版共享观察坐标，不引用场景命令、权限或持久化。 */
+export type Point = { x: number; z: number };
+export type Viewport = Point & { width: number; depth: number };
+
+// 全场预留4%边距；缩放始终沿固定基准宽深同比变化，保持SVG等比投影。
+export function fitViewport(width: number, depth: number): Viewport {
+  const pad = Math.max(width, depth) * 0.04;
+  return { x: -pad, z: -pad, width: width + 2 * pad, depth: depth + 2 * pad };
+}
+export function zoomViewport(
+  v: Viewport,
+  fit: Viewport,
+  anchor: Point,
+  factor: number,
+): Viewport {
+  const zoom = Math.max(0.25, Math.min(8, (fit.width / v.width) * factor));
+  const width = fit.width / zoom,
+    depth = fit.depth / zoom;
+  return {
+    x: anchor.x - ((anchor.x - v.x) * width) / v.width,
+    z: anchor.z - ((anchor.z - v.z) * depth) / v.depth,
+    width,
+    depth,
+  };
+}
+export function panViewport(start: Viewport, from: Point, to: Point): Viewport {
+  return { ...start, x: start.x + (from.x - to.x), z: start.z + (from.z - to.z) };
+}
+export function focusViewport(fit: Viewport, o: { minX: number; maxX: number; minZ: number; maxZ: number }): Viewport {
+  const zoom = Math.max(
+    0.25,
+    Math.min(
+      8,
+      Math.min(
+        fit.width / (o.maxX - o.minX + 1.6),
+        fit.depth / (o.maxZ - o.minZ + 1.6),
+      ),
+    ),
+  );
+  const width = fit.width / zoom,
+    depth = fit.depth / zoom;
+  return {
+    x: (o.minX + o.maxX - width) / 2,
+    z: (o.minZ + o.maxZ - depth) / 2,
+    width,
+    depth,
+  };
+}

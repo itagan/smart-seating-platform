@@ -11,7 +11,7 @@ defineProps<{ canEdit: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 // 条目为静态文案，与当前已实现的正式编辑行为一一对应；不照抄原型中尚未迁移的能力
-// （如剪切、复制拖动、空格平移、快捷键旋转；按钮旋转步进已实现，不在未迁移之列）。chords 每个元素是一组按键/手势组合，
+// （如剪切、复制拖动、快捷键旋转；按钮旋转步进已实现，不在未迁移之列）。chords 每个元素是一组按键/手势组合，
 // 组间是“或”；组合内按“+”拆成多个键帽，仅用于展示。
 interface ShortcutEntry {
   id: string;
@@ -115,6 +115,14 @@ const sections: readonly ShortcutSection[] = [
     id: 'viewport',
     heading: '拖动与视图',
     entries: [
+      {
+        id: 'view-2d-zoom', chords: ['2D 滚轮'], editOnly: false,
+        detail: '以指针位置缩放观察；按钮缩放以视口中心为准。适应全场恢复 100%，定位所选框住桌组、设备或可见空间要素；均不写业务历史。',
+      },
+      {
+        id: 'view-2d-pan', chords: ['空格+拖动', '中键拖动'], editOnly: false,
+        detail: '焦点在 2D 画布时按住空格拖动，或使用中键、平移工具拖动；只改变观察位置，Esc 取消当前平移并返回选择。输入框内的空格仍用于文字。',
+      },
       {
         id: 'drag-2d',
         chords: ['2D 拖动'],

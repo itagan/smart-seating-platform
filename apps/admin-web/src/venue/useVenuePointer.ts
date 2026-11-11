@@ -52,13 +52,15 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
       ? event.target.closest("[data-venue-entity]")?.getAttribute("data-venue-entity") ?? undefined
       : undefined;
     const entity = options.entities().find(item => item.entityId === id);
+    // 固定评审没有可写草稿上下文，但稳定物品仍可点选以观察/定位。
+    // 只读点选不持有手势、不发命令；写入手势仍在下方要求真实draftId和revision。
+    if (entity && !options.editable()) { options.select(entity.entityId, crossing(event)); return; }
     const start = world(event);
     const draftId = options.draftId(), revision = options.revision();
     if (!start || !draftId || revision === undefined || !svg.value) return;
     const base = { draftId, revision, pointerId: event.pointerId, screenX: event.clientX, screenY: event.clientY, start };
     if (entity) {
       if (crossing(event)) { options.select(entity.entityId, true); return; }
-      if (!options.editable()) { options.select(entity.entityId); return; }
       const selected = options.selection();
       const keepGroup = selected.includes(entity.entityId);
       if (!keepGroup) options.select(entity.entityId);

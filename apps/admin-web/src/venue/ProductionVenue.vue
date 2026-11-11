@@ -422,7 +422,7 @@ watch(featureForm, () => {
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             @select="selectFromThree">
         <template #default="{ active }">
-        <VenueRoomCanvas :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
+        <VenueRoomCanvas :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : entities" :placement="placedGhost"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
                          :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
