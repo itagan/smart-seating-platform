@@ -48,7 +48,7 @@ const emit = defineEmits<{
 <template>
   <!-- 紧凑白底细边工具条：自身不做任何定位（摆放位置由父层决定），flex 可换行以适配
        窄容器；百分比槽位定宽，数值变化不引起条宽跳动。所有动作均为视图意图。 -->
-  <div class="venue-viewport-toolbar" role="group" aria-label="2D视口工具">
+  <div class="venue-viewport-toolbar tw:min-w-0" role="group" aria-label="2D视口工具">
     <!-- 平移开关：受控回显 aria-pressed；只上报切换意图，不自行改写 pan。
          退出平移恢复点选等手势互斥由父层处理。 -->
     <ElButton :class="{ 'is-pan-on': pan }" native-type="button"
@@ -86,7 +86,7 @@ const emit = defineEmits<{
   </div>
 </template>
 
-<style scoped>
+<style scoped lang="less">
 /* 白面板 + 细边框 + 12px 字号：与 VenueThreeToolbar 同一套紧凑工具视觉体系，不另起炉灶。
    允许换行：父层容器过窄时控件折行而不是溢出遮挡画布；高度由内容行数决定。 */
 .venue-viewport-toolbar {

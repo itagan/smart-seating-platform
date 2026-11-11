@@ -1,5 +1,6 @@
 import { createApp } from "vue";
 import App from "./App.vue";
+import "./atomic.css";
 import "./styles.css";
 if (location.pathname === "/venue") {
   document.title = "智能排座 · 会场搭建";

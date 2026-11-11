@@ -1,0 +1,5 @@
+/* Tailwind单独走CSS流水线，不导入Less，也不开启Preflight，保留现有组件库基础样式。
+ * 使用tw:前缀，仅扫描src，避免测试/文档和旧原型的同名类生成无关原子规则。 */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw) source(".");
