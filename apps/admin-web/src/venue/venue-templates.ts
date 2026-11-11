@@ -1,4 +1,5 @@
 import type { EntityKind, ObjectPreset, PresetSlot, RoomInput, VenueRoom } from "./venue-draft-api";
+import type { FeatureInput } from "./venue-features";
 
 export type TemplateKind = "ROOM" | "TABLE";
 export type TemplateSummary = Readonly<{
@@ -16,12 +17,16 @@ export type TemplateVersion = Readonly<Omit<TemplateSavePreview, "nextVersion"> 
   templateId: string; kind: TemplateKind; version: number;
 }>;
 export type TemplateObject = ObjectPreset & Readonly<{ key: string; x: number; z: number; rotationY: number }>;
+/** 旧 v1 快照的空间几何只读展示，不把局部模板键伪装成活动 featureId。 */
+export type TemplateFeature = Readonly<Pick<FeatureInput, "kind" | "name" | "x" | "z" | "width" | "depth"> & { key: string }>;
 export type TemplateDetail = Readonly<{
   version: TemplateVersion;
   snapshot: {
+    schemaVersion: 1 | 2;
     kind: TemplateKind;
     room: (Omit<RoomInput, "source"> & { sourceKind: "SYNTHETIC" | "USER_UNVERIFIED" | "SURVEYED" }) | null;
     objects: readonly TemplateObject[];
+    features: readonly TemplateFeature[];
   };
 }>;
 export type FixedTemplate = Readonly<{ templateId: string; version: number }>;

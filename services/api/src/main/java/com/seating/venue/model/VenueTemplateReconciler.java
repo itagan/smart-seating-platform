@@ -6,7 +6,6 @@ import com.seating.venue.model.VenueSceneDocument.Room;
 import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
 import com.seating.venue.model.VenueSceneDocument.SpaceFeature;
 import com.seating.venue.model.VenueTemplateBinding.Field;
-import com.seating.venue.model.VenueTemplateSnapshot.FeatureSpec;
 import com.seating.venue.model.VenueTemplateSnapshot.ObjectSpec;
 import com.seating.venue.model.VenueTemplateSnapshot.SlotSpec;
 import com.seating.venue.model.VenueTemplateSnapshot.SourceKeys;
@@ -110,7 +109,7 @@ public final class VenueTemplateReconciler {
                     keepSize ? room.width() : preferred.width(), keepSize ? room.depth() : preferred.depth(),
                     keepSize ? room.height() : preferred.height(),
                     roomOverrides.contains(Field.ROOM_SOURCE) ? room.source() : preferred.source());
-            reconcileFeatures(fixed, target, binding, adoption, pool, features, targetFeatures);
+            // 升级和恢复只处理房间及物品；既有空间要素独立维护并按新房间重新校验。
         }
         verifyLayout(current, room, entities, features);
         SourceKeys keys = new SourceKeys(targetEntities, targetSeats, targetFeatures);
@@ -175,26 +174,6 @@ public final class VenueTemplateReconciler {
         return keepConfiguration ? current.anchors() : result;
     }
 
-    private static void reconcileFeatures(VenueTemplateSnapshot fixed, VenueTemplateSnapshot target, VenueTemplateBinding binding,
-                                          SourceKeys adoption, IdentityPool pool, Map<String, SpaceFeature> features,
-                                          Map<String, String> keys) {
-        Map<String, String> sourceIds = invert(binding.keys().features());
-        Map<String, String> adoptIds = invert(adoption.features());
-        Set<String> desired = target.features().stream().map(FeatureSpec::key).collect(Collectors.toSet());
-        for (FeatureSpec old : fixed.features()) {
-            if (!desired.contains(old.key())) features.remove(sourceIds.get(old.key()));
-        }
-        for (FeatureSpec spec : target.features()) {
-            String id = sourceIds.get(spec.key());
-            if (id == null) {
-                id = adoptIds.get(spec.key());
-                if (id == null || !features.containsKey(id)) id = pool.feature(spec.key());
-            }
-            features.put(id, spec.instantiate(id));
-            keys.put(id, spec.key());
-        }
-    }
-
     private static void verifyLayout(VenueSceneDocument current, Room room, Map<String, Entity> entities,
                                      Map<String, SpaceFeature> features) {
         if (entities.size() > VenueBatchLayout.MAX_OBJECTS) {
@@ -222,10 +201,10 @@ public final class VenueTemplateReconciler {
                 throw rejected("PLACEMENT_OUT_OF_ROOM", "应用后有物品或席位超出房间：" + entity.name());
             }
         }
-        for (SpaceFeature feature : features.values()) {
-            if (!VenueMeetingArea.contains(new VenueFootprint.Bounds(0, room.width(), 0, room.depth()), VenueMeetingArea.featureBounds(feature))) {
-                throw rejected("FEATURE_OUT_OF_ROOM", "应用后有空间要素超出房间：" + feature.name());
-            }
+        try {
+            VenueFeatureRules.validate(room, List.copyOf(features.values()));
+        } catch (VenueFeatureRules.Rejected invalid) {
+            throw rejected(invalid.code(), invalid.getMessage());
         }
     }
 
@@ -250,7 +229,6 @@ public final class VenueTemplateReconciler {
     private static final class IdentityPool {
         private final Map<String, String> entities = new HashMap<>();
         private final Map<String, SeatIds> seats = new HashMap<>();
-        private final Map<String, String> features = new HashMap<>();
         private final Supplier<String> ids;
 
         private IdentityPool(VenueTemplateBinding binding, List<Identities> reserved, Supplier<String> ids) {
@@ -261,7 +239,6 @@ public final class VenueTemplateReconciler {
 
         private void add(Identities item) {
             item.keys().entities().forEach((id, key) -> entities.putIfAbsent(key, id));
-            item.keys().features().forEach((id, key) -> features.putIfAbsent(key, id));
             item.keys().seats().forEach((id, key) -> {
                 String anchorId = item.anchorIds().get(id);
                 if (anchorId != null) seats.putIfAbsent(key, new SeatIds(id, anchorId));
@@ -270,10 +247,6 @@ public final class VenueTemplateReconciler {
 
         private String entity(String key) {
             return entities.computeIfAbsent(key, ignored -> ids.get());
-        }
-
-        private String feature(String key) {
-            return features.computeIfAbsent(key, ignored -> ids.get());
         }
 
         private SeatIds seat(String key) {

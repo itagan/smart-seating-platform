@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
-import type { LayoutGhost } from "./venue-templates";
+import type { LayoutGhost, TemplateFeature } from "./venue-templates";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
+import type { FeatureKind, FeaturePreview, VenueFeature } from "./venue-features";
+import VenueFeatureGlyph from "./VenueFeatureGlyph.vue";
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
@@ -16,15 +18,31 @@ const props = defineProps<{
   removing?: string;
   selectedIds?: readonly string[]; batch?: BatchPreview; meeting?: MeetingProposal;
   templateObjects?: readonly LayoutGhost[];
+  templateFeatures?: readonly TemplateFeature[];
   draftId?: string;
+  features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
+  featureSelectable?: boolean; visibleFeatureKinds?: readonly FeatureKind[];
 }>();
 const emit = defineEmits<{
   locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
   selectMany: [ids: readonly string[]]; commitBatch: [base: GestureBase, ids: readonly string[], dx: number, dz: number];
   reject: [message: string];
+  selectFeature: [id: string];
 }>();
 const svg = ref<SVGSVGElement>();
 const stage = ref<HTMLElement>();
+const svgSize = ref({ width: 0, height: 0 });
+let resize: ResizeObserver | undefined;
+watch(svg, element => {
+  resize?.disconnect();
+  if (!element) return;
+  resize = new ResizeObserver(entries => {
+    const bounds = entries[0]?.contentRect;
+    if (bounds) svgSize.value = { width: bounds.width, height: bounds.height };
+  });
+  resize.observe(element);
+}, { flush: "post" });
+onBeforeUnmount(() => resize?.disconnect());
 const pointer = useVenuePointer(svg, {
   draftId: () => props.draftId,
   revision: () => props.revision,
@@ -67,6 +85,13 @@ const viewBox = computed(() => {
   const margin = Math.max(room.width, room.depth) * 0.05;
   return `${-margin} ${-margin} ${room.width + margin * 2} ${room.depth + margin * 2}`;
 });
+const featureLabelSize = computed(() => {
+  const room = shown.value;
+  if (!room || !svgSize.value.width || !svgSize.value.height) return .3;
+  const margin = Math.max(room.width, room.depth) * .1;
+  const scale = Math.min(svgSize.value.width / (room.width + margin), svgSize.value.height / (room.depth + margin));
+  return 12 / scale;
+});
 
 function locate(event: MouseEvent) {
   if (!props.locating || !shown.value) return;
@@ -94,6 +119,15 @@ function begin(event: PointerEvent) {
         </defs>
         <rect :width="shown.width" :height="shown.depth" :class="{ candidate }" fill="url(#venue-empty-grid)"
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
+        <VenueFeatureGlyph v-for="feature in features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))"
+                           :key="feature.featureId" :feature="feature" :feature-id="feature.featureId"
+                           :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable"
+                           :muted="featurePreview?.featureId === feature.featureId" :label-size="featureLabelSize"
+                           @select="emit('selectFeature', $event)" />
+        <VenueFeatureGlyph v-if="featurePreview" :feature="featurePreview.feature" :label-size="featureLabelSize"
+                           :removing="featurePreview.type === 'DeleteSpaceFeature'" preview />
+        <VenueFeatureGlyph v-for="feature in templateFeatures" :key="feature.key" :feature="feature"
+                           :label-size="featureLabelSize" preview />
         <circle cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
@@ -130,7 +164,7 @@ function begin(event: PointerEvent) {
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存` }}
       </div>
-      <p>{{ candidate || meeting ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
+      <p>{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
       <strong>从一个有尺寸的房间开始</strong>

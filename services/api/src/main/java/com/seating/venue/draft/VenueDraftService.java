@@ -46,6 +46,11 @@ import com.seating.venue.model.VenueTemplateSnapshot;
 import com.seating.venue.model.VenueTemplateBinding;
 import com.seating.venue.model.VenueTemplateBinding.Field;
 import com.seating.venue.model.VenueTemplateChanges;
+import com.seating.venue.model.VenueFeatureRules;
+import com.seating.venue.draft.VenueFeatureContracts.EditFeature;
+import com.seating.venue.draft.VenueFeatureContracts.DeleteFeature;
+import com.seating.venue.draft.VenueFeatureContracts.FeaturePreview;
+import com.seating.venue.draft.VenueFeatureContracts.RoomPreview;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -125,6 +130,28 @@ class VenueDraftService {
     }
 
     @Transactional(readOnly = true)
+    public FeaturePreview previewFeature(String eventId, String draftId, String actor, DraftCommand request) {
+        authorize(eventId, actor, true);
+        validateId(request.commandId(), "INVALID_COMMAND_ID");
+        DraftRow row = currentDraft(eventId, draftId, false);
+        requireRevision(request, row);
+        return VenueFeatureEditing.plan(readBound(eventId, draftId, row.document()), request, row.revision(), false,
+                () -> { throw new IllegalStateException("预览不得分配要素身份"); }).preview();
+    }
+
+    @Transactional(readOnly = true)
+    public RoomPreview previewRoom(String eventId, String draftId, String actor, ConfigureRoom request) {
+        authorize(eventId, actor, true);
+        if (!"ConfigureRoom".equals(request.type())) throw failure(422, "INVALID_COMMAND", "只支持房间调整预览", null);
+        validateId(request.commandId(), "INVALID_COMMAND_ID");
+        DraftRow row = currentDraft(eventId, draftId, false);
+        requireRevision(request, row);
+        VenueSceneDocument planned = configure(readBound(eventId, draftId, row.document()), request, row.revision());
+        return new RoomPreview(row.revision(), planned.room(), planned.entities().size(),
+                planned.entities().stream().mapToInt(entity -> entity.anchors().size()).sum(), planned.features().size());
+    }
+
+    @Transactional(readOnly = true)
     public CommandResult result(String eventId, String draftId, String actor, String commandId) {
         authorize(eventId, actor, false);
         currentDraft(eventId, draftId, false);
@@ -152,8 +179,12 @@ class VenueDraftService {
                 hash(mapper, actor, "CreateFromTemplate", request), () -> {
                     VenueTemplateSnapshot snapshot = templates.snapshot(eventId, request.templateId(), request.version(),
                             VenueTemplateSnapshot.Kind.ROOM);
-                    VenueSceneDocument document = snapshot.instantiateRoom(VenueDraftService::newId,
-                            VenueTemplateService.requiredName(request.roomName()));
+                    VenueSceneDocument document;
+                    try {
+                        document = snapshot.instantiateRoom(VenueDraftService::newId, VenueTemplateService.requiredName(request.roomName()));
+                    } catch (VenueFeatureRules.Rejected invalid) {
+                        throw failure(422, invalid.code(), invalid.getMessage(), null);
+                    }
                     Set<Field> overrides = snapshot.room().name().equals(document.room().name()) ? Set.of() : Set.of(Field.ROOM_NAME);
                     VenueTemplateBinding source = VenueTemplateBinding.initial(request.templateId(), request.version(), null,
                             snapshot.roomInstanceKeys(document), document, overrides);
@@ -241,6 +272,9 @@ class VenueDraftService {
     private Edit edit(String eventId, String draftId, VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
         if (request instanceof ConfigureRoom) {
             return new Edit(configure(before, (ConfigureRoom) request, currentRevision), "调整房间");
+        } else if (request instanceof EditFeature || request instanceof DeleteFeature) {
+            VenueFeatureEditing.Plan plan = VenueFeatureEditing.plan(before, request, currentRevision, true, VenueDraftService::newId);
+            return new Edit(plan.document(), plan.label());
         } else if (request instanceof PlaceObject) {
             return new Edit(place(before, (PlaceObject) request, currentRevision, nextRevision), "放置物品");
         } else if (request instanceof PlaceTableTemplate) {
@@ -472,14 +506,14 @@ class VenueDraftService {
     }
 
     private VenueSceneDocument configure(VenueSceneDocument before, ConfigureRoom request, long currentRevision) {
-        if (!before.entities().isEmpty() || !before.features().isEmpty()) {
-            throw failure(422, "ROOM_NOT_EMPTY", "当前版本仅可调整空房间", currentRevision);
-        }
         VenueSceneDocument after;
         try {
             after = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
                     before.origin(), room(before.room().roomId(), request.room()), before.entities(), before.features());
             VenueSceneValidator.validate(after);
+            VenueFeatureRules.validateLayout(after);
+        } catch (VenueFeatureRules.Rejected invalid) {
+            throw failure(422, invalid.code(), invalid.getMessage(), currentRevision);
         } catch (IllegalArgumentException e) {
             throw failure(422, "INVALID_ROOM", "请核对房间名称、尺寸和来源", currentRevision);
         }

@@ -1,6 +1,7 @@
 import type { batchInput, BatchPreview } from "./venue-batch";
 import type { MeetingDensity, MeetingInput, MeetingOptions } from "./venue-meeting";
-import type { FixedTemplate, TemplateDetail, TemplateInstance, TemplateInstancePreview, TemplateObject, TemplateReconciliation,
+import type { FeatureOperation, FeaturePreview, VenueFeature } from "./venue-features";
+import type { FixedTemplate, TemplateDetail, TemplateFeature, TemplateInstance, TemplateInstancePreview, TemplateObject, TemplateReconciliation,
   TemplateSaveCommand, TemplateSavePreview, TemplateSummary, TemplateVersion } from "./venue-templates";
 
 /** Editable dimensions in declared metres. The form cannot claim a surveyed source. */
@@ -40,7 +41,7 @@ export type DraftState = {
     origin: "NORTHWEST_FLOOR";
     room: VenueRoom;
     entities: readonly VenueEntity[];
-    features: readonly unknown[];
+    features: readonly VenueFeature[];
     templateBindings?: readonly { templateId: string; targetEntityId: string | null; version: number }[];
   };
 };
@@ -83,10 +84,12 @@ export type PendingHistory = PendingEditIdentity & { readonly history: HistoryIt
 export type PendingBatch = PendingEditIdentity & { readonly batch: ReturnType<typeof batchInput> };
 export type PendingMeeting = PendingEditIdentity & { readonly meeting: Readonly<MeetingInput>; readonly density: MeetingDensity | null };
 export type PendingTemplateRoom = Omit<PendingRoomCommand, "baseRevision"> & Readonly<{
-  baseRevision: null; roomTemplate: FixedTemplate; objects: readonly TemplateObject[]; featureCount: number; templateName: string;
+  baseRevision: null; roomTemplate: FixedTemplate; objects: readonly TemplateObject[]; features: readonly TemplateFeature[];
+  featureCount: number; templateName: string;
 }>;
 export type PendingTemplateInstance = PendingEditIdentity & { readonly reconciliation: TemplateReconciliation };
-export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting | PendingTemplateRoom | PendingTemplateInstance;
+export type PendingFeature = PendingEditIdentity & { readonly spaceFeature: FeatureOperation };
+export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting | PendingTemplateRoom | PendingTemplateInstance | PendingFeature;
 
 type CommandResult = { commandId: string; state: DraftState };
 
@@ -113,6 +116,7 @@ export function venueDraftApi(authorization: string) {
     ({ type: "GenerateMeetingLayout", commandId, baseRevision, layout: meeting, density });
   const instanceBody = ({ commandId, baseRevision, reconciliation }: PendingTemplateInstance) =>
     ({ commandId, baseRevision, ...reconciliation });
+  const featureBody = ({ commandId, baseRevision, spaceFeature }: PendingFeature) => ({ commandId, baseRevision, ...spaceFeature });
 
   async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
     const response = await fetch(url, {
@@ -155,6 +159,12 @@ export function venueDraftApi(authorization: string) {
       `${draftPath(eventId, draftId)}/template-instances`),
     previewTemplateInstance: (command: PendingTemplateInstance) => request<TemplateInstancePreview>(
       `${draftPath(command.eventId, command.draftId)}/template-instance-preview`, instanceBody(command)),
+    previewFeature: (command: PendingFeature) => request<FeaturePreview>(
+      `${draftPath(command.eventId, command.draftId)}/space-feature-preview`, featureBody(command)),
+    previewRoom: (command: PendingRoomCommand) => request<{ baseRevision: number }>(
+      `${draftPath(command.eventId, command.draftId)}/room-preview`, {
+        type: "ConfigureRoom", commandId: command.commandId, baseRevision: command.baseRevision, room: command.room,
+      }),
     commit: (command: PendingVenueCommand) => {
       const { eventId, draftId, commandId, baseRevision } = command;
       const commands = `${draftPath(eventId, draftId)}/commands`;
@@ -181,6 +191,7 @@ export function venueDraftApi(authorization: string) {
       if ("batch" in command) return request<CommandResult>(commands, batchBody(command), commandId);
       if ("meeting" in command) return request<CommandResult>(commands, meetingBody(command), commandId);
       if ("reconciliation" in command) return request<CommandResult>(commands, instanceBody(command), commandId);
+      if ("spaceFeature" in command) return request<CommandResult>(commands, featureBody(command), commandId);
       if ("remove" in command) {
         return request<CommandResult>(commands, {
           type: "DeleteObject", commandId, baseRevision, entityId: command.remove,

@@ -130,6 +130,7 @@ function submitPreview() {
           <div><dt>内容规模</dt><dd>物品 {{ preview.objectCount }} · 业务席位 {{ preview.seatCount }} · 空间要素 {{ preview.featureCount }}</dd></div>
         </dl>
         <p class="hint">以上为预览快照，尚未写入模板库；确认后才生成不可变版本，旧版本保持不变。</p>
+        <p v-if="kind === 'ROOM'" class="hint">空间要素由活动单独维护，不保存到新场馆模板。</p>
       </section>
       <p v-if="error" class="issue" role="alert">{{ error }}</p>
       <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="emit('reload')">加载最新修订并保留输入</ElButton>

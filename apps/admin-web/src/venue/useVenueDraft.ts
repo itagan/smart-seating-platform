@@ -3,7 +3,7 @@ import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
   type ObjectPose, type PendingBatch, type PendingMeeting, type PendingTable, type PendingTemplateInstance,
-  type PendingVenueCommand, type PlacementInput, type RoomInput,
+  type PendingVenueCommand, type PendingRoomCommand, type PlacementInput, type RoomInput,
   type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
 import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
@@ -12,6 +12,7 @@ import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview
 import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
 import { templateRoomInput, type TemplateInstance, type TemplateInstancePreview, type TemplateReconciliation } from "./venue-templates";
 import { useVenueTemplates } from "./useVenueTemplates";
+import { useVenueFeatures } from "./useVenueFeatures";
 import type { GestureBase } from "./useVenuePointer";
 
 const blankRoom = (): RoomInput => ({
@@ -75,7 +76,7 @@ export function useVenueDraft() {
   const instanceSources = shallowRef<TemplateInstance[]>([]);
   const instancePreview = shallowRef<TemplateInstancePreview>();
   const instanceIntent = shallowRef<{ entityId: string | null; type: TemplateReconciliation["type"]; target: number }>();
-  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting" | "template-create" | "template-instance">();
+  const editMode = ref<"create" | "configure" | "place" | "transform" | "table" | "delete" | "history" | "batch" | "meeting" | "template-create" | "template-instance" | "feature">();
   const candidate = shallowRef<PendingVenueCommand>();
   const roomCandidate = computed(() => instancePreview.value?.room ??
     (candidate.value && "room" in candidate.value ? candidate.value.room : undefined));
@@ -95,6 +96,21 @@ export function useVenueDraft() {
       state.value = next;
       selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
     },
+    report: text => { message.value = text; },
+  });
+  const features = useVenueFeatures({
+    api: () => client, event, state, run,
+    available: () => !lockedNavigation.value,
+    begin: () => {
+      if (!state.value || !event.value?.canEdit || lockedNavigation.value || phase.value !== "ready") return false;
+      editMode.value = "feature";
+      error.value = message.value = "";
+      return true;
+    },
+    canWork: () => editMode.value === "feature" && !busy.value && !candidate.value && phase.value === "ready",
+    selectOnly: () => { selectedIds.value = []; },
+    acceptPreview: pending => { candidate.value = pending; },
+    conflict: () => { phase.value = "conflict"; },
     report: text => { message.value = text; },
   });
   const deleteIssue = computed(() => {
@@ -119,6 +135,7 @@ export function useVenueDraft() {
     return "";
   }
   const previewIssue = computed(() => {
+    if (editMode.value === "feature") return features.issue.value;
     if (editMode.value === "batch" && batchForm.value) {
       if (batchTargets.value.some(id => !state.value?.document.entities.some(entity => entity.entityId === id))) {
         return "有物品已不在最新草稿中，请退出后重新选择。";
@@ -132,10 +149,6 @@ export function useVenueDraft() {
       return tableInputIssue(tableForm.value, selectedEntity.value.kind === "ROUND_TABLE");
     }
     if (editMode.value === "transform" && transformForm.value) return transformIssue(transformForm.value);
-    if (editMode.value === "configure" && state.value &&
-        (state.value.document.entities.length || state.value.document.features.length)) {
-      return "最新修订已包含物品或空间要素，请结束房间调整。";
-    }
     if (editMode.value !== "place") return roomInputIssue(form.value);
     if (!state.value || !placement.value) return "请先选择要放置的物品。";
     if (state.value.document.entities.length >= 200) return "此草稿已达到 200 件物品。";
@@ -209,7 +222,7 @@ export function useVenueDraft() {
     if (!event.value?.canEdit || lockedNavigation.value) return;
     if (mode === "configure") {
       const document = state.value?.document;
-      if (!document || document.entities.length || document.features.length) return;
+      if (!document) return;
       const { name, width, depth, height, source } = document.room;
       const { kind, detail } = source;
       if (kind === "SURVEYED") return;
@@ -253,7 +266,7 @@ export function useVenueDraft() {
       editMode.value = "template-create";
       candidate.value = {
         eventId: selectedEvent.eventId, draftId: crypto.randomUUID(), commandId: crypto.randomUUID(), baseRevision: null,
-        room, roomTemplate: { templateId, version }, objects: detail.snapshot.objects,
+        room, roomTemplate: { templateId, version }, objects: detail.snapshot.objects, features: detail.snapshot.features,
         featureCount: detail.version.featureCount, templateName: name,
       };
       error.value = "";
@@ -347,6 +360,7 @@ export function useVenueDraft() {
 
   function selectObject(id?: string, toggle = false) {
     if (lockedNavigation.value) return;
+    features.selectedId.value = undefined;
     if (!id || !state.value?.document.entities.some(item => item.entityId === id)) {
       if (!toggle) selectedIds.value = [];
     } else if (toggle) {
@@ -552,6 +566,7 @@ export function useVenueDraft() {
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
     if (editMode.value === "meeting" || editMode.value === "template-create" || editMode.value === "template-instance") return;
+    if (editMode.value === "feature") { void features.compare(); return; }
     if (editMode.value === "table") {
       void previewTable();
       return;
@@ -583,13 +598,33 @@ export function useVenueDraft() {
     const existing = editMode.value === "configure" ? state.value : undefined;
     if (editMode.value === "configure" && !existing) return;
     const room = form.value;
-    candidate.value = {
+    const pending: PendingRoomCommand = {
       eventId: event.value.eventId,
       draftId: existing?.draftId ?? crypto.randomUUID(),
       commandId: crypto.randomUUID(),
       baseRevision: existing?.revision ?? null,
       room: { ...room, source: { ...room.source } },
     };
+    if (existing) {
+      return run(async () => {
+        try {
+          const result = await client!.previewRoom(pending);
+          if (result.baseRevision !== pending.baseRevision) {
+            phase.value = "conflict";
+            throw new VenueHttpError(409, "REVISION_CONFLICT", "房间预览基线已变化，请重新加载后预览。");
+          }
+          candidate.value = pending;
+          message.value = "房间调整预览尚未保存，物品与空间要素原位保留。";
+        } catch (cause) {
+          if (cause instanceof VenueHttpError && cause.status === 409) phase.value = "conflict";
+          if (!(cause instanceof VenueHttpError) || cause.status >= 500) {
+            throw new VenueHttpError(503, "ROOM_PREVIEW_UNAVAILABLE", "无法读取房间调整预览，请重试。");
+          }
+          throw cause;
+        }
+      });
+    }
+    candidate.value = pending;
     error.value = "";
     message.value = "预览未写入数据库，请核对后确认。";
   }
@@ -603,6 +638,10 @@ export function useVenueDraft() {
       return;
     }
     candidate.value = undefined;
+    if (editMode.value === "feature") {
+      features.preview.value = undefined;
+      if (features.mode.value === "delete") { features.end(); editMode.value = undefined; }
+    }
     tableCandidate.value = undefined;
     batchCandidate.value = undefined;
     meetingCandidate.value = undefined;
@@ -623,12 +662,14 @@ export function useVenueDraft() {
     clearMeetingOptions();
     instancePreview.value = instanceIntent.value = undefined;
     instanceSources.value = [];
+    features.end();
     phase.value = "ready";
     error.value = "";
     message.value = "已结束编辑，未保存的输入已清除。";
   }
 
   function accept(next: DraftState) {
+    features.accept(next);
     state.value = next;
     selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
     const summary = { draftId: next.draftId, revision: next.revision, roomName: next.document.room.name };
@@ -667,6 +708,7 @@ export function useVenueDraft() {
           return;
         }
         candidate.value = undefined;
+        features.preview.value = undefined;
         tableCandidate.value = undefined;
         batchCandidate.value = undefined;
         if ("meeting" in pending) clearMeetingOptions();
@@ -726,6 +768,7 @@ export function useVenueDraft() {
     batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     templates, templateRoomCandidate, useTemplate,
+    features,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,

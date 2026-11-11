@@ -13,6 +13,9 @@ import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
 import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
 import VenueTemplateInstanceDialog from "./VenueTemplateInstanceDialog.vue";
 import VenueTemplateDiffDialog from "./VenueTemplateDiffDialog.vue";
+import VenueFeatureList from "./VenueFeatureList.vue";
+import VenueFeatureForm from "./VenueFeatureForm.vue";
+import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
@@ -30,9 +33,13 @@ const {
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
+  features,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
+const {
+  selectedId: selectedFeatureId, selected: selectedFeature, form: featureForm, mode: featureMode, preview: featurePreview,
+} = features;
 const {
   view: templateView, list: templateList, choice: templateChoice, detail: templateDetail, error: templateError,
   busy: templateBusy, phase: templatePhase, input: templateInput, saveKind: templateSaveKind, preview: templateSavePreview,
@@ -49,6 +56,10 @@ const differencesButton = ref<InstanceType<typeof ElButton>>();
 const showDifferences = ref(false);
 const showLibrary = ref(false);
 const showObjects = ref(false);
+const showSpaces = ref(false);
+const featureLayers = ref<FeatureKind[]>(Object.keys(featureKinds) as FeatureKind[]);
+const selectedFeatureHidden = computed(() => !!selectedFeature.value && !featureLayers.value.includes(selectedFeature.value.kind));
+const featureMembership = computed(() => selectedFeature.value && zoneMembership(selectedFeature.value, entities.value));
 // Clipboard stays in this workbench and carries the exact source snapshot. Pasting a
 // changed or retired source requires copying it again; switching drafts clears it.
 const clipboard = ref<{ draftId: string; sources: { id: string; snapshot: string }[] }>();
@@ -111,8 +122,7 @@ const placedGhost = computed(() => {
     ? item : undefined;
 });
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
-  room.value.source.kind !== "SURVEYED" && !state.value!.document.entities.length &&
-  !state.value!.document.features.length);
+  room.value.source.kind !== "SURVEYED");
 const canSelectObject = computed(() => !!state.value && !lockedNavigation.value);
 const canTransform = computed(() => canSelectObject.value && !!event.value?.canEdit);
 
@@ -123,7 +133,24 @@ async function connect() {
 
 async function selectLibrary() {
   await openLibrary();
-  if (presets.value.length) { showLibrary.value = true; showObjects.value = false; }
+  if (presets.value.length) { showLibrary.value = true; showObjects.value = showSpaces.value = false; }
+}
+
+function toggleFeatureLayer(kind: FeatureKind, visible: boolean) {
+  if (lockedNavigation.value) return;
+  featureLayers.value = visible ? [...new Set([...featureLayers.value, kind])] : featureLayers.value.filter(item => item !== kind);
+}
+async function startFeature(creating: boolean) {
+  if (!creating && selectedFeatureHidden.value) return;
+  features.start(creating);
+  if (editMode.value !== "feature") return;
+  featureLayers.value = [...new Set([...featureLayers.value, featureForm.value.kind])];
+  await nextTick();
+  inspector.value?.querySelector("input")?.focus();
+}
+function previewFeature() {
+  featureLayers.value = [...new Set([...featureLayers.value, featureForm.value.kind])];
+  preview();
 }
 
 async function selectPreset(preset: ObjectPreset) {
@@ -192,8 +219,11 @@ function canvasPlacement(x: number, z: number) {
   if (canPreview.value) preview();
 }
 
-watch(event, () => { showLibrary.value = showObjects.value = false; });
+watch(event, () => { showLibrary.value = showObjects.value = showSpaces.value = false; });
 watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
+watch(featureForm, () => {
+  if (editMode.value === "feature" && !busy.value && !candidate.value && phase.value === "ready") error.value = "";
+});
 
 </script>
 
@@ -236,13 +266,18 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
                     @click="startTemplateInstance">模板来源</ElButton>
         </div>
         <nav v-if="room" class="library-nav" aria-label="会场资源">
-          <ElButton size="small" :aria-pressed="!showLibrary && !showObjects" :disabled="lockedNavigation"
-                    @click="showLibrary = showObjects = false">草稿</ElButton>
+          <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
+                    @click="showLibrary = showObjects = showSpaces = false">草稿</ElButton>
           <ElButton v-if="event?.canEdit" size="small" :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
           <ElButton size="small" :aria-pressed="showObjects" :disabled="lockedNavigation"
-                    @click="showObjects = true; showLibrary = false">已放置</ElButton>
+                    @click="showObjects = true; showLibrary = showSpaces = false">已放置</ElButton>
+          <ElButton size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
+                    @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
         </nav>
-        <template v-if="showObjects && room">
+        <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
+                          :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :disabled="lockedNavigation"
+                          :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
+        <template v-else-if="showObjects && room">
           <h2>已放置物品</h2>
           <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
           <ul v-else class="placed-options">
@@ -284,11 +319,11 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 
       <main class="workspace">
         <div class="workspace-heading">
-          <h1 ref="workspaceHeading" tabindex="-1">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
+          <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
           <div v-if="state?.history && event?.canEdit && !creatingRoom" class="history-actions" aria-label="场景历史">
-            <ElButton size="small" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
+            <ElButton size="small" :title="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
               {{ state.history.undo ? `撤销：${state.history.undo.label}` : '撤销' }}
             </ElButton>
             <ElButton size="small" :disabled="lockedNavigation || !state.history.redo" @click="runHistory(false)">
@@ -304,6 +339,10 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
                          :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
+                         :template-features="templateRoomCandidate?.features"
+                         :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
+                         :selected-feature-id="selectedFeatureId" :feature-selectable="showSpaces && !lockedNavigation"
+                         :visible-feature-kinds="featureLayers" @select-feature="features.select"
                          :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
@@ -318,8 +357,15 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 
       <aside ref="inspector" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
-          <template v-if="instancePreview">
+          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+          <template v-if="featurePreview">
+            <p>{{ featurePreview.type === 'DeleteSpaceFeature' ? '删除' : featurePreview.type === 'CreateSpaceFeature' ? '新增' : '修改' }}{{ featureKinds[featurePreview.feature.kind] }} · {{ featurePreview.feature.name }}</p>
+            <p class="hint">空间要素 {{ featurePreview.beforeCount }} → {{ featurePreview.afterCount }}；保留 {{ featurePreview.objectCount }} 件物品 / {{ featurePreview.seatCount }} 席。</p>
+            <p class="hint">中心 X {{ featurePreview.feature.x }} / Z {{ featurePreview.feature.z }} 米 · {{ featurePreview.feature.width }}×{{ featurePreview.feature.depth }} 米</p>
+            <p class="hint">{{ featurePreview.feature.source.detail }}<template v-if="featurePreview.feature.channelThreshold"><br>阈值 {{ featurePreview.feature.channelThreshold.minimumWidth }} 米 · {{ featurePreview.feature.channelThreshold.sourceDetail }}</template></p>
+            <p class="hint">空间检查未执行。</p>
+          </template>
+          <template v-else-if="instancePreview">
             <p v-if="instancePreview.sourceVersion === instancePreview.targetVersion">恢复固定 v{{ instancePreview.sourceVersion }}</p>
             <p v-else>升级 v{{ instancePreview.sourceVersion }} → v{{ instancePreview.targetVersion }}</p>
             <p class="hint">预计 {{ instancePreview.objectCount }} 件物品 · {{ instancePreview.seatCount }} 席 · {{ instancePreview.featureCount }} 个空间要素。</p>
@@ -382,6 +428,16 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
             <ElButton :disabled="busy" @click="cancelPreview">取消预览</ElButton>
           </template>
         </template>
+        <template v-else-if="editMode === 'feature'">
+          <h2>{{ featureMode === 'delete' ? '删除空间要素' : featureMode === 'create' ? '新增空间要素' : '编辑空间要素' }}</h2>
+          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="previewIssue && featureMode !== 'delete'" class="hint" role="status">{{ previewIssue }}</p>
+          <VenueFeatureForm v-if="featureMode !== 'delete'" v-model="featureForm" :disabled="busy || phase !== 'ready'"
+                            :can-preview="canPreview" :preview-label="featureMode === 'create' ? '预览新增要素' : '预览修改要素'"
+                            @preview="previewFeature" @cancel="cancelEdit" />
+          <ElButton v-else :disabled="busy" @click="cancelEdit">结束删除</ElButton>
+          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束要素编辑</ElButton>
+        </template>
         <template v-else-if="editMode === 'batch' && batchForm">
           <h2>批量操作</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -435,6 +491,20 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueRoomForm v-model="form" :disabled="busy" :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
+        </template>
+        <template v-else-if="selectedFeature">
+          <h2 class="object-title">{{ selectedFeature.name }}</h2>
+          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · {{ selectedFeature.featureId.slice(0, 6) }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
+          <dl><div><dt>中心</dt><dd>X {{ selectedFeature.x }} / Z {{ selectedFeature.z }} 米</dd></div>
+            <div><dt>宽深</dt><dd>{{ selectedFeature.width }} × {{ selectedFeature.depth }} 米</dd></div>
+            <div><dt>来源</dt><dd>{{ selectedFeature.source.detail }}</dd></div></dl>
+          <p v-if="featureMembership" class="hint">分区内 {{ featureMembership.objects }} 件物品 · {{ featureMembership.seats }} 席</p>
+          <p v-if="selectedFeature.channelThreshold" class="hint">阈值 {{ selectedFeature.channelThreshold.minimumWidth }} 米 · {{ selectedFeature.channelThreshold.sourceDetail }}</p>
+          <ElButton v-if="selectedFeatureHidden" @click="toggleFeatureLayer(selectedFeature.kind, true)">显示所选要素分类</ElButton>
+          <ElButton v-if="event?.canEdit" type="primary" :disabled="selectedFeatureHidden" @click="startFeature(false)">编辑空间要素</ElButton>
+          <ElButton v-if="event?.canEdit" type="danger" plain :disabled="selectedFeatureHidden" @click="features.compare(true)">预览删除要素</ElButton>
+          <p class="hint">空间检查尚未执行。</p>
+          <ElButton @click="features.select()">返回房间属性</ElButton>
         </template>
         <template v-else-if="selectedEntity">
           <h2 class="object-title">{{ selectedEntity.name }}</h2>
@@ -519,9 +589,9 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 .product-header a { color:#3a50aa; text-underline-offset:3px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:4px; padding:4px 8px; font-size:12px; }
 .workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; min-height:calc(100dvh - 54px); }
-.draft-list,.inspector { display:flex; flex-direction:column; gap:10px; min-width:0; padding:16px; background:#fff; }
+.draft-list,.inspector { display:flex; flex-direction:column; gap:10px; min-width:0; padding:16px; background:#fff; height:calc(100dvh - 54px); overflow:auto; }
 .draft-list { border-right:1px solid #dbe2ee; }
-.library-nav { display:flex; gap:8px; }
+.library-nav { display:flex; flex-wrap:wrap; gap:8px; }
 .draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; }
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
@@ -532,8 +602,12 @@ watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
 .workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 54px); min-height:540px; }
-.workspace-heading { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-.history-actions { display:flex; gap:6px; margin-left:auto; }
+.workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:34px; margin-bottom:12px; }
+.workspace-heading h1 { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
+.history-actions { display:flex; flex-shrink:0; gap:6px; }
+.history-actions :deep(.el-button) { max-width:144px; }
+.history-actions :deep(.el-button span) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .history-actions :deep(.el-button + .el-button) { margin-left:0; }
 .venue-product h1 { margin:0; font-size:20px; }
 .venue-product h2 { margin:0; font-size:15px; }

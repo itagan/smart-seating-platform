@@ -15,6 +15,11 @@ import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueTemplateContracts.CreateFromTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.PlaceTableTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.ReconcileTemplate;
+import com.seating.venue.draft.VenueFeatureContracts.EditFeature;
+import com.seating.venue.draft.VenueFeatureContracts.DeleteFeature;
+import com.seating.venue.model.VenueFeatureRules;
+import com.seating.venue.model.VenueSceneDocument.FeatureKind;
+import com.seating.venue.model.VenueSceneDocument.ChannelThreshold;
 import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
@@ -789,8 +794,10 @@ class VenueDraftIntegrationTest {
             VenueSceneDocument document = VenueSceneDocument.empty("v6-scene", new VenueSceneDocument.Room("v6-room",
                     "旧版来源会场", 18, 12.5, 4.5, new Source(SourceKind.SYNTHETIC, "合成尺寸")));
             String scene = new VenueSceneCodec().write(document);
-            String snapshot = new ObjectMapper().writeValueAsString(VenueTemplateSnapshot.capture(document, Kind.ROOM, null,
-                    VenueTemplateSnapshot.SourceKeys.empty(), () -> "unused").snapshot());
+            VenueTemplateSnapshot captured = VenueTemplateSnapshot.capture(document, Kind.ROOM, null,
+                    VenueTemplateSnapshot.SourceKeys.empty(), () -> "unused").snapshot();
+            String snapshot = new ObjectMapper().writeValueAsString(new VenueTemplateSnapshot(1, captured.kind(),
+                    captured.room(), captured.objects(), captured.features()));
             String keys = "{\"entities\":{},\"seats\":{},\"features\":{}}";
             old.update("INSERT INTO scene_draft(event_id,draft_id,revision,document,document_version) VALUES (?,?,1,?,2)",
                     "venue-event-a", "v6-instance", scene);
@@ -820,6 +827,102 @@ class VenueDraftIntegrationTest {
         } finally {
             jdbc.execute("DROP DATABASE " + probe);
         }
+    }
+
+    @Test
+    void fiveSpaceFeatureKindsPreviewWithoutWritesAndKeepSeatIdentitiesThroughEditDeleteAndUndo() {
+        String id = "space-feature-edit";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18));
+        JsonNode original = post("editor", commands, "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0)).getBody().path("state");
+        List<VenueFeatureRules.Input> inputs = List.of(
+                feature(FeatureKind.ZONE, "A 分区", 5, 5, 6, 6, null),
+                feature(FeatureKind.ENTRANCE, "东入口", 17.5, 6, 1, 2, null),
+                feature(FeatureKind.COLUMN, "柱体", 9, 5, 1, 1, null),
+                feature(FeatureKind.NO_PLACEMENT, "设备禁放区", 12, 8, 2, 2, null),
+                feature(FeatureKind.CHANNEL, "主通道", 9, 6, 2, 10, new ChannelThreshold(1.8, "场务输入，待核验")));
+        for (int i = 0; i < inputs.size(); i++) {
+            String commandId = "feature-" + i;
+            EditFeature create = new EditFeature("CreateSpaceFeature", commandId, i + 2L, null, inputs.get(i));
+            if (i == 0) assertThat(post("viewer", path + "/space-feature-preview", commandId, create).getStatusCode().value()).isEqualTo(403);
+            JsonNode preview = post("editor", path + "/space-feature-preview", commandId, create).getBody();
+            assertThat(preview.path("afterCount").asInt()).as("%s", preview).isEqualTo(i + 1);
+            assertThat(preview.path("featureId").isNull()).isTrue();
+            assertThat(count("scene_audit", id)).isEqualTo(i + 2);
+            JsonNode committed = post("editor", commands, commandId, create).getBody();
+            assertThat(committed.at("/state/document/entities")).isEqualTo(original.at("/document/entities"));
+            assertThat(post("editor", commands, commandId, create).getBody()).isEqualTo(committed);
+        }
+        JsonNode current = get("editor", path).getBody();
+        assertThat(current.path("revision").asInt()).isEqualTo(7);
+        String zoneId = current.at("/document/features/0/featureId").asText();
+        EditFeature overlap = new EditFeature("CreateSpaceFeature", "overlap", 7L, null, inputs.get(0));
+        assertThat(post("editor", path + "/space-feature-preview", "overlap", overlap).getBody().path("code").asText()).isEqualTo("ZONE_OVERLAP");
+        assertThat(post("editor", commands, "overlap", overlap).getBody().path("code").asText()).isEqualTo("ZONE_OVERLAP");
+        EditFeature threshold = new EditFeature("CreateSpaceFeature", "threshold", 7L, null,
+                feature(FeatureKind.CHANNEL, "缺少阈值", 2, 6, 1, 10, null));
+        assertThat(post("editor", commands, "threshold", threshold).getBody().path("code").asText()).isEqualTo("INVALID_CHANNEL_THRESHOLD");
+        EditFeature forged = new EditFeature("CreateSpaceFeature", "forged-id", 7L, zoneId, inputs.get(0));
+        assertThat(post("editor", commands, "forged-id", forged).getBody().path("code").asText()).isEqualTo("INVALID_COMMAND");
+        assertThat(get("editor", path).getBody()).isEqualTo(current);
+        EditFeature update = new EditFeature("UpdateSpaceFeature", "rename", 7L, zoneId,
+                feature(FeatureKind.ZONE, "分区重命名", 5, 5, 6, 6, null));
+        JsonNode renamed = post("editor", commands, "rename", update).getBody().path("state");
+        assertThat(renamed.at("/document/features/0/featureId").asText()).isEqualTo(zoneId);
+        assertThat(renamed.at("/document/entities")).isEqualTo(original.at("/document/entities"));
+        DeleteFeature delete = new DeleteFeature("DeleteSpaceFeature", "remove-zone", 8L, zoneId);
+        assertThat(post("editor", path + "/space-feature-preview", "remove-zone", delete).getBody().path("afterCount").asInt()).isEqualTo(4);
+        JsonNode deleted = post("editor", commands, "remove-zone", delete).getBody().path("state");
+        assertThat(deleted.at("/document/entities")).isEqualTo(original.at("/document/entities"));
+        assertThat(post("editor", commands, "undo-feature", new HistoryAction("UndoDraft", "undo-feature", 9L, "remove-zone"))
+                .getBody().at("/state/document")).isEqualTo(renamed.path("document"));
+    }
+
+    @Test
+    void roomAndTemplateChangesRecheckEntrancesAndNewTemplatesDoNotFreezeSpaceFeatures() {
+        String source = EVENT_A + "/space-room-source";
+        post("editor", EVENT_A, "seed", create("space-room-source", "seed", 18));
+        SaveTemplate save = new SaveTemplate("space-room-v1", 1L, Kind.ROOM, null, "空间独立场馆", null, null);
+        String templateId = post("editor", source + "/template-versions", save.commandId(), save).getBody().path("templateId").asText();
+        String id = "space-room-instance";
+        String path = EVENT_A + "/" + id;
+        post("editor", EVENT_A + "/from-template", "from-v1", new CreateFromTemplate(id, "from-v1", templateId, 1, "空间验收"));
+        EditFeature entry = new EditFeature("CreateSpaceFeature", "entry", 1L, null,
+                feature(FeatureKind.ENTRANCE, "东入口", 17.5, 6, 1, 2, null));
+        JsonNode baseline = post("editor", path + "/commands", "entry", entry).getBody().path("state");
+        ConfigureRoom enlarge = new ConfigureRoom("ConfigureRoom", "enlarge", 2L, room(20));
+        for (String route : List.of(path + "/room-preview", path + "/commands")) {
+            JsonNode error = post("editor", route, "enlarge", enlarge).getBody();
+            assertThat(error.path("code").asText()).isEqualTo("ENTRANCE_NOT_ON_EDGE");
+            assertThat(error.path("message").asText()).contains("东入口", "20.0");
+        }
+        assertThat(get("editor", path).getBody()).isEqualTo(baseline);
+        SaveTemplate captured = new SaveTemplate("with-feature", 2L, Kind.ROOM, null, "含入口草稿另存", null, null);
+        String capturedId = post("editor", path + "/template-versions", captured.commandId(), captured).getBody().path("templateId").asText();
+        JsonNode capturedVersion = get("editor", EVENTS + "/venue-event-a/venue-templates/" + capturedId + "/versions/1").getBody();
+        assertThat(capturedVersion.at("/snapshot/schemaVersion").asInt()).isEqualTo(2);
+        assertThat(capturedVersion.at("/snapshot/features")).isEmpty();
+        post("editor", source + "/commands", "room20", new ConfigureRoom("ConfigureRoom", "room20", 1L, room(20)));
+        SaveTemplate next = new SaveTemplate("space-room-v2", 2L, Kind.ROOM, null, "空间独立场馆", templateId, 1);
+        post("editor", source + "/template-versions", next.commandId(), next);
+        ReconcileTemplate upgrade = new ReconcileTemplate("UpgradeTemplate", "space-up", 2L, null, 1, 2, 2);
+        assertThat(post("editor", path + "/template-instance-preview", "space-up", upgrade).getBody().path("code").asText())
+                .isEqualTo("ENTRANCE_NOT_ON_EDGE");
+        assertThat(post("editor", path + "/commands", "space-up", upgrade).getBody().path("code").asText())
+                .isEqualTo("ENTRANCE_NOT_ON_EDGE");
+        assertThat(get("editor", path).getBody()).isEqualTo(baseline);
+        ConfigureRoom rename = new ConfigureRoom("ConfigureRoom", "room-name", 2L,
+                new RoomInput("入口原位保留", 18.0, 12.5, 4.5, new Source(SourceKind.USER_UNVERIFIED, "尺寸未改变")));
+        assertThat(post("editor", path + "/room-preview", "room-name", rename).getBody().path("featureCount").asInt()).isEqualTo(1);
+        assertThat(post("editor", path + "/commands", "room-name", rename).getBody().at("/state/document/features"))
+                .isEqualTo(baseline.at("/document/features"));
+    }
+
+    private static VenueFeatureRules.Input feature(FeatureKind kind, String name, double x, double z, double width,
+                                                   double depth, ChannelThreshold threshold) {
+        return new VenueFeatureRules.Input(kind, name, x, z, width, depth, new Source(SourceKind.USER_UNVERIFIED, "测试录入，待核验"), threshold);
     }
 
     private static BatchObjects batch(String commandId, long revision, Mode mode, List<String> ids, double dx, double dz) {

@@ -22,16 +22,19 @@ import java.util.function.Supplier;
  */
 public record VenueTemplateSnapshot(int schemaVersion, Kind kind, RoomSpec room,
                                     List<ObjectSpec> objects, List<FeatureSpec> features) {
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     public enum Kind { ROOM, TABLE }
 
     public VenueTemplateSnapshot {
-        if (schemaVersion != VERSION || kind == null || (kind == Kind.ROOM) != (room != null)) {
+        if ((schemaVersion != 1 && schemaVersion != VERSION) || kind == null || (kind == Kind.ROOM) != (room != null)) {
             throw new IllegalArgumentException("模板快照版本或类型不受支持");
         }
         objects = List.copyOf(objects);
         features = List.copyOf(features);
+        if (schemaVersion >= 2 && !features.isEmpty()) {
+            throw new IllegalArgumentException("空间要素属于活动草稿，不冻结进新模板");
+        }
         if (kind == Kind.TABLE && (objects.size() != 1 || objects.get(0).kind().isEquipment() || !features.isEmpty())) {
             throw new IllegalArgumentException("桌型模板必须包含一个桌组");
         }
@@ -141,10 +144,8 @@ public record VenueTemplateSnapshot(int schemaVersion, Kind kind, RoomSpec room,
                     entity.width(), entity.depth(), entity.height(), entity.templateVersionId(), entity.assetVersionId(),
                     slots, entity.numbering());
         }).toList();
-        List<FeatureSpec> areas = kind == Kind.TABLE ? List.of() : document.features().stream().map(feature ->
-                new FeatureSpec(key(feature.featureId(), previous.features(), features, ids), feature.kind(), feature.name(),
-                        feature.x(), feature.z(), feature.width(), feature.depth(), feature.source().kind(),
-                        feature.channelThreshold())).toList();
+        // v2 模板遵循原型：空间要素由每个活动自行维护，不随场馆复制或升级。
+        List<FeatureSpec> areas = List.of();
         Room room = document.room();
         RoomSpec spec = kind == Kind.TABLE ? null
                 : new RoomSpec(room.name(), room.width(), room.depth(), room.height(), room.source().kind());
@@ -161,6 +162,7 @@ public record VenueTemplateSnapshot(int schemaVersion, Kind kind, RoomSpec room,
                 objects.stream().map(object -> object.instantiate(ids, object.x(), object.z())).toList(),
                 features.stream().map(feature -> feature.instantiate(ids.get())).toList());
         VenueSceneValidator.validate(document);
+        VenueFeatureRules.validateLayout(document);
         return document;
     }
 

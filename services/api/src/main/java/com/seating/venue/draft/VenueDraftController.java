@@ -33,6 +33,10 @@ import com.seating.venue.draft.VenueTemplateContracts.SaveTemplate;
 import com.seating.venue.draft.VenueTemplateContracts.Summary;
 import com.seating.venue.draft.VenueTemplateContracts.VersionDetail;
 import com.seating.venue.draft.VenueTemplateContracts.VersionSummary;
+import com.seating.venue.draft.VenueFeatureContracts.EditFeature;
+import com.seating.venue.draft.VenueFeatureContracts.DeleteFeature;
+import com.seating.venue.draft.VenueFeatureContracts.FeaturePreview;
+import com.seating.venue.draft.VenueFeatureContracts.RoomPreview;
 import com.seating.venue.model.VenuePlacementCatalog;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
@@ -88,6 +92,31 @@ class VenueDraftController {
     @GetMapping("/{eventId}/scene-drafts/{draftId}")
     DraftState load(@PathVariable String eventId, @PathVariable String draftId, Principal actor) {
         return service.load(eventId, draftId, actor.getName());
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/space-feature-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    FeaturePreview previewFeature(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                                   @RequestBody String body) throws JsonProcessingException {
+        JsonNode command = input.readTree(body);
+        if (command == null || !command.isObject() || !command.path("type").isTextual()) {
+            throw new VenueDraftFailure(422, "INVALID_JSON", "请提供空间要素命令", null);
+        }
+        if ("DeleteSpaceFeature".equals(command.path("type").textValue())) {
+            return service.previewFeature(eventId, draftId, actor.getName(), input.treeToValue(command, DeleteFeature.class));
+        }
+        if ("CreateSpaceFeature".equals(command.path("type").textValue())
+                || "UpdateSpaceFeature".equals(command.path("type").textValue())) {
+            return service.previewFeature(eventId, draftId, actor.getName(), input.treeToValue(command, EditFeature.class));
+        }
+        throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此空间要素操作", null);
+    }
+
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/room-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
+    RoomPreview previewRoom(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+                             @RequestBody String body) throws JsonProcessingException {
+        ConfigureRoom command = input.readValue(body, ConfigureRoom.class);
+        requireBody(command);
+        return service.previewRoom(eventId, draftId, actor.getName(), command);
     }
 
     @GetMapping("/{eventId}/scene-drafts/{draftId}/template-instances")
@@ -159,6 +188,11 @@ class VenueDraftController {
         }
         // Select a concrete DTO explicitly, without accepting polymorphic types supplied by the client.
         switch (command.path("type").textValue()) {
+            case "CreateSpaceFeature":
+            case "UpdateSpaceFeature":
+                return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, EditFeature.class));
+            case "DeleteSpaceFeature":
+                return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, DeleteFeature.class));
             case "ConfigureRoom":
                 return service.apply(eventId, draftId, actor.getName(), key, input.treeToValue(command, ConfigureRoom.class));
             case "PlaceObject":

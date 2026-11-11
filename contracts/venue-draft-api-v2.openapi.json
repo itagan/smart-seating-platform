@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.7.0",
+    "version": "2.8.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -202,6 +202,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/ReconcileVenueTemplate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EditSpaceFeature"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeleteSpaceFeature"
                   }
                 ]
               }
@@ -744,6 +750,105 @@
           },
           "default": {
             "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/space-feature-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "previewSpaceFeature",
+        "description": "Validates the proposed configuration against the confirmed draft without writes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/EditSpaceFeature"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeleteSpaceFeature"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpaceFeaturePreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/room-preview": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "previewVenueRoom",
+        "description": "Validates the proposed configuration against the confirmed draft without writes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureRoom"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueRoomPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Result",
             "content": {
               "application/json": {
                 "schema": {
@@ -2222,7 +2327,10 @@
         ],
         "properties": {
           "schemaVersion": {
-            "const": 1
+            "enum": [
+              1,
+              2
+            ]
           },
           "kind": {
             "enum": [
@@ -2283,7 +2391,25 @@
               "$ref": "#/components/schemas/VenueTemplateFeature"
             }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "schemaVersion": {
+                  "const": 2
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "features": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ]
       },
       "VenueTemplateObject": {
         "type": "object",
@@ -2845,6 +2971,287 @@
           },
           "override": {
             "type": "boolean"
+          }
+        }
+      },
+      "SpaceFeatureInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "name",
+          "x",
+          "z",
+          "width",
+          "depth",
+          "source",
+          "channelThreshold"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "ZONE",
+              "ENTRANCE",
+              "COLUMN",
+              "NO_PLACEMENT",
+              "CHANNEL"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "x": {
+            "type": "number"
+          },
+          "z": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0.2
+          },
+          "depth": {
+            "type": "number",
+            "minimum": 0.2
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "detail"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "SYNTHETIC",
+                  "USER_UNVERIFIED"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            }
+          },
+          "channelThreshold": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "minimumWidth",
+                  "sourceDetail"
+                ],
+                "properties": {
+                  "minimumWidth": {
+                    "type": "number",
+                    "minimum": 0.2
+                  },
+                  "sourceDetail": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EditSpaceFeature": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "featureId",
+          "feature"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "CreateSpaceFeature",
+              "UpdateSpaceFeature"
+            ]
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "featureId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feature": {
+            "$ref": "#/components/schemas/SpaceFeatureInput"
+          }
+        }
+      },
+      "DeleteSpaceFeature": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "featureId"
+        ],
+        "properties": {
+          "type": {
+            "const": "DeleteSpaceFeature"
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "featureId": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      },
+      "SpaceFeaturePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "baseRevision",
+          "type",
+          "featureId",
+          "feature",
+          "beforeCount",
+          "afterCount",
+          "objectCount",
+          "seatCount"
+        ],
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "enum": [
+              "CreateSpaceFeature",
+              "UpdateSpaceFeature",
+              "DeleteSpaceFeature"
+            ]
+          },
+          "featureId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feature": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Proposed geometry; deleting an existing surveyed feature retains its stored provenance. New input cannot claim SURVEYED.",
+            "required": [
+              "kind",
+              "name",
+              "x",
+              "z",
+              "width",
+              "depth",
+              "source",
+              "channelThreshold"
+            ],
+            "properties": {
+              "kind": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/kind"
+              },
+              "name": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/name"
+              },
+              "x": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/x"
+              },
+              "z": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/z"
+              },
+              "width": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/width"
+              },
+              "depth": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/depth"
+              },
+              "source": {
+                "$ref": "./venue-scene-v2.schema.json#/$defs/source"
+              },
+              "channelThreshold": {
+                "$ref": "#/components/schemas/SpaceFeatureInput/properties/channelThreshold"
+              }
+            }
+          },
+          "beforeCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "afterCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "objectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "VenueRoomPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "baseRevision",
+          "room",
+          "objectCount",
+          "seatCount",
+          "featureCount"
+        ],
+        "properties": {
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "room": {
+            "$ref": "./venue-scene-v2.schema.json#/$defs/room"
+          },
+          "objectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "featureCount": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

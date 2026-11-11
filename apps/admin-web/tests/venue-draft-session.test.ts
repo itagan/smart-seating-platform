@@ -75,19 +75,22 @@ describe("venue draft session", () => {
     await session.openDraft("draft-1");
     session.start("configure");
     session.form.value.width = 19;
-    session.preview();
+    fetch.mockResolvedValueOnce(response({ baseRevision: 1, room: room(19), objectCount: 0, seatCount: 0, featureCount: 0 }));
+    await session.preview();
+    expect(session.candidate.value?.baseRevision).toBe(1);
     fetch.mockResolvedValueOnce(response({ code: "REVISION_CONFLICT", message: "旧修订" }, 409))
       .mockResolvedValueOnce(response(state("draft-1", 2, 20)));
     await session.submit();
     expect(session.phase.value).toBe("conflict");
     expect(session.form.value.width).toBe(19);
-    session.preview();
+    await session.preview();
     expect(session.candidate.value).toBeUndefined();
     await session.reloadForReview();
     expect(session.state.value?.document.room.width).toBe(20);
     expect(session.form.value.width).toBe(19);
     expect(session.candidate.value).toBeUndefined();
-    session.preview();
+    fetch.mockResolvedValueOnce(response({ baseRevision: 2, room: room(19), objectCount: 0, seatCount: 0, featureCount: 0 }));
+    await session.preview();
     expect(session.candidate.value?.baseRevision).toBe(2);
   });
 
@@ -98,5 +101,55 @@ describe("venue draft session", () => {
     await session.submit();
     expect(session.editMode.value).toBeUndefined();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps spatial input after a failed read and rechecks an explicit new revision after conflict", async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state("draft-1", 1)));
+    await session.openDraft("draft-1");
+    session.features.start(true);
+    session.features.form.value = { ...session.features.form.value, name: "入口", kind: "ENTRANCE",
+      x: 0.5, z: 6, width: 1, depth: 2, sourceDetail: "场务录入，待核验" };
+    fetch.mockRejectedValueOnce(new TypeError("connection lost"));
+    await session.features.compare();
+    expect(session.phase.value).toBe("ready");
+    expect(session.candidate.value).toBeUndefined();
+    expect(session.features.form.value.x).toBe(0.5);
+    fetch.mockResolvedValueOnce(response({ code: "REVISION_CONFLICT", message: "旧修订" }, 409));
+    await session.features.compare();
+    expect(session.phase.value).toBe("conflict");
+    expect(session.candidate.value).toBeUndefined();
+    fetch.mockResolvedValueOnce(response(state("draft-1", 2)));
+    await session.reloadForReview();
+    expect(session.features.form.value.sourceDetail).toBe("场务录入，待核验");
+    expect(session.candidate.value).toBeUndefined();
+    const feature = { kind: "ENTRANCE", name: "入口", x: 0.5, z: 6, width: 1, depth: 2,
+      source: { kind: "USER_UNVERIFIED", detail: "场务录入，待核验" }, channelThreshold: null };
+    fetch.mockResolvedValueOnce(response({ baseRevision: 2, type: "CreateSpaceFeature", featureId: null,
+      feature, beforeCount: 0, afterCount: 1, objectCount: 0, seatCount: 0 }));
+    await session.features.compare();
+    expect(session.candidate.value?.baseRevision).toBe(2);
+    session.features.form.value.x = 1;
+    expect(session.candidate.value && "spaceFeature" in session.candidate.value
+      && "feature" in session.candidate.value.spaceFeature && session.candidate.value.spaceFeature.feature.x).toBe(0.5);
+    expect(session.state.value?.document.features).toEqual([]);
+  });
+
+  it("includes legacy template spatial geometry in a creation candidate without allocating feature identities", async () => {
+    const { fetch, session } = await setup();
+    const version = { templateId: "legacy", version: 1, kind: "ROOM", name: "旧模板", sourceRevision: 1,
+      objectCount: 0, seatCount: 0, featureCount: 1 };
+    const feature = { key: "template-local-area", kind: "ZONE", name: "原分区", x: 4, z: 4, width: 2, depth: 2,
+      sourceKind: "SYNTHETIC", channelThreshold: null };
+    fetch.mockResolvedValueOnce(response([{ templateId: "legacy", kind: "ROOM", name: "旧模板", latestVersion: 1 }]))
+      .mockResolvedValueOnce(response({ version, snapshot: { schemaVersion: 1, kind: "ROOM",
+        room: { name: "旧模板", width: 18, depth: 12.5, height: 4.5, sourceKind: "SYNTHETIC" }, objects: [], features: [feature] } }));
+    await session.templates.open();
+    await session.templates.select("legacy", 1);
+    session.useTemplate("活动草稿");
+    expect(session.templateRoomCandidate.value?.features).toEqual([feature]);
+    expect(session.templateRoomCandidate.value?.features[0]).not.toHaveProperty("featureId");
+    expect(session.state.value).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 });

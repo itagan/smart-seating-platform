@@ -51,6 +51,7 @@ const kindLabel = { ROOM: "场馆模板", TABLE: "桌型模板" } as const;
               </div>
             </div>
             <p class="summary">{{ detail.version.objectCount }} 件物品 · {{ detail.version.seatCount }} 席 · {{ detail.version.featureCount }} 个空间要素</p>
+            <p v-if="detail.snapshot.kind === 'ROOM' && detail.snapshot.schemaVersion >= 2" class="hint">空间要素由活动单独维护，不随模板复制。</p>
             <p v-if="detail.snapshot.room" class="hint">
               {{ detail.snapshot.room.width }} × {{ detail.snapshot.room.depth }} × {{ detail.snapshot.room.height }} 米
             </p>
