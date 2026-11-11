@@ -3,9 +3,9 @@ import {venueModelParts,VENUE_MODEL_VERSION} from './venue-model';
 import {seatCode} from './table-configuration';
 import {visibleLabelKeys,type ThreeDisplay} from './venue-display';
 import {atlasCell,billboardRaycast} from './room-three-batches';
-import type {RoomEntity,RoomObject} from './room-core';
+import type {RenderEntity as RoomEntity,RenderObject as RoomObject} from './venue-render-geometry';
 type ProjectedLabelMode = ThreeDisplay['labels'] | 'hidden';
-export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[];hover?:string};
+export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[];removedIds?:readonly string[];mutedIds?:readonly string[];hover?:string};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};
 type Handle={object:RoomObject;group:T.Group;shape:string;codes:string;chunk:string;slots:Slot[]};
 type Binding={entityId:string;seatId?:string;local:T.Matrix4;tone?:number;color?:string};
@@ -108,10 +108,13 @@ export class RoomObjectProjection {
   }
   private color(b:Pick<Binding,'entityId'|'seatId'>){
     const s=this.status;
+    // 原位置和待删除对象仍可辨认；临时色调只在投影中存在，不修改确认几何。
+    if(s.removedIds?.includes(b.entityId))return '#be6672';
+    if(s.mutedIds?.includes(b.entityId))return '#d6dde6';
     if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':this.hoveredId===b.entityId?'#b9d4f2':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
     return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':this.hoveredId===b.entityId?'#b3cdf0':'#9fb2cd';
   }
-  private bindingColor(b:Binding){const base=b.color&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)&&this.hoveredId!==b.entityId?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
+  private bindingColor(b:Binding){const override=this.status.removedIds?.includes(b.entityId)||this.status.mutedIds?.includes(b.entityId);const base=b.color&&!override&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)&&this.hoveredId!==b.entityId?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
   private updateColors(){
     this.occupied=new Set(this.status.occupied);this.disabled=new Set(this.status.disabled);this.reserved=new Set(this.status.reserved);

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.9.0",
+    "version": "2.10.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -3011,7 +3011,10 @@
           "rotationY",
           "width",
           "depth",
-          "slots"
+          "slots",
+          "name",
+          "height",
+          "templateVersionId"
         ],
         "properties": {
           "key": {
@@ -3070,6 +3073,15 @@
                 }
               }
             }
+          },
+          "name": {
+            "type": "string"
+          },
+          "height": {
+            "type": "number"
+          },
+          "templateVersionId": {
+            "type": "string"
           }
         }
       },

@@ -1,4 +1,4 @@
-import type {RoomEntity} from './room-core';
+import type {RenderEntity as RoomEntity} from './venue-render-geometry';
 import {bodyParts} from './room-objects';
 export const VENUE_MODEL_VERSION='venue-lowpoly-v2';
 export type ModelPart={kind:'box'|'cylinder';x:number;y:number;z:number;width:number;height:number;depth:number;rotationY?:number;seatId?:string;tone?:number;color?:string};

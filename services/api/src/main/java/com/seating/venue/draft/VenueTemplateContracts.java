@@ -44,8 +44,8 @@ public final class VenueTemplateContracts {
     public record Difference(String subject, String field, String fixed, String current, String next, boolean override) { }
 
     /** 图形投影只含临时 key 和局部槽位，不把预览生成的身份当成业务 ID。 */
-    public record InstanceGhost(String key, EntityKind kind, double x, double z, double rotationY,
-                                double width, double depth, List<Slot> slots) { }
+    public record InstanceGhost(String key, EntityKind kind, String name, double x, double z, double rotationY,
+                                double width, double depth, double height, String templateVersionId, List<Slot> slots) { }
 
     public record InstancePreview(long baseRevision, int sourceVersion, int targetVersion, int adoptedCount,
                                   int objectCount, int seatCount, int featureCount, Room room, List<InstanceGhost> objects,

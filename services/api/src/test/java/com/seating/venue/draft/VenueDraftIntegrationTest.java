@@ -648,6 +648,11 @@ class VenueDraftIntegrationTest {
         assertThat(count("scene_audit", "instance-table-target")).isEqualTo(3);
         JsonNode confirmed = post("editor", target + "/commands", "up", upgrade).getBody().path("state");
         JsonNode entity = confirmed.at("/document/entities/0");
+        // 三维预览使用服务端完整几何；不得在客户端猜测高度或借用默认资产版本。
+        JsonNode ghost = preview.at("/objects/0");
+        assertThat(ghost.path("name")).isEqualTo(entity.path("name"));
+        assertThat(ghost.path("height")).isEqualTo(entity.path("height"));
+        assertThat(ghost.path("templateVersionId")).isEqualTo(entity.path("templateVersionId"));
         assertThat(entity.path("entityId").asText()).isEqualTo(entityId);
         assertThat(entity.path("name").asText()).isEqualTo("桌名覆盖");
         assertThat(entity.path("x").asDouble()).isEqualTo(8);

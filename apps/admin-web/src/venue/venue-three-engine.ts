@@ -1,0 +1,197 @@
+import * as T from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomObjectProjection } from '../room-object-projection';
+import { roomHitIdentity } from '../room-three-batches';
+import type { SavedThreeCamera } from '../venue-display';
+import { VenueThreeEnvironment } from './venue-three-environment';
+import type { VenueView, ViewObject } from './venue-view-projection';
+
+export type ThreeView = SavedThreeCamera['mode'];
+export type ThreePreferences = { quality: 'standard' | 'low'; hideNearWall: boolean; hideSeatLabels: boolean };
+export type ThreeSelection = { entityId?: string; entityIds: readonly string[]; seatId?: string; featureId?: string; enabled: boolean };
+type Callbacks = {
+  select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
+  failed: (message: string) => void; mode: (view: ThreeView) => void; backend: (label: string) => void;
+};
+
+/** 可销毁的只读 GPU 投影。它只回传稳定引用，既无业务命令也不持有可写草稿。 */
+export class VenueThreeEngine {
+  private readonly renderer!: T.WebGLRenderer;
+  private readonly scene = new T.Scene();
+  private readonly camera = new T.PerspectiveCamera(45, 1, .01, 10000);
+  private readonly controls!: OrbitControls;
+  private readonly environment = new VenueThreeEnvironment();
+  private readonly objects!: RoomObjectProjection;
+  private readonly resize!: ResizeObserver;
+  private view?: VenueView;
+  private visibleFeatures: VenueView['features'] = [];
+  private selection: ThreeSelection = { entityIds: [], enabled: false };
+  private preferences: ThreePreferences;
+  private frame = 0;
+  private dead = false;
+  private broken = false;
+  private cameraMode: ThreeView = 'room';
+  private pointer = { x: 0, y: 0, button: 0 };
+
+  constructor(private host: HTMLElement, private callbacks: Callbacks, preferences: ThreePreferences) {
+    this.preferences = { ...preferences };
+    // WebGL创建或后续资源初始化均可能失败；统一释放已创建部分后交给外层回退。
+    try {
+      this.renderer = new T.WebGLRenderer({ antialias: true });
+      this.renderer.setClearColor('#fafcff'); this.renderer.setPixelRatio(this.pixelRatio());
+      this.objects = new RoomObjectProjection(this.renderer.capabilities.maxTextureSize);
+      this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+      this.controls.maxPolarAngle = Math.PI / 2.05;
+      this.scene.add(this.environment.root, this.environment.features, this.objects.root,
+        new T.HemisphereLight('#ffffff', '#aebed1', 1.4));
+      const light = new T.DirectionalLight('#ffffff', 1.4); light.position.set(3, 7, 5); this.scene.add(light);
+      this.host.append(this.renderer.domElement);
+      this.renderer.domElement.setAttribute('aria-label', '会场3D观察画布');
+      this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
+      this.renderer.domElement.addEventListener('pointerdown', this.down);
+      this.renderer.domElement.addEventListener('click', this.pick);
+      this.controls.addEventListener('change', this.schedule);
+      this.controls.addEventListener('start', this.free);
+      document.addEventListener('visibilitychange', this.visibility);
+      this.resize = new ResizeObserver(() => this.resized()); this.resize.observe(host);
+      this.describeBackend(); this.resized();
+    } catch (error) { this.dispose(); throw error; }
+  }
+
+  sync(view: VenueView, selection: ThreeSelection, preferences: ThreePreferences, visibleKinds: readonly string[]) {
+    if (this.dead || this.broken) return;
+    const first = !this.view;
+    this.view = view; this.selection = selection; this.preferences = { ...preferences };
+    this.renderer.setPixelRatio(this.pixelRatio());
+    const changedRoom = this.environment.updateRoom(view.room);
+    this.visibleFeatures = view.features.filter(item => visibleKinds.includes(item.kind));
+    const selected = view.objects.filter(item => selection.entityIds.includes(item.businessId ?? item.sourceEntityId ?? '')).map(item => item.entityId);
+    this.objects.sync(view.objects, { selectedIds: selected, selectedSeat: selection.seatId,
+      previewIds: view.objects.filter(item => item.preview).map(item => item.entityId),
+      mutedIds: view.objects.filter(item => item.muted).map(item => item.entityId),
+      removedIds: view.objects.filter(item => item.removing).map(item => item.entityId),
+    }, preferences.quality === 'standard', preferences.hideSeatLabels ? 'hidden' : 'adaptive');
+    this.environment.syncFeatures(this.visibleFeatures, view.room, selection.featureId);
+    if (first || changedRoom) this.locate('room');
+    this.schedule();
+  }
+
+  locate(mode: Exclude<ThreeView, 'free'>): boolean {
+    if (!this.view || this.dead || this.broken) return false;
+    const room = this.view.room;
+    const selected = this.selection.entityId ? [...this.view.objects].reverse().find(item =>
+      (item.businessId === this.selection.entityId || item.sourceEntityId === this.selection.entityId) && !item.removing)
+      : undefined;
+    const stage = this.view.objects.find(item => item.entity?.kind === '舞台' && !item.muted && !item.removing);
+    if (mode === 'selected' || mode === 'stage') {
+      const target = mode === 'selected' ? selected : stage; if (!target) return false;
+      this.fitObject(target);
+    } else if (mode === 'eye') {
+      const all = this.view.features.filter(item => item.kind === 'ENTRANCE' && !item.removing);
+      const entrance = this.visibleFeatures.find(item => item.kind === 'ENTRANCE' && !item.removing);
+      if (all.length && !entrance) return false;
+      const target = stage?.entity;
+      this.camera.position.set(entrance?.x ?? .4, 1.6, entrance?.z ?? room.depth / 2);
+      this.controls.target.set(target?.x ?? room.width / 2, Math.min(1.45, room.height * .45), target?.z ?? room.depth / 2);
+      this.camera.near = .01; this.camera.far = Math.hypot(room.width, room.depth, room.height) * 4;
+      this.camera.updateProjectionMatrix(); this.controls.update();
+    } else this.fit(room.width / 2, room.height / 2, room.depth / 2, room.width, room.height, room.depth);
+    this.cameraMode = mode; this.callbacks.mode(mode); this.schedule(); return true;
+  }
+
+  snapshot(): SavedThreeCamera {
+    return { mode: this.cameraMode, position: this.camera.position.toArray() as [number, number, number],
+      target: this.controls.target.toArray() as [number, number, number], near: this.camera.near, far: this.camera.far };
+  }
+  restore(value: SavedThreeCamera) {
+    if (![...value.position, ...value.target, value.near, value.far].every(Number.isFinite)) return;
+    this.camera.position.fromArray(value.position); this.controls.target.fromArray(value.target);
+    this.camera.near = value.near; this.camera.far = value.far; this.camera.updateProjectionMatrix(); this.controls.update();
+    this.cameraMode = value.mode; this.callbacks.mode(value.mode); this.schedule();
+  }
+  private fitObject(item: ViewObject) {
+    this.fit((item.minX + item.maxX) / 2, item.topY / 2, (item.minZ + item.maxZ) / 2,
+      Math.max(3, item.maxX - item.minX + 2), item.topY + 2, Math.max(3, item.maxZ - item.minZ + 2));
+  }
+  private fit(x: number, y: number, z: number, width: number, height: number, depth: number) {
+    // 将房间八角投影到相机的水平/垂直基向量，按限制更紧的视角求距；
+    // 不用单一宽度估算，避免笔记本窄画布裁掉房间边缘。
+    const direction = new T.Vector3(1, .9, 1.2).normalize();
+    const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), direction).normalize();
+    const up = new T.Vector3().crossVectors(direction, right);
+    const tanY = Math.tan(this.camera.fov * Math.PI / 360), tanX = tanY * this.camera.aspect;
+    const distances = [-1, 1].flatMap(a => [-1, 1].flatMap(b => [-1, 1].map(c => {
+      const point = new T.Vector3(a * width / 2, b * height / 2, c * depth / 2);
+      return point.dot(direction) + Math.max(Math.abs(point.dot(right)) / tanX, Math.abs(point.dot(up)) / tanY);
+    })));
+    const distance = Math.max(...distances) * 1.12;
+    this.controls.target.set(x, y, z); this.camera.position.copy(this.controls.target).add(direction.multiplyScalar(distance));
+    this.camera.near = .01; this.camera.far = distance + Math.hypot(width, height, depth) * 2;
+    this.camera.updateProjectionMatrix(); this.controls.update();
+  }
+  private pixelRatio() { return this.preferences.quality === 'standard' ? Math.min(devicePixelRatio, 2) : 1; }
+  private resized() {
+    if (this.dead || !this.host.clientWidth || !this.host.clientHeight) return;
+    this.renderer.setSize(this.host.clientWidth, this.host.clientHeight);
+    this.camera.aspect = this.host.clientWidth / this.host.clientHeight; this.camera.updateProjectionMatrix();
+    if (this.view && this.cameraMode !== 'free') this.locate(this.cameraMode);
+    // 被隐藏的入口或已删除的目标可能无法重定位；尺寸改变后仍须绘制现有相机。
+    this.schedule();
+  }
+  private free = () => { this.cameraMode = 'free'; this.callbacks.mode('free'); };
+  private visibility = () => { if (document.hidden && this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; } else this.schedule(); };
+  private down = (event: PointerEvent) => { this.pointer = { x: event.clientX, y: event.clientY, button: event.button }; };
+  private pick = (event: MouseEvent) => {
+    if (!this.view || !this.selection.enabled || this.pointer.button !== 0 || Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) > 5) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), this.camera);
+    for (const hit of ray.intersectObjects(this.objects.root.children, true)) {
+      const identity = roomHitIdentity(hit); if (!identity) continue;
+      const item = this.view.objects.find(item => item.entityId === identity.entityId);
+      // 临时网格键/候选席位只用于显示，永远不升级成业务引用。
+      if (item?.businessId && !item.preview && !item.muted && !item.removing) { this.callbacks.select({ entityId: item.businessId, seatId: identity.seatId }); return; }
+    }
+    for (const hit of ray.intersectObjects(this.environment.features.children, true)) {
+      const item = this.visibleFeatures.find(item => item.renderKey === hit.object.userData.featureKey);
+      if (item?.businessId && !item.preview && !item.muted && !item.removing) { this.callbacks.select({ featureId: item.businessId }); return; }
+    }
+  };
+  private lost = (event: Event) => { event.preventDefault(); this.fail('3D图形上下文丢失；已确认几何、候选和输入均保留。'); };
+  private fail(message: string) { if (!this.dead && !this.broken) { this.broken = true; this.callbacks.failed(message); } }
+  private schedule = () => {
+    if (this.dead || this.broken || this.frame || document.hidden) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0; if (this.dead || this.broken || !this.view) return;
+      try {
+        this.camera.updateMatrixWorld(true);
+        this.environment.hideNearWall(this.camera, this.view.room, this.preferences.hideNearWall);
+        this.objects.prepareLabels(this.camera, this.renderer.domElement.clientHeight);
+        this.renderer.render(this.scene, this.camera);
+        // 只读 DOM 诊断可关联实际投影和拾取，不是容量/GPU资格结论。
+        Object.assign(this.renderer.domElement.dataset, { cameraMode: this.cameraMode, quality: this.preferences.quality,
+          objectCount: String(this.view.objectCount), seatCount: String(this.view.seatCount), featureCount: String(this.view.featureCount),
+          visibleFeatureCount: String(this.visibleFeatures.length), previewCount: String(this.view.objects.filter(item => item.preview).length),
+          selectedEntityId: this.selection.entityId ?? '', selectedSeatId: this.selection.seatId ?? '', pixelRatio: String(this.renderer.getPixelRatio()),
+          labelCount: String(this.objects.stats().labelCount), model: this.objects.stats().renderModel });
+      } catch { this.fail('3D绘制失败；可继续使用2D和文字列表。'); }
+    });
+  };
+  private describeBackend() {
+    try {
+      const gl = this.renderer.getContext(), extension = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = extension ? String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)) : '';
+      const software = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
+      this.renderer.domElement.dataset.backendKind = !name ? 'unknown' : software ? 'software' : 'reported';
+      this.callbacks.backend(!name ? '后端未知，未推定原生GPU' : `${software ? '软件后端，建议低配' : '浏览器报告后端'}：${name}`);
+    } catch { this.callbacks.backend('后端信息不可读，未推定原生GPU'); }
+  }
+  dispose() {
+    if (this.dead) return; this.dead = true;
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.resize?.disconnect(); this.controls?.dispose(); this.objects?.dispose(); this.environment.dispose();
+    document.removeEventListener('visibilitychange', this.visibility);
+    this.renderer?.domElement.removeEventListener('webglcontextlost', this.lost);
+    this.renderer?.domElement.removeEventListener('pointerdown', this.down); this.renderer?.domElement.removeEventListener('click', this.pick);
+    this.renderer?.dispose(); this.renderer?.forceContextLoss(); this.renderer?.domElement.remove();
+  }
+}

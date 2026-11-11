@@ -699,7 +699,7 @@ export function protectedExample(
   };
 }
 
-export function bodyParts(e: RoomEntity) {
+export function bodyParts(e: Pick<RoomEntity, "kind" | "width" | "depth">) {
   if (e.kind === "圆桌" || e.kind === "剧院式") return [];
   if (e.kind === "U 型")
     return [

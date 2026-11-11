@@ -38,8 +38,11 @@ final class VenueTemplateDiff {
         List<InstanceGhost> ghosts = new ArrayList<>();
         for (int i = 0; i < after.entities().size(); i++) {
             Entity item = after.entities().get(i);
-            ghosts.add(new InstanceGhost("layout-" + i, item.kind(), item.x(), item.z(), item.rotationY(), item.width(), item.depth(),
-                    item.anchors().stream().map(anchor -> new Slot(anchor.slot(), anchor.code(), anchor.x(), anchor.z())).toList()));
+            // 2D/3D 共用候选尺寸，3D 不根据物品种类猜测高度或来源版本。
+            ghosts.add(new InstanceGhost("layout-" + i, item.kind(), item.name(), item.x(), item.z(),
+                    item.rotationY(), item.width(), item.depth(), item.height(), item.templateVersionId(),
+                    item.anchors().stream().map(anchor ->
+                            new Slot(anchor.slot(), anchor.code(), anchor.x(), anchor.z())).toList()));
         }
         return new InstancePreview(revision, binding.version(), nextBinding.version(), plan.adoptedCount(),
                 after.entities().size(), after.entities().stream().mapToInt(entity -> entity.anchors().size()).sum(),

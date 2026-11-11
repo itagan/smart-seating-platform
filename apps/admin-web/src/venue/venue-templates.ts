@@ -39,7 +39,8 @@ export type TemplateReconciliation = Readonly<{
   targetVersion: number; expectedLatestVersion: number | null;
 }>;
 export type LayoutGhost = Readonly<{
-  key: string; kind: EntityKind; x: number; z: number; rotationY: number; width: number; depth: number;
+  key: string; kind: EntityKind; name: string; x: number; z: number; rotationY: number; width: number; depth: number;
+  height: number; templateVersionId: string;
   slots: readonly PresetSlot[];
 }>;
 export type TemplateDifference = Readonly<{

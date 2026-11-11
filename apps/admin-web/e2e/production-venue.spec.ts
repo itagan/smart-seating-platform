@@ -14,6 +14,58 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
+test("3D shares identities and candidates, keeps view preferences outside history and recovers to 2D", async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await connect(page);
+  await button(page, '新建房间').click();
+  await page.getByLabel('房间名称', { exact: true }).fill(`3D验收-${crypto.randomUUID().slice(0, 7)}`);
+  await button(page, '预览房间').click(); await button(page, '确认保存').click();
+  await button(page, '物品库').click(); await button(page, '圆桌 10 席').click();
+  await button(page, '预览放置').click(); await button(page, '确认保存').click();
+  const flat = page.getByRole('region', { name: '会场平面', exact: true });
+  const id = await flat.locator('[data-venue-entity]').first().getAttribute('data-venue-entity');
+  await flat.locator('[data-venue-entity]').first().click();
+  await button(page, '3D').click();
+  const gpu = page.locator('canvas[aria-label="会场3D观察画布"]');
+  await expect(gpu).toHaveAttribute('data-object-count', '1');
+  await expect(gpu).toHaveAttribute('data-seat-count', '10');
+  await expect(gpu).toHaveAttribute('data-selected-entity-id', id!);
+  const viewport = await gpu.boundingBox();
+  await button(page, '所选对象').click();
+  await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
+  await pickOption(page, '3D画质', '低配');
+  await expect(gpu).toHaveAttribute('data-quality', 'low');
+  await expect(gpu).toHaveAttribute('data-pixel-ratio', '1');
+  await expect(gpu).toHaveAttribute('data-label-count', '0');
+  await button(page, '显示近墙').click();
+  await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+  await button(page, '2D').click(); await button(page, '3D').click();
+  await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
+  await expect(gpu).toHaveAttribute('data-quality', 'low');
+  await button(page, '编辑属性').click();
+  await page.getByLabel('X 坐标（米）', { exact: true }).fill('5');
+  await button(page, '预览修改').click();
+  await expect(gpu).toHaveAttribute('data-preview-count', '1');
+  await expect(gpu).toHaveAttribute('data-object-count', '1');
+  await expect(page.getByText('候选未保存', { exact: true })).toBeVisible();
+  expect((await gpu.boundingBox())?.height).toBe(viewport?.height);
+  // DOM事件模拟覆盖故障恢复状态机，不冒充真实驱动/GPU故障资格证据。
+  await gpu.dispatchEvent('webglcontextlost', { cancelable: true });
+  await expect(flat).toBeVisible();
+  await expect(page.getByRole('heading', { name: '确认物品修改', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: '3D图形上下文丢失' })).toBeVisible();
+  await button(page, '重试3D').click();
+  await expect(gpu).toHaveAttribute('data-preview-count', '1');
+  await button(page, '取消预览').click();
+  await expect(gpu).toHaveAttribute('data-preview-count', '0');
+  await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('5');
+  await button(page, '还原并退出').click(); await button(page, '2D').click();
+  await expect(flat.locator(`[data-venue-entity="${id}"]`)).toHaveCount(1);
+  await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("spatial reports persist, recover a lost response, go stale and keep measurement outside history", async ({ page, context }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);
@@ -39,6 +91,20 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
     }
     await button(page, "预览新增要素").click(); await button(page, "确认保存").click();
   }
+  await button(page, '3D').click();
+  const three = page.locator('canvas[aria-label="会场3D观察画布"]');
+  await expect(three).toHaveAttribute('data-feature-count', '4');
+  await button(page, '入口人眼').click();
+  await expect(three).toHaveAttribute('data-camera-mode', 'eye');
+  await page.getByText('要素图层', { exact: true }).click();
+  await page.getByRole('checkbox', { name: '入口', exact: true }).press('Space');
+  await expect(three).toHaveAttribute('data-visible-feature-count', '3');
+  await expect(three).toHaveAttribute('data-feature-count', '4');
+  await button(page, '入口人眼').click();
+  await expect(page.getByText('入口分类已隐藏，请先显示入口要素再使用入口人眼。', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: '入口', exact: true }).press('Space');
+  await page.getByText('要素图层', { exact: true }).click();
+  await button(page, '2D').click();
   const canvas = page.getByRole("region", { name: "会场平面" });
   const baseline = await canvas.boundingBox();
   await page.getByText("要素图层", { exact: true }).click();
@@ -98,6 +164,10 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await button(viewer, "空间检查报告").click();
   await expect(viewer.getByRole("dialog", { name: "基础空间检查" })).toContainText("当前活动只读");
   await expect(button(viewer, "重新检查当前布局")).toHaveCount(0);
+  await button(viewer, '返回画布').click();
+  await button(viewer, '3D').click();
+  await expect(viewer.locator('canvas[aria-label="会场3D观察画布"]')).toHaveAttribute('data-seat-count', '10');
+  await expect(button(viewer, '新建房间')).toHaveCount(0);
   await viewer.close();
 });
 

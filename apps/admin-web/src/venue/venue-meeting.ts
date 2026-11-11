@@ -18,7 +18,7 @@ export type MeetingInput = {
 };
 type MeetingObject = Readonly<{
   key: string; name: string; kind: EntityKind; x: number; z: number; rotationY: number;
-  width: number; depth: number; slots: readonly PresetSlot[];
+  width: number; depth: number; height: number; templateVersionId: string; slots: readonly PresetSlot[];
 }>;
 export type MeetingProposal = Readonly<{
   density: MeetingDensity; objects: readonly MeetingObject[];

@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
+import VenueSceneViewport from "./VenueSceneViewport.vue";
+import { projectVenueView } from "./venue-view-projection";
 import VenueRoomForm from "./VenueRoomForm.vue";
 import VenuePlacementForm from "./VenuePlacementForm.vue";
 import VenueObjectForm from "./VenueObjectForm.vue";
@@ -59,6 +61,7 @@ const spatialSummary = computed(() => !spatial.report.value ? '尚未检查' : s
 async function openReport() { reportView.value = true; await spatial.load(); }
 async function closeReport() { reportView.value = false; await nextTick(); reportButton.value?.ref?.focus(); }
 async function locateIssue(issue: SpatialIssue) {
+  sceneViewport.value?.show2d();
   reportView.value = false; locatedIssueId.value = issue.issueId;
   const entity = entities.value.find(item => issue.objectIds.includes(item.entityId));
   // 报告引用按“主目标、关联障碍”排列，不能被当前空间列表的顺序抢走定位。
@@ -152,6 +155,39 @@ const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED");
 const canSelectObject = computed(() => !!state.value && !lockedNavigation.value);
 const canTransform = computed(() => canSelectObject.value && !!event.value?.canEdit);
+// 3D只观察父层的确认态/候选。此处不建立第二套草稿，临时网格键不进入业务命令。
+const sceneViewport = ref<InstanceType<typeof VenueSceneViewport>>();
+const selectedSeatId = ref<string>();
+const selectedSeat = computed(() => selectedEntity.value?.anchors.find(seat => seat.seatId === selectedSeatId.value));
+watch(() => [state.value?.draftId, selectedId.value, selectedSeat.value?.seatId], () => {
+  if (!selectedSeat.value) selectedSeatId.value = undefined;
+});
+const sceneView = computed(() => {
+  const displayedRoom = roomCandidate.value ?? (creatingRoom.value ? undefined : room.value);
+  return displayedRoom ? projectVenueView({
+    room: displayedRoom, preview: !!candidate.value,
+    entities: instancePreview.value ? [] : entities.value,
+    features: creatingRoom.value ? [] : state.value?.document.features ?? [],
+    selectedId: selectedId.value, placement: placedGhost.value, transform: transformCandidate.value,
+    table: tableCandidate.value, removing: deleting.value?.entityId, batch: batchCandidate.value,
+    meeting: meetingCandidate.value, templateObjects: instancePreview.value?.objects ?? templateRoomCandidate.value?.objects,
+    templateFeatures: templateRoomCandidate.value?.features, featurePreview: featurePreview.value,
+  }) : undefined;
+});
+const threeSelection = computed(() => ({ entityId: selectedId.value, entityIds: selectedIds.value,
+  seatId: selectedSeatId.value, featureId: selectedFeatureId.value, enabled: canSelectObject.value }));
+function selectFromThree(value: { entityId: string; seatId?: string } | { featureId: string }) {
+  if (!canSelectObject.value) return;
+  if ('featureId' in value) {
+    if (!state.value?.document.features.some(feature => feature.featureId === value.featureId)) return;
+    showSpaces.value = true; showLibrary.value = showObjects.value = false;
+    selectedSeatId.value = undefined; features.select(value.featureId);
+  } else {
+    const entity = entities.value.find(item => item.entityId === value.entityId);
+    if (!entity || (value.seatId && !entity.anchors.some(seat => seat.seatId === value.seatId))) return;
+    features.select(); selectObject(value.entityId); selectedSeatId.value = value.seatId;
+  }
+}
 
 async function connect() {
   await signIn(account.value, password.value);
@@ -362,18 +398,23 @@ watch(featureForm, () => {
           <ElButton v-if="state && event?.canEdit && !creatingRoom" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
         </div>
+        <VenueSceneViewport ref="sceneViewport" :view="sceneView" :selection="threeSelection" :visible-kinds="featureLayers"
+                            :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
+                            :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
+                            @select="selectFromThree">
+        <template #default="{ active }">
         <VenueRoomCanvas :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : entities" :placement="placedGhost"
-                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="canSelectObject"
-                         :editable="canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
+                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject"
+                         :editable="active && canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :template-features="templateRoomCandidate?.features"
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
-                         :selected-feature-id="selectedFeatureId" :feature-selectable="showSpaces && !lockedNavigation"
+                         :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
-                         :reviewable="!!state && !lockedNavigation && !reportView" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
-                         :locating="editMode === 'place' && !candidate && phase === 'ready' && !busy"
+                         :reviewable="active && !!state && !lockedNavigation && !reportView" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
+                         :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
           <template v-if="selectedEntity && !selectedEntity.locked && canTransform" #tools>
@@ -381,6 +422,8 @@ watch(featureForm, () => {
             <ElButton size="small" @click="rotateSelected(15)">旋转 +15°</ElButton>
           </template>
         </VenueRoomCanvas>
+        </template>
+        </VenueSceneViewport>
         <p class="status" role="status">{{ message }}</p>
         <p v-if="error && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
@@ -542,6 +585,7 @@ watch(featureForm, () => {
             <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
             <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
             <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
+            <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
           <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
           <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
