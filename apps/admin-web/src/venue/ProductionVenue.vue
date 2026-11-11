@@ -18,6 +18,8 @@ import VenueTemplateDiffDialog from "./VenueTemplateDiffDialog.vue";
 import VenueFeatureList from "./VenueFeatureList.vue";
 import VenueFeatureForm from "./VenueFeatureForm.vue";
 import VenueSpatialReportDialog from "./VenueSpatialReportDialog.vue";
+import VenueReviewVersionsDialog from './VenueReviewVersionsDialog.vue';
+import VenueReviewScene from './VenueReviewScene.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
@@ -37,7 +39,7 @@ const {
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
-  features, spatial,
+  features, spatial, reviews,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview,
 } = useVenueDraft();
@@ -54,6 +56,12 @@ const password = ref("");
 const inspector = ref<HTMLElement>();
 const reportView = ref(false);
 const reportButton = ref<InstanceType<typeof ElButton>>();
+const reviewButton = ref<InstanceType<typeof ElButton>>();
+async function closeReviews() {
+  reviews.close();
+  await nextTick();
+  if (!reviews.view.value) reviewButton.value?.ref?.focus();
+}
 const locatedIssueId = ref<string>();
 const spatialMarkers = computed(() => candidate.value ? [] : spatial.report.value?.issues.filter(i =>
   i.status !== 'PASS' && i.x !== null && i.z !== null) ?? []);
@@ -339,6 +347,7 @@ watch(featureForm, () => {
                     @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
         </nav>
         <ElButton v-if="room" ref="reportButton" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
+        <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
         <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
                           :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :disabled="lockedNavigation"
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
@@ -652,6 +661,14 @@ watch(featureForm, () => {
                                @preview="templates.previewSave" @confirm="templates.confirmSave" @retry="templates.confirmSave"
                                @back="templates.back" @close="closeTemplates" @reload="templates.reload" />
     </div>
+    <VenueReviewVersionsDialog v-if="reviews.view.value" v-model:name="reviews.name.value"
+      :items="reviews.items.value" :detail="reviews.detail.value" :current-revision="reviews.currentRevision.value"
+      :can-edit="!!event?.canEdit" :busy="reviews.busy.value" :phase="reviews.phase.value" :error="reviews.error.value"
+      :has-more="reviews.nextBeforeVersion.value !== null" @close="closeReviews" @create="reviews.create()"
+      @retry="reviews.create(true)" @reload="reviews.reload" @refresh="reviews.refresh()"
+      @more="reviews.refresh(true)" @select="reviews.select">
+      <VenueReviewScene v-if="reviews.detail.value" :key="reviews.detail.value.summary.reviewId" :detail="reviews.detail.value" />
+    </VenueReviewVersionsDialog>
     <VenueSpatialReportDialog v-if="reportView && state" :report="spatial.report.value" :current-revision="spatial.revision.value"
       :can-edit="!!event?.canEdit" :busy="spatial.busy.value" :error="spatial.error.value" :phase="spatial.phase.value"
       :present-kinds="state.document.features.map(item => item.kind)" :located-id="locatedIssueId"

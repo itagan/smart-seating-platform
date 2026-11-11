@@ -10,6 +10,7 @@ import VenueThreeStatus from './VenueThreeStatus.vue';
 const props = defineProps<{
   view?: VenueView; selection: ThreeSelection; visibleKinds: readonly string[];
   contextKey: string; revision: number; sourceLabel: string;
+  readonly?: boolean;
 }>();
 const emit = defineEmits<{
   select: [value: { entityId: string; seatId?: string } | { featureId: string }];
@@ -99,7 +100,7 @@ defineExpose({ show2d });
         @view="locate" @quality="preferences = { ...preferences, quality: $event }"
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
         @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
-      <span v-else class="view-hint">2D编辑 · 3D同步观察</span>
+      <span v-else class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
     </div>
     <div class="view-body">
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->

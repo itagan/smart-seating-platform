@@ -28,7 +28,7 @@ const props = defineProps<{
   draftId?: string;
   features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
   featureSelectable?: boolean; visibleFeatureKinds?: readonly FeatureKind[];
-  reviewable?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
+  reviewable?: boolean; hideReviewTools?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
 }>();
 const emit = defineEmits<{
   locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
@@ -201,7 +201,7 @@ function begin(event: PointerEvent) {
         </g>
         <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
       </svg>
-      <div v-if="confirmed" class="review-tools" aria-label="画布查看工具">
+      <div v-if="confirmed && !hideReviewTools" class="review-tools" aria-label="画布查看工具">
         <ElButton size="small" :aria-pressed="rulers" @click="rulers = !rulers">标尺</ElButton>
         <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>

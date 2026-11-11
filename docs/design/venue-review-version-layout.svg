@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="650" viewBox="0 0 1100 650">
+  <rect width="1100" height="650" fill="#fff"/>
+  <g font-family="Arial, PingFang SC, sans-serif" fill="#24334c" font-size="13">
+    <text x="24" y="34" font-size="20" font-weight="600">评审版本</text>
+    <text x="24" y="59" fill="#52617b">布局设计稿 · 目标弹窗宽 min(1100px, 100vw − 40px) · 1280×720 / 1440×900</text>
+    <line x1="24" y1="77" x2="1076" y2="77" stroke="#dbe2ee"/>
+    <text x="24" y="103">评审名称</text><rect x="96" y="84" width="280" height="32" rx="4" fill="#fff" stroke="#a5b6dc"/>
+    <text x="108" y="105" fill="#52617b">用户命名（示意）</text>
+    <rect x="388" y="84" width="150" height="32" rx="4" fill="#435ec7"/>
+    <text x="404" y="105" fill="#fff">保存当前确认态评审</text>
+    <text x="556" y="105" fill="#52617b">仅冻结已确认几何；不增加草稿修订，不是正式发布</text>
+    <rect x="24" y="132" width="1052" height="50" rx="4" fill="#f4f6fc"/>
+    <text x="36" y="153">固定布局 · 评审序号与草稿修订独立</text>
+    <text x="36" y="172" fill="#52617b">载入 / 空列表 / 失败 / 结果待确认 / 旧修订均在此区显示；错误保留重试入口</text>
+    <line x1="240" y1="196" x2="240" y2="572" stroke="#dbe2ee"/>
+    <text x="24" y="218" font-weight="600">已保存评审</text>
+    <rect x="24" y="234" width="200" height="65" rx="4" fill="#eaf0fc" stroke="#a5b6dc"/>
+    <text x="36" y="258">评审 #2 · 名称（示意）</text>
+    <text x="36" y="281" fill="#52617b">基于修订 8 · 生成时间</text>
+    <text x="36" y="326">评审 #1 · 名称（示意）</text>
+    <text x="36" y="349" fill="#52617b">基于修订 5 · 生成时间</text>
+    <text x="36" y="399" fill="#435ec7">刷新列表 / 加载更多</text>
+    <text x="260" y="218" font-weight="600">所选评审元数据、物品/席位/要素计数</text>
+    <text x="260" y="242" fill="#52617b">基于旧修订时显式标明；布局完整固定，名称和来源不取最新草稿</text>
+    <rect x="260" y="258" width="816" height="250" rx="4" fill="#f8f9fc" stroke="#dbe2ee"/>
+    <text x="284" y="291">2D / 3D 只读画布槽位</text>
+    <text x="284" y="321" fill="#52617b">复用既有会场视口；本组件不创建业务状态、不调接口</text>
+    <text x="284" y="344" fill="#52617b">选择只属于当前评审；没有修改、应用到草稿或正式发布动作</text>
+    <text x="260" y="533">▸ 固定身份、时间、来源与输入 SHA-256（默认折叠）</text>
+    <text x="260" y="557">▸ 当时空间报告；无当前修订报告时明确显示未附报告</text>
+    <line x1="24" y1="591" x2="1076" y2="591" stroke="#dbe2ee"/>
+    <text x="24" y="622" fill="#52617b">弹窗内部滚动；读取旧评审不覆盖当前草稿输入、选择、相机或候选</text>
+    <rect x="956" y="604" width="120" height="30" rx="4" fill="#fff" stroke="#dbe2ee"/>
+    <text x="987" y="625">返回草稿</text>
+  </g>
+</svg>

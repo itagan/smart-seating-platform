@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.10.0",
+    "version": "2.11.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -974,6 +974,148 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SpaceReportReply"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/review-versions": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "post": {
+        "operationId": "createReviewVersion",
+        "description": "Editor-only append of a complete confirmed layout and same-revision report. Locks membership and draft; actor-bound idempotency replays the original version even after draft edits. Not a publish operation.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReviewVersion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Fixed review data; no draft geometry is modified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewVersionReply"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listReviewVersions",
+        "description": "Member-readable summary-only cursor pages, ordered by descending review sequence.",
+        "parameters": [
+          {
+            "name": "beforeVersion",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fixed review data; no draft geometry is modified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewVersionPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Rejected or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/review-versions/{reviewId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        },
+        {
+          "name": "reviewId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "loadReviewVersion",
+        "description": "Reads saved geometry and evidence only; currentRevision is comparison metadata, never used to rebuild the snapshot.",
+        "responses": {
+          "200": {
+            "description": "Fixed review data; no draft geometry is modified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewVersionReply"
                 }
               }
             }
@@ -3658,6 +3800,171 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "CreateReviewVersion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "baseRevision",
+          "name"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      },
+      "ReviewVersionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reviewId",
+          "version",
+          "name",
+          "baseRevision",
+          "createdAt",
+          "createdBy",
+          "documentHash",
+          "objectCount",
+          "seatCount",
+          "featureCount"
+        ],
+        "properties": {
+          "reviewId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "documentHash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "objectCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "seatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "featureCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "ReviewVersionFrozen": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "formatVersion",
+          "document",
+          "spaceReport"
+        ],
+        "properties": {
+          "formatVersion": {
+            "const": 1
+          },
+          "document": {
+            "$ref": "./venue-scene-v2.schema.json"
+          },
+          "spaceReport": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpaceReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReviewVersionDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "summary",
+          "snapshot"
+        ],
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ReviewVersionSummary"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/ReviewVersionFrozen"
+          }
+        }
+      },
+      "ReviewVersionReply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "currentRevision",
+          "version"
+        ],
+        "properties": {
+          "currentRevision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "version": {
+            "$ref": "#/components/schemas/ReviewVersionDetail"
+          }
+        }
+      },
+      "ReviewVersionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextBeforeVersion"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewVersionSummary"
+            }
+          },
+          "nextBeforeVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           }
         }
       }

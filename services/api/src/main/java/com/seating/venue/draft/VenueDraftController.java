@@ -48,6 +48,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.security.Principal;
@@ -60,6 +61,7 @@ class VenueDraftController {
     private final VenueDraftService service;
     private final VenueTemplateService templates;
     private final VenueSpaceReportService spaceReports;
+    private final VenueReviewService reviews;
     // Use a v2-only parser so strict input checks cannot change the legacy fixture API.
     private final ObjectMapper input = JsonMapper.builder()
             .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
@@ -70,10 +72,40 @@ class VenueDraftController {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
 
-    VenueDraftController(VenueDraftService service, VenueTemplateService templates, VenueSpaceReportService spaceReports) {
+    VenueDraftController(VenueDraftService service, VenueTemplateService templates, VenueSpaceReportService spaceReports,
+                         VenueReviewService reviews) {
         this.service = service;
         this.templates = templates;
         this.spaceReports = spaceReports;
+        this.reviews = reviews;
+    }
+
+    /** 仅接收评审名称/基线意图；使用同一严格解析器，拒绝客户端注入几何或发布状态。 */
+    @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/review-versions", consumes = MediaType.APPLICATION_JSON_VALUE)
+    VenueReviewContracts.Reply createReview(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody String body) throws JsonProcessingException {
+        VenueReviewContracts.Create request = input.readValue(body, VenueReviewContracts.Create.class);
+        requireBody(request);
+        return reviews.create(eventId, draftId, actor.getName(), key, request);
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/review-versions")
+    VenueReviewContracts.Page reviewVersions(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+            @RequestParam(required = false) String beforeVersion, @RequestParam(defaultValue = "20") String limit) {
+        // 查询参数本身是文本；显式解析，坏数字也走本接口稳定的错误契约。
+        try {
+            return reviews.list(eventId, draftId, actor.getName(),
+                    beforeVersion == null ? null : Long.valueOf(beforeVersion), Integer.parseInt(limit));
+        } catch (NumberFormatException invalid) {
+            throw new VenueDraftFailure(422, "INVALID_REVIEW_PAGE", "评审列表分页参数无效", null);
+        }
+    }
+
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/review-versions/{reviewId}")
+    VenueReviewContracts.Reply reviewVersion(@PathVariable String eventId, @PathVariable String draftId,
+                                            @PathVariable String reviewId, Principal actor) {
+        return reviews.load(eventId, draftId, actor.getName(), reviewId);
     }
 
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/space-reports", consumes = MediaType.APPLICATION_JSON_VALUE)

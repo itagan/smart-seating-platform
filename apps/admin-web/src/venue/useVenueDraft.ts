@@ -14,6 +14,7 @@ import { templateRoomInput, type TemplateInstance, type TemplateInstancePreview,
 import { useVenueTemplates } from "./useVenueTemplates";
 import { useVenueFeatures } from "./useVenueFeatures";
 import { useVenueSpatialReview } from "./useVenueSpatialReview";
+import { useVenueReviewVersions } from './useVenueReviewVersions';
 import type { GestureBase } from "./useVenuePointer";
 
 const blankRoom = (): RoomInput => ({
@@ -106,6 +107,14 @@ export function useVenueDraft() {
       state.value = await client.load(event.value.eventId, state.value.draftId);
     },
   });
+  const reviews = useVenueReviewVersions({
+    api: () => client, event, state, available: () => !lockedNavigation.value,
+    reloadDraft: async () => {
+      if (!client || !event.value || !state.value) return;
+      state.value = await client.load(event.value.eventId, state.value.draftId);
+      selectedIds.value = selectedIds.value.filter(id => state.value?.document.entities.some(entity => entity.entityId === id));
+    },
+  });
   const features = useVenueFeatures({
     api: () => client, event, state, run,
     available: () => !lockedNavigation.value,
@@ -165,7 +174,7 @@ export function useVenueDraft() {
   const canPreview = computed(() => !!event.value?.canEdit && !previewIssue.value &&
     !busy.value && !candidate.value && phase.value === "ready");
   // Opening another event while editing could silently discard input or lose an unknown command.
-  const lockedNavigation = computed(() => busy.value || spatial.busy.value || !!editMode.value || !!templates.view.value);
+  const lockedNavigation = computed(() => busy.value || spatial.busy.value || reviews.view.value || !!editMode.value || !!templates.view.value);
 
   async function run(work: () => Promise<void>) {
     if (busy.value) return;
@@ -776,7 +785,7 @@ export function useVenueDraft() {
     batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     templates, templateRoomCandidate, useTemplate,
-    features, spatial,
+    features, spatial, reviews,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview,

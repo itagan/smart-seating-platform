@@ -8,7 +8,7 @@
     "build": "vite build && node scripts/prepare-sites-build.mjs",
     "preview": "vite preview",
     "check": "vue-tsc --noEmit && tsc -p tsconfig.e2e.json",
-    "test": "vitest run tests/*.test.ts",
+    "test": "vitest run --maxWorkers=2 tests/*.test.ts",
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "test:e2e": "playwright test",
     "test:bench": "playwright test --config playwright.benchmark.config.ts",
