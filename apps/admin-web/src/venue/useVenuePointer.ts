@@ -152,5 +152,6 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     window.removeEventListener("resize", cancel);
     document.removeEventListener("visibilitychange", cancel);
   });
-  return { drag, frame, world, down, move, end, interrupt };
+  // 只暴露拥有权查询供键盘互斥；其他输入源不可接管或改写指针会话。
+  return { drag, frame, world, down, move, end, interrupt, active: () => session !== undefined };
 }

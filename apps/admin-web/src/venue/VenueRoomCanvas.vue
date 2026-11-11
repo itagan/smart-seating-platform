@@ -15,6 +15,7 @@ import { measureLabel } from "../venue-measure";
 import { rulerTicks } from "../venue-ruler";
 import { ElButton } from "../ep";
 import type { SpatialIssue } from "./venue-spatial-review";
+import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
@@ -68,7 +69,21 @@ const pointer = useVenuePointer(svg, {
   fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
 });
 const { drag, frame } = pointer;
-const draggingIds = computed(() => new Set(drag.value?.ghosts.map(item => item.entity.entityId)));
+const keyboard = useVenueKeyboardNudge(stage, {
+  draftId: () => props.draftId, revision: () => props.revision,
+  editable: () => !!props.editable && !!props.selectable && !props.locating && !measure.active.value,
+  blocked: pointer.active, entities: () => props.entities ?? [], selection: () => props.selectedIds ?? [],
+  fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
+  reject: message => emit('reject', message), commit: (id, revision, pose) => emit('commit', id, revision, pose),
+  commitBatch: (base, ids, dx, dz) => emit('commitBatch', base, ids, dx, dz),
+});
+const { preview: nudgePreview } = keyboard;
+// 内部布局变化可能先于 window.resize/keyup 到达；投影尺寸变化立即取消键盘候选。
+watch(svgSize, keyboard.cancel, { flush: 'sync' });
+const draggingIds = computed(() => new Set([
+  ...(drag.value?.ghosts.map(item => item.entity.entityId) ?? []),
+  ...(nudgePreview.value?.ghosts.map(item => item.entity.entityId) ?? []),
+]));
 const transformGhost = computed(() => {
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
   return entity && props.transform ? { entity, pose: props.transform } : undefined;
@@ -180,6 +195,11 @@ function begin(event: PointerEvent) {
         <VenueObjectGlyph v-for="object in templateObjects" :key="object.key" :kind="object.kind"
                           :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
                           :rotation-y="object.rotationY" :slots="object.slots" preview />
+        <g v-if="nudgePreview" :class="{ 'nudge-invalid': !!nudgePreview.issue }" data-keyboard-preview>
+          <VenueObjectGlyph v-for="ghost in nudgePreview.ghosts" :key="ghost.entity.entityId" :data-nudge-entity="ghost.entity.entityId"
+            :kind="ghost.entity.kind" :width="ghost.entity.width" :depth="ghost.entity.depth" :x="ghost.pose.x" :z="ghost.pose.z"
+            :rotation-y="ghost.pose.rotationY" :slots="ghost.entity.anchors" preview />
+        </g>
         <VenueObjectGlyph v-for="ghost in drag?.ghosts" :key="`drag-${ghost.entity.entityId}`" :kind="ghost.entity.kind"
                           :width="ghost.entity.width" :depth="ghost.entity.depth" :x="ghost.pose.x" :z="ghost.pose.z"
                           :rotation-y="ghost.pose.rotationY" :slots="ghost.entity.anchors" :removing="!!drag?.issue" preview />
@@ -206,6 +226,7 @@ function begin(event: PointerEvent) {
         <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
+      <p v-if="nudgePreview" class="nudge-note" role="status">{{ nudgePreview.issue || `键盘微调 ${nudgePreview.step} 米/次 × ${nudgePreview.ticks}；松键保存，Esc取消` }}</p>
       <div v-if="measure.hint.value || measure.result.value" class="measure-note" role="status">
         {{ measure.hint.value || (measure.result.value && measureLabel(measure.result.value)) }}<br>声明米 · 非实测核验，不写草稿历史
       </div>
@@ -237,6 +258,8 @@ function begin(event: PointerEvent) {
 .selection-frame.crossing { stroke-dasharray:5 3; }
 .gesture-note { position:absolute; inset:auto auto 42px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:5px; background:#fff; pointer-events:none; }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
+.nudge-note { position:absolute; inset:auto 12px 40px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
+.nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .room-canvas p { margin:0; text-align:center; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
 .empty { place-self:center; text-align:center; }

@@ -20,6 +20,7 @@ import VenueFeatureForm from "./VenueFeatureForm.vue";
 import VenueSpatialReportDialog from "./VenueSpatialReportDialog.vue";
 import VenueReviewVersionsDialog from './VenueReviewVersionsDialog.vue';
 import VenueReviewScene from './VenueReviewScene.vue';
+import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
@@ -54,6 +55,14 @@ const {
 const account = ref("");
 const password = ref("");
 const inspector = ref<HTMLElement>();
+// 帮助只占独立弹窗，不改变画布布局或业务输入；打开时撤销正在按住的画布手势。
+const shortcutHelpOpen = ref(false);
+const shortcutButton = ref<InstanceType<typeof ElButton>>();
+async function closeShortcuts() {
+  shortcutHelpOpen.value = false;
+  await nextTick();
+  shortcutButton.value?.ref?.focus();
+}
 const reportView = ref(false);
 const reportButton = ref<InstanceType<typeof ElButton>>();
 const reviewButton = ref<InstanceType<typeof ElButton>>();
@@ -240,7 +249,7 @@ function escapeEditor() {
 
 /** Shortcut handling stays outside text fields and never consumes an in-flight candidate. */
 function workspaceKey(event: KeyboardEvent) {
-  if (reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
+  if (shortcutHelpOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
   if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1) {
     event.preventDefault();
@@ -393,6 +402,7 @@ watch(featureForm, () => {
 
       <main class="workspace">
         <div class="workspace-heading">
+          <ElButton ref="shortcutButton" size="small" @click="shortcutHelpOpen = true">快捷键</ElButton>
           <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
@@ -414,15 +424,15 @@ watch(featureForm, () => {
         <template #default="{ active }">
         <VenueRoomCanvas :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : entities" :placement="placedGhost"
-                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject"
-                         :editable="active && canTransform" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
+                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
+                         :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :template-features="templateRoomCandidate?.features"
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
                          :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
-                         :reviewable="active && !!state && !lockedNavigation && !reportView" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
+                         :reviewable="active && !!state && !lockedNavigation && !reportView && !shortcutHelpOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
@@ -661,6 +671,7 @@ watch(featureForm, () => {
                                @preview="templates.previewSave" @confirm="templates.confirmSave" @retry="templates.confirmSave"
                                @back="templates.back" @close="closeTemplates" @reload="templates.reload" />
     </div>
+    <VenueShortcutDialog v-if="shortcutHelpOpen" :can-edit="!!event?.canEdit" @close="closeShortcuts" />
     <VenueReviewVersionsDialog v-if="reviews.view.value" v-model:name="reviews.name.value"
       :items="reviews.items.value" :detail="reviews.detail.value" :current-revision="reviews.currentRevision.value"
       :can-edit="!!event?.canEdit" :busy="reviews.busy.value" :phase="reviews.phase.value" :error="reviews.error.value"
