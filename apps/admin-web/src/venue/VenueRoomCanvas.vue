@@ -20,6 +20,7 @@ import { useVenueViewport } from './useVenueViewport';
 import { fitViewport } from '../venue-viewport';
 import VenueViewportToolbar from './VenueViewportToolbar.vue';
 import VenueCanvasLabels from './VenueCanvasLabels.vue';
+import VenueRotationHandle from './VenueRotationHandle.vue';
 import { DEFAULT_CANVAS_DISPLAY, gridStep, type CanvasDisplay } from '../venue-display';
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
@@ -40,6 +41,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   display: [value: CanvasDisplay];
+  rotate: [degrees: number];
   locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
   selectMany: [ids: readonly string[]]; commitBatch: [base: GestureBase, ids: readonly string[], dx: number, dz: number];
   reject: [message: string];
@@ -111,6 +113,18 @@ const pointer = useVenuePointer(svg, {
   fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
 });
 const { drag, frame } = pointer;
+/**
+ * 手柄只显示当前可编辑单选；候选/隐藏/锁定/测量/平移与多选均不提供入口。
+ */
+const rotationEntity = computed(() => {
+  if (!props.editable || !props.selectable || props.inactive || measure.active.value || panMode.value ||
+      props.selectedIds?.length !== 1 || !props.selectedId) return undefined;
+  return props.entities?.find(entity => entity.entityId === props.selectedId && !entity.locked);
+});
+/**
+ * 旋转预览期间手柄跟随临时朝向，确认物品中心和席位身份保持不变。
+ */
+const rotationPose = computed(() => drag.value?.kind === 'rotate' ? drag.value.ghosts[0]?.pose : rotationEntity.value);
 const keyboard = useVenueKeyboardNudge(stage, {
   draftId: () => props.draftId, revision: () => props.revision,
   editable: () => !!props.editable && !!props.selectable && !props.locating && !measure.active.value && !panMode.value,
@@ -121,7 +135,7 @@ const keyboard = useVenueKeyboardNudge(stage, {
 });
 const { preview: nudgePreview } = keyboard;
 // 内部布局变化可能先于 window.resize/keyup 到达；投影尺寸变化立即取消键盘候选。
-watch(svgSize, () => { keyboard.cancel(); viewport.cancel(); }, { flush: 'sync' });
+watch(svgSize, () => { pointer.cancel(); keyboard.cancel(); viewport.cancel(); }, { flush: 'sync' });
 watch(viewport.view, keyboard.cancel, { flush: 'sync' });
 const draggingIds = computed(() => new Set([
   ...(drag.value?.ghosts.map(item => item.entity.entityId) ?? []),
@@ -188,6 +202,29 @@ function begin(event: PointerEvent) {
   pointer.down(event);
 }
 /**
+ * 按下前把焦点留在画布，再让唯一指针管理器获取旋转所有权。
+ */
+function beginRotation(event: PointerEvent) {
+  if (!rotationEntity.value) return;
+  stage.value?.focus({ preventScroll: true });
+  pointer.down(event, rotationEntity.value.entityId);
+}
+/**
+ * 手柄键盘入口复用既有按钮命令，先回到稳定画布焦点，避免请求中手柄暂隐后丢焦。
+ */
+function stepRotation(degrees: number) {
+  if (!rotationEntity.value || pointer.active()) return;
+  stage.value?.focus({ preventScroll: true });
+  emit('rotate', degrees);
+}
+/**
+ * 服务完成并重建可编辑入口后恢复手柄焦点，长按空格的后续重复仍由同一入口消费。
+ * 已切换3D或保护状态时不抢焦点。
+ */
+function focusRotationHandle() {
+  if (!props.inactive && rotationEntity.value) stage.value?.querySelector<SVGElement>('[data-rotation-handle]')?.focus({ preventScroll: true });
+}
+/**
  * 图形冒泡的悬停仅关联稳定身份；空白区域或装饰不拥有悬停身份。
  */
 function hover(event: PointerEvent) {
@@ -204,7 +241,7 @@ function toggleRulers() {
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
-defineExpose({ locateSelection: viewport.locate });
+defineExpose({ locateSelection: viewport.locate, focusRotationHandle });
 </script>
 
 <template>
@@ -272,6 +309,9 @@ defineExpose({ locateSelection: viewport.locate });
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
           :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
           :active="!inactive" :busy="!!drag || !!frame || !!nudgePreview || panning" />
+        <VenueRotationHandle v-if="rotationEntity && rotationPose" :x="rotationPose.x" :z="rotationPose.z"
+          :depth="rotationEntity.depth" :rotation-y="rotationPose.rotationY" :pixels-per-world="rulerScale"
+          @begin="beginRotation" @step="stepRotation" />
         <g v-if="display ? display.scale : rulers" class="rulers" :font-size="featureLabelSize">
           <!-- 下/右轴避开左上查看工具和右上对象快捷条，不改变绘图区尺寸。 -->
           <g v-for="tick in horizontalTicks" :key="`x${tick.value}`"><path :d="`M${tick.value},${shown.depth} v${featureLabelSize * .4}`" vector-effect="non-scaling-stroke" />
@@ -304,7 +344,7 @@ defineExpose({ locateSelection: viewport.locate });
       </div>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
-        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存` }}
+        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
       <p>{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>

@@ -25,7 +25,7 @@ import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
-import { angleLabel } from "./venue-footprint";
+import { angleLabel, stepYaw } from "./venue-footprint";
 import { canConfigureTable } from "./venue-table-form";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
@@ -367,6 +367,21 @@ async function editObject() {
   await nextTick();
   inspector.value?.querySelector("input")?.focus();
 }
+/**
+ * 手柄键盘步进复用同一变换命令，等待保存与父层焦点恢复完成后再回到手柄。
+ * 冻结草稿/单选身份，异步返回后若已换上下文则不移动新页面焦点。
+ */
+async function rotateFromHandle(degrees: number) {
+  /*
+   * 只保留本次动作需要的上下文，不构造新的实体或席位身份。
+   */
+  const entity = selectedEntity.value, draft = state.value;
+  if (!canTransform.value || !entity || !draft || entity.locked) return;
+  await commitGesture(entity.entityId, draft.revision, { name: entity.name, x: entity.x, z: entity.z,
+    rotationY: stepYaw(entity.rotationY, degrees) });
+  await nextTick();
+  if (state.value?.draftId === draft.draftId && selectedId.value === entity.entityId) roomCanvas.value?.focusRotationHandle();
+}
 
 /**
  * 桌型配置沿用同一可见性保护，不因席号观察入口绕过隐藏分类。
@@ -530,7 +545,7 @@ watch(featureForm, () => {
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !shortcutHelpOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy"
                          @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
-                         @commit="commitGesture" @commit-batch="commitBatchGesture" @reject="error = $event">
+                         @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
           <template v-if="selectedEntity && !selectedEntity.locked && canTransform" #tools>
             <ElButton size="small" @click="rotateSelected(-15)">旋转 −15°</ElButton>
             <ElButton size="small" @click="rotateSelected(15)">旋转 +15°</ElButton>
@@ -818,7 +833,7 @@ watch(featureForm, () => {
 .venue-product h1 { margin:0; font-size:20px; }
 .venue-product h2 { margin:0; font-size:15px; }
 .inspector :deep(.el-button + .el-button) { margin-left:0; }
-.venue-product :focus-visible:not([data-venue-entity]) { outline:2px solid var(--blue); outline-offset:2px; }
+.venue-product :focus-visible:not([data-venue-entity]):not([data-rotation-handle]) { outline:2px solid var(--blue); outline-offset:2px; }
 .venue-product p { line-height:1.5; }
 .venue-product dl { display:block; margin:0; }
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }

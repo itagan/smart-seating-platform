@@ -28,6 +28,14 @@ interface ShortcutSection {
 
 const sections: readonly ShortcutSection[] = [
   {
+    id: 'rotation', heading: '旋转手柄', entries: [
+      { id: 'rotate-drag', chords: ['拖动旋转手柄', 'Shift+拖动旋转手柄'], editOnly: true,
+        detail: '可编辑单选物品显示旋转手柄；自由旋转精确到0.1度，Shift将目标角度吸附到15度。按住只预览，松手一次保存、一次撤销；Esc或撤销快捷键取消当前手势，失焦/尺寸/选择/视图变化也取消。' },
+      { id: 'rotate-key', chords: ['手柄焦点+Enter', '手柄焦点+空格'], editOnly: true,
+        detail: '旋转+15度，长按不重复提交；多选、锁定、隐藏、只读、测量、平移或候选状态不提供手柄。旋转后的物品与席位占地仍须通过服务校验。' },
+    ],
+  },
+  {
     id: 'nudge',
     heading: '键盘微调',
     entries: [

@@ -1,5 +1,7 @@
 /** Pointer lifecycle only. Projections and completion never mutate a scene. */
 import type { RoomObject, RoomState } from "./room-core";
+import { quantizeRotation } from './venue-rotation';
+export { quantizeRotation } from './venue-rotation';
 import type { ObjectCommand } from "./room-objects";
 import {
   screenPoint,
@@ -49,11 +51,6 @@ export function shiftConstraint(from: Point, to: Point): Point {
   return Math.abs(to.x - from.x) >= Math.abs(to.z - from.z)
     ? { x: to.x, z: from.z }
     : { x: from.x, z: to.z };
-}
-/** 旋转步进：量化到 stepDegrees 的最近倍数（弧度输入/输出）。 */
-export function quantizeRotation(angle: number, stepDegrees: number) {
-  const step = (stepDegrees * Math.PI) / 180;
-  return Math.round(angle / step) * step;
 }
 /** Shift 约束下的自由轴：与 shiftConstraint 的主轴判定一致。 */
 function freeAxesUnderShift(g: VenueGesture, to: Point) {

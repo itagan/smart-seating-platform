@@ -94,6 +94,11 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     if ((session || space.value || panTool.value) && (event.key === 'Escape' || (session && history))) {
       cancel(); panTool.value = false; event.preventDefault(); event.stopPropagation(); return;
     }
+    /*
+     * 手柄空格步进后焦点回到画布；长按重复既不重新进入平移，也不触发页面翻页。
+     */
+    if (event.code === 'Space' && event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey &&
+        document.activeElement === stage.value) { event.preventDefault(); return; }
     if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey || event.repeat ||
         document.activeElement !== stage.value || !options.enabled() || options.blocked()) return;
     options.beforeChange(); space.value = true; event.preventDefault();

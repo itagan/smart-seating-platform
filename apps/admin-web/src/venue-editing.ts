@@ -1,4 +1,6 @@
 import {VenueOperationError} from "./venue-errors";
+import { normalizeAngle, pointerRotation } from './venue-rotation';
+export { normalizeAngle } from './venue-rotation';
 import {STANDARD_CAPACITY,type CapacityPolicy} from "./room-object-budget";
 import { configuredEntity, tableConfiguration, seatCode, seatSlot } from "./table-configuration";
 /** Venue editor math and fenced commands. No UI, DOM, renderer or persistence. */
@@ -52,11 +54,6 @@ export function screenPoint(
   };
 }
 export const roundPosition = (n: number) => Math.round(n * 1000) / 1000;
-export function normalizeAngle(n: number) {
-  const value =
-    ((((n + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
-  return ((Math.round(((value * 180) / Math.PI) * 10) / 10) * Math.PI) / 180;
-}
 export function transformFromPointer(
   o: RoomObject,
   from: Point,
@@ -71,11 +68,7 @@ export function transformFromPointer(
     x: rotate ? e.x : roundPosition(e.x + to.x - from.x),
     z: rotate ? e.z : roundPosition(e.z + to.z - from.z),
     rotationY: rotate
-      ? normalizeAngle(
-          e.rotationY -
-            Math.atan2(to.z - e.z, to.x - e.x) +
-            Math.atan2(from.z - e.z, from.x - e.x),
-        )
+      ? pointerRotation(e, from, to)
       : e.rotationY,
   };
 }

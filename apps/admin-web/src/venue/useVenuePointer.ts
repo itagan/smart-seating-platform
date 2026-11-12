@@ -3,13 +3,21 @@ import type { ObjectPose, VenueEntity } from "./venue-draft-api";
 import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, type RoomPoint } from "./venue-footprint";
 
 import { pickVenueEntity } from './venue-picking';
+import { normalizeAngle, pointerRotation } from '../venue-rotation';
 
 export type GestureBase = Readonly<{ draftId: string; revision: number }>;
 type PointerStart = GestureBase & { pointerId: number; screenX: number; screenY: number; start: RoomPoint };
-type PointerSession = PointerStart & ({ kind: "frame" } | { kind: "move"; hit: string; entities: readonly VenueEntity[] });
+/**
+ * 手势种类互斥；旋转额外冻结实际投影，其他分支保持既有框选/位移语义。
+ */
+type PointerSession = PointerStart & ({ kind: "frame" } | { kind: "move"; hit: string; entities: readonly VenueEntity[] }
+  | { kind: "rotate"; entity: VenueEntity; projection: readonly number[] });
 type Ghost = { entity: VenueEntity; pose: ObjectPose };
 
-/** Single pointer ownership; preview overlays never change the draft or its selection before release. */
+/**
+ * 单一指针所有权覆盖框选、移动及旋转；临时投影不写入确认草稿。
+ * 旋转复用同一取消/修订边界，一次有效松手只转交一次既有变换命令。
+ */
 export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   draftId: () => string | undefined;
   revision: () => number | undefined;
@@ -25,7 +33,10 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   commitBatch: (base: GestureBase, ids: readonly string[], dx: number, dz: number) => void;
 }) {
   let session: PointerSession | undefined;
-  const drag = shallowRef<{ ghosts: readonly Ghost[]; issue: string }>();
+  /**
+   * 临时几何只用于画布；kind区别旋转说明，不进入请求或确认文档。
+   */
+  const drag = shallowRef<{ ghosts: readonly Ghost[]; issue: string; kind?: 'move' | 'rotate' }>();
   const frame = shallowRef<{ bounds: RoomBounds; crossing: boolean }>();
 
   /** Invert letterboxing and zoom along with the SVG's world transform. */
@@ -36,6 +47,9 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     if (Number.isFinite(point.x) && Number.isFinite(point.y)) return { x: point.x, z: point.y };
   }
 
+  /**
+   * 先清除所有权再释放捕获，避免lostpointercapture重入以及晚到松手再次提交。
+   */
   function cancel() {
     const owner = session;
     session = undefined;
@@ -50,8 +64,9 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
 
   /**
    * 按确认轮廓选择稳定身份；只读点选无需草稿，写手势必须冻结真实草稿与修订。
+   * 手柄可显式传入当前单选身份，但仍核对可见集合、锁定、权限与选择，不能伪造引用。
    */
-  function down(event: PointerEvent) {
+  function down(event: PointerEvent, rotateId?: string) {
     if (session || event.button !== 0 || !event.isPrimary || !options.selectable()) return;
     /*
      * 同次按下冻结世界落点与真实SVG投影，用于像素容差换算。
@@ -60,7 +75,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     /*
      * 所有指针从同一确认集合选最近轮廓；不能让DOM层叠顺序或预览幽灵抢走稳定身份。
      */
-    const id = start && matrix ? pickVenueEntity(options.entities(), start, Math.hypot(matrix.a, matrix.b), options.selection()[0]) : undefined;
+    const id = rotateId ?? (start && matrix ? pickVenueEntity(options.entities(), start, Math.hypot(matrix.a, matrix.b), options.selection()[0]) : undefined);
     const entity = options.entities().find(item => item.entityId === id);
     // 固定评审没有可写草稿上下文，但稳定物品仍可点选以观察/定位。
     // 只读点选不持有手势、不发命令；写入手势仍在下方要求真实draftId和revision。
@@ -68,7 +83,14 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     const draftId = options.draftId(), revision = options.revision();
     if (!start || !draftId || revision === undefined || !svg.value) return;
     const base = { draftId, revision, pointerId: event.pointerId, screenX: event.clientX, screenY: event.clientY, start };
-    if (entity) {
+    if (rotateId) {
+      /*
+       * 手柄只属于当前单选且可编辑的确认物品，不据渲染对象或下标创建业务身份。
+       */
+      const ids = options.selection();
+      if (!options.editable() || !entity || entity.locked || ids.length !== 1 || ids[0] !== rotateId) return;
+      session = { ...base, kind: 'rotate', entity, projection: screenProjection() };
+    } else if (entity) {
       if (crossing(event)) { options.select(entity.entityId, true); return; }
       const selected = options.selection();
       const keepGroup = selected.includes(entity.entityId);
@@ -80,6 +102,39 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     }
     svg.value.setPointerCapture(event.pointerId);
     event.preventDefault();
+  }
+
+  /**
+   * 冻结实际投影及窗口尺寸；即使resize事件晚于松手到达，也不能用旧矩阵提交旋转。
+   */
+  function screenProjection() {
+    /*
+     * CTM包含缩放、平移与letterbox，窗口/DPR覆盖浏览器布局刚变化的过渡时刻。
+     */
+    const matrix = svg.value?.getScreenCTM();
+    return matrix ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f, innerWidth, innerHeight, devicePixelRatio] : [];
+  }
+
+  /**
+   * 从冻结中心与起始角度求旋转投影；临近中心没有稳定方向，拒绝该次采样。
+   * 完整占地含既有席位，角度变化不生成席位或锚点身份。
+   */
+  function rotation(owner: Extract<PointerSession, { kind: 'rotate' }>, point: RoomPoint, snap: boolean) {
+    /*
+     * 实际CSS像素比例使中心保护不随缩放改变；正常手柄距离中心至少24px。
+     */
+    const matrix = svg.value?.getScreenCTM();
+    const nearCenter = !matrix || Math.hypot(point.x - owner.entity.x, point.z - owner.entity.z) * Math.hypot(matrix.a, matrix.b) < 4;
+    /*
+     * 保留中心/名称与业务引用，只替换朝向；近中心时展示原朝向并阻止提交。
+     */
+    const pose: ObjectPose = { name: owner.entity.name, x: owner.entity.x, z: owner.entity.z,
+      rotationY: nearCenter ? owner.entity.rotationY : pointerRotation(owner.entity, owner.start, point, snap) };
+    const ghost = { entity: owner.entity, pose };
+    return { ghosts: [ghost], kind: 'rotate' as const,
+      issue: nearCenter ? '指针过于靠近旋转中心，请移至手柄外圈。'
+        : owner.entity.locked ? `物品已锁定：${owner.entity.name}`
+          : !options.fits(ghost) ? `物品或座位超出房间：${owner.entity.name}` : '' };
   }
 
   function translation(owner: Extract<PointerSession, { kind: "move" }>, point: RoomPoint, constrain: boolean) {
@@ -98,20 +153,30 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     return { dx, dz, ghosts, issue: locked ? `物品已锁定：${locked.name}` : outside ? `物品或座位超出房间：${outside.entity.name}` : "" };
   }
 
+  /**
+   * 仅所有者指针更新对应预览分支，不修改确认物品或分配新的席位身份。
+   */
   function move(event: PointerEvent) {
     if (!session || session.pointerId !== event.pointerId) return;
     const point = moved(session, event) ? world(event) : undefined;
     if (session.kind === "frame") {
       frame.value = point ? { bounds: selectionBounds(session.start, point), crossing: crossing(event) } : undefined;
+    } else if (session.kind === 'rotate') {
+      drag.value = point ? rotation(session, point, event.shiftKey) : undefined;
     } else {
       drag.value = point ? translation(session, point, event.shiftKey) : undefined;
     }
   }
 
+  /**
+   * 松手重新采样并先取消所有权，再按分支复核上下文；失败时不发任何业务意图。
+   */
   function end(event: PointerEvent) {
     const owner = session;
     if (!owner || owner.pointerId !== event.pointerId) return;
-    // Sample the actual release position, even when no pointermove preceded it.
+    /*
+     * 即使没有最后一次pointermove，也以真实松手位置为准，避免保存滞后的预览。
+     */
     const point = moved(owner, event) ? world(event) : undefined;
     cancel();
     if (options.draftId() !== owner.draftId || options.revision() !== owner.revision || !options.selectable()) return;
@@ -121,6 +186,22 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
       options.selectMany(options.entities().filter(entity => withinSelection(
         footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY), bounds, crossing(event)))
         .map(entity => entity.entityId));
+    } else if (owner.kind === 'rotate') {
+      /*
+       * 松手重新采样最终指针与Shift状态，并核对仍为同一单选；空手势不产生撤销项。
+       */
+      const ids = options.selection();
+      if (!point || !options.editable() || ids.length !== 1 || ids[0] !== owner.entity.entityId) return;
+      /*
+       * 不能仅依赖异步resize监听：松手时同步复核全部投影字段，失败则整次取消。
+       */
+      const currentProjection = screenProjection();
+      if (currentProjection.length !== owner.projection.length || currentProjection.some((value, index) =>
+        Math.abs(value - owner.projection[index]!) > 1e-5)) return;
+      const result = rotation(owner, point, event.shiftKey);
+      if (result.issue) { options.reject(result.issue); return; }
+      if (Math.abs(normalizeAngle(result.ghosts[0]!.pose.rotationY - owner.entity.rotationY)) < 1e-9) return;
+      options.commit(owner.entity.entityId, owner.revision, result.ghosts[0]!.pose);
     } else if (!point) {
       options.select(owner.hit);
     } else if (options.editable()) {
@@ -146,15 +227,24 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
 
   watch([options.draftId, options.revision, options.editable, options.selectable], cancel, { flush: "sync" });
   watch(options.selection, ids => {
+    if (session?.kind === 'rotate') {
+      if (ids.length !== 1 || ids[0] !== session.entity.entityId) cancel();
+      return;
+    }
     if (session?.kind !== "move") return;
     const frozen = session.entities;
     if (ids.length !== frozen.length || frozen.some(item => !ids.includes(item.entityId))) cancel();
   }, { flush: "sync" });
+  /**
+   * 旋转按下前父层已聚焦画布；其后任何键盘焦点迁移都取消所有权，晚到松手不保存。
+   */
+  function focusChanged() { if (session?.kind === 'rotate') cancel(); }
   onMounted(() => {
     window.addEventListener("keydown", keydown, true);
     window.addEventListener("blur", cancel);
     window.addEventListener("resize", cancel);
     document.addEventListener("visibilitychange", cancel);
+    document.addEventListener('focusin', focusChanged, true);
   });
   onBeforeUnmount(() => {
     cancel();
@@ -162,7 +252,8 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     window.removeEventListener("blur", cancel);
     window.removeEventListener("resize", cancel);
     document.removeEventListener("visibilitychange", cancel);
+    document.removeEventListener('focusin', focusChanged, true);
   });
   // 只暴露拥有权查询供键盘互斥；其他输入源不可接管或改写指针会话。
-  return { drag, frame, world, down, move, end, interrupt, active: () => session !== undefined };
+  return { drag, frame, world, down, move, end, interrupt, cancel, active: () => session !== undefined };
 }
