@@ -28,6 +28,10 @@ import type { ObjectPreset } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
 import { canConfigureTable } from "./venue-table-form";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
+import VenueDisplayMenu from './VenueDisplayMenu.vue';
+import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
+import { DEFAULT_VENUE_LAYERS, type VenueLayer, type VenueLayers } from '../venue-layers';
+import { displayVenueView, entityDisplayLayer, entityDisplayed } from './venue-display-state';
 
 // This shell binds service state to the desktop workbench; it never writes a scene directly.
 const {
@@ -77,6 +81,9 @@ const spatialMarkers = computed(() => candidate.value ? [] : spatial.report.valu
 const spatialSummary = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '上次报告已过期，请重检' : '已有当前修订的受限报告');
 async function openReport() { reportView.value = true; await spatial.load(); }
 async function closeReport() { reportView.value = false; await nextTick(); reportButton.value?.ref?.focus(); }
+/**
+ * 报告定位先恢复目标分类，再按稳定引用选择；不改变报告或场景修订。
+ */
 async function locateIssue(issue: SpatialIssue) {
   sceneViewport.value?.show2d();
   reportView.value = false; locatedIssueId.value = issue.issueId;
@@ -86,7 +93,7 @@ async function locateIssue(issue: SpatialIssue) {
   if (feature && (issue.checkId === 'SP03' || !entity)) {
     showSpaces.value = true; showLibrary.value = showObjects.value = false;
     toggleFeatureLayer(feature.kind, true); features.select(feature.featureId);
-  } else if (entity) selectObject(entity.entityId);
+  } else if (entity) { changeLayer(entityDisplayLayer(entity), true); selectObject(entity.entityId); }
   await nextTick();
   document.querySelector<HTMLElement>('.room-canvas')?.focus({ preventScroll: true });
 }
@@ -104,7 +111,23 @@ const showDifferences = ref(false);
 const showLibrary = ref(false);
 const showObjects = ref(false);
 const showSpaces = ref(false);
-const featureLayers = ref<FeatureKind[]>(Object.keys(featureKinds) as FeatureKind[]);
+/**
+ * 七类显隐只有一份会话状态，2D/3D与既有空间列表共用；不持久化到草稿。
+ */
+const displayLayers = ref<VenueLayers>({ ...DEFAULT_VENUE_LAYERS });
+/**
+ * 名称、席号、网格与标尺采用原型默认值，刷新回到默认观察状态。
+ */
+const canvasDisplay = ref<CanvasDisplay>({ ...DEFAULT_CANVAS_DISPLAY });
+/**
+ * 为既有空间操作提供同源适配，不新增第二份空间显隐事实。
+ */
+const featureLayers = computed<FeatureKind[]>({
+  get: () => (Object.keys(featureKinds) as FeatureKind[]).filter(kind => displayLayers.value[kind]),
+  set: visible => {
+    for (const kind of Object.keys(featureKinds) as FeatureKind[]) displayLayers.value[kind] = visible.includes(kind);
+  },
+});
 const selectedFeatureHidden = computed(() => !!selectedFeature.value && !featureLayers.value.includes(selectedFeature.value.kind));
 const featureMembership = computed(() => selectedFeature.value && zoneMembership(selectedFeature.value, entities.value));
 // Clipboard stays in this workbench and carries the exact source snapshot. Pasting a
@@ -162,6 +185,14 @@ const creatingRoom = computed(() => editMode.value === "create" || editMode.valu
 const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
 const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
+/**
+ * 隐藏保留选择与计数。混选中任一物品隐藏时，必须先显式恢复分类才能编辑。
+ */
+const selectionHidden = computed(() => selectedObjects.value.some(entity => !entityDisplayed(entity, displayLayers.value)));
+/**
+ * 仅画布点选/框选与几何渲染消费可见集合；业务命令和报告仍用完整entities。
+ */
+const visibleEntities = computed(() => entities.value.filter(entity => entityDisplayed(entity, displayLayers.value)));
 const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch]")?.focus();
 const placedGhost = computed(() => {
   const item = placementCandidate.value ?? placement.value;
@@ -171,9 +202,16 @@ const placedGhost = computed(() => {
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED");
 const canSelectObject = computed(() => !!state.value && !lockedNavigation.value);
-const canTransform = computed(() => canSelectObject.value && !!event.value?.canEdit);
+/**
+ * 可见性是编辑前的交互保护，服务端权限与锁定校验仍由既有命令负责。
+ */
+const canTransform = computed(() => canSelectObject.value && !!event.value?.canEdit && !selectionHidden.value);
 // 3D只观察父层的确认态/候选。此处不建立第二套草稿，临时网格键不进入业务命令。
 const sceneViewport = ref<InstanceType<typeof VenueSceneViewport>>();
+/**
+ * 只使用画布公开的观察定位能力，不能访问或改写其内部手势状态。
+ */
+const roomCanvas = ref<InstanceType<typeof VenueRoomCanvas>>();
 const selectedSeatId = ref<string>();
 const selectedSeat = computed(() => selectedEntity.value?.anchors.find(seat => seat.seatId === selectedSeatId.value));
 watch(() => [state.value?.draftId, selectedId.value, selectedSeat.value?.seatId], () => {
@@ -191,6 +229,10 @@ const sceneView = computed(() => {
     templateFeatures: templateRoomCandidate.value?.features, featurePreview: featurePreview.value,
   }) : undefined;
 });
+/**
+ * 3D接收过滤后的渲染对象但保留完整统计，不会据此修改确认几何或稳定身份。
+ */
+const displayedSceneView = computed(() => displayVenueView(sceneView.value, displayLayers.value));
 const threeSelection = computed(() => ({ entityId: selectedId.value, entityIds: selectedIds.value,
   seatId: selectedSeatId.value, featureId: selectedFeatureId.value, enabled: canSelectObject.value }));
 function selectFromThree(value: { entityId: string; seatId?: string } | { featureId: string }) {
@@ -216,9 +258,26 @@ async function selectLibrary() {
   if (presets.value.length) { showLibrary.value = true; showObjects.value = showSpaces.value = false; }
 }
 
+/**
+ * 既有空间列表转发到同一七类显示入口，不维护独立分类状态。
+ */
 function toggleFeatureLayer(kind: FeatureKind, visible: boolean) {
+  changeLayer(kind, visible);
+}
+/**
+ * 候选/放置期间固定分类，避免确认时看不见来源或新物品；观察偏好仍可修改。
+ */
+function changeLayer(kind: VenueLayer, visible: boolean) {
   if (lockedNavigation.value) return;
-  featureLayers.value = visible ? [...new Set([...featureLayers.value, kind])] : featureLayers.value.filter(item => item !== kind);
+  displayLayers.value = { ...displayLayers.value, [kind]: visible };
+}
+/**
+ * 用户显式恢复所有被选分类，随后由原有定位工具定位；不清空稳定选择。
+ */
+async function revealSelection() {
+  for (const entity of selectedObjects.value) changeLayer(entityDisplayLayer(entity), true);
+  await nextTick();
+  roomCanvas.value?.locateSelection();
 }
 async function startFeature(creating: boolean) {
   if (!creating && selectedFeatureHidden.value) return;
@@ -233,7 +292,14 @@ function previewFeature() {
   preview();
 }
 
+/**
+ * 从物品库进入放置，先显示该分类再复用原有表单及焦点旅程。
+ */
 async function selectPreset(preset: ObjectPreset) {
+  /*
+   * 放置前显示目标分类，之后候选期间冻结显隐，避免生成不可见候选。
+   */
+  changeLayer(preset.slots.length ? 'tables' : 'equipment', true);
   startPlacement(preset);
   await nextTick();
   inspector.value?.querySelector("input")?.focus();
@@ -247,7 +313,9 @@ function escapeEditor() {
   else selectObject();
 }
 
-/** Shortcut handling stays outside text fields and never consumes an in-flight candidate. */
+/**
+ * 工作台快捷键不接管文本输入或候选；隐藏所选与隐藏剪贴板来源都必须先恢复显示。
+ */
 function workspaceKey(event: KeyboardEvent) {
   if (shortcutHelpOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
@@ -271,6 +339,14 @@ function workspaceKey(event: KeyboardEvent) {
       const items = clipboard.value.sources;
       if (items.some(item => JSON.stringify(entities.value.find(entity => entity.entityId === item.id)) !== item.snapshot)) {
         error.value = "复制来源已变化，请重新选择并复制。";
+      } else if (items.some(item => {
+        /*
+         * 剪贴板来源可能已不在当前选择中，仍须核对其分类可见性，防止粘贴绕过隐藏保护。
+         */
+        const source = entities.value.find(entity => entity.entityId === item.id);
+        return source && !entityDisplayed(source, displayLayers.value);
+      })) {
+        error.value = "复制来源分类已隐藏，请先显示来源分类再粘贴。";
       } else startBatch("copy", items.map(item => item.id));
       return;
     }
@@ -282,13 +358,21 @@ function workspaceKey(event: KeyboardEvent) {
   }
 }
 
+/**
+ * 只有可见所选才能进入属性编辑，原命令负责权限、锁定及修订校验。
+ */
 async function editObject() {
+  if (selectionHidden.value) return;
   startTransform();
   await nextTick();
   inspector.value?.querySelector("input")?.focus();
 }
 
+/**
+ * 桌型配置沿用同一可见性保护，不因席号观察入口绕过隐藏分类。
+ */
 async function editTable() {
+  if (selectionHidden.value) return;
   startTable();
   await nextTick();
   inspector.value?.querySelector("input")?.focus();
@@ -300,6 +384,13 @@ function canvasPlacement(x: number, z: number) {
 }
 
 watch(event, () => { showLibrary.value = showObjects.value = showSpaces.value = false; });
+/**
+ * 整场布局与模板会引入多种分类，进入这类预览前显式恢复全部分类。
+ * 候选期间分类被冻结，确认后新物品不会突然落入隐藏分类。
+ */
+watch(editMode, mode => {
+  if (mode && ['meeting', 'template-create', 'template-instance'].includes(mode)) displayLayers.value = { ...DEFAULT_VENUE_LAYERS };
+});
 watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 watch(() => state.value?.draftId, () => { reportView.value = false; locatedIssueId.value = undefined; });
 watch(featureForm, () => {
@@ -367,7 +458,7 @@ watch(featureForm, () => {
             <li v-for="entity in entities" :key="entity.entityId">
               <ElButton :class="{ selected: selectedIds.includes(entity.entityId) }" :aria-pressed="selectedIds.includes(entity.entityId)"
                         :disabled="lockedNavigation" @click="selectObject(entity.entityId, true)">
-                <span class="draft-entry"><span>{{ entity.name }}</span><small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}</small></span>
+                <span class="draft-entry"><span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span><small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}</small></span>
               </ElButton>
             </li>
           </ul>
@@ -417,13 +508,17 @@ watch(featureForm, () => {
           <ElButton v-if="state && event?.canEdit && !creatingRoom" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
         </div>
-        <VenueSceneViewport ref="sceneViewport" :view="sceneView" :selection="threeSelection" :visible-kinds="featureLayers"
+        <VenueSceneViewport ref="sceneViewport" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             @select="selectFromThree">
+        <template #display="{ mode }">
+          <VenueDisplayMenu v-if="room || roomCandidate" :display="canvasDisplay" :layers="displayLayers" :view="mode"
+            :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
+        </template>
         <template #default="{ active }">
-        <VenueRoomCanvas :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
-                         :entities="instancePreview ? [] : entities" :placement="placedGhost"
+        <VenueRoomCanvas ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
+                         :entities="instancePreview ? [] : visibleEntities" :placement="placedGhost" :display="canvasDisplay" @display="canvasDisplay = $event"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
                          :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
@@ -600,6 +695,8 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedEntity">
           <h2 class="object-title">{{ selectedEntity.name }}</h2>
+          <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
+          <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
           <dl>
             <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
             <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
@@ -608,13 +705,13 @@ watch(featureForm, () => {
           </dl>
           <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
           <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
-          <ElButton v-else data-edit-object type="primary" @click="editObject">编辑属性</ElButton>
+          <ElButton v-else data-edit-object type="primary" :disabled="selectionHidden" @click="editObject">编辑属性</ElButton>
           <ElButton v-if="event?.canEdit && !selectedEntity.locked && canConfigureTable(selectedEntity)"
-                    data-edit-table @click="editTable">配置桌型与席位</ElButton>
+                    data-edit-table :disabled="selectionHidden" @click="editTable">配置桌型与席位</ElButton>
           <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
-                    :disabled="!!deleteIssue" @click="previewDelete">预览删除</ElButton>
+                    :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
           <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
-          <ElButton v-if="event?.canEdit" data-start-batch @click="startBatch('array')">复制与阵列</ElButton>
+          <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch('array')">复制与阵列</ElButton>
           <details v-if="selectedEntity.anchors.length">
             <summary>查看席号</summary>
             <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
@@ -623,8 +720,10 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedObjects.length > 1">
           <h2>已选 {{ selectedObjects.length }} 件物品</h2>
+          <p v-if="selectionHidden" class="hint">部分所选分类已隐藏，先显示再批量编辑。</p>
+          <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
           <p class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>
-          <ElButton v-if="event?.canEdit" data-start-batch type="primary" @click="startBatch()">批量操作</ElButton>
+          <ElButton v-if="event?.canEdit" data-start-batch type="primary" :disabled="selectionHidden" @click="startBatch()">批量操作</ElButton>
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">

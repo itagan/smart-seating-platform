@@ -4,6 +4,10 @@ defineProps<{
   feature: Pick<FeatureInput, "kind" | "name" | "x" | "z" | "width" | "depth">;
   featureId?: string; selected?: boolean; preview?: boolean; removing?: boolean; muted?: boolean;
   selectable?: boolean; labelSize: number;
+  /**
+   * 确认态名称交由统一屏幕避让层渲染；独立候选保留自身名称。
+   */
+  hideLabel?: boolean;
 }>();
 const emit = defineEmits<{ select: [id: string] }>();
 </script>
@@ -19,7 +23,7 @@ const emit = defineEmits<{ select: [id: string] }>();
     <path v-if="feature.kind === 'NO_PLACEMENT'" :d="'M ' + (feature.x - feature.width / 2) + ' ' + (feature.z - feature.depth / 2)
       + ' L ' + (feature.x + feature.width / 2) + ' ' + (feature.z + feature.depth / 2)"
           vector-effect="non-scaling-stroke" />
-    <text :x="feature.x" :y="feature.z" :font-size="labelSize" text-anchor="middle" dominant-baseline="central">{{ feature.name }}</text>
+    <text v-if="!hideLabel" :x="feature.x" :y="feature.z" :font-size="labelSize" text-anchor="middle" dominant-baseline="central">{{ feature.name }}</text>
   </g>
 </template>
 

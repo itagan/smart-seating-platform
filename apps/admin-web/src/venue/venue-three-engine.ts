@@ -158,6 +158,10 @@ export class VenueThreeEngine {
   };
   private lost = (event: Event) => { event.preventDefault(); this.fail('3D图形上下文丢失；已确认几何、候选和输入均保留。'); };
   private fail(message: string) { if (!this.dead && !this.broken) { this.broken = true; this.callbacks.failed(message); } }
+  /**
+   * 将多次观察变更合并为单帧绘制，隐藏页面不额外排帧。
+   * DOM诊断分别记录完整业务计数与当前渲染集合，避免显示过滤被误认成数据删除。
+   */
   private schedule = () => {
     if (this.dead || this.broken || this.frame || document.hidden) return;
     this.frame = requestAnimationFrame(() => {
@@ -170,6 +174,9 @@ export class VenueThreeEngine {
         // 只读 DOM 诊断可关联实际投影和拾取，不是容量/GPU资格结论。
         Object.assign(this.renderer.domElement.dataset, { cameraMode: this.cameraMode, quality: this.preferences.quality,
           objectCount: String(this.view.objectCount), seatCount: String(this.view.seatCount), featureCount: String(this.view.featureCount),
+          // 显示过滤后的渲染数独立列出，不能覆盖完整业务统计或被用作容量资格。
+          renderedObjectCount: String(this.view.objects.filter(item => !item.muted && !item.removing).length),
+          renderedSeatCount: String(this.view.objects.filter(item => !item.muted && !item.removing).reduce((sum, item) => sum + (item.entity?.seats.length ?? 0), 0)),
           visibleFeatureCount: String(this.visibleFeatures.length), previewCount: String(this.view.objects.filter(item => item.preview).length),
           selectedEntityId: this.selection.entityId ?? '', selectedSeatId: this.selection.seatId ?? '', pixelRatio: String(this.renderer.getPixelRatio()),
           labelCount: String(this.objects.stats().labelCount), model: this.objects.stats().renderModel });

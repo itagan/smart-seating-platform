@@ -101,6 +101,7 @@ defineExpose({ show2d });
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
         @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
       <span v-else class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
+      <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
     </div>
     <div class="view-body">
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->
@@ -123,6 +124,7 @@ defineExpose({ show2d });
 .view-modes :deep(.el-button + .el-button) { margin-left:0; }
 .view-modes :deep([aria-pressed=true]) { background:#eaf0fc; color:#3157ad; border-color:#a5b6dc; }
 .view-hint { color:#52617b; font-size:12px; }
+.display-tools { margin-left:auto; flex-shrink:0; }
 .view-toolbar :deep(.venue-three-toolbar) { border:0; padding:0; }
 .view-body { position:relative; min-width:0; min-height:0; }
 .two-surface,.three-surface { position:absolute; inset:0; }

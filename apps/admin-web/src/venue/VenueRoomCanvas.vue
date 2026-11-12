@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom, footprintBounds } from "./venue-footprint";
@@ -19,10 +19,13 @@ import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
 import { useVenueViewport } from './useVenueViewport';
 import { fitViewport } from '../venue-viewport';
 import VenueViewportToolbar from './VenueViewportToolbar.vue';
+import VenueCanvasLabels from './VenueCanvasLabels.vue';
+import { DEFAULT_CANVAS_DISPLAY, gridStep, type CanvasDisplay } from '../venue-display';
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
   inactive?: boolean;
+  display?: CanvasDisplay;
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
@@ -36,6 +39,7 @@ const props = defineProps<{
   reviewable?: boolean; hideReviewTools?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
 }>();
 const emit = defineEmits<{
+  display: [value: CanvasDisplay];
   locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
   selectMany: [ids: readonly string[]]; commitBatch: [base: GestureBase, ids: readonly string[], dx: number, dz: number];
   reject: [message: string];
@@ -44,6 +48,18 @@ const emit = defineEmits<{
 const svg = ref<SVGSVGElement>();
 const stage = ref<HTMLElement>();
 const rulers = ref(false);
+/**
+ * SVG资源ID只属于渲染实例，固定评审与草稿同时挂载时不互相引用网格。
+ */
+const gridId = `venue-grid-${useId()}`;
+/**
+ * 显示偏好由工作台持有；固定评审未传时使用独立默认值。
+ */
+const displayOptions = computed(() => props.display ?? DEFAULT_CANVAS_DISPLAY);
+/**
+ * 悬停只提升标签优先级，不改变选择或业务修订。
+ */
+const hoveredId = ref<string>();
 const measure = useCanvasMeasure(() => `${props.draftId ?? ''}:${props.revision ?? ''}`,
   () => !!props.reviewable, () => props.revision);
 const svgSize = ref({ width: 0, height: 0 });
@@ -135,6 +151,10 @@ const featureLabelSize = computed(() => {
   return 12 / scale;
 });
 const rulerScale = computed(() => 12 / featureLabelSize.value);
+/**
+ * 网格采用原型的屏幕密度规则，观察缩放不会产生密集摩尔纹。
+ */
+const gridSize = computed(() => gridStep(1 / rulerScale.value));
 const horizontalTicks = computed(() => rulerTicks(0, shown.value?.width ?? 0, rulerScale.value));
 const verticalTicks = computed(() => rulerTicks(0, shown.value?.depth ?? 0, rulerScale.value));
 
@@ -167,6 +187,24 @@ function begin(event: PointerEvent) {
   if (props.selectable && event.button === 0) stage.value?.focus({ preventScroll: true });
   pointer.down(event);
 }
+/**
+ * 图形冒泡的悬停仅关联稳定身份；空白区域或装饰不拥有悬停身份。
+ */
+function hover(event: PointerEvent) {
+  hoveredId.value = event.target instanceof Element
+    ? event.target.closest('[data-venue-entity]')?.getAttribute('data-venue-entity') ?? undefined : undefined;
+}
+/**
+ * 有父层偏好时转发观察意图；独立评审仍使用本地标尺状态。
+ */
+function toggleRulers() {
+  if (props.display) emit('display', { ...props.display, scale: !props.display.scale });
+  else rulers.value = !rulers.value;
+}
+/*
+ * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
+ */
+defineExpose({ locateSelection: viewport.locate });
 </script>
 
 <template>
@@ -175,19 +213,19 @@ function begin(event: PointerEvent) {
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
            :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="viewport.wheel"
            @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent
-           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove="move"
+           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
-          <pattern id="venue-empty-grid" width="1" height="1" patternUnits="userSpaceOnUse">
-            <path d="M 1 0 H 0 V 1" fill="none" stroke="#e1e8f2" stroke-width="0.025" />
+          <pattern :id="gridId" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
+            <path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#e1e8f2" stroke-width="1" vector-effect="non-scaling-stroke" />
           </pattern>
         </defs>
-        <rect :width="shown.width" :height="shown.depth" :class="{ candidate }" fill="url(#venue-empty-grid)"
+        <rect :width="shown.width" :height="shown.depth" :class="{ candidate }" :fill="displayOptions.grid ? `url(#${gridId})` : '#fff'" data-room-floor
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
         <VenueFeatureGlyph v-for="feature in features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))"
                            :key="feature.featureId" :feature="feature" :feature-id="feature.featureId"
                            :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable && !measure.active.value"
-                           :muted="featurePreview?.featureId === feature.featureId" :label-size="featureLabelSize"
+                           :muted="featurePreview?.featureId === feature.featureId" :label-size="featureLabelSize" hide-label
                            @select="emit('selectFeature', $event)" />
         <VenueFeatureGlyph v-if="featurePreview" :feature="featurePreview.feature" :label-size="featureLabelSize"
                            :removing="featurePreview.type === 'DeleteSpaceFeature'" preview />
@@ -230,7 +268,11 @@ function begin(event: PointerEvent) {
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
-        <g v-if="rulers" class="rulers" :font-size="featureLabelSize">
+        <VenueCanvasLabels :entities="entities ?? []" :display="displayOptions" :pixels-per-world="rulerScale"
+          :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
+          :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
+          :active="!inactive" :busy="!!drag || !!frame || !!nudgePreview || panning" />
+        <g v-if="display ? display.scale : rulers" class="rulers" :font-size="featureLabelSize">
           <!-- 下/右轴避开左上查看工具和右上对象快捷条，不改变绘图区尺寸。 -->
           <g v-for="tick in horizontalTicks" :key="`x${tick.value}`"><path :d="`M${tick.value},${shown.depth} v${featureLabelSize * .4}`" vector-effect="non-scaling-stroke" />
             <text v-if="tick.label" :x="tick.value" :y="shown.depth + featureLabelSize * 1.4" text-anchor="middle">{{ tick.label }}</text></g>
@@ -246,7 +288,7 @@ function begin(event: PointerEvent) {
         <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
       </svg>
       <div v-if="confirmed && !hideReviewTools" class="review-tools" aria-label="画布查看工具">
-        <ElButton size="small" :aria-pressed="rulers" @click="rulers = !rulers">标尺</ElButton>
+        <ElButton size="small" :aria-pressed="display ? display.scale : rulers" @click="toggleRulers">标尺</ElButton>
         <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
