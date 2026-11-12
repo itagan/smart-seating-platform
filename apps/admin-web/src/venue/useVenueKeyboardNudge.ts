@@ -34,7 +34,17 @@ export function useVenueKeyboardNudge(stage: Ref<HTMLElement | undefined>, optio
     return Array.from(document.querySelectorAll('[role="dialog"]')).some(element =>
       element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden');
   }
-  function focused() { return !!stage.value && document.activeElement === stage.value && document.visibilityState === 'visible'; }
+  /**
+   * 仅容器或真实物品图形焦点允许微调，工具按钮与文本输入使用自身按键。
+   */
+  function focused() {
+    /*
+     * 读取真实DOM焦点，工具按钮和输入框保留自身按键。
+     */
+    const active = document.activeElement;
+    return !!stage.value && !!active && stage.value.contains(active) &&
+      (active === stage.value || active.matches('[data-venue-entity][role="button"]')) && document.visibilityState === 'visible';
+  }
   function stillCurrent(owner: Hold) {
     const ids = options.selection(), now = area();
     return options.editable() && !options.blocked() && focused() && !dialogVisible()

@@ -2,12 +2,37 @@
 import { computed } from "vue";
 import type { EntityKind, PresetSlot } from "./venue-draft-api";
 
-// Render only the provided layout projection. Display glyphs never allocate seat or anchor IDs.
+/**
+ * 只渲染父层传入的布局投影。
+ * 展示图形从不分配席位 ID 或锚点 ID。
+ */
 const props = defineProps<{
   kind: EntityKind; width: number; depth: number; x: number; z: number;
   rotationY?: number; slots: readonly PresetSlot[]; preview?: boolean;
   entityId?: string; selected?: boolean; selectable?: boolean; movable?: boolean; muted?: boolean; removing?: boolean;
+  /**
+   * 读屏名称，由父层按业务语义提供。
+   * 缺省或全空白时回退稳定 entityId，可交互图形始终有名称。
+   */
+  accessibleLabel?: string;
+  /**
+   * 实际SVG投影的CSS像素/米，仅用于焦点装饰，不参与业务几何。
+   */
+  pixelsPerWorld?: number;
 }>();
+/**
+ * 仅发出选择意图，组件不保存业务状态。
+ */
+const emit = defineEmits<{
+  /**
+   * 键盘请求选择这一稳定物品；toggle 为真表示 Ctrl/⌘ 加选或减选。
+   * 最终选择由父层决定。
+   */
+  activate: [id: string, toggle: boolean];
+}>();
+/**
+ * 按物品类型投影主体轮廓，坐标与席位共用局部米制坐标。
+ */
 const pieces = computed(() => {
   if (props.kind === "ROUND_TABLE" || props.kind === "THEATER") return [];
   if (props.kind === "U_SHAPE") return [
@@ -20,19 +45,82 @@ const pieces = computed(() => {
   }));
   return [{ x: -props.width / 2, z: -props.depth / 2, width: props.width, depth: props.depth }];
 });
+/**
+ * 无障碍入口只属于已确认的稳定物品：有 entityId、selectable 为真且不是预览，三者缺一不可。
+ * 落位、变换、批量、微调和拖动的幽灵不进入 Tab 顺序，也不生成可访问身份；
+ * 否则同一物品会被读屏念两遍，键盘还能“选中”一个尚未提交的预览。
+ */
+const interactiveId = computed(() => props.entityId && props.selectable && !props.preview ? props.entityId : undefined);
+/**
+ * 根 g 的交互属性：role、tabindex、aria-label 和 aria-pressed。
+ * 整组出现或整组缺席，不会留下只有 tabindex 而没有名称/状态的半成品按钮。
+ */
+const access = computed(() => {
+  /*
+   * 读取当前有效身份，预览或保护状态下不生成入口。
+   */
+  const id = interactiveId.value;
+  return id ? {
+    role: "button", tabindex: 0,
+    "aria-label": props.accessibleLabel?.trim() ? props.accessibleLabel : id,
+    "aria-pressed": !!props.selected,
+  } : {};
+});
+/**
+ * 只把“请求选择这个稳定身份”转发给父层：本组件不持有选择、不写命令、不移动焦点、不监听全局按键。
+ * 可交互图形上的 Enter/空格一律消费，不再向画布冒泡，冒泡阶段的上层处理不会把同一次空格再当作平移键；
+ * 长按产生的自动重复同样消费但不再 emit，既不会连续切换选择，空格长按也不会让页面翻页。
+ * 窗口捕获阶段的监听先于这里执行，这里拦不住，是否接管空格由画布接线按焦点位置判断。
+ * Alt 组合及其它按键原样放行，留给浏览器和画布已有的快捷键。
+ */
+function activateByKey(event: KeyboardEvent) {
+  /*
+   * 每次按键重新读取身份，避免入口失效后沿用旧值。
+   */
+  const id = interactiveId.value;
+  if (!id || event.altKey || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault(); event.stopPropagation();
+  if (!event.repeat) emit("activate", id, event.ctrlKey || event.metaKey);
+}
+/**
+ * 用主体与席位的局部并集承载焦点框；外扩量换算自4 CSS像素。
+ * rect是纯装饰，既不参与命中，也不产生稳定身份或席位。
+ */
+const focusBox = computed(() => {
+  /*
+   * 投影缺失时使用安全比例；该回退只影响装饰尺寸。
+   */
+  const scale = Number.isFinite(props.pixelsPerWorld) && props.pixelsPerWorld! > 0 ? props.pixelsPerWorld! : 1;
+  /*
+   * 将屏幕间距换算为局部单位，缩放后仍保留四像素留白。
+   */
+  const padding = 4 / scale;
+  /*
+   * 主体与席位的四边并集，不读取DOM布局，也不改变业务占地。
+   */
+  const minX = Math.min(-props.width / 2, ...props.slots.map(seat => seat.x - .21)) - padding;
+  const maxX = Math.max(props.width / 2, ...props.slots.map(seat => seat.x + .21)) + padding;
+  const minZ = Math.min(-props.depth / 2, ...props.slots.map(seat => seat.z - .21)) - padding;
+  const maxZ = Math.max(props.depth / 2, ...props.slots.map(seat => seat.z + .21)) + padding;
+  return { x: minX, y: minZ, width: maxX - minX, height: maxZ - minZ };
+});
 </script>
 
 <template>
+  <!-- role/tabindex/aria-* 仅随可交互条件整组绑定；幽灵与不可选图形保持纯展示，不参与焦点。 -->
   <g :transform="`translate(${x} ${z}) rotate(${-(rotationY || 0) * 180 / Math.PI})`"
-     :data-venue-entity="entityId" :class="{ preview, equipment: !slots.length, selected, selectable, movable, muted, removing }">
+     :data-venue-entity="entityId" :class="{ preview, equipment: !slots.length, selected, selectable, movable, muted, removing }"
+     v-bind="access" @keydown="activateByKey">
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
     <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" r=".21" vector-effect="non-scaling-stroke" />
+    <rect v-if="interactiveId" v-bind="focusBox" data-focus-ring class="focus-ring" aria-hidden="true"
+      vector-effect="non-scaling-stroke" />
   </g>
 </template>
 
-<style scoped>
+<style scoped lang="less">
 g { fill:#dce7fe; stroke:#476493; stroke-width:1.4; pointer-events:none; }
 g.equipment { fill:#e2e8f0; stroke:#596779; }
 g.selected { fill:#cddafe; stroke:#284baa; stroke-width:2.4; }
@@ -42,4 +130,8 @@ g.muted { opacity:.34; }
 g.preview { fill:#e9e6ff; stroke:#5b50bb; stroke-dasharray:3 2; }
 g.removing { fill:#fbe6e8; stroke:#a52a3b; stroke-dasharray:4 3; }
 circle { fill:#fff; }
+/* 等效焦点提示由非缩放装饰框承担，避免SVG用户单位放大CSS outline。 */
+g:focus-visible { outline:none; }
+.focus-ring { display:none; fill:none; stroke:#17233d; stroke-width:2; pointer-events:none; }
+g:focus-visible > .focus-ring { display:block; }
 </style>

@@ -2,6 +2,8 @@ import { onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from "vue";
 import type { ObjectPose, VenueEntity } from "./venue-draft-api";
 import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, type RoomPoint } from "./venue-footprint";
 
+import { pickVenueEntity } from './venue-picking';
+
 export type GestureBase = Readonly<{ draftId: string; revision: number }>;
 type PointerStart = GestureBase & { pointerId: number; screenX: number; screenY: number; start: RoomPoint };
 type PointerSession = PointerStart & ({ kind: "frame" } | { kind: "move"; hit: string; entities: readonly VenueEntity[] });
@@ -46,16 +48,23 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     return Math.hypot(event.clientX - owner.screenX, event.clientY - owner.screenY) >= 4;
   }
 
+  /**
+   * 按确认轮廓选择稳定身份；只读点选无需草稿，写手势必须冻结真实草稿与修订。
+   */
   function down(event: PointerEvent) {
     if (session || event.button !== 0 || !event.isPrimary || !options.selectable()) return;
-    const id = event.target instanceof Element
-      ? event.target.closest("[data-venue-entity]")?.getAttribute("data-venue-entity") ?? undefined
-      : undefined;
+    /*
+     * 同次按下冻结世界落点与真实SVG投影，用于像素容差换算。
+     */
+    const start = world(event), matrix = svg.value?.getScreenCTM();
+    /*
+     * 所有指针从同一确认集合选最近轮廓；不能让DOM层叠顺序或预览幽灵抢走稳定身份。
+     */
+    const id = start && matrix ? pickVenueEntity(options.entities(), start, Math.hypot(matrix.a, matrix.b), options.selection()[0]) : undefined;
     const entity = options.entities().find(item => item.entityId === id);
     // 固定评审没有可写草稿上下文，但稳定物品仍可点选以观察/定位。
     // 只读点选不持有手势、不发命令；写入手势仍在下方要求真实draftId和revision。
     if (entity && !options.editable()) { options.select(entity.entityId, crossing(event)); return; }
-    const start = world(event);
     const draftId = options.draftId(), revision = options.revision();
     if (!start || !draftId || revision === undefined || !svg.value) return;
     const base = { draftId, revision, pointerId: event.pointerId, screenX: event.clientX, screenY: event.clientY, start };

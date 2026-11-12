@@ -719,7 +719,7 @@ watch(featureForm, () => {
 .venue-product h1 { margin:0; font-size:20px; }
 .venue-product h2 { margin:0; font-size:15px; }
 .inspector :deep(.el-button + .el-button) { margin-left:0; }
-.venue-product :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.venue-product :focus-visible:not([data-venue-entity]) { outline:2px solid var(--blue); outline-offset:2px; }
 .venue-product p { line-height:1.5; }
 .venue-product dl { display:block; margin:0; }
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }

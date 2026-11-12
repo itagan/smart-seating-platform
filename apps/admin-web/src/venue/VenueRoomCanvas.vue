@@ -172,7 +172,7 @@ function begin(event: PointerEvent) {
 <template>
   <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0" @keydown="escapeMeasure" @focusout="leaveMeasure">
     <template v-if="shown">
-      <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" aria-hidden="true"
+      <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
            :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="viewport.wheel"
            @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent
            @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove="move"
@@ -196,8 +196,9 @@ function begin(event: PointerEvent) {
         <circle cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
-                          :entity-id="entity.entityId" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
-                          :selectable="selectable && !measure.active.value" :movable="editable && !entity.locked && !measure.active.value"
+                          :entity-id="entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
+                          @activate="(id, toggle) => emit('select', id, toggle)" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
+                          :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
                           :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
         <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
