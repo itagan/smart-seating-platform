@@ -9,7 +9,7 @@ import type { BatchForm } from "./venue-batch";
  * 是否允许预览(disabled/canPreview)及命令解释全部归父级。
  */
 const model = defineModel<BatchForm>({ required: true });
-const props = defineProps<{ selectedCount: number; disabled: boolean; canPreview: boolean }>();
+const props = defineProps<{ copyOnly?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 // useId 保证同页多份检查器实例的控件 id 不冲突,label 依赖它关联输入。
@@ -51,7 +51,7 @@ const modeHints: Record<BatchForm["mode"], string> = {
 // 枚举字段整体替换模型并保留其余字段值,来回切换模式不丢已输入内容。
 const mode = computed({
   get: () => model.value.mode,
-  set: (value: BatchForm["mode"]) => { model.value = { ...model.value, mode: value }; },
+  set: (value: BatchForm["mode"]) => { if (props.copyOnly) return; model.value = { ...model.value, mode: value }; },
 });
 const edge = computed({
   get: () => model.value.edge,
@@ -91,7 +91,7 @@ function submitForm() {
     <p class="summary">已选 {{ selectedCount }} 个对象</p>
     <div class="field">
       <label :for="fieldId('mode')">批量模式</label>
-      <ElSelect :id="fieldId('mode')" v-model="mode" aria-label="批量模式" :disabled="disabled">
+      <ElSelect :id="fieldId('mode')" v-model="mode" aria-label="批量模式" :disabled="disabled || copyOnly">
         <ElOption v-for="option in modeOptions" :key="option.value" :value="option.value" :label="option.label" />
       </ElSelect>
     </div>

@@ -66,7 +66,11 @@ export function projectVenueView(input: ViewInput): VenueView {
   }
   if (input.removing) { const original = objects.find(item => item.businessId === input.removing); if (original) original.removing = true; }
   input.batch?.ghosts.forEach((ghost, index) => {
-    const source = sources.get(ghost.sourceId); if (!source) return;
+    /*
+     * 与2D相同，复制候选优先使用服务端冻结来源；当前确认态保持独立。
+     * 未提供快照的旧批量命令继续从当前文档取来源。
+     */
+    const source = input.batch?.sourceObjects?.find(entity => entity.entityId === ghost.sourceId) ?? sources.get(ghost.sourceId); if (!source) return;
     if (!ghost.copy) replace(source.entityId);
     add(`batch:${index}:${ghost.sourceId}`, { ...shapeOf(source), x: ghost.x, z: ghost.z, rotationY: ghost.rotationY }, source);
   });

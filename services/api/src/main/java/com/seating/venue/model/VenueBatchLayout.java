@@ -78,12 +78,30 @@ public final class VenueBatchLayout {
     }
 
     public static Plan plan(VenueSceneDocument document, Input input) {
+        return plan(document, input, document.entities());
+    }
+
+    /**
+     * 快照仅提供复制来源；容量与全部占地始终在最新目标草稿上校验。
+     * 不以旧房间尺寸、旧物品数量或旧撤销栈决定本次可否提交。
+     */
+    public static Plan copySnapshot(VenueSceneDocument document, VenueSceneDocument snapshot, Input input) {
+        if (input == null || input.mode() != Mode.COPY) {
+            throw invalid("历史快照只支持复制");
+        }
+        return plan(document, input, snapshot.entities());
+    }
+
+    /**
+     * 将可信来源集合与当前目标几何分离，所有模式仍复用同一完整校验与应用步骤。
+     */
+    private static Plan plan(VenueSceneDocument document, Input input, List<Entity> sources) {
         if (input == null || input.mode() == null || input.entityIds() == null || input.entityIds().isEmpty()
                 || input.entityIds().size() > MAX_OBJECTS) {
             throw invalid("请选择要操作的物品");
         }
         Map<String, Entity> byId = new HashMap<>();
-        document.entities().forEach(entity -> byId.put(entity.entityId(), entity));
+        sources.forEach(entity -> byId.put(entity.entityId(), entity));
         Set<String> distinct = new HashSet<>();
         List<Entity> selected = new ArrayList<>();
         for (String id : input.entityIds()) {

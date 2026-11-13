@@ -78,18 +78,45 @@ class VenueDraftRepository {
                 .stream().findFirst();
     }
 
-    void record(String eventId, String draftId, String commandId, String actor, String requestHash,
+    /**
+     * 修订索引与原回执同事务写入；JSON与摘要保持原样，旧命令仍可按原字节语义重放。
+     */
+    void record(String eventId, String draftId, String commandId, String actor, String requestHash, long revision,
                 String before, String after, String result) {
         jdbc.update("""
-                INSERT INTO command_result(event_id,draft_id,idem_key,command_id,actor,request_hash,result)
-                VALUES (?,?,?,?,?,?,?)
-                """, eventId, draftId, commandId, commandId, actor, requestHash, result);
+                INSERT INTO command_result(event_id,draft_id,idem_key,command_id,actor,request_hash,result,venue_revision)
+                VALUES (?,?,?,?,?,?,?,?)
+                """, eventId, draftId, commandId, commandId, actor, requestHash, result, revision);
         jdbc.update("""
                 INSERT INTO scene_audit(event_id,draft_id,command_id,actor,before_document,after_document)
                 VALUES (?,?,?,?,?,?)
                 """, eventId, draftId, commandId, actor, before, after);
         jdbc.update("INSERT INTO scene_outbox(event_id,draft_id,command_id,payload) VALUES (?,?,?,?)",
                 eventId, draftId, commandId, result);
+    }
+
+    /**
+     * 仅按同一活动/草稿/确认修订读取可信服务端文档。
+     * 历史夹具可能没有创建回执；其下一次修改的审计before仍是该修订的不可变事实。
+     * 不使用撤销栈位置寻址，因为新编辑可以裁掉重做指针，但不能改写旧回执/审计。
+     */
+    Optional<String> revisionDocument(String eventId, String draftId, long revision) {
+        /*
+         * 先按唯一索引定位确认回执；读取JSON子文档，不由调用者指定任意SQL路径。
+         */
+        Optional<String> confirmed = jdbc.query("""
+                SELECT JSON_EXTRACT(result, '$.state.document') FROM command_result
+                WHERE event_id = ? AND draft_id = ? AND venue_revision = ?
+                """, (row, index) -> row.getString(1), eventId, draftId, revision).stream().findFirst();
+        if (confirmed.isPresent()) {
+            return confirmed;
+        }
+        return jdbc.query("""
+                SELECT a.before_document FROM command_result r
+                JOIN scene_audit a ON a.event_id = r.event_id AND a.draft_id = r.draft_id AND a.command_id = r.command_id
+                WHERE r.event_id = ? AND r.draft_id = ? AND r.venue_revision = ?
+                  AND JSON_TYPE(a.before_document) = 'OBJECT'
+                """, (row, index) -> row.getString(1), eventId, draftId, revision + 1).stream().findFirst();
     }
 
     record DraftRow(int documentVersion, long revision, String document, long historyCursor) { }

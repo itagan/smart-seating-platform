@@ -1,3 +1,4 @@
+import type { VenueEntity } from "./venue-draft-api";
 /** UI parameters are separate from selection and the versioned command envelope. */
 export type BatchForm = {
   mode: "move" | "copy" | "array" | "align" | "distribute" | "delete";
@@ -17,6 +18,10 @@ export type BatchPreview = Readonly<{
   affectedNames: readonly string[];
   ghosts: readonly { sourceId: string; x: number; z: number; rotationY: number; copy: boolean }[];
   removedIds: readonly string[];
+  /**
+   * 服务端返回的冻结来源，只用于候选渲染。
+   */
+  sourceObjects?: readonly VenueEntity[];
 }>;
 
 /** Disabled-mode values are nulled, so request identity represents only the active intent. */

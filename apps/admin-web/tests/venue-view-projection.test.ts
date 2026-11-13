@@ -495,3 +495,22 @@ describe("未保存状态标记", () => {
     expect(view.featureCount).toBe(1);
   });
 });
+
+
+describe("frozen clipboard projection", () => {
+  it("renders deleted sources and keeps modified confirmed geometry separate", () => {
+    const frozen = confirmedEntity("clipboard-source");
+    const latest = { ...frozen, width: 3.5, name: "latest" };
+    const batch: BatchPreview = { ...batchPreview([{ sourceId: frozen.entityId, x: 12, z: 8,
+      rotationY: 0, copy: true }]), sourceObjects: [frozen] };
+    for (const entities of [[], [latest]]) {
+      const view = projectVenueView({ room, entities, features: [], batch });
+      expect(view.objects).toHaveLength(entities.length + 1);
+      const ghost = view.objects.find(object => object.preview);
+      expect(ghost?.entity?.width).toBe(frozen.width);
+      expect(ghost?.entity?.x).toBe(12);
+      if (entities.length) expect(view.objects.find(object => !object.preview)?.entity?.width).toBe(latest.width);
+    }
+    expect(frozen.width).toBe(1.8);
+  });
+});

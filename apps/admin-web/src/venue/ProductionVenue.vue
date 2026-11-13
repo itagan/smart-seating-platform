@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueSceneViewport from "./VenueSceneViewport.vue";
+import { captureClipboard, clipboardOffset, type ClipboardSnapshot } from "./venue-clipboard-snapshot";
 import { projectVenueView } from "./venue-view-projection";
 import VenueRoomForm from "./VenueRoomForm.vue";
 import VenuePlacementForm from "./VenuePlacementForm.vue";
@@ -40,7 +41,7 @@ const {
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
-  batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
+  batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
@@ -130,9 +131,12 @@ const featureLayers = computed<FeatureKind[]>({
 });
 const selectedFeatureHidden = computed(() => !!selectedFeature.value && !featureLayers.value.includes(selectedFeature.value.kind));
 const featureMembership = computed(() => selectedFeature.value && zoneMembership(selectedFeature.value, entities.value));
-// Clipboard stays in this workbench and carries the exact source snapshot. Pasting a
-// changed or retired source requires copying it again; switching drafts clears it.
-const clipboard = ref<{ draftId: string; sources: { id: string; snapshot: string }[] }>();
+/*
+ * 剪贴板只在当前工作台会话保留；切草稿时清空。
+ * 本地快照只检查显示分类，真正粘贴内容由服务端按来源修订读取，
+ * 不把本地几何作为可信命令上传，也不因来源修改或删除而替换快照。
+ */
+const clipboard = ref<ClipboardSnapshot>();
 
 // The form and the confirmation controls are mutually exclusive. Move focus when
 // switching so keyboard users do not lose their place when a button disappears.
@@ -327,27 +331,48 @@ function workspaceKey(event: KeyboardEvent) {
     previewDelete();
   } else if ((event.metaKey || event.ctrlKey) && !lockedNavigation.value && canTransform.value) {
     const key = event.key.toLowerCase();
-    if (key === "c" && selectedObjects.value.length && state.value) {
+    if (["c", "x", "d"].includes(key) && selectedObjects.value.length && state.value) {
       event.preventDefault();
-      clipboard.value = { draftId: state.value.draftId, sources: selectedObjects.value.map(entity =>
-        ({ id: entity.entityId, snapshot: JSON.stringify(entity) })) };
-      message.value = `已复制 ${selectedObjects.value.length} 件物品，粘贴后可预览位置。`;
+      if (key === "x" && selectedObjects.value.some(entity => entity.locked)) {
+        error.value = "选择中包含锁定物品，不能剪切；原剪贴板保持不变。";
+        return;
+      }
+      /*
+       * 复制允许跳过锁定物品；剪切整次拒绝锁定来源，不改变旧剪贴板。
+       * 席位锁定只阻止删除，仍先保留快照，再明确报告删除未发生。
+       */
+      const snapshot = captureClipboard(state.value.draftId, state.value.revision, selectedObjects.value);
+      if (!snapshot.sources.length) {
+        error.value = "所选物品均已锁定，没有可复制内容；原剪贴板保持不变。";
+        return;
+      }
+      const skipped = selectedObjects.value.length - snapshot.sources.length;
+      error.value = "";
+      if (key === "d") {
+        startBatch("copy", snapshot.sources.map(entity => entity.entityId), snapshot.revision);
+        if (batchForm.value) batchForm.value = { ...batchForm.value, ...clipboardOffset(snapshot) };
+        if (skipped) message.value = `准备复制 ${snapshot.sources.length} 件物品，已跳过 ${skipped} 件锁定物品。`;
+      } else {
+        clipboard.value = snapshot;
+        message.value = `已复制 ${snapshot.sources.length} 件物品，粘贴后可预览位置。${skipped ? `已跳过 ${skipped} 件锁定物品。` : ''}`;
+        if (key === "x") {
+          if (selectedObjects.value.length === 1 && deleteIssue.value) {
+            error.value = `已保留复制快照，但未删除来源：${deleteIssue.value}`;
+          } else if (selectedObjects.value.length === 1) previewDelete();
+          else startBatch("delete");
+        }
+      }
       return;
     }
     if (key === "v" && clipboard.value && state.value?.draftId === clipboard.value.draftId) {
       event.preventDefault();
-      const items = clipboard.value.sources;
-      if (items.some(item => JSON.stringify(entities.value.find(entity => entity.entityId === item.id)) !== item.snapshot)) {
-        error.value = "复制来源已变化，请重新选择并复制。";
-      } else if (items.some(item => {
-        /*
-         * 剪贴板来源可能已不在当前选择中，仍须核对其分类可见性，防止粘贴绕过隐藏保护。
-         */
-        const source = entities.value.find(entity => entity.entityId === item.id);
-        return source && !entityDisplayed(source, displayLayers.value);
-      })) {
-        error.value = "复制来源分类已隐藏，请先显示来源分类再粘贴。";
-      } else startBatch("copy", items.map(item => item.id));
+      const snapshot = clipboard.value;
+      if (snapshot.sources.some(entity => !entityDisplayed(entity, displayLayers.value))) {
+        error.value = "\u590d\u5236\u6765\u6e90\u5206\u7c7b\u5df2\u9690\u85cf\uff0c\u8bf7\u5148\u663e\u793a\u6765\u6e90\u5206\u7c7b\u518d\u7c98\u8d34\u3002";
+      } else {
+        startBatch("copy", snapshot.sources.map(entity => entity.entityId), snapshot.revision);
+        if (batchForm.value) batchForm.value = { ...batchForm.value, ...clipboardOffset(snapshot, roomCanvas.value?.clipboardAnchor()) };
+      }
       return;
     }
     if (key !== "z" && key !== "y") return;
@@ -645,7 +670,7 @@ watch(featureForm, () => {
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueBatchForm v-model="batchForm" :selected-count="batchTargets.length" :disabled="busy || phase === 'conflict'"
-                          :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
+                          :copy-only="batchSourceRevision !== undefined" :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
         </template>
         <template v-else-if="editMode === 'delete' || editMode === 'history'">
           <h2>{{ editMode === 'delete' ? '删除未完成' : '历史操作未完成' }}</h2>

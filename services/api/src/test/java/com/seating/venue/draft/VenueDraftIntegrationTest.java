@@ -439,6 +439,155 @@ class VenueDraftIntegrationTest {
     }
 
     @Test
+    void clipboardUsesAnImmutableRevisionAfterEditDeleteAndRedoBranchPruning() throws Exception {
+        String id = "clipboard-revision";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode original = post("editor", commands, "round",
+                new PlaceObject("PlaceObject", "round", 1L, "round-v1", 5.0, 5.0)).getBody().at("/state/document/entities/0");
+        String entityId = original.path("entityId").asText();
+        post("editor", commands, "rename", new TransformObject("TransformObject", "rename", 2L,
+                entityId, "后来改名", 7.0, 5.0, .3));
+        post("editor", commands, "remove", new DeleteObject("DeleteObject", "remove", 3L, entityId));
+
+        BatchObjects paste = new BatchObjects("BatchObjects", "paste", 4L,
+                new VenueBatchLayout.Input(Mode.COPY, List.of(entityId), 2.0, 0.0, null, null, null, null, null, null, null), 2L);
+        JsonNode preview = post("editor", path + "/batch-preview", "paste", paste).getBody();
+        assertThat(preview.at("/sourceObjects/0")).isEqualTo(original);
+        assertThat(preview.at("/ghosts/0/x").asDouble()).isEqualTo(7.0);
+        assertThat(count("command_result", id)).isEqualTo(4);
+        JsonNode copied = post("editor", commands, "paste", paste).getBody();
+        assertThat(copied.at("/state/revision").asLong()).isEqualTo(5);
+        JsonNode copy = copied.at("/state/document/entities/0");
+        assertThat(copy.path("name").asText()).startsWith(original.path("name").asText());
+        assertThat(copy.path("name").asText()).doesNotContain("后来改名");
+        assertThat(copy.path("entityId").asText()).isNotEqualTo(entityId);
+        assertThat(copy.findValuesAsText("seatId")).doesNotContainAnyElementsOf(original.findValuesAsText("seatId"));
+        assertThat(copy.findValuesAsText("anchorId")).doesNotContainAnyElementsOf(original.findValuesAsText("anchorId"));
+        assertThat(post("editor", commands, "paste", paste).getBody()).isEqualTo(copied);
+        post("editor", commands, "undo-paste", new HistoryAction("UndoDraft", "undo-paste", 5L, "paste"));
+        JsonNode branched = post("editor", commands, "branch", new PlaceObject("PlaceObject", "branch", 6L,
+                "podium-v1", 12.0, 8.0)).getBody().path("state");
+        BatchObjects pasteAgain = new BatchObjects("BatchObjects", "paste-again", 7L, paste.batch(), 2L);
+        JsonNode repeated = post("editor", commands, "paste-again", pasteAgain).getBody().path("state");
+        assertThat(repeated.path("revision").asLong()).isEqualTo(8);
+        assertThat(repeated.at("/document/entities/0")).isEqualTo(branched.at("/document/entities/0"));
+        assertThat(repeated.at("/document/entities/1/name").asText()).startsWith(original.path("name").asText());
+        assertThat(post("viewer", path + "/batch-preview", "paste-again", pasteAgain).getStatusCode().value()).isEqualTo(403);
+        assertThat(post("outsider", commands, "paste-again", pasteAgain).getStatusCode().value()).isEqualTo(403);
+        assertThat(post("editor", EVENT_B + "/" + id + "/batch-preview", "paste-again", pasteAgain)
+                .getStatusCode().value()).isEqualTo(404);
+
+        // 新可选字段缺省时不进入序列化结果，旧回执的幂等摘要必须保持完全一致。
+        record LegacyBatch(String type, String commandId, Long baseRevision, VenueBatchLayout.Input batch) { }
+        BatchObjects legacy = batch("legacy", 8, Mode.COPY, List.of(copy.path("entityId").asText()), 0, 2);
+        ObjectMapper mapper = new ObjectMapper();
+        assertThat(mapper.writeValueAsString(legacy)).isEqualTo(mapper.writeValueAsString(
+                new LegacyBatch(legacy.type(), legacy.commandId(), legacy.baseRevision(), legacy.batch())));
+    }
+
+    @Test
+    void clipboardRejectsInvalidRevisionModeAndCurrentBoundsWithoutPartialWrites() {
+        String id = "clipboard-rejections";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        post("editor", EVENT_A, "seed", create(id, "seed", 18.0));
+        JsonNode source = post("editor", commands, "round", new PlaceObject("PlaceObject", "round", 1L,
+                "round-v1", 5.0, 5.0)).getBody().path("state");
+        String entityId = source.at("/document/entities/0/entityId").asText();
+        post("editor", commands, "shrink", new ConfigureRoom("ConfigureRoom", "shrink", 2L, room(10)));
+        JsonNode current = get("editor", path).getBody();
+        for (long revision : List.of(0L, -1L, 4L)) {
+            BatchObjects invalid = new BatchObjects("BatchObjects", "invalid-" + Math.abs(revision), 3L,
+                    batch("ignored", 3, Mode.COPY, List.of(entityId), 1, 0).batch(), revision);
+            assertThat(post("editor", path + "/batch-preview", invalid.commandId(), invalid).getBody().path("code").asText())
+                    .isEqualTo("INVALID_CLIPBOARD_SOURCE");
+        }
+        BatchObjects move = new BatchObjects("BatchObjects", "move-old", 3L,
+                batch("ignored", 3, Mode.MOVE, List.of(entityId), 1, 0).batch(), 2L);
+        assertThat(post("editor", commands, "move-old", move).getBody().path("code").asText()).isEqualTo("INVALID_CLIPBOARD_SOURCE");
+        BatchObjects outside = new BatchObjects("BatchObjects", "outside-old", 3L,
+                batch("ignored", 3, Mode.COPY, List.of(entityId), 8, 0).batch(), 2L);
+        assertThat(post("editor", commands, "outside-old", outside).getBody().path("code").asText()).isEqualTo("PLACEMENT_OUT_OF_ROOM");
+        assertThat(get("editor", path).getBody()).isEqualTo(current);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
+    }
+
+    @Test
+    void clipboardKeepsFrozenTemplateBindingAfterOriginalInstanceIsDeleted() {
+        String origin = EVENT_A + "/clipboard-template-origin";
+        String target = EVENT_A + "/clipboard-template-target";
+        post("editor", EVENT_A, "seed", create("clipboard-template-origin", "seed", 18));
+        post("editor", EVENT_A, "seed", create("clipboard-template-target", "seed", 18));
+        String originId = post("editor", origin + "/commands", "place",
+                new PlaceObject("PlaceObject", "place", 1L, "round-v1", 5.0, 5.0)).getBody()
+                .at("/state/document/entities/0/entityId").asText();
+        SaveTemplate save = new SaveTemplate("save", 2L, Kind.TABLE, originId, "快照桌型来源", null, null);
+        String templateId = post("editor", origin + "/template-versions", "save", save).getBody().path("templateId").asText();
+        JsonNode placed = post("editor", target + "/commands", "place-template",
+                new PlaceTableTemplate("PlaceTableTemplate", "place-template", 1L, templateId, 1, 5.0, 5.0))
+                .getBody().at("/state/document/entities/0");
+        String sourceId = placed.path("entityId").asText();
+        post("editor", target + "/commands", "remove", new DeleteObject("DeleteObject", "remove", 2L, sourceId));
+        BatchObjects paste = new BatchObjects("BatchObjects", "paste", 3L,
+                batch("ignored", 3, Mode.COPY, List.of(sourceId), 3, 0).batch(), 2L);
+        JsonNode copied = post("editor", target + "/commands", "paste", paste).getBody().at("/state/document/entities/0");
+        JsonNode instances = get("editor", target + "/template-instances").getBody();
+        assertThat(instances).hasSize(1);
+        assertThat(instances.get(0).path("templateId").asText()).isEqualTo(templateId);
+        assertThat(instances.get(0).path("version").asInt()).isEqualTo(1);
+        assertThat(instances.get(0).path("entityId").asText()).isEqualTo(copied.path("entityId").asText());
+        assertThat(copied.findValuesAsText("seatId")).hasSameSizeAs(placed.findValuesAsText("seatId"))
+                .doesNotContainAnyElementsOf(placed.findValuesAsText("seatId"));
+    }
+
+    @Test
+    void clipboardLegacyInputStaysStrictAndMissingReceiptNeverFallsBackToCurrent() throws Exception {
+        String id = "clipboard-legacy", path = EVENT_A + "/" + id;
+        post("editor", EVENT_A, "seed", create(id, "seed", 18));
+        JsonNode original = post("editor", path + "/commands", "place",
+                new PlaceObject("PlaceObject", "place", 1L, "round-v1", 5.0, 5.0)).getBody()
+                .at("/state/document/entities/0");
+        String entityId = original.path("entityId").asText();
+        BatchObjects legacy = batch("legacy-preview", 2, Mode.COPY, List.of(entityId), 2, 0);
+        ObjectMapper mapper = new ObjectMapper();
+        com.fasterxml.jackson.databind.node.ObjectNode body = mapper.valueToTree(legacy);
+        assertThat(body.has("sourceRevision")).isFalse();
+        assertThat(post("editor", path + "/batch-preview", "legacy-preview", body).getStatusCode().value()).isEqualTo(200);
+        for (String field : List.of("type", "commandId", "baseRevision", "batch")) {
+            com.fasterxml.jackson.databind.node.ObjectNode missing = body.deepCopy();
+            missing.remove(field);
+            assertThat(post("editor", path + "/batch-preview", "legacy-preview", missing).getBody().path("code").asText())
+                    .isEqualTo("INVALID_JSON");
+        }
+        body.put("sourceRevision", "2");
+        assertThat(post("editor", path + "/batch-preview", "legacy-preview", body).getBody().path("code").asText())
+                .isEqualTo("INVALID_JSON");
+        post("editor", path + "/commands", "rename", new TransformObject("TransformObject", "rename", 2L,
+                entityId, "最新名称", 7.0, 5.0, 0.0));
+        /*
+         * 模拟旧数据缺少修订回执：下一命令审计的before仍可证明历史内容。
+         * 只取消测试夹具的索引引用，不改写任何回执JSON或业务草稿。
+         */
+        jdbc.update("UPDATE command_result SET venue_revision=NULL WHERE event_id=? AND draft_id=? AND venue_revision=2",
+                "venue-event-a", id);
+        BatchObjects frozen = new BatchObjects("BatchObjects", "frozen-preview", 3L, legacy.batch(), 2L);
+        assertThat(post("editor", path + "/batch-preview", "frozen-preview", frozen).getBody().at("/sourceObjects/0"))
+                .isEqualTo(original);
+        jdbc.update("UPDATE command_result SET venue_revision=NULL WHERE event_id=? AND draft_id=? AND venue_revision=3",
+                "venue-event-a", id);
+        JsonNode baseline = get("editor", path).getBody();
+        for (String route : List.of(path + "/batch-preview", path + "/commands")) {
+            ResponseEntity<JsonNode> rejected = post("editor", route, "frozen-preview", frozen);
+            assertThat(rejected.getStatusCode().value()).isEqualTo(410);
+            assertThat(rejected.getBody().path("code").asText()).isEqualTo("CLIPBOARD_SOURCE_UNAVAILABLE");
+        }
+        assertThat(get("editor", path).getBody()).isEqualTo(baseline);
+        assertThat(count("scene_audit", id)).isEqualTo(3);
+    }
+
+    @Test
     void meetingComparisonDoesNotWriteAndCommitReusesEquipmentWithOneUndoStep() {
         String id = "meeting-presets";
         String path = EVENT_A + "/" + id;
@@ -817,10 +966,29 @@ class VenueDraftIntegrationTest {
                     VALUES (?,?,?,?,1,?)
                     """, "venue-event-a", "v6-instance", "v6-apply", "v6-template", keys);
             String stored = old.queryForObject("SELECT snapshot FROM venue_template_version WHERE template_id='v6-template'", String.class);
+            /*
+             * V10回填旧v2修订索引，不改写回执JSON或请求摘要。
+             * 同草稿v1回执不进入会场修订索引，避免跨文档版本混读。
+             */
+            ObjectMapper receiptMapper = new ObjectMapper();
+            String receipt = receiptMapper.writeValueAsString(java.util.Map.of("state",
+                    java.util.Map.of("revision", 7, "document", receiptMapper.readTree(scene))));
+            for (String command : List.of("v2-receipt", "v1-receipt")) {
+                old.update("""
+                        INSERT INTO command_result(event_id,draft_id,idem_key,command_id,actor,request_hash,result)
+                        VALUES (?,?,?,?,?,?,?)
+                        """, "venue-event-a", "v6-instance", command, command, "editor", "a".repeat(64),
+                        command.startsWith("v2") ? receipt : "{\"state\":{\"revision\":7,\"document\":{\"schemaVersion\":1}}}");
+            }
+            String storedReceipt = old.queryForObject("SELECT result FROM command_result WHERE command_id='v2-receipt'", String.class);
             Flyway.configure().dataSource(url, user, password).locations("classpath:db/migration", "classpath:db/local")
                     .load().migrate();
             assertThat(old.queryForObject("SELECT snapshot FROM venue_template_version WHERE template_id='v6-template'", String.class))
                     .isEqualTo(stored);
+            assertThat(old.queryForObject("SELECT venue_revision FROM command_result WHERE command_id='v2-receipt'", Long.class)).isEqualTo(7L);
+            assertThat(old.queryForObject("SELECT venue_revision IS NULL FROM command_result WHERE command_id='v1-receipt'", Boolean.class)).isTrue();
+            assertThat(old.queryForObject("SELECT result FROM command_result WHERE command_id='v2-receipt'", String.class)).isEqualTo(storedReceipt);
+            assertThat(old.queryForObject("SELECT request_hash FROM command_result WHERE command_id='v2-receipt'", String.class)).isEqualTo("a".repeat(64));
             assertThat(old.queryForObject("SELECT snapshot_phase FROM venue_template_application", String.class)).isEqualTo("AFTER");
             assertThat(old.queryForObject("SELECT initial_application FROM venue_template_application", Boolean.class)).isTrue();
             assertThat(old.queryForObject("SELECT anchor_ids IS NULL FROM venue_template_application", Boolean.class)).isTrue();

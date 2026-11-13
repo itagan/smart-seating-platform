@@ -17,6 +17,24 @@ import static org.assertj.core.api.Assertions.within;
 
 class VenueBatchLayoutTest {
     @Test
+    void snapshotCopyUsesCurrentCapacityAndRoomWhileKeepingOldSourcesImmutable() {
+        VenueSceneDocument snapshot = scene(java.util.stream.IntStream.range(0, 200)
+                .mapToObj(index -> podium("old-" + index, 4, 4, 0)).toList());
+        VenueSceneDocument empty = scene(List.of());
+        Input copy = new Input(Mode.COPY, List.of("old-0"), 2.0, 0.0, null, null, null, null, null, null, null);
+        VenueBatchLayout.Plan plan = VenueBatchLayout.copySnapshot(empty, snapshot, copy);
+        assertThat(plan.items()).hasSize(1);
+        assertThat(plan.items().get(0).source()).isSameAs(snapshot.entities().get(0));
+        AtomicInteger id = new AtomicInteger();
+        VenueSceneDocument pasted = plan.apply(empty, () -> "new-" + id.incrementAndGet());
+        assertThat(pasted.entities().get(0).entityId()).startsWith("new-");
+        assertThat(snapshot.entities()).hasSize(200);
+        assertThat(empty.entities()).isEmpty();
+        assertThatThrownBy(() -> VenueBatchLayout.copySnapshot(snapshot, snapshot, copy))
+                .isInstanceOf(VenueBatchLayout.Rejected.class);
+    }
+
+    @Test
     void alignmentAndDistributionUseRotatedLeadingEdgesAndKeepEndpointIdentities() {
         VenueSceneDocument scene = scene(List.of(podium("a", 3, 5, 0),
                 podium("b", 6, 5, Math.PI / 2), podium("c", 13, 5, 0)));

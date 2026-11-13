@@ -70,6 +70,10 @@ export function useVenueDraft() {
   const tableCandidate = shallowRef<TablePreview>();
   const batchForm = shallowRef<BatchForm>();
   const batchCandidate = shallowRef<BatchPreview>();
+  /**
+   * 冻结来源修订与目标baseRevision分离，不随冲突重载改写。
+   */
+  const batchSourceRevision = shallowRef<number>();
   const batchTargets = shallowRef<readonly string[]>([]);
   const meetingForm = shallowRef(newMeetingInput());
   const meetingOptions = shallowRef<MeetingOptions>();
@@ -154,7 +158,7 @@ export function useVenueDraft() {
   const previewIssue = computed(() => {
     if (editMode.value === "feature") return features.issue.value;
     if (editMode.value === "batch" && batchForm.value) {
-      if (batchTargets.value.some(id => !state.value?.document.entities.some(entity => entity.entityId === id))) {
+      if (batchSourceRevision.value === undefined && batchTargets.value.some(id => !state.value?.document.entities.some(entity => entity.entityId === id))) {
         return "有物品已不在最新草稿中，请退出后重新选择。";
       }
       return batchIssue(batchForm.value, batchTargets.value.length);
@@ -453,10 +457,14 @@ export function useVenueDraft() {
     });
   }
 
-  /** Selection is frozen as stable IDs for the entire inspector operation. */
-  function startBatch(mode: BatchForm["mode"] = "move", ids = selectedIds.value) {
+  /**
+   * 普通批量操作冻结当前选择；快照复制只冻结来源ID与修订，不把已删除的来源塞回选择。
+   * 来源修订在冲突重载时保留，目标修订在每次预览时读取最新确认态。
+   */
+  function startBatch(mode: BatchForm["mode"] = "move", ids = selectedIds.value, sourceRevision?: number) {
     if (!event.value?.canEdit || !state.value || !ids.length || lockedNavigation.value) return;
-    selectedIds.value = [...ids];
+    if (sourceRevision === undefined) selectedIds.value = [...ids];
+    batchSourceRevision.value = sourceRevision;
     batchTargets.value = [...ids];
     batchForm.value = newBatchForm(mode);
     editMode.value = "batch";
@@ -464,11 +472,15 @@ export function useVenueDraft() {
     message.value = "设置批量参数，核对影响后确认。";
   }
 
+  /**
+   * 来源只以可信服务端修订引用，不上传本地快照几何。
+   * 成功后保存完整命令供确认/结果未知时原样重试；失败不产生新的本地业务身份。
+   */
   async function previewBatch() {
     if (!canPreview.value || !event.value || !state.value || !batchForm.value || !client) return;
     const pending: PendingBatch = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(), batch: batchInput(batchForm.value, batchTargets.value),
+      commandId: crypto.randomUUID(), sourceRevision: batchSourceRevision.value, batch: batchInput(batchForm.value, batchTargets.value),
     };
     await run(async () => {
       try {
@@ -541,15 +553,18 @@ export function useVenueDraft() {
     message.value = "会议布局尚未保存，请在画布核对后确认。";
   }
 
-  /** One release maps to one BatchObjects receipt. Keep the offsets on a stale/unknown result. */
+  /**
+   * 一次有效松手对应一个批量回执。复制包括单件，来源修订固定为按下时的确认态。
+   * 冲突或结果未知时保留原命令和偏移，不能把重试切换成普通移动或重分配身份。
+   */
   async function commitBatchGesture(base: GestureBase, ids: readonly string[], dx: number, dz: number) {
     if (!state.value || state.value.draftId !== base.draftId || state.value.revision !== base.revision || lockedNavigation.value
-        || !event.value?.canEdit || ids.length < 2 || ids.length !== selectedIds.value.length
+        || !event.value?.canEdit || ids.length < (base.copy ? 1 : 2) || ids.length !== selectedIds.value.length
         || ids.some(id => !selectedIds.value.includes(id))) return;
-    startBatch("move", ids);
-    batchForm.value = { ...newBatchForm(), dx, dz };
+    startBatch(base.copy ? "copy" : "move", ids, base.copy ? base.revision : undefined);
+    batchForm.value = { ...newBatchForm(base.copy ? "copy" : "move"), dx, dz };
     candidate.value = { eventId: event.value.eventId, draftId: base.draftId, baseRevision: base.revision,
-      commandId: crypto.randomUUID(), batch: batchInput(batchForm.value, batchTargets.value) };
+      commandId: crypto.randomUUID(), sourceRevision: base.copy ? base.revision : undefined, batch: batchInput(batchForm.value, batchTargets.value) };
     message.value = "正在保存整体位移。";
     await submit();
   }
@@ -676,6 +691,7 @@ export function useVenueDraft() {
     tableForm.value = tableCandidate.value = undefined;
     batchForm.value = batchCandidate.value = undefined;
     batchTargets.value = [];
+    batchSourceRevision.value = undefined;
     clearMeetingOptions();
     instancePreview.value = instanceIntent.value = undefined;
     instanceSources.value = [];
@@ -698,6 +714,7 @@ export function useVenueDraft() {
     tableForm.value = tableCandidate.value = undefined;
     batchForm.value = batchCandidate.value = undefined;
     batchTargets.value = [];
+    batchSourceRevision.value = undefined;
     clearMeetingOptions();
     instancePreview.value = instanceIntent.value = undefined;
     instanceSources.value = [];
@@ -782,7 +799,7 @@ export function useVenueDraft() {
     selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
-    batchForm, batchCandidate, batchTargets, startBatch, commitBatchGesture,
+    batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     templates, templateRoomCandidate, useTemplate,
     features, spatial, reviews,

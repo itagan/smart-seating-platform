@@ -11,7 +11,7 @@ defineProps<{ canEdit: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 // 条目为静态文案，与当前已实现的正式编辑行为一一对应；不照抄原型中尚未迁移的能力
-// （如剪切、复制拖动、快捷键旋转；按钮旋转步进已实现，不在未迁移之列）。chords 每个元素是一组按键/手势组合，
+// （如复制拖动）。chords 每个元素是一组按键/手势组合，
 // 组间是“或”；组合内按“+”拆成多个键帽，仅用于展示。
 interface ShortcutEntry {
   id: string;
@@ -85,14 +85,18 @@ const sections: readonly ShortcutSection[] = [
         id: 'copy',
         chords: ['Ctrl/⌘+C'],
         editOnly: true,
-        detail: '复制当前选择来源。',
+        detail: '保留当前确认修订中的未锁定选择；来源后续修改或删除不改变已复制内容。',
       },
       {
         id: 'paste',
         chords: ['Ctrl/⌘+V'],
         editOnly: true,
-        detail: '打开复制参数，预览后确认才保存；来源变化须重新复制，跨草稿清空。',
+        detail: '以2D指针位置对齐群组中心；无有效指针时偏移半米。打开复制参数，预览后确认才保存；切换草稿清空。',
       },
+      { id: 'cut', chords: ['Ctrl/⌘+X'], editOnly: true,
+        detail: '先保留快照，再打开删除候选；取消或删除失败仍可粘贴。包含锁定物品时不剪切。' },
+      { id: 'duplicate', chords: ['Ctrl/⌘+D'], editOnly: true,
+        detail: '以半米偏移打开当前选择的复制参数，不覆盖已有剪贴板。' },
     ],
   },
   {

@@ -38,13 +38,30 @@ public final class VenueTemplateChanges {
 
     /** 独立桌型的复制沿用固定来源，副本位置是新的放置基线，所有正式身份仍由复制命令重新分配。 */
     public static VenueSceneDocument trackBatch(VenueSceneDocument before, VenueSceneDocument after, VenueBatchLayout.Plan plan) {
+        return trackBatch(before, after, plan, before);
+    }
+
+    /**
+     * 快照复制沿用复制时的独立桌型绑定，不读取当前来源的升级/删除状态补齐历史事实。
+     * 其他已有实例仍只比较本次目标草稿的before/after，以免把粘贴解释成恢复整场历史。
+     */
+    public static VenueSceneDocument trackBatch(VenueSceneDocument before, VenueSceneDocument after,
+                                               VenueBatchLayout.Plan plan, VenueSceneDocument copySource) {
+        /*
+         * 只追踪当前草稿这一次编辑带来的覆盖意图；历史来源只参与新增副本的绑定复制。
+         */
         VenueSceneDocument tracked = track(before, after);
-        if (tracked.templateBindings() == null || plan.objectDelta() <= 0) return tracked;
-        List<VenueTemplateBinding> bindings = new ArrayList<>(tracked.templateBindings());
+        if (plan.objectDelta() <= 0) return tracked;
+        List<VenueTemplateBinding> bindings = new ArrayList<>(tracked.templateBindings() == null ? List.of() : tracked.templateBindings());
+        /*
+         * 独立桌型来源按稳定对象身份索引；房间级绑定不能冒充单桌模板来源。
+         */
         Map<String, VenueTemplateBinding> sources = new HashMap<>();
-        before.templateBindings().stream().filter(binding -> !binding.roomBinding())
+        (copySource.templateBindings() == null ? List.<VenueTemplateBinding>of() : copySource.templateBindings()).stream().filter(binding -> !binding.roomBinding())
                 .forEach(binding -> sources.put(binding.targetEntityId(), binding));
-        // 批量计划按相同顺序追加副本；只为来自独立桌型模板的副本建立绑定。
+        /*
+         * 计划应用按相同顺序追加副本；从末尾新增段寻址，不拿旧实体ID当新实体身份。
+         */
         int nextIndex = after.entities().size() - plan.objectDelta();
         for (VenueBatchLayout.Item item : plan.items()) {
             if (!item.copy()) continue;
@@ -70,7 +87,7 @@ public final class VenueTemplateChanges {
             bindings.add(new VenueTemplateBinding(source.templateId(), source.version(), copied.entityId(), copied.x(), copied.z(),
                     keys, anchors, Map.of(copied.entityId(), overrides), Set.of()));
         }
-        return tracked.withBindings(bindings);
+        return bindings.isEmpty() && tracked.templateBindings() == null ? tracked : tracked.withBindings(bindings);
     }
 
     private static VenueTemplateBinding track(VenueTemplateBinding binding, Room before, Room after,

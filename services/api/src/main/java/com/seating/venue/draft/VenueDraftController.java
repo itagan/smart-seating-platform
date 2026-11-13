@@ -266,7 +266,7 @@ class VenueDraftController {
                         input.treeToValue(command, DeleteObject.class));
             case "BatchObjects":
                 return service.apply(eventId, draftId, actor.getName(), key,
-                        input.treeToValue(command, BatchObjects.class));
+                        readBatch(command));
             case "GenerateMeetingLayout":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, GenerateMeetingLayout.class));
@@ -290,9 +290,26 @@ class VenueDraftController {
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/batch-preview", consumes = MediaType.APPLICATION_JSON_VALUE)
     BatchPreview previewBatch(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
                               @RequestBody String body) throws JsonProcessingException {
-        BatchObjects command = input.readValue(body, BatchObjects.class);
+        BatchObjects command = readBatch(input.readTree(body));
         requireBody(command);
         return service.previewBatch(eventId, draftId, actor.getName(), command);
+    }
+
+    /**
+     * 旧批量请求没有sourceRevision；仅为这一新增可选字段补NULL。
+     * 继续使用严格解析器校验其他必填字段、未知字段与数值类型，不能整体放宽DTO解析。
+     * DTO序列化时省略NULL，保证旧命令的幂等请求摘要保持不变。
+     */
+    private BatchObjects readBatch(JsonNode command) throws JsonProcessingException {
+        if (command != null && command.isObject() && !command.has("sourceRevision")) {
+            /*
+             * 深拷贝只用于解析兼容，不修改调用方持有的请求树。
+             */
+            com.fasterxml.jackson.databind.node.ObjectNode compatible = command.deepCopy();
+            compatible.putNull("sourceRevision");
+            return input.treeToValue(compatible, BatchObjects.class);
+        }
+        return input.treeToValue(command, BatchObjects.class);
     }
 
     @PostMapping(value = "/{eventId}/scene-drafts/{draftId}/table-preview", consumes = MediaType.APPLICATION_JSON_VALUE)

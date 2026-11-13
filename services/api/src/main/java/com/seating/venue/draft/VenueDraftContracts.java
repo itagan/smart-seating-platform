@@ -54,8 +54,19 @@ public final class VenueDraftContracts {
     public record HistoryAction(String type, String commandId, Long baseRevision, String targetCommandId)
             implements DraftCommand { }
 
-    public record BatchObjects(String type, String commandId, Long baseRevision, VenueBatchLayout.Input batch)
-            implements DraftCommand { }
+    /**
+     * sourceRevision仅供COPY引用同一草稿的服务端不可变确认态；客户端不上传几何。
+     * 缺省时保留现行来源语义，且不序列化NULL字段，避免改变旧命令的幂等请求摘要。
+     */
+    public record BatchObjects(String type, String commandId, Long baseRevision, VenueBatchLayout.Input batch,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) Long sourceRevision) implements DraftCommand {
+        /**
+         * 既有内部调用仍按四字段构造，等同省略来源修订，不隐式转为历史快照复制。
+         */
+        public BatchObjects(String type, String commandId, Long baseRevision, VenueBatchLayout.Input batch) {
+            this(type, commandId, baseRevision, batch, null);
+        }
+    }
 
     /** 只接受配方参数和密度；坐标、席位及业务 ID 由服务端生成。 */
     public record GenerateMeetingLayout(String type, String commandId, Long baseRevision, VenueMeetingLayout.Input layout,
@@ -68,7 +79,8 @@ public final class VenueDraftContracts {
 
     public record BatchPreview(long baseRevision, String modeLabel, int affectedCount, int objectDelta,
                                int seatDelta, List<String> affectedNames, List<BatchGhost> ghosts,
-                               List<String> removedIds) { }
+                               List<String> removedIds,
+                               @JsonInclude(JsonInclude.Include.NON_NULL) List<VenueSceneDocument.Entity> sourceObjects) { }
 
     /** The candidate carries labels and geometry, with no allocated business identities. */
     public record TablePreview(long baseRevision, double width, double depth,

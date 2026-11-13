@@ -5,12 +5,16 @@ import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, typ
 import { pickVenueEntity } from './venue-picking';
 import { normalizeAngle, pointerRotation } from '../venue-rotation';
 
-export type GestureBase = Readonly<{ draftId: string; revision: number }>;
+/**
+ * copy只在指针按下时冻结；拖动中松开Alt不会把复制变成移动。
+ * 键盘微调不传该标记，继续使用既有移动命令。
+ */
+export type GestureBase = Readonly<{ draftId: string; revision: number; copy?: boolean }>;
 type PointerStart = GestureBase & { pointerId: number; screenX: number; screenY: number; start: RoomPoint };
 /**
  * 手势种类互斥；旋转额外冻结实际投影，其他分支保持既有框选/位移语义。
  */
-type PointerSession = PointerStart & ({ kind: "frame" } | { kind: "move"; hit: string; entities: readonly VenueEntity[] }
+type PointerSession = PointerStart & ({ kind: "frame" } | { kind: "move"; copy: boolean; projection: readonly number[]; hit: string; entities: readonly VenueEntity[] }
   | { kind: "rotate"; entity: VenueEntity; projection: readonly number[] });
 type Ghost = { entity: VenueEntity; pose: ObjectPose };
 
@@ -36,7 +40,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   /**
    * 临时几何只用于画布；kind区别旋转说明，不进入请求或确认文档。
    */
-  const drag = shallowRef<{ ghosts: readonly Ghost[]; issue: string; kind?: 'move' | 'rotate' }>();
+  const drag = shallowRef<{ ghosts: readonly Ghost[]; issue: string; kind?: 'move' | 'copy' | 'rotate' }>();
   const frame = shallowRef<{ bounds: RoomBounds; crossing: boolean }>();
 
   /** Invert letterboxing and zoom along with the SVG's world transform. */
@@ -96,7 +100,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
       const keepGroup = selected.includes(entity.entityId);
       if (!keepGroup) options.select(entity.entityId);
       const entities = keepGroup ? options.entities().filter(item => selected.includes(item.entityId)) : [entity];
-      session = { ...base, kind: "move", hit: entity.entityId, entities };
+      session = { ...base, kind: "move", copy: event.altKey, projection: screenProjection(), hit: entity.entityId, entities };
     } else {
       session = { ...base, kind: "frame" };
     }
@@ -164,7 +168,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     } else if (session.kind === 'rotate') {
       drag.value = point ? rotation(session, point, event.shiftKey) : undefined;
     } else {
-      drag.value = point ? translation(session, point, event.shiftKey) : undefined;
+      drag.value = point ? { ...translation(session, point, event.shiftKey), kind: session.copy ? "copy" : "move" } : undefined;
     }
   }
 
@@ -205,10 +209,19 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     } else if (!point) {
       options.select(owner.hit);
     } else if (options.editable()) {
+      /*
+       * 复制不能在窗口/矩阵变化与异步resize取消之间的空隙提交旧落点。
+       * 松手同步核对冻结投影，取消时不产生副本或新的业务身份。
+       */
+      if (owner.copy) {
+        const current = screenProjection();
+        if (current.length !== owner.projection.length || current.some((value, index) =>
+          Math.abs(value - owner.projection[index]!) > 1e-5)) return;
+      }
       const result = translation(owner, point, event.shiftKey);
       if (result.issue) { options.reject(result.issue); return; }
       if (!result.dx && !result.dz) return;
-      if (result.ghosts.length === 1) options.commit(owner.hit, owner.revision, result.ghosts[0].pose);
+      if (!owner.copy && result.ghosts.length === 1) options.commit(owner.hit, owner.revision, result.ghosts[0].pose);
       else options.commitBatch(owner, owner.entities.map(entity => entity.entityId), result.dx, result.dz);
     }
   }

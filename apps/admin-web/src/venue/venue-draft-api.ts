@@ -83,7 +83,7 @@ export type PendingTable = Readonly<{
 type PendingEditIdentity = Readonly<{ eventId: string; draftId: string; commandId: string; baseRevision: number }>;
 export type PendingDelete = PendingEditIdentity & { readonly remove: string };
 export type PendingHistory = PendingEditIdentity & { readonly history: HistoryItem; readonly undo: boolean };
-export type PendingBatch = PendingEditIdentity & { readonly batch: ReturnType<typeof batchInput> };
+export type PendingBatch = PendingEditIdentity & { readonly sourceRevision?: number; readonly batch: ReturnType<typeof batchInput> };
 export type PendingMeeting = PendingEditIdentity & { readonly meeting: Readonly<MeetingInput>; readonly density: MeetingDensity | null };
 export type PendingTemplateRoom = Omit<PendingRoomCommand, "baseRevision"> & Readonly<{
   baseRevision: null; roomTemplate: FixedTemplate; objects: readonly TemplateObject[]; features: readonly TemplateFeature[];
@@ -112,8 +112,8 @@ export function venueDraftApi(authorization: string) {
   const templatesPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/venue-templates`;
   const tableBody = ({ commandId, baseRevision, entityId, table }: PendingTable) =>
     ({ type: "ConfigureTable", commandId, baseRevision, entityId, table });
-  const batchBody = ({ commandId, baseRevision, batch }: PendingBatch) =>
-    ({ type: "BatchObjects", commandId, baseRevision, batch });
+  const batchBody = ({ commandId, baseRevision, batch, sourceRevision }: PendingBatch) =>
+    ({ type: "BatchObjects", commandId, baseRevision, batch, ...(sourceRevision === undefined ? {} : { sourceRevision }) });
   const meetingBody = ({ commandId, baseRevision, meeting, density }: PendingMeeting) =>
     ({ type: "GenerateMeetingLayout", commandId, baseRevision, layout: meeting, density });
   const instanceBody = ({ commandId, baseRevision, reconciliation }: PendingTemplateInstance) =>

@@ -286,9 +286,14 @@ class VenueDraftService {
         } else if (request instanceof DeleteObject) {
             return new Edit(deleteObject(before, (DeleteObject) request, currentRevision), "删除物品");
         } else if (request instanceof BatchObjects) {
-            VenueBatchLayout.Plan plan = batchPlan(before, (BatchObjects) request, currentRevision);
+            /*
+             * 复制来源从同一草稿的可信确认修订读取，目标仍是当前已加锁草稿。
+             */
+            BatchObjects batch = (BatchObjects) request;
+            VenueSceneDocument source = copySource(eventId, draftId, before, batch, currentRevision);
+            VenueBatchLayout.Plan plan = batchPlan(before, source, batch, currentRevision);
             VenueSceneDocument geometry = plan.apply(before, VenueDraftService::newId);
-            return new Edit(VenueTemplateChanges.trackBatch(before, geometry, plan), batchLabel(plan.mode()));
+            return new Edit(VenueTemplateChanges.trackBatch(before, geometry, plan, source), batchLabel(plan.mode()));
         } else if (request instanceof ReconcileTemplate) {
             Reconciliation operation = templates.reconcile(eventId, draftId, before, (ReconcileTemplate) request, currentRevision, true);
             return new Edit(operation.plan().document(), "ResetTemplate".equals(request.type()) ? "恢复固定模板" : "升级模板版本",
@@ -370,7 +375,12 @@ class VenueDraftService {
         validateId(request.commandId(), "INVALID_COMMAND_ID");
         DraftRow row = currentDraft(eventId, draftId, false);
         requireRevision(request, row);
-        VenueBatchLayout.Plan plan = batchPlan(readDocument(row.document()), request, row.revision());
+        /*
+         * 预览不分配身份、不写回执；来源修订只读且与当前目标修订分开校验。
+         */
+        VenueSceneDocument before = readBound(eventId, draftId, row.document());
+        VenueSceneDocument source = copySource(eventId, draftId, before, request, row.revision());
+        VenueBatchLayout.Plan plan = batchPlan(before, source, request, row.revision());
         List<String> names = new ArrayList<>();
         List<BatchGhost> ghosts = plan.items().stream().map(item -> {
             names.add(item.copy() ? VenueBatchLayout.copyName(item.source().name()) : item.source().name());
@@ -378,12 +388,42 @@ class VenueDraftService {
         }).toList();
         plan.removed().forEach(entity -> names.add(entity.name()));
         return new BatchPreview(row.revision(), batchLabel(plan.mode()), names.size(), plan.objectDelta(), plan.seatDelta(),
-                names, ghosts, plan.removed().stream().map(VenueSceneDocument.Entity::entityId).toList());
+                names, ghosts, plan.removed().stream().map(VenueSceneDocument.Entity::entityId).toList(),
+                request.sourceRevision() == null ? null : plan.items().stream().map(VenueBatchLayout.Item::source).distinct().toList());
     }
 
-    private static VenueBatchLayout.Plan batchPlan(VenueSceneDocument document, BatchObjects request, long revision) {
+    /**
+     * 不允许跨活动/草稿引用历史，也不从客户端接收旧文档。
+     * 来源缺失明确失败，不退回最新同ID物品，以免覆盖用户复制时的内容。
+     */
+    private VenueSceneDocument copySource(String eventId, String draftId, VenueSceneDocument current,
+                                          BatchObjects request, long revision) {
+        /*
+         * NULL保留旧批量契约；只允许COPY使用正数且不超前的确认修订。
+         */
+        Long sourceRevision = request.sourceRevision();
+        if (sourceRevision == null) {
+            return current;
+        }
+        if (request.batch() == null || request.batch().mode() != VenueBatchLayout.Mode.COPY
+                || sourceRevision < 1 || sourceRevision > revision) {
+            throw failure(422, "INVALID_CLIPBOARD_SOURCE", "复制来源修订无效，历史快照仅支持复制", revision);
+        }
+        if (sourceRevision == revision) {
+            return current;
+        }
+        return repository.revisionDocument(eventId, draftId, sourceRevision).map(this::readDocument)
+                .orElseThrow(() -> failure(410, "CLIPBOARD_SOURCE_UNAVAILABLE", "复制来源快照已不可用，请重新复制", revision));
+    }
+
+    /**
+     * 规划统一使用当前目标容量/房间与可信来源；异常保留既有可恢复业务错误码。
+     */
+    private static VenueBatchLayout.Plan batchPlan(VenueSceneDocument document, VenueSceneDocument source,
+                                                  BatchObjects request, long revision) {
         try {
-            return VenueBatchLayout.plan(document, request.batch());
+            return request.sourceRevision() == null ? VenueBatchLayout.plan(document, request.batch())
+                    : VenueBatchLayout.copySnapshot(document, source, request.batch());
         } catch (VenueBatchLayout.Rejected rejected) {
             throw failure(422, rejected.code(), rejected.getMessage(), revision);
         }
@@ -654,7 +694,7 @@ class VenueDraftService {
                                  String requestHash, long revision, VenueSceneDocument document,
                                  HistoryStatus status, String before, String after) {
         CommandResult result = new CommandResult(commandId, new DraftState(draftId, revision, document, status));
-        repository.record(eventId, draftId, commandId, actor, requestHash, before, after, encode(result));
+        repository.record(eventId, draftId, commandId, actor, requestHash, revision, before, after, encode(result));
         return result;
     }
 

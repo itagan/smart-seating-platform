@@ -49,6 +49,24 @@ const emit = defineEmits<{
 }>();
 const svg = ref<SVGSVGElement>();
 const stage = ref<HTMLElement>();
+/*
+ * 仅记住指针屏幕位置。粘贴时重新读矩阵，避免观察视口缩放后使用旧世界坐标。
+ * 离开画布或切换视图后不提供锚点，调用方采用半米默认偏移。
+ */
+let clipboardPointer: { x: number; y: number } | undefined;
+watch(() => props.inactive, () => { clipboardPointer = undefined; });
+function rememberClipboardPointer(event: PointerEvent) {
+  clipboardPointer = { x: event.clientX, y: event.clientY };
+}
+function clipboardAnchor() {
+  if (props.inactive || !clipboardPointer) return undefined;
+  const matrix = svg.value?.getScreenCTM();
+  if (!matrix || !shown.value) return undefined;
+  const point = new DOMPoint(clipboardPointer.x, clipboardPointer.y).matrixTransform(matrix.inverse());
+  if (![point.x, point.y].every(Number.isFinite) || point.x < 0 || point.y < 0 ||
+      point.x > shown.value.width || point.y > shown.value.depth) return undefined;
+  return { x: point.x, z: point.y };
+}
 const rulers = ref(false);
 /**
  * SVG资源ID只属于渲染实例，固定评审与草稿同时挂载时不互相引用网格。
@@ -138,7 +156,7 @@ const { preview: nudgePreview } = keyboard;
 watch(svgSize, () => { pointer.cancel(); keyboard.cancel(); viewport.cancel(); }, { flush: 'sync' });
 watch(viewport.view, keyboard.cancel, { flush: 'sync' });
 const draggingIds = computed(() => new Set([
-  ...(drag.value?.ghosts.map(item => item.entity.entityId) ?? []),
+  ...(drag.value?.kind === "copy" ? [] : drag.value?.ghosts.map(item => item.entity.entityId) ?? []),
   ...(nudgePreview.value?.ghosts.map(item => item.entity.entityId) ?? []),
 ]));
 const transformGhost = computed(() => {
@@ -150,7 +168,11 @@ const tableGhost = computed(() => {
   return entity && props.table ? { entity, preview: props.table } : undefined;
 });
 const batchGhosts = computed(() => {
-  const sources = new Map(props.entities?.map(entity => [entity.entityId, entity]));
+  /*
+   * 快照来源覆盖同ID的当前几何，仅用于候选；确认态仍由props.entities渲染。
+   * 来源已经删除时也不能丢掉其候选，服务端提交负责生成新身份。
+   */
+  const sources = new Map([...(props.entities ?? []), ...(props.batch?.sourceObjects ?? [])].map(entity => [entity.entityId, entity]));
   return (props.batch?.ghosts ?? []).flatMap(ghost => {
     const source = sources.get(ghost.sourceId);
     return source ? [{ ...ghost, source }] : [];
@@ -241,7 +263,7 @@ function toggleRulers() {
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
-defineExpose({ locateSelection: viewport.locate, focusRotationHandle });
+defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardAnchor });
 </script>
 
 <template>
@@ -250,7 +272,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle });
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
            :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="viewport.wheel"
            @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent
-           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined"
+           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
           <pattern :id="gridId" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
@@ -344,7 +366,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle });
       </div>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
-        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `正在移动 ${drag?.ghosts.length} 件物品 · 松手保存`) }}
+        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
       <p>{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
