@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import VenuePresetLibrary from "./VenuePresetLibrary.vue";
+import VenueRoomSummary from "./VenueRoomSummary.vue";
 import VenuePanelTools from "./VenuePanelTools.vue";
 import { useVenuePanels } from "./useVenuePanels";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
@@ -171,7 +172,14 @@ watch(candidate, async (next, previous) => {
 });
 const room = computed(() => state.value?.document.room);
 const zones = computed(() => meetingZones(state.value?.document.features ?? []));
-const focusMeetingTrigger = () => workspaceHeading.value?.parentElement?.querySelector<HTMLElement>("[data-start-meeting]")?.focus();
+/**
+ * 会议入口与场景摘要分行呈现，显式引用避免布局调整破坏关闭后的键盘回焦。
+ */
+const meetingButton = ref<InstanceType<typeof ElButton>>();
+/**
+ * 回到仍可见的会议入口，不依赖标题与按钮的DOM邻接关系。
+ */
+function focusMeetingTrigger() { meetingButton.value?.ref?.focus(); }
 
 async function closeMeeting() {
   cancelEdit();
@@ -481,11 +489,6 @@ watch(featureForm, () => {
       <aside id="production-resources" v-show="resourcesVisible" class="draft-list" aria-label="活动与会场草稿">
 
         <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
-        <div v-if="event" class="library-nav">
-          <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
-          <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
-                    @click="startTemplateInstance">模板来源</ElButton>
-        </div>
         <nav v-if="room" class="library-nav" aria-label="会场资源">
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
                     @click="showLibrary = showObjects = showSpaces = false">草稿</ElButton>
@@ -495,8 +498,14 @@ watch(featureForm, () => {
           <ElButton size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
                     @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
         </nav>
+        <div v-if="event" class="resource-actions">
+          <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
+          <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
+                    @click="startTemplateInstance">模板来源</ElButton>
+
         <ElButton v-if="room" ref="reportButton" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
+        </div>
         <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
                           :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :disabled="lockedNavigation"
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
@@ -535,11 +544,18 @@ watch(featureForm, () => {
       </aside>
 
       <main class="workspace">
-        <div class="workspace-heading">
-          <ElButton ref="shortcutButton" size="small" @click="shortcutHelpOpen = true">快捷键</ElButton>
-          <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
-          <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
-          <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
+        <VenueSceneViewport ref="sceneViewport" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
+                            :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
+                            :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
+                            @select="selectFromThree">
+        <template #commands>
+          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
+                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
+        </template>
+        <template #secondary>
+          <div class="editor-action-row">
+          <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
+            @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused" />
           <div v-if="state?.history && event?.canEdit && !creatingRoom" class="history-actions" aria-label="场景历史">
             <ElButton size="small" :title="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
               {{ state.history.undo ? `撤销：${state.history.undo.label}` : '撤销' }}
@@ -548,19 +564,21 @@ watch(featureForm, () => {
               {{ state.history.redo ? `重做：${state.history.redo.label}` : '重做' }}
             </ElButton>
           </div>
-          <ElButton v-if="state && event?.canEdit && !creatingRoom" size="small" data-start-meeting
-                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
-        </div>
-        <VenueSceneViewport ref="sceneViewport" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
-                            :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
-                            :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
-                            @select="selectFromThree">
+          <ElButton ref="shortcutButton" size="small" @click="shortcutHelpOpen = true">快捷键</ElButton>
+          </div>
+        </template>
+        <template #summary>
+          <div class="workspace-heading">
+          <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
+          <span v-if="candidate" class="preview-badge">预览 · 尚未保存</span>
+          <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
+          <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
+          </div>
+        </template>
         <template #observation="{ mode }">
           <div id="production-observation-tools" v-show="mode === '2d'" />
         </template>
         <template #display="{ mode }">
-          <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
-            @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused" />
           <VenueDisplayMenu v-if="room || roomCandidate" :display="canvasDisplay" :layers="displayLayers" :view="mode"
             :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
         </template>
@@ -586,7 +604,7 @@ watch(featureForm, () => {
         </VenueRoomCanvas>
         </template>
         </VenueSceneViewport>
-        <p class="status" role="status">{{ message }}</p>
+
         <p v-if="error && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
@@ -775,25 +793,15 @@ watch(featureForm, () => {
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">
-          <h2>房间属性</h2>
-          <dl>
-            <div><dt>长宽高</dt><dd>{{ room.width }} × {{ room.depth }} × {{ room.height }} 米</dd></div>
-            <div><dt>来源</dt><dd>{{ room.source.detail }}</dd></div>
-          </dl>
-          <p v-if="entities.length" class="hint">{{ entities.length }} 件物品 · {{ seatCount }} 席</p>
-          <ul v-if="entities.length" class="entity-list">
-            <li v-for="entity in entities" :key="entity.entityId">
-              <ElButton text @click="selectObject(entity.entityId)">{{ entity.name }} · {{ entity.anchors.length }} 席</ElButton>
-            </li>
-          </ul>
-          <ElButton v-if="canEditRoom" :disabled="busy" @click="start('configure')">调整房间</ElButton>
-          <p v-else-if="!event?.canEdit" class="hint">可查看已确认草稿，无法提交修改。</p>
+          <VenueRoomSummary :room="room" :can-configure="canEditRoom" :readonly="!event?.canEdit" :busy="busy"
+            @configure="start('configure')" />
         </template>
         <template v-else>
           <h2>房间属性</h2>
           <p class="hint">选择草稿后查看尺寸和来源。</p>
         </template>
       </aside>
+        <footer class="editor-status" role="status"><span :title="message">{{ message }}</span></footer>
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
                           :conflict="phase === 'conflict'" :zones="zones"
@@ -842,23 +850,43 @@ watch(featureForm, () => {
 .product-header strong { font-size:18px; }
 .product-header a { color:#3a50aa; text-underline-offset:3px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:4px; padding:4px 8px; font-size:12px; }
-.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; min-height:calc(100dvh - 54px); }
-.draft-list,.inspector { display:flex; flex-direction:column; gap:10px; min-width:0; padding:16px; background:#fff; height:calc(100dvh - 54px); overflow:auto; }
+/*
+ * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
+ * 底栏固定占一行，输入、选择和候选变化不会挤压绘图区或覆盖操作反馈。
+ */
+.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; height:calc(100dvh - 54px); min-height:0; max-height:none; }
+.draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; background:#fff; height:calc(100dvh - 82px); overflow:auto; }
 .draft-list { border-right:1px solid #dbe2ee; }
 .library-nav { display:flex; flex-wrap:wrap; gap:8px; }
 .draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; }
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector { border-left:1px solid #dbe2ee; }
+.inspector h2 { font-size:16px; }
+/*
+ * 上下文属性按“标签—事实”横向阅读，避免单选后每个事实各占两行。
+ * 只约束只读摘要，不改变表单输入、确认候选或业务校验。
+ */
+.inspector dl > div { display:grid; grid-template-columns:76px minmax(0,1fr); align-items:baseline; gap:8px; margin-bottom:12px; }
+.inspector dt { font-size:12px; color:#52617b; }
+.inspector dl dd { margin:0; }
 .draft-list ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; }
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
 .draft-entry { display:grid; gap:3px; }
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
-.workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 54px); min-height:540px; }
-.workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:34px; margin-bottom:12px; }
+.workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 82px); min-height:0; }
+.workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:32px; margin-bottom:4px; }
 .workspace-heading h1 { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
+.workspace .workspace-heading h1 { font-size:12px; font-weight:400; color:#52617b; }
+.workspace-heading .revision { padding:2px 6px; background:transparent; }
+.editor-action-row { display:flex; align-items:center; gap:8px; min-height:34px; }
+.editor-action-row > .el-button { margin-left:0; }
+.editor-action-row .history-actions { margin-right:auto; }
+.editor-status { grid-column:1 / -1; grid-row:2; min-width:0; display:flex; align-items:center; padding:0 12px; border-top:1px solid #dbe2ee; background:#fff; color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.editor-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.preview-badge { flex-shrink:0; color:#755515; font-size:12px; }
 .history-actions { display:flex; flex-shrink:0; gap:6px; }
 .history-actions :deep(.el-button) { max-width:144px; }
 .history-actions :deep(.el-button span) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -878,7 +906,7 @@ watch(featureForm, () => {
 .hint,.status { color:#485770; }
 .status { min-height:1.5em; }
 .error { padding:8px; border:1px solid #dba2ab; background:#fff2f3; color:#7b2634; border-radius:6px; }
-.workspace > .error { position:absolute; inset:auto 24px 54px; margin:0; }
+.workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
 .access-form { display:grid; gap:8px; }
 @media (min-width:1600px) { .workbench { grid-template-columns:232px minmax(0,1fr) 304px; } }
@@ -905,6 +933,8 @@ watch(featureForm, () => {
 .workspace { padding:10px 12px; }
 .draft-list { padding:12px; }
 .library-nav { gap:4px; }
-.workspace-heading { margin-bottom:6px; }
+.draft-list nav.library-nav,.resource-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.draft-list nav.library-nav :deep(.el-button),.resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:28px; font-size:12px; }
+.product-header .brand > span { font-size:14px; color:#4f5ecd; }
 @media (min-width:1600px) { .workbench { --resource-width:232px; --inspector-width:304px; } }
 </style>

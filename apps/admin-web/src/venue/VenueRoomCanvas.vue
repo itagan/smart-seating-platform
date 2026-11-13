@@ -294,7 +294,17 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
                            :removing="featurePreview.type === 'DeleteSpaceFeature'" preview />
         <VenueFeatureGlyph v-for="feature in templateFeatures" :key="feature.key" :feature="feature"
                            :label-size="featureLabelSize" preview />
-        <circle cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
+        <!--
+          工作台沿用原型的固定屏幕尺寸原点轴标记；不随房间尺度放大为遮挡物品的圆点。
+          轴注只展示已声明的房间宽深，不将来源升级为实测结论。
+        -->
+        <g v-if="toolbarTarget" class="room-coordinates" :font-size="featureLabelSize * .85" pointer-events="none">
+          <path :d="`M0 ${featureLabelSize * 2} V0 H${featureLabelSize * 2}`" fill="none" stroke="#4f5ecd" stroke-width="2" vector-effect="non-scaling-stroke" />
+          <text :x="featureLabelSize * .5" :y="featureLabelSize * 1.3">原点</text>
+          <text :x="shown.width / 2" :y="-featureLabelSize * .7" text-anchor="middle">X · {{ shown.width }} 米</text>
+          <text :x="shown.width - featureLabelSize * .5" :y="shown.depth - featureLabelSize * .6" text-anchor="end">Z · {{ shown.depth }} 米</text>
+        </g>
+        <circle v-else cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
                           :entity-id="entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
@@ -376,7 +386,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
-      <p class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
+      <p v-if="!toolbarTarget" class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
       <strong>从一个有尺寸的房间开始</strong>
@@ -410,6 +420,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
 .nudge-note { position:absolute; inset:auto 12px 88px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
+.room-coordinates { fill:#52617b; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
 .empty { place-self:center; text-align:center; }
 .empty p { margin-top:8px; }

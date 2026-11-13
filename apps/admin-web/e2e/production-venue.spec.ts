@@ -286,7 +286,7 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await page.getByLabel("新草稿房间名称", { exact: true }).fill(clone);
   await button(page, "预览创建草稿").click();
   await button(page, "确认保存").click();
-  await expect(page.getByRole("heading", { name: clone, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
   await page.getByRole("button", { name: `${origin} 修订 1`, exact: true }).click();
   await button(page, "物品库").click();
   await button(page, "舞台 0 席").click();
@@ -337,7 +337,7 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "预览模板变更").click();
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: clone, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
   await expect(page.getByText("1 件物品 · 0 席", { exact: true }).first()).toBeVisible();
 
   await button(page, "模板来源").click();
@@ -345,9 +345,9 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "预览模板变更").click();
   await expect(page.getByText("恢复固定 v2", { exact: true })).toBeVisible();
   await button(page, "确认保存").click();
-  await expect(page.getByRole("heading", { name: origin, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: origin, exact: true })).toBeVisible();
   await button(page, "撤销：恢复固定模板").click();
-  await expect(page.getByRole("heading", { name: clone, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
   await button(page, "撤销：升级模板版本").click();
   await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
   const viewer = await context.newPage();
@@ -398,7 +398,8 @@ test("template library saves versions without editing the source and reuses pinn
   await button(page, "预览放置").click();
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
-  await page.getByRole("complementary", { name: "房间属性" }).getByRole("button", { name: /^圆桌.*10 席$/ }).click();
+  await button(page, "已放置").click();
+  await page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌.*10 席$/ }).click();
   await button(page, "模板库").click();
   await button(page, "保存桌型模板").click();
   await page.getByLabel("模板名称", { exact: true }).fill(tableTemplate);
@@ -421,7 +422,7 @@ test("template library saves versions without editing the source and reuses pinn
   await expect(page.getByLabel("新草稿房间名称", { exact: true })).toHaveValue(`复用旧版-${tag}`);
   await button(page, "预览创建草稿").click();
   await button(page, "确认保存").click();
-  await expect(page.getByRole("heading", { name: `复用旧版-${tag}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: `复用旧版-${tag}`, exact: true })).toBeVisible();
   await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
 
   await button(page, "模板库").click();
@@ -475,7 +476,8 @@ test("meeting options compare side by side, preview without saving and undo as o
   await button(page, "预览均衡方案").click();
   await expect(page.getByRole("heading", { name: "确认会议布局" })).toBeFocused();
   await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
-  await expect(page.getByText("预览 · 尚未保存 · 剧院布局-", { exact: false })).toBeVisible();
+  await expect(page.getByText("预览 · 尚未保存", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^剧院布局-/ })).toBeVisible();
   await button(page, "取消预览").click();
   await expect(dialog).toBeVisible();
   await expect(attendance).toHaveValue("48");
@@ -607,9 +609,9 @@ test("places a round table and zero-seat equipment without writing the candidate
   await connect(viewer, "viewer");
   await viewer.getByRole("button", { name: new RegExp(name) }).click();
   await expect(viewer.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
-  const inspector = viewer.getByRole("complementary", { name: "房间属性" });
-  await expect(inspector.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
-  await expect(inspector.getByRole("listitem").filter({ hasText: /舞台 .+ · 0 席/ })).toBeVisible();
+  await expect(viewer.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
+  await button(viewer, "已放置").click();
+  await expect(viewer.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("listitem").filter({ hasText: /舞台 .+0 席/ })).toBeVisible();
   await expect(button(viewer, "物品库")).toHaveCount(0);
 });
 
@@ -667,7 +669,8 @@ test("single object movement commits on release, while numeric edits require con
   const viewer = await context.newPage();
   await connect(viewer, "viewer");
   await viewer.getByRole("button", { name: new RegExp(name) }).click();
-  await viewer.getByRole("button", { name: "主桌 · 10 席" }).click();
+  await button(viewer, "已放置").click();
+  await viewer.getByRole("button", { name: /^主桌.*10 席$/ }).click();
   await expect(viewer.getByRole("heading", { name: "主桌" })).toBeVisible();
   await expect(viewer.getByText("15°", { exact: true })).toBeVisible();
   await expect(button(viewer, "编辑属性")).toHaveCount(0);
@@ -685,7 +688,8 @@ test("table configuration previews capacity and labels before saving the same ta
   await button(page, "圆桌 10 席").click();
   await button(page, "预览放置").click();
   await button(page, "确认保存").click();
-  await page.getByRole("button", { name: /^圆桌 .+ · 10 席$/ }).click();
+  await button(page, "已放置").click();
+  await page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+10 席$/ }).click();
   await button(page, "配置桌型与席位").click();
   const count = page.getByLabel("圆桌席数", { exact: true });
   await count.fill("25");
@@ -709,7 +713,8 @@ test("table configuration previews capacity and labels before saving the same ta
 
   await connect(page);
   await page.getByRole("button", { name: new RegExp(draft) }).click();
-  await page.getByRole("button", { name: /^圆桌 .+ · 12 席$/ }).click();
+  await button(page, "已放置").click();
+  await page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+12 席$/ }).click();
   await button(page, "配置桌型与席位").click();
   await expect(page.getByLabel("席号前缀", { exact: true })).toHaveValue("A1");
   await expect(page.getByLabel("起始编号", { exact: true })).toHaveValue("7");
@@ -730,7 +735,8 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
   await button(page, "确认保存").click();
   const glyph = page.locator("g[data-venue-entity]");
   const identity = await glyph.getAttribute("data-venue-entity");
-  const round = page.getByRole("button", { name: /^圆桌 .+ · 10 席$/ });
+  await button(page, "已放置").click();
+  const round = page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+10 席$/ });
   await round.click();
   await button(page, "预览删除").click();
   await expect(page.getByRole("heading", { name: "确认删除物品" })).toBeFocused();

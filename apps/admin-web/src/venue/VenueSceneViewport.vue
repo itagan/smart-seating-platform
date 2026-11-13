@@ -90,8 +90,10 @@ defineExpose({ show2d });
 
 <template>
   <section class="venue-viewport" aria-label="会场视图">
+    <div class="viewport-chrome">
     <div class="view-toolbar">
       <slot name="observation" :mode="mode" />
+      <slot name="commands" :mode="mode" />
       <div class="view-modes" role="group" aria-label="会场视图切换">
         <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d">2D</ElButton>
         <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d">3D</ElButton>
@@ -103,6 +105,9 @@ defineExpose({ show2d });
         @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
       <span v-else-if="!$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
       <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
+    </div>
+    <slot name="secondary" :mode="mode" />
+    <slot name="summary" :mode="mode" />
     </div>
     <div class="view-body">
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->
@@ -120,6 +125,7 @@ defineExpose({ show2d });
 
 <style scoped>
 .venue-viewport { display:grid; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:360px; min-width:0; }
+.viewport-chrome { min-width:0; }
 .view-toolbar { display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:4px; min-height:42px; min-width:0; z-index:3; }
 .view-modes { display:flex; flex-shrink:0; gap:4px; }
 .view-modes :deep(.el-button + .el-button) { margin-left:0; }

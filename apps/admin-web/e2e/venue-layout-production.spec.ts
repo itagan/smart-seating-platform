@@ -75,3 +75,33 @@ test('thumbnail library filters locally and cannot change a pending placement', 
   await button(page, '取消预览').click();
   await expect(page.getByRole('region', { name: '会场平面', exact: true }).locator('[data-venue-entity]')).toHaveCount(0);
 });
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }, { width: 1920, height: 1080 }]) {
+  test(`context changes keep the drawing and footer stable at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await scene(page);
+    await button(page, '物品库').click(); await button(page, '圆桌 10 席').click();
+    await button(page, '预览放置').click(); await button(page, '确认保存').click();
+    await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+    const canvas = page.getByRole('region', { name: '会场平面', exact: true });
+    const dimensions = await canvas.boundingBox();
+    const footer = page.locator('.editor-status');
+    const footerBounds = await footer.boundingBox();
+    expect(footerBounds?.x).toBe(0);
+    expect(footerBounds?.width).toBe(viewport.width);
+    expect(footerBounds!.y + footerBounds!.height).toBe(viewport.height);
+    await canvas.locator('[data-venue-entity]').click();
+    await expect(page.getByRole('heading', { level: 2, name: /^圆桌/ })).toBeVisible();
+    expect(await canvas.boundingBox()).toEqual(dimensions);
+    await button(page, '编辑属性').click();
+    await page.getByLabel('X 坐标（米）', { exact: true }).fill('9.5');
+    expect(await canvas.boundingBox()).toEqual(dimensions);
+    await button(page, '预览修改').click();
+    await expect(page.getByText('预览 · 尚未保存', { exact: true })).toBeVisible();
+    expect(await canvas.boundingBox()).toEqual(dimensions);
+    await button(page, '取消预览').click();
+    await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('9.5');
+    expect(await canvas.boundingBox()).toEqual(dimensions);
+    await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+  });
+}
