@@ -91,6 +91,7 @@ defineExpose({ show2d });
 <template>
   <section class="venue-viewport" aria-label="会场视图">
     <div class="view-toolbar">
+      <slot name="observation" :mode="mode" />
       <div class="view-modes" role="group" aria-label="会场视图切换">
         <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d">2D</ElButton>
         <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d">3D</ElButton>
@@ -100,7 +101,7 @@ defineExpose({ show2d });
         @view="locate" @quality="preferences = { ...preferences, quality: $event }"
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
         @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
-      <span v-else class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
+      <span v-else-if="!$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
       <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
     </div>
     <div class="view-body">
@@ -118,13 +119,13 @@ defineExpose({ show2d });
 </template>
 
 <style scoped>
-.venue-viewport { display:grid; grid-template-rows:42px minmax(0,1fr); flex:1; min-height:360px; min-width:0; }
-.view-toolbar { display:flex; align-items:center; gap:8px; min-width:0; z-index:3; }
+.venue-viewport { display:grid; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:360px; min-width:0; }
+.view-toolbar { display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:4px; min-height:42px; min-width:0; z-index:3; }
 .view-modes { display:flex; flex-shrink:0; gap:4px; }
 .view-modes :deep(.el-button + .el-button) { margin-left:0; }
 .view-modes :deep([aria-pressed=true]) { background:#eaf0fc; color:#3157ad; border-color:#a5b6dc; }
 .view-hint { color:#52617b; font-size:12px; }
-.display-tools { margin-left:auto; flex-shrink:0; }
+.display-tools { margin-left:auto; flex-shrink:0; display:flex; align-items:center; gap:6px; }
 .view-toolbar :deep(.venue-three-toolbar) { border:0; padding:0; }
 .view-body { position:relative; min-width:0; min-height:0; }
 .two-surface,.three-surface { position:absolute; inset:0; }

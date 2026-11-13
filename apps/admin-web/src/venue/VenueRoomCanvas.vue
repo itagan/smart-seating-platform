@@ -26,6 +26,10 @@ import { DEFAULT_CANVAS_DISPLAY, gridStep, type CanvasDisplay } from '../venue-d
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
   inactive?: boolean;
+  /**
+   * 宿主工具区只改变观察控件的DOM位置，组件仍拥有同一视口和测量状态。
+   */
+  toolbarTarget?: string;
   display?: CanvasDisplay;
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
@@ -349,16 +353,20 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
         </g>
         <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
       </svg>
+      <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget">
+        <div class="canvas-observation" :class="{ hosted: !!toolbarTarget }">
       <div v-if="confirmed && !hideReviewTools" class="review-tools" aria-label="画布查看工具">
         <ElButton size="small" :aria-pressed="display ? display.scale : rulers" @click="toggleRulers">标尺</ElButton>
         <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
       <div class="viewport-tools">
-        <VenueViewportToolbar :zoom="zoom" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
+        <VenueViewportToolbar :compact="!!toolbarTarget" :zoom="zoom" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
           @zoom="factor => { viewport.zoomBy(factor); viewport.focus(); }" @fit="viewport.fit" @locate="viewport.locate"
           @pan="() => { measure.cancel(); viewport.togglePan(); }" />
       </div>
+        </div>
+      </Teleport>
       <p v-if="panMode" class="pan-note" role="status">平移画布 · 拖动只改变观察位置 · Esc 返回选择</p>
       <p v-if="nudgePreview" class="nudge-note" role="status">{{ nudgePreview.issue || `键盘微调 ${nudgePreview.step} 米/次 × ${nudgePreview.ticks}；松键保存，Esc取消` }}</p>
       <div v-if="measure.hint.value || measure.result.value" class="measure-note" role="status">
@@ -368,7 +376,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
-      <p>{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
+      <p class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
       <strong>从一个有尺寸的房间开始</strong>
@@ -378,11 +386,14 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
 </template>
 
 <style scoped>
-.room-canvas { position:relative; display:grid; grid-template-rows:minmax(0,1fr) auto; flex:1; min-height:360px; padding:16px; background:#f8f9fc; color:#485770; border:1px solid #dbe2ee; border-radius:8px; }
+.room-canvas { position:relative; display:grid; grid-template-rows:minmax(0,1fr); flex:1; min-height:360px; padding:0; background:#f8f9fc; color:#485770; border:1px solid #dbe2ee; border-radius:8px; }
 .room-canvas > svg { display:block; width:100%; height:100%; min-height:0; }
 .room-canvas svg.locating { cursor:crosshair; }
 .room-canvas svg.pan-mode, .room-canvas svg.pan-mode :deep(*) { cursor:grab; }
 .room-canvas svg.panning, .room-canvas svg.panning :deep(*) { cursor:grabbing; }
+.canvas-observation.hosted { display:flex; flex:none; align-items:center; gap:4px; }
+.canvas-observation.hosted :deep(.venue-viewport-toolbar) { flex-wrap:nowrap; border:0; padding:0; }
+.canvas-observation.hosted .review-tools,.canvas-observation.hosted .viewport-tools { position:static; inset:auto; border:0; padding:0; background:transparent; max-width:none; }
 .viewport-tools { position:absolute; inset:auto auto 44px 12px; max-width:calc(100% - 24px); }
 .pan-note { position:absolute; inset:62px auto auto 12px; padding:6px 10px; background:#fff; border:1px solid #b8c8eb; border-radius:5px; pointer-events:none; font-size:12px; }
 .canvas-tools { position:absolute; inset:12px 12px auto auto; display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
@@ -398,7 +409,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .nudge-note { position:absolute; inset:auto 12px 88px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
-.room-canvas p { margin:0; text-align:center; }
+.room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
 .empty { place-self:center; text-align:center; }
 .empty p { margin-top:8px; }

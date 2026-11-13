@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
+import VenuePresetLibrary from "./VenuePresetLibrary.vue";
+import VenuePanelTools from "./VenuePanelTools.vue";
+import { useVenuePanels } from "./useVenuePanels";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueSceneViewport from "./VenueSceneViewport.vue";
 import { captureClipboard, clipboardOffset, type ClipboardSnapshot } from "./venue-clipboard-snapshot";
@@ -137,6 +140,11 @@ const featureMembership = computed(() => selectedFeature.value && zoneMembership
  * 不把本地几何作为可信命令上传，也不因来源修改或删除而替换快照。
  */
 const clipboard = ref<ClipboardSnapshot>();
+/**
+ * 侧栏及专注偏好独立于业务编辑状态，伸缩时不清空表单与候选。
+ */
+const { resourcesVisible, inspectorVisible, focused, toggle: togglePanel } = useVenuePanels();
+
 
 // The form and the confirmation controls are mutually exclusive. Move focus when
 // switching so keyboard users do not lose their place when a button disappears.
@@ -310,6 +318,7 @@ async function selectPreset(preset: ObjectPreset) {
 }
 
 function escapeEditor() {
+  if (focused.value) { focused.value = false; return; }
   if (phase.value === "unknown") return;
   if (candidate.value) cancelPreview();
   else if (editMode.value === "meeting" || editMode.value === "template-instance") return; // 弹窗自行处理 Escape 及焦点。
@@ -442,7 +451,12 @@ watch(featureForm, () => {
 <template>
   <div class="venue-product" @keydown.esc="escapeEditor" @keydown="workspaceKey">
     <header class="product-header">
-      <div><strong>智能排座</strong><span>会场搭建</span></div>
+      <div class="brand"><strong>智能排座</strong><div v-if="signedIn" class="activity-switch">        <label for="venue-event">当前活动</label>
+        <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
+                  :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
+                  :disabled="lockedNavigation || !events.length" @change="chooseEvent">
+          <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
+        </ElSelect></div><span>会场搭建</span></div>
       <div>
         <span class="local-badge">本地联调</span>
         <a href="/">查看会场原型</a>
@@ -463,14 +477,9 @@ watch(featureForm, () => {
       </form>
     </main>
 
-    <div v-else class="workbench">
-      <aside class="draft-list" aria-label="活动与会场草稿">
-        <label for="venue-event">当前活动</label>
-        <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
-                  :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
-                  :disabled="lockedNavigation || !events.length" @change="chooseEvent">
-          <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
-        </ElSelect>
+    <div v-else class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">
+      <aside id="production-resources" v-show="resourcesVisible" class="draft-list" aria-label="活动与会场草稿">
+
         <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
         <div v-if="event" class="library-nav">
           <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
@@ -506,15 +515,9 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="showLibrary && room && event?.canEdit">
           <h2>物品库</h2>
-          <ul>
-            <li v-for="preset in presets" :key="preset.templateVersionId">
-              <ElButton :class="{ selected: placement?.preset === preset }" :aria-pressed="placement?.preset === preset"
-                        :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
-                        @click="selectPreset(preset)">
-                <span class="draft-entry"><span>{{ preset.name }}</span><small>{{ preset.slots.length }} 席</small></span>
-              </ElButton>
-            </li>
-          </ul>
+          <VenuePresetLibrary :presets="presets" :selected-id="placement?.preset.templateVersionId"
+            :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
+            @select="selectPreset" />
         </template>
         <template v-else>
           <h2>会场草稿</h2>
@@ -552,12 +555,17 @@ watch(featureForm, () => {
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             @select="selectFromThree">
+        <template #observation="{ mode }">
+          <div id="production-observation-tools" v-show="mode === '2d'" />
+        </template>
         <template #display="{ mode }">
+          <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
+            @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused" />
           <VenueDisplayMenu v-if="room || roomCandidate" :display="canvasDisplay" :layers="displayLayers" :view="mode"
             :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
         </template>
         <template #default="{ active }">
-        <VenueRoomCanvas ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
+        <VenueRoomCanvas toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : visibleEntities" :placement="placedGhost" :display="canvasDisplay" @display="canvasDisplay = $event"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
                          :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
@@ -582,7 +590,7 @@ watch(featureForm, () => {
         <p v-if="error && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
-      <aside ref="inspector" class="inspector" aria-label="房间属性">
+      <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || !!candidate" class="inspector" aria-label="房间属性">
         <template v-if="candidate">
           <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
           <template v-if="featurePreview">
@@ -874,4 +882,29 @@ watch(featureForm, () => {
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
 .access-form { display:grid; gap:8px; }
 @media (min-width:1600px) { .workbench { grid-template-columns:232px minmax(0,1fr) 304px; } }
+
+/*
+ * 折叠只移除布局占位，v-show保留表单与候选状态。
+ * 属性栏收起时出现的确认候选浮在画布上，继续提供确认/取消与失败恢复。
+ */
+.workbench { --resource-width:208px; --inspector-width:272px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); }
+.workbench.resources-hidden { --resource-width:0px; }
+.workbench.inspector-hidden { --inspector-width:0px; }
+.draft-list { grid-column:1; grid-row:1; }
+.workspace { grid-column:2; grid-row:1; }
+.inspector { grid-column:3; grid-row:1; }
+.workbench.inspector-hidden .inspector { position:fixed; right:16px; top:156px; width:272px; max-height:calc(100dvh - 180px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:6px; box-shadow:0 6px 18px #17325812; }
+.activity-switch { display:grid; gap:2px; width:180px; }
+/*
+ * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
+ * 保持选择器在54px顶栏内，避免活动选择器覆盖工作台入口。
+ */
+.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:10px; color:#52617b; }
+.activity-switch :deep(.el-select__wrapper) { min-height:30px; }
+.product-header { height:54px; min-height:54px; padding:4px 16px; }
+.workspace { padding:10px 12px; }
+.draft-list { padding:12px; }
+.library-nav { gap:4px; }
+.workspace-heading { margin-bottom:6px; }
+@media (min-width:1600px) { .workbench { --resource-width:232px; --inspector-width:304px; } }
 </style>

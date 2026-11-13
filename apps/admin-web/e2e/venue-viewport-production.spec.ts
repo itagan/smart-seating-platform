@@ -4,6 +4,8 @@ import { pickOption } from './helpers';
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const canvas = (page: Page) => page.getByRole('region', { name: '会场平面', exact: true });
+// 观察工具迁到宿主顶栏，继续验证实际DOM显示；不读取组件内部视口状态。
+const observation = (page: Page) => page.locator('#production-observation-tools');
 const svg = (page: Page) => canvas(page).locator(':scope > svg');
 async function connect(page: Page, actor = 'editor') {
   await page.goto('/venue'); await page.getByLabel('服务账户', { exact: true }).fill(actor);
@@ -35,7 +37,7 @@ test('viewport zoom/pan preserve facts and transformed editing/measurement use r
   await scene(page); const shape = canvas(page).locator('[data-venue-entity]'), id = await shape.getAttribute('data-venue-entity');
   const size = await canvas(page).boundingBox(), initial = await svg(page).getAttribute('viewBox');
   await button(page, '放大画布').click(); await button(page, '放大画布').click();
-  await expect(canvas(page)).toContainText('156%'); expect(await canvas(page).boundingBox()).toEqual(size);
+  await expect(observation(page)).toContainText('156%'); expect(await canvas(page).boundingBox()).toEqual(size);
   const enlarged = await svg(page).getAttribute('viewBox'); expect(enlarged).not.toBe(initial);
   await button(page, '平移画布').click(); await move(page, 9, 6.25); await page.mouse.down();
   await page.mouse.move((await at(page, 9, 6.25)).x + 80, (await at(page, 9, 6.25)).y + 30); await page.mouse.up();
@@ -59,7 +61,7 @@ test('wheel keeps its pointer anchor, cancels a nudge and preserves numeric cand
   const anchor = await at(page, 7, 5); await canvas(page).focus(); await page.keyboard.down('ArrowRight');
   await expect(canvas(page).locator('[data-keyboard-preview]')).toBeVisible();
   await page.mouse.move(anchor.x, anchor.y); await page.mouse.wheel(0, -100);
-  await expect(canvas(page)).toContainText('122%'); await page.keyboard.up('ArrowRight');
+  await expect(observation(page)).toContainText('122%'); await page.keyboard.up('ArrowRight');
   const afterAnchor = await at(page, 7, 5);
   // 锚点保持在同一CSS像素内，容纳实际鼠标事件的亚像素取整。
   expect(Math.abs(afterAnchor.x - anchor.x)).toBeLessThan(1); expect(Math.abs(afterAnchor.y - anchor.y)).toBeLessThan(1);
@@ -88,7 +90,7 @@ test('space and middle pan cancel without history and a new room resets the view
   await expect(canvas(page).locator('[data-venue-entity]')).toHaveCount(0);
   await button(page, '草稿').click(); await button(page, '新建房间').click();
   await button(page, '预览房间').click(); await button(page, '确认保存').click();
-  await expect(canvas(page)).toContainText('100%');
+  await expect(observation(page)).toContainText('100%');
 });
 
 test('readonly viewers can locate and navigate while no scene writes are sent', async ({ page, context }) => {
@@ -106,9 +108,9 @@ test('readonly viewers can locate and navigate while no scene writes are sent', 
 test('zoom limits and modal Escape do not leak into business history or hidden canvas tools', async ({ page }) => {
   await scene(page);
   for (let index = 0; index < 12 && await button(page, '放大画布').isEnabled(); index++) await button(page, '放大画布').click();
-  await expect(canvas(page)).toContainText('800%'); await expect(button(page, '放大画布')).toBeDisabled();
+  await expect(observation(page)).toContainText('800%'); await expect(button(page, '放大画布')).toBeDisabled();
   for (let index = 0; index < 20 && await button(page, '缩小画布').isEnabled(); index++) await button(page, '缩小画布').click();
-  await expect(canvas(page)).toContainText('25%'); await expect(button(page, '缩小画布')).toBeDisabled();
+  await expect(observation(page)).toContainText('25%'); await expect(button(page, '缩小画布')).toBeDisabled();
   await button(page, '适应全场').click(); await button(page, '平移画布').click();
   await button(page, '快捷键').click(); await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '会场编辑快捷键', exact: true })).toHaveCount(0);

@@ -140,12 +140,19 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await expect(button(page, "两点测量")).toHaveAttribute("aria-pressed", "false");
   await button(page, "两点测量").click();
   const point = async (x: number, z: number) => canvas.locator(":scope > svg").evaluate((svg, value) => {
-    const matrix = (svg as SVGSVGElement).getScreenCTM()!; const p = new DOMPoint(value.x, value.z).matrixTransform(matrix); return { x: p.x, y: p.y };
+    const matrix = (svg as SVGSVGElement).getScreenCTM()!;
+    const projected = new DOMPoint(value.x, value.z).matrixTransform(matrix);
+    // 显式选择整数CSS像素，按该像素的实际世界投影验证测距；避免布局改变后固定误差阈值失真。
+    const screen = { x: Math.round(projected.x), y: Math.round(projected.y) };
+    const actual = new DOMPoint(screen.x, screen.y).matrixTransform(matrix.inverse());
+    return { ...screen, worldX: actual.x, worldZ: actual.y };
   }, { x, z });
-  for (const coordinates of [[1, 1], [4, 5]]) { const p = await point(coordinates[0]!, coordinates[1]!); await page.mouse.click(p.x, p.y); }
+  const points = [await point(1, 1), await point(4, 5)];
+  for (const p of points) await page.mouse.click(p.x, p.y);
   await expect(canvas.getByRole("status")).toContainText("距离");
   const distance = (await canvas.getByRole("status").innerText()).match(/距离 ([\d.]+) 米/);
-  expect(Math.abs(Number(distance?.[1]) - 5)).toBeLessThan(0.03); // 屏幕取点有像素量化误差。
+  const expectedDistance = Math.hypot(points[1]!.worldX - points[0]!.worldX, points[1]!.worldZ - points[0]!.worldZ);
+  expect(Math.abs(Number(distance?.[1]) - expectedDistance)).toBeLessThan(0.001); // 毫米取整。
   await expect(page.getByText("已确认 · 修订 6", { exact: true })).toBeVisible();
   await button(page, "编辑属性").click();
   await page.getByLabel("X 坐标（米）", { exact: true }).fill("5");

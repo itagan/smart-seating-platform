@@ -21,6 +21,10 @@ const ZOOM_IN_FACTOR = 1.25;
 
 // 仅回显、不持有：以下 props 全部由父组件拥有，本组件不写本地副本。
 defineProps<{
+  /**
+   * 宿主顶栏使用图标定位入口，读屏名称保持完整；独立画布继续显示文字。
+   */
+  compact?: boolean;
   /** 当前缩放百分数：相对“适应全场”（100=恰好框住全场）的比值；父层在 25..800 内
    *  钳制后回显，允许带小数；本组件只负责取整显示和到达边界时禁用按钮。 */
   zoom: number;
@@ -78,10 +82,10 @@ const emit = defineEmits<{
     <ElButton native-type="button" title="缩放回适应全场（100%）" :disabled="disabled"
               @click="emit('fit')">适应全场</ElButton>
     <!-- 定位所选：无可定位对象时禁用并在 title 说明原因，避免“按了没反应”。 -->
-    <ElButton native-type="button" :disabled="disabled || !canLocate"
+    <ElButton native-type="button" aria-label="定位所选" :disabled="disabled || !canLocate"
               :title="canLocate ? '把视口定位到当前所选对象' : '当前没有可定位的所选对象'"
               @click="emit('locate')">
-      <IconFocusCentered :size="16" aria-hidden="true" />定位所选
+      <IconFocusCentered :size="16" aria-hidden="true" /><span v-if="!compact">定位所选</span>
     </ElButton>
   </div>
 </template>
