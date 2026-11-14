@@ -5,6 +5,7 @@ import VenuePresetLibrary from "./VenuePresetLibrary.vue";
 import VenueRoomSummary from "./VenueRoomSummary.vue";
 import VenuePanelTools from "./VenuePanelTools.vue";
 import VenueHistoryMenu from "./VenueHistoryMenu.vue";
+import VenuePlacementMode from "./VenuePlacementMode.vue";
 import { useVenueHistory } from './useVenueHistory';
 import { useVenuePanels } from "./useVenuePanels";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
@@ -43,7 +44,7 @@ import { displayVenueView, entityDisplayLayer, entityDisplayed } from './venue-d
 // This shell binds service state to the desktop workbench; it never writes a scene directly.
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
-  presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
+  presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi,
@@ -552,6 +553,9 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="showLibrary && room && event?.canEdit">
           <h2>物品库</h2>
+          <VenuePlacementMode :enabled="continuousPlacement" :active="editMode === 'place'"
+            :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
+            @change="setContinuousPlacement" @finish="cancelEdit" />
           <VenuePresetLibrary :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
             @select="selectPreset" />

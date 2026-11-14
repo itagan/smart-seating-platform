@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useVenueDraft } from "../src/venue/useVenueDraft";
-import type { DraftState, RoomInput } from "../src/venue/venue-draft-api";
+import type { DraftState, ObjectPreset, RoomInput } from "../src/venue/venue-draft-api";
 
 const eventId = "venue-event-a";
 const room = (width = 18): RoomInput => ({
@@ -15,6 +15,8 @@ const state = (draftId: string, revision: number, width = 18): DraftState => ({
   },
 });
 const response = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+const screen: ObjectPreset = { templateVersionId: 'screen-v1', kind: 'SCREEN', name: '大屏', width: 4,
+  depth: 0.3, height: 2.5, slots: [] };
 
 async function setup(canEdit = true, existing = false) {
   const fetch = vi.fn<typeof globalThis.fetch>()
@@ -30,6 +32,63 @@ async function setup(canEdit = true, existing = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("venue draft session", () => {
+  it.each(['commit', 'lookup', 'retry'] as const)('continuous placement waits for %s acknowledgement, then requires a fresh point', async path => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state('draft-1', 1)));
+    await session.openDraft('draft-1');
+    session.setContinuousPlacement(true); session.startPlacement(screen);
+    session.locatePlacement(5, 4); session.preview();
+    const pending = session.candidate.value!;
+    session.setContinuousPlacement(false);
+    expect(session.continuousPlacement.value).toBe(true);
+    const reply = { commandId: pending.commandId, state: state('draft-1', 2) };
+    if (path === 'commit') fetch.mockResolvedValueOnce(response(reply));
+    else fetch.mockRejectedValueOnce(new TypeError('lost reply'));
+    await session.submit();
+    if (path !== 'commit') {
+      session.cancelEdit(); session.setContinuousPlacement(false);
+      expect(session.phase.value).toBe('unknown');
+      expect(session.candidate.value).toBe(pending);
+      expect(session.continuousPlacement.value).toBe(true);
+      fetch.mockResolvedValueOnce(response(reply));
+      if (path === 'lookup') await session.lookup(); else await session.submit();
+      if (path === 'retry') expect(fetch.mock.calls.at(-1)?.[1]?.body).toBe(fetch.mock.calls.at(-2)?.[1]?.body);
+    }
+    expect(session.state.value?.revision).toBe(2);
+    expect(session.editMode.value).toBe('place');
+    expect(session.candidate.value).toBeUndefined();
+    expect(session.canPreview.value).toBe(false);
+    expect(Number.isNaN(session.placement.value?.x)).toBe(true);
+    expect(Number.isNaN(session.placement.value?.z)).toBe(true);
+    const count = fetch.mock.calls.length;
+    session.preview(); expect(fetch).toHaveBeenCalledTimes(count);
+    session.locatePlacement(10, 8); session.preview();
+    expect(session.candidate.value?.commandId).not.toBe(pending.commandId);
+    expect(session.candidate.value?.baseRevision).toBe(2);
+    expect(session.placementCandidate.value?.x).toBe(10);
+    session.cancelPreview(); session.cancelEdit();
+    expect(session.editMode.value).toBeUndefined();
+    expect(session.state.value?.revision).toBe(2);
+    expect(fetch).toHaveBeenCalledTimes(count);
+  });
+
+  it('continuous preference stays local, can be disabled before preview and resets at a draft boundary', async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state('draft-1', 1)));
+    await session.openDraft('draft-1');
+    session.setContinuousPlacement(true); session.startPlacement(screen); session.setContinuousPlacement(false);
+    session.preview();
+    const pending = session.candidate.value!;
+    fetch.mockResolvedValueOnce(response({ commandId: pending.commandId, state: state('draft-1', 2) }));
+    await session.submit();
+    expect(session.editMode.value).toBeUndefined();
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).not.toHaveProperty('continuousPlacement');
+    session.setContinuousPlacement(true);
+    fetch.mockResolvedValueOnce(response(state('draft-2', 1)));
+    await session.openDraft('draft-2');
+    expect(session.continuousPlacement.value).toBe(false);
+  });
+
   it("copies candidate input without writing and supports explicit cancellation", async () => {
     const { fetch, session } = await setup();
     session.start("create");

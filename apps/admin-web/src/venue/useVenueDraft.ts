@@ -39,8 +39,12 @@ function roomInputIssue(room: RoomInput) {
   return "";
 }
 
-/** Same conservative extent as the service; spatial conflict and clearances are later checks. */
+/**
+ * 与服务端共用保守占地边界；下一件尚未定位时只给操作提示。
+ * 空间冲突与通行净空仍由独立检查处理，此处不冒称物理合格。
+ */
 function placementIssue(room: VenueRoom, { preset, x, z, rotationY = 0 }: PlacementInput) {
+  if (Number.isNaN(x) && Number.isNaN(z)) return "请选择下一个落点，或输入 X、Z 坐标。";
   if (![x, z].every(Number.isFinite)) return "请输入有效的 X、Z 坐标。";
   if (!fitsVenueRoom(room, preset, preset.slots, x, z, rotationY)) {
     return "物品或座位超出房间，请调整放置位置。";
@@ -49,9 +53,9 @@ function placementIssue(room: VenueRoom, { preset, x, z, rotationY = 0 }: Placem
 }
 
 /**
- * Coordinates one desktop draft session. Form input is mutable; the preview freezes a
- * command; state changes only after Java acknowledges or returns that exact command.
- * Credentials remain in this composable's closure and are cleared at sign-out.
+ * 统一协调一个桌面草稿会话：可变表单在预览时冻结为命令，只有Java确认或
+ * 查回同一命令后才更新确认态。连续放置也经过此出口，不建立第二套草稿。
+ * 认证仅保留在闭包，退出即清除，不进入场景、偏好或候选。
  */
 export function useVenueDraft() {
   let client: ReturnType<typeof venueDraftApi> | undefined;
@@ -63,6 +67,11 @@ export function useVenueDraft() {
   const form = ref(blankRoom());
   const presets = shallowRef<ObjectPreset[]>([]);
   const placement = shallowRef<PlacementInput>();
+  /**
+   * 连续放置是当前草稿的操作偏好，不进入文档、历史或服务请求。
+   * 每次接纳仍须先预览并确认；完成当前命令后才准备下一落点。
+   */
+  const continuousPlacement = ref(false);
   const selectedIds = shallowRef<readonly string[]>([]);
   const selectedId = computed(() => selectedIds.value.length === 1 ? selectedIds.value[0] : undefined);
   const selectedEntity = computed(() => state.value?.document.entities.find(item => item.entityId === selectedId.value));
@@ -205,8 +214,12 @@ export function useVenueDraft() {
     });
   }
 
+  /**
+   * 未完成命令不能退出；正常退出同时清除认证及当前草稿的连续偏好。
+   */
   function signOut() {
     if (lockedNavigation.value) return;
+    continuousPlacement.value = false;
     client = undefined;
     signedIn.value = false;
     events.value = [];
@@ -217,6 +230,9 @@ export function useVenueDraft() {
     error.value = message.value = "";
   }
 
+  /**
+   * 切活动先读取授权列表，再清空旧草稿选择与连续偏好；读取失败保留原上下文。
+   */
   async function chooseEvent(eventId: string) {
     if (!client || lockedNavigation.value) return;
     const next = events.value.find(item => item.eventId === eventId);
@@ -225,21 +241,29 @@ export function useVenueDraft() {
       drafts.value = await client!.drafts(next.eventId);
       event.value = next;
       state.value = undefined;
+      continuousPlacement.value = false;
       selectedIds.value = [];
       presets.value = [];
       message.value = drafts.value.length ? "可打开已保存的会场草稿。" : "该活动还没有会场草稿。";
     });
   }
 
+  /**
+   * 明确打开草稿后建立新的操作会话，不继承另一个草稿的连续模式。
+   */
   async function openDraft(draftId: string) {
     if (!client || !event.value || lockedNavigation.value) return;
     await run(async () => {
       state.value = await client!.load(event.value!.eventId, draftId);
+      continuousPlacement.value = false;
       selectedIds.value = [];
       message.value = `已从服务端加载修订 ${state.value.revision}。`;
     });
   }
 
+  /**
+   * 修改房间复制当前确认事实；新建房间使用空表单并重置旧会话偏好。
+   */
   function start(mode: "create" | "configure") {
     if (!event.value?.canEdit || lockedNavigation.value) return;
     if (mode === "configure") {
@@ -251,6 +275,7 @@ export function useVenueDraft() {
       form.value = { name, width, depth, height, source: { kind, detail } };
     } else {
       form.value = blankRoom();
+      continuousPlacement.value = false;
     }
     editMode.value = mode;
     phase.value = "ready";
@@ -266,6 +291,9 @@ export function useVenueDraft() {
     });
   }
 
+  /**
+   * 选卡只准备放置输入，不分配身份、不写草稿；候选或未知结果禁止替换来源。
+   */
   function startPlacement(preset: ObjectPreset) {
     const room = state.value?.document.room;
     if (!room || !event.value?.canEdit || busy.value || candidate.value || phase.value !== "ready"
@@ -276,7 +304,20 @@ export function useVenueDraft() {
     message.value = "在画布上选位置，或调整右侧坐标后预览。";
   }
 
-  /** 先关闭模板弹窗再进入统一的草稿候选流程；只记录用户实际选择的固定版本。 */
+  /**
+   * 候选、冲突或未知结果期间冻结偏好，防止旧回执按新的选择解释。
+   * 普通未预览的放置可随时改回单次；结束按钮仍走既有取消守卫。
+   */
+  function setContinuousPlacement(value: boolean) {
+    if (!event.value?.canEdit || !state.value || busy.value || candidate.value || phase.value !== 'ready'
+        || (editMode.value && editMode.value !== 'place')) return;
+    continuousPlacement.value = value;
+  }
+
+  /**
+   * 先关闭模板弹窗再进入统一候选流程，只记录实际选择的固定版本。
+   * 新建房间清除旧连续偏好，桌型复用保留固定来源供后续同类放置。
+   */
   function useTemplate(roomName: string) {
     const detail = templates.detail.value;
     const selectedEvent = event.value;
@@ -285,6 +326,7 @@ export function useVenueDraft() {
     if (kind === "ROOM") {
       const room = templateRoomInput(detail, roomName);
       if (!room || !templates.dismissForUse()) return;
+      continuousPlacement.value = false;
       editMode.value = "template-create";
       candidate.value = {
         eventId: selectedEvent.eventId, draftId: crypto.randomUUID(), commandId: crypto.randomUUID(), baseRevision: null,
@@ -720,7 +762,21 @@ export function useVenueDraft() {
     message.value = "已结束编辑，未保存的输入已清除。";
   }
 
-  function accept(next: DraftState) {
+  /**
+   * 接纳确认态后统一清理旧候选；只允许本草稿刚确认的放置准备下一件。
+   * 下一件坐标留空，避免回执到达后按原落点误连发；恢复过程不发送命令。
+   */
+  function accept(next: DraftState, acknowledged?: PendingVenueCommand) {
+    /**
+     * 确认必须属于仍在等待的同一候选和修订；其他命令回执不启动连续放置。
+     * 普通200物品保护仍生效，达到上限后正常结束，不预建第201件。
+     */
+    const nextPlacement = continuousPlacement.value && acknowledged && 'placement' in acknowledged
+      && candidate.value === acknowledged && state.value?.revision === acknowledged.baseRevision
+      && acknowledged.eventId === event.value?.eventId && acknowledged.draftId === state.value?.draftId
+      && next.draftId === acknowledged.draftId && typeof acknowledged.baseRevision === 'number'
+      && next.revision === acknowledged.baseRevision + 1
+      && next.document.entities.length < 200 ? acknowledged.placement : undefined;
     features.accept(next);
     state.value = next;
     selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
@@ -739,15 +795,23 @@ export function useVenueDraft() {
     instanceSources.value = [];
     phase.value = "ready";
     message.value = `已保存到服务端 · 修订 ${next.revision}。`;
+    if (nextPlacement) {
+      placement.value = { ...nextPlacement, x: Number.NaN, z: Number.NaN };
+      editMode.value = 'place';
+      message.value += ' 连续放置：请选择下一落点，或结束放置。';
+    }
   }
 
-  /** Commit or replay the frozen payload. An ambiguous network result does not release the editing fence. */
+  /**
+   * 提交或重放冻结请求；网络结果不明确时保留候选与命令身份，不解除编辑保护。
+   * 成功回执统一接纳，连续模式也不能另发下一件或改写原命令。
+   */
   async function submit() {
     const pending = candidate.value;
     if (!pending || !client || phase.value === "conflict") return;
     await run(async () => {
       try {
-        accept((await client!.commit(pending)).state);
+        accept((await client!.commit(pending)).state, pending);
       } catch (cause) {
         if (!(cause instanceof VenueHttpError) || cause.status >= 500) {
           phase.value = "unknown";
@@ -779,13 +843,15 @@ export function useVenueDraft() {
     });
   }
 
-  /** A lookup 404 is inconclusive: the original write could still be in flight. */
+  /**
+   * 查回404不能证明原写入失败，继续保留原请求；成功后才接纳并准备下一件。
+   */
   async function lookup() {
     const pending = candidate.value;
     if (!pending || !client || phase.value !== "unknown") return;
     await run(async () => {
       try {
-        accept((await client!.lookup(pending)).state);
+        accept((await client!.lookup(pending)).state, pending);
       } catch (cause) {
         if (cause instanceof VenueHttpError && cause.status === 404) {
           error.value = "尚未查到已接纳的命令，可继续查回或使用原命令重试。";
@@ -828,7 +894,7 @@ export function useVenueDraft() {
 
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
-    presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
+    presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
     selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo,
