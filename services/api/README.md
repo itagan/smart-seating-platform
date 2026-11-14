@@ -45,6 +45,8 @@ DB_URL=jdbc:mysql://127.0.0.1:33316/seating_test mvn verify
 
 [v2 草稿 OpenAPI](../../contracts/venue-draft-api-v2.openapi.json) 覆盖活动列表、草稿列表/详情、建房、空房尺寸调整、固定版本物品预设、单件放置和编辑、删除、撤销/重做及命令结果查回；场景文档遵循 [v2 Schema](../../contracts/venue-scene-v2.schema.json)。没有全量文档写入、旧草稿原地转换或实测标定入口。
 
+OpenAPI 2.12.0补历史检查点分页与`RestoreDraftHistory`：只读列表必须绑定确认修订，分页标记按字符串透传；多级回退逐条校验不可变审计、锁定及连续位置，整个事务一次写入并推进一个新修订。旧相邻撤销/重做协议不变；初始建房不纳入撤销栈，旧分支审计和幂等回执不因截断重做指针被删除。与原型会话逐步提交的区别及恢复契约见[数据与接口设计](../../docs/api/数据与接口设计.md)。
+
 旧单桌组切片的路由、命令和合成数据在 [v1 OpenAPI](../../contracts/scene-api.openapi.json)、[命令 Schema](../../contracts/scene-command.schema.json)、[场景 Schema](../../contracts/scene-document.schema.json)、[金样](../../contracts/scene-golden.json)。Java 对支持的命令字段/数值/权限/修订/引用做权威校验；这些 JSON Schema 是契约，不意味着已经开放任意场景导入。以下几何与撤销示例仅适用于 v1。
 
 本轮命令 `TransformTableGroup` 合并一次位置与朝向修改，单位米/弧度、右手 Y 向上，正角将 +X 转向 -Z。原点名为合成房间 floor corner（fixture 保留 southwest 标签作为固定样例来源，不代表真实测绘方位）；固定范围 18×12.5，radius 1.2 为桌组占地代理。仅检查此房间边界，碰撞/通道/消防未检查。局部锚点不写成世界坐标；视图投影 100px/m，旧渲染角度与 Y 轴角度相反，适配层转换。桌体/高度仍为既有示意低模，不作比例验收。旧 R6 始终未标定，没有静默迁移。

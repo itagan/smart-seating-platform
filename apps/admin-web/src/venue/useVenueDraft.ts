@@ -3,6 +3,7 @@ import {
   venueDraftApi, VenueHttpError,
   type DraftState, type DraftSummary, type EventSummary, type ObjectPreset,
   type ObjectPose, type PendingBatch, type PendingMeeting, type PendingTable, type PendingTemplateInstance,
+  type HistoryItem,
   type PendingVenueCommand, type PendingRoomCommand, type PlacementInput, type RoomInput,
   type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
@@ -594,6 +595,24 @@ export function useVenueDraft() {
     await submit();
   }
 
+  /**
+   * 检查点跳转只提交原操作身份；服务端一次事务验证整条历史链。
+   * 列表基线失效时不按当前按钮重新解释旧意图，原有输入和候选保持不变。
+   */
+  async function runHistoryTo(undo: boolean, history: HistoryItem, revision: number) {
+    if (!state.value || !event.value?.canEdit || lockedNavigation.value) return;
+    if (state.value.revision !== revision) {
+      error.value = '历史列表已过期，请重新读取后选择。';
+      return;
+    }
+    editMode.value = 'history';
+    candidate.value = {
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: revision,
+      commandId: crypto.randomUUID(), undo, history, restoreTo: true,
+    };
+    await submit();
+  }
+
   /** A preview copies input and allocates the IDs needed to recover a lost create response. */
   function preview() {
     if (!canPreview.value || !editMode.value || !event.value) return;
@@ -793,18 +812,36 @@ export function useVenueDraft() {
     });
   }
 
+  /**
+   * 历史读请求发现更新后，由操作者显式加载最新确认态。
+   * 仅在无编辑输入、候选或未知命令时执行，不能借读取历史重置未完成意图。
+   */
+  async function reloadForHistory() {
+    if (!state.value || !event.value || !client || lockedNavigation.value) return;
+    const eventId = event.value.eventId, draftId = state.value.draftId;
+    await run(async () => {
+      const next = await client!.load(eventId, draftId);
+      accept(next);
+      message.value = `已加载最新修订 ${next.revision}，请核对后重新选择历史检查点。`;
+    });
+  }
+
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
     selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
-    deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
+    deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo,
     batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     templates, templateRoomCandidate, useTemplate,
     features, spatial, reviews,
+    /**
+     * 只向只读历史列表提供当前认证客户端，不向展示组件传递凭据。
+     */
+    historyApi: () => client,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
-    cancelEdit, submit, lookup, reloadForReview,
+    cancelEdit, submit, lookup, reloadForReview, reloadForHistory,
   };
 }

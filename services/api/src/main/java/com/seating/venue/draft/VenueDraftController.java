@@ -274,8 +274,28 @@ class VenueDraftController {
             case "RedoDraft":
                 return service.apply(eventId, draftId, actor.getName(), key,
                         input.treeToValue(command, HistoryAction.class));
+            case "RestoreDraftHistory":
+                return service.apply(eventId, draftId, actor.getName(), key,
+                        input.treeToValue(command, VenueHistoryContracts.Restore.class));
             default:
                 throw new VenueDraftFailure(422, "INVALID_COMMAND", "不支持此命令", null);
+        }
+    }
+
+    /**
+     * 历史列表只读且必须携带当前确认修订；不接受客户端提供的几何或权限事实。
+     * 分页标记按字符串传输，避免浏览器将数据库长整型位置舍入。
+     */
+    @GetMapping("/{eventId}/scene-drafts/{draftId}/history")
+    VenueHistoryContracts.Page history(@PathVariable String eventId, @PathVariable String draftId, Principal actor,
+            @RequestParam String revision, @RequestParam(defaultValue = "UNDO") String direction,
+            @RequestParam(required = false) String boundary, @RequestParam(defaultValue = "20") String limit) {
+        try {
+            return service.historyPage(eventId, draftId, actor.getName(), Long.parseLong(revision),
+                    VenueHistoryContracts.Direction.valueOf(direction), boundary == null ? null : Long.valueOf(boundary),
+                    Integer.parseInt(limit));
+        } catch (IllegalArgumentException invalid) {
+            throw new VenueDraftFailure(422, "INVALID_HISTORY_PAGE", "历史分页参数无效", null);
         }
     }
 

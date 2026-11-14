@@ -19,6 +19,8 @@ import com.seating.venue.draft.VenueDraftContracts.EventSummary;
 import com.seating.venue.draft.VenueDraftContracts.GenerateMeetingLayout;
 import com.seating.venue.draft.VenueDraftContracts.HistoryAction;
 import com.seating.venue.draft.VenueDraftContracts.HistoryStatus;
+import com.seating.venue.draft.VenueHistoryContracts.Direction;
+import com.seating.venue.draft.VenueHistoryContracts.Restore;
 import com.seating.venue.draft.VenueDraftContracts.MeetingOptions;
 import com.seating.venue.draft.VenueDraftContracts.PlaceObject;
 import com.seating.venue.draft.VenueDraftContracts.RoomInput;
@@ -239,7 +241,12 @@ class VenueDraftService {
         long revision = Math.addExact(row.revision(), 1L);
         VenueSceneDocument after;
         long cursor;
-        if (request instanceof HistoryAction) {
+        if (request instanceof Restore) {
+            Restore action = (Restore) request;
+            HistoryRestore restored = restoreHistory(eventId, draftId, row, before, action);
+            after = restored.document();
+            cursor = restored.cursor();
+        } else if (request instanceof HistoryAction) {
             HistoryAction action = (HistoryAction) request;
             boolean undo = "UndoDraft".equals(action.type());
             cursor = row.historyCursor() + (undo ? -1 : 1);
@@ -456,21 +463,103 @@ class VenueDraftService {
                 .orElseThrow(() -> failure(422, "HISTORY_STEP_UNAVAILABLE", "该历史步骤已不可用，请重新打开草稿", row.revision()));
         VenueSceneDocument expected = readBound(eventId, draftId, undo ? entry.after() : entry.before());
         VenueSceneDocument target = readBound(eventId, draftId, undo ? entry.before() : entry.after());
-        if (!current.equals(expected)) {
-            throw failure(422, "HISTORY_DIVERGED", "当前布局或保护状态已变化，无法回退此步骤", row.revision());
+        validateHistoryTransition(current, expected, target, row.revision());
+        return target;
+    }
+
+    /**
+     * 检查点列表与业务修订绑定，读取时不改变草稿、历史游标或审计。
+     * 双方向可分别分页；两页只有在同一确认修订下才能组合展示。
+     */
+    @Transactional(readOnly = true)
+    public VenueHistoryContracts.Page historyPage(String eventId, String draftId, String actor, long revision,
+                                                  Direction direction, Long boundary, int limit) {
+        authorize(eventId, actor, false);
+        DraftRow row = currentDraft(eventId, draftId, false);
+        if (direction == null || revision < 1 || limit < 1 || limit > 50) {
+            throw failure(422, "INVALID_HISTORY_PAGE", "历史分页参数无效", row.revision());
         }
-        // Layout restores never carry allocations. If assignment writes are introduced,
-        // this same transaction must also recheck references before retiring any seat.
+        if (revision != row.revision()) {
+            throw failure(409, "REVISION_CONFLICT", "草稿已变化，请重新加载后查看历史", row.revision());
+        }
+        long edge = boundary == null ? direction == Direction.UNDO ? row.historyCursor() + 1 : row.historyCursor() : boundary;
+        if (edge < 0 || (direction == Direction.UNDO && (edge < 1 || edge > row.historyCursor() + 1))
+                || (direction == Direction.REDO && edge < row.historyCursor())) {
+            throw failure(422, "INVALID_HISTORY_PAGE", "历史分页边界无效", row.revision());
+        }
+        List<VenueHistoryRepository.Row> rows = history.page(eventId, draftId, row.historyCursor(), direction, edge, limit + 1);
+        boolean more = rows.size() > limit;
+        List<VenueHistoryRepository.Row> page = more ? rows.subList(0, limit) : rows;
+        List<VenueHistoryContracts.Checkpoint> items = page.stream().map(item -> new VenueHistoryContracts.Checkpoint(
+                item.commandId(), item.label(), direction == Direction.UNDO ? row.historyCursor() - item.position() + 1
+                : item.position() - row.historyCursor())).toList();
+        return new VenueHistoryContracts.Page(row.revision(), direction, items,
+                more ? Long.toString(page.get(page.size() - 1).position()) : null);
+    }
+
+    /**
+     * 多级回退只消费服务端历史链，一次事务校验整条路径后才更新草稿与游标。
+     * 原型会话逐条提交的语义不搬到真实服务：中间保护失败时不留下部分回退。
+     */
+    private HistoryRestore restoreHistory(String eventId, String draftId, DraftRow row, VenueSceneDocument current, Restore action) {
+        if (!"RestoreDraftHistory".equals(action.type()) || action.direction() == null) {
+            throw failure(422, "INVALID_HISTORY_TARGET", "请指定有效的历史方向", row.revision());
+        }
+        validateId(action.targetCommandId(), "INVALID_TARGET_ID");
+        long target = history.position(eventId, draftId, action.targetCommandId())
+                .orElseThrow(() -> failure(422, "HISTORY_STEP_UNAVAILABLE", "该检查点已不可用，请重新读取历史", row.revision()));
+        boolean undo = action.direction() == Direction.UNDO;
+        if (target < 1 || (undo ? target > row.historyCursor() : target <= row.historyCursor())) {
+            throw failure(422, "HISTORY_STEP_UNAVAILABLE", "该检查点不在当前历史方向上", row.revision());
+        }
+        /*
+         * 游标属于已锁定草稿。分块只限制读取内存，不限制用户可回退的历史长度；
+         * 每条记录必须连续且与上一状态相等，缺审计或中间链断裂都不能跳过。
+         */
+        long position = undo ? row.historyCursor() : row.historyCursor() + 1;
+        VenueSceneDocument planned = current;
+        while (undo ? position >= target : position <= target) {
+            List<VenueHistoryRepository.PositionedEntry> entries = history.entries(eventId, draftId, position, target, action.direction());
+            if (entries.isEmpty()) {
+                throw failure(422, "HISTORY_STEP_UNAVAILABLE", "历史快照不完整，未执行任何回退", row.revision());
+            }
+            for (VenueHistoryRepository.PositionedEntry entry : entries) {
+                if (entry.position() != position) {
+                    throw failure(422, "HISTORY_STEP_UNAVAILABLE", "历史链存在缺口，未执行任何回退", row.revision());
+                }
+                VenueSceneDocument expected = readBound(eventId, draftId, undo ? entry.after() : entry.before());
+                VenueSceneDocument next = readBound(eventId, draftId, undo ? entry.before() : entry.after());
+                validateHistoryTransition(planned, expected, next, row.revision());
+                planned = next;
+                position += undo ? -1 : 1;
+            }
+        }
+        return new HistoryRestore(planned, undo ? target - 1 : target);
+    }
+
+    /**
+     * 单步与多级回退共用相同的链一致性及锁定保护，不允许直接跳到终点绕过中间步骤。
+     * 未来接入分配写入时，还须在同一事务核对待移除席位的引用；布局快照不承载分配。
+     */
+    private void validateHistoryTransition(VenueSceneDocument current, VenueSceneDocument expected,
+                                           VenueSceneDocument target, long revision) {
+        if (!current.equals(expected)) {
+            throw failure(422, "HISTORY_DIVERGED", "当前布局或保护状态已变化，无法回退此步骤", revision);
+        }
         for (VenueSceneDocument.Entity entity : current.entities()) {
             VenueSceneDocument.Entity next = target.entities().stream()
                     .filter(item -> item.entityId().equals(entity.entityId())).findFirst().orElse(null);
             if (entity.locked() && !entity.equals(next)) {
-                throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能回退：" + entity.name(), row.revision());
+                throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能回退：" + entity.name(), revision);
             }
-            protectLockedSeats(entity, next, row.revision());
+            protectLockedSeats(entity, next, revision);
         }
-        return target;
     }
+
+    /**
+     * 仅为当前事务暂存恢复计划；不是额外的持久状态或公开快照。
+     */
+    private record HistoryRestore(VenueSceneDocument document, long cursor) { }
 
     private static void protectLockedSeats(VenueSceneDocument.Entity current, VenueSceneDocument.Entity next, long revision) {
         List<String> blocked = current.anchors().stream().filter(VenueSceneDocument.SeatAnchor::locked)

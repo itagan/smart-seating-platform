@@ -4,6 +4,8 @@ import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import VenuePresetLibrary from "./VenuePresetLibrary.vue";
 import VenueRoomSummary from "./VenueRoomSummary.vue";
 import VenuePanelTools from "./VenuePanelTools.vue";
+import VenueHistoryMenu from "./VenueHistoryMenu.vue";
+import { useVenueHistory } from './useVenueHistory';
 import { useVenuePanels } from "./useVenuePanels";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueSceneViewport from "./VenueSceneViewport.vue";
@@ -44,14 +46,14 @@ const {
   presets, placement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable,
-  deleting, deleteIssue, previewDelete, historyCandidate, runHistory,
+  deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi,
   batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
   canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
-  cancelEdit, submit, lookup, reloadForReview,
+  cancelEdit, submit, lookup, reloadForReview, reloadForHistory,
 } = useVenueDraft();
 const {
   selectedId: selectedFeatureId, selected: selectedFeature, form: featureForm, mode: featureMode, preview: featurePreview,
@@ -145,6 +147,32 @@ const clipboard = ref<ClipboardSnapshot>();
  * 侧栏及专注偏好独立于业务编辑状态，伸缩时不清空表单与候选。
  */
 const { resourcesVisible, inspectorVisible, focused, toggle: togglePanel } = useVenuePanels();
+
+/**
+ * 历史可读不代表可写；输入、候选和结果未知时保留原意图，禁止叠加恢复命令。
+ */
+const historyBlocked = computed(() => !event.value?.canEdit ? '当前活动只读，只能查看历史。'
+  : lockedNavigation.value ? '请先完成或还原输入、处理候选及保存结果，再操作历史。' : '');
+/**
+ * 读取只拥有检查点元数据，恢复请求交还同一草稿命令出口。
+ */
+const historyTimeline = useVenueHistory({
+  api: historyApi,
+  scope: () => event.value && state.value ? {
+    eventId: event.value.eventId, draftId: state.value.draftId, revision: state.value.revision,
+  } : undefined,
+  blocked: () => historyBlocked.value,
+  restore: (direction, checkpoint, revision) => runHistoryTo(direction === 'UNDO', checkpoint, revision),
+});
+/**
+ * 操作者显式加载最新确认态后重新读取列表；在途输入和未知命令由核心守卫阻止。
+ */
+async function refreshHistoryBaseline() {
+  if (lockedNavigation.value) return;
+  historyTimeline.close();
+  await reloadForHistory();
+  if (!error.value) historyTimeline.setVisible(true);
+}
 
 
 // The form and the confirmation controls are mutually exclusive. Move focus when
@@ -564,6 +592,14 @@ watch(featureForm, () => {
               {{ state.history.redo ? `重做：${state.history.redo.label}` : '重做' }}
             </ElButton>
           </div>
+          <VenueHistoryMenu v-if="state && !creatingRoom" :visible="historyTimeline.visible.value" :revision="state.revision"
+            :undo="historyTimeline.undo.value" :redo="historyTimeline.redo.value" :loading="historyTimeline.loading.value"
+            :error="historyTimeline.error.value" :more-undo="historyTimeline.nextUndo.value !== null"
+            :more-redo="historyTimeline.nextRedo.value !== null"
+            :blocked-reason="historyTimeline.stale.value ? '历史已过期，请加载最新修订后重新选择。' : historyBlocked"
+            @update:visible="historyTimeline.setVisible" @refresh="historyTimeline.refresh" @more="historyTimeline.more"
+            @select="historyTimeline.select" />
+          <ElButton v-if="historyTimeline.stale.value" size="small" :disabled="lockedNavigation" @click="refreshHistoryBaseline">加载最新修订</ElButton>
           <ElButton ref="shortcutButton" size="small" @click="shortcutHelpOpen = true">快捷键</ElButton>
           </div>
         </template>
@@ -883,7 +919,7 @@ watch(featureForm, () => {
 .workspace-heading .revision { padding:2px 6px; background:transparent; }
 .editor-action-row { display:flex; align-items:center; gap:8px; min-height:34px; }
 .editor-action-row > .el-button { margin-left:0; }
-.editor-action-row .history-actions { margin-right:auto; }
+.editor-action-row > .history-menu { margin-right:auto; }
 .editor-status { grid-column:1 / -1; grid-row:2; min-width:0; display:flex; align-items:center; padding:0 12px; border-top:1px solid #dbe2ee; background:#fff; color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .editor-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .preview-badge { flex-shrink:0; color:#755515; font-size:12px; }

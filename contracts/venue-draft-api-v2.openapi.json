@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Venue draft lifecycle API",
-    "version": "2.11.0",
+    "version": "2.12.0",
     "description": "Desktop venue drafts and atomic object editing. Local Basic accounts are integration fixtures only."
   },
   "security": [
@@ -208,6 +208,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/DeleteSpaceFeature"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RestoreDraftHistory"
                   }
                 ]
               }
@@ -1131,6 +1134,83 @@
             }
           }
         }
+      }
+    },
+    "/api/v2/events/{eventId}/scene-drafts/{draftId}/history": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/eventId"
+        },
+        {
+          "$ref": "#/components/parameters/draftId"
+        }
+      ],
+      "get": {
+        "operationId": "listVenueHistoryCheckpoints",
+        "responses": {
+          "200": {
+            "description": "Checkpoint page without geometry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read-only metadata bound to the requested confirmed revision. UNDO pages nearest-first backwards; REDO pages nearest-first forwards. Boundary tokens are opaque strings.",
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "UNDO",
+                "REDO"
+              ],
+              "default": "UNDO"
+            }
+          },
+          {
+            "name": "boundary",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ]
       }
     }
   },
@@ -3965,6 +4045,103 @@
               "null"
             ],
             "minimum": 1
+          }
+        }
+      },
+      "RestoreDraftHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "commandId",
+          "baseRevision",
+          "targetCommandId",
+          "direction"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "RestoreDraftHistory"
+            ]
+          },
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "targetCommandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "UNDO",
+              "REDO"
+            ]
+          }
+        },
+        "description": "Atomically traverse server-owned checkpoints. One command advances the draft revision once; any broken or protected intermediate step rejects the entire restore."
+      },
+      "HistoryCheckpoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "label",
+          "steps"
+        ],
+        "properties": {
+          "commandId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "label": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "HistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "direction",
+          "items",
+          "nextBoundary"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "UNDO",
+              "REDO"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryCheckpoint"
+            }
+          },
+          "nextBoundary": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

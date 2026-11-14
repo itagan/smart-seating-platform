@@ -3,6 +3,7 @@ import type { MeetingDensity, MeetingInput, MeetingOptions } from "./venue-meeti
 import type { FeatureOperation, FeaturePreview, VenueFeature } from "./venue-features";
 import type { PendingSpaceReport, SpaceReportReply } from "./venue-spatial-review";
 import type { PendingReview, ReviewPage, ReviewReply } from './venue-review-version';
+import type { HistoryDirection, HistoryPage } from './venue-history';
 import type { FixedTemplate, TemplateDetail, TemplateFeature, TemplateInstance, TemplateInstancePreview, TemplateObject, TemplateReconciliation,
   TemplateSaveCommand, TemplateSavePreview, TemplateSummary, TemplateVersion } from "./venue-templates";
 
@@ -82,7 +83,14 @@ export type PendingTable = Readonly<{
 }>;
 type PendingEditIdentity = Readonly<{ eventId: string; draftId: string; commandId: string; baseRevision: number }>;
 export type PendingDelete = PendingEditIdentity & { readonly remove: string };
-export type PendingHistory = PendingEditIdentity & { readonly history: HistoryItem; readonly undo: boolean };
+export type PendingHistory = PendingEditIdentity & {
+  readonly history: HistoryItem;
+  readonly undo: boolean;
+  /**
+   * 显式检查点使用独立的原子恢复命令；缺省保持旧单步请求及其幂等摘要。
+   */
+  readonly restoreTo?: true;
+};
 export type PendingBatch = PendingEditIdentity & { readonly sourceRevision?: number; readonly batch: ReturnType<typeof batchInput> };
 export type PendingMeeting = PendingEditIdentity & { readonly meeting: Readonly<MeetingInput>; readonly density: MeetingDensity | null };
 export type PendingTemplateRoom = Omit<PendingRoomCommand, "baseRevision"> & Readonly<{
@@ -144,6 +152,14 @@ export function venueDraftApi(authorization: string) {
     drafts: (eventId: string) => request<DraftSummary[]>(draftsPath(eventId)),
     presets: (eventId: string) => request<ObjectPreset[]>(`${root}/${encodeURIComponent(eventId)}/object-presets`),
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
+    /**
+     * 历史页绑定当前确认修订，分页标记只透传，不在浏览器计算或舍入位置。
+     */
+    historyPage: (eventId: string, draftId: string, revision: number, direction: HistoryDirection, boundary?: string) => {
+      const query = new URLSearchParams({ revision: String(revision), direction });
+      if (boundary !== undefined) query.set('boundary', boundary);
+      return request<HistoryPage>(`${draftPath(eventId, draftId)}/history?${query}`);
+    },
     reviewVersions: (eventId: string, draftId: string, before?: number) => request<ReviewPage>(
       `${draftPath(eventId, draftId)}/review-versions${before ? `?beforeVersion=${before}` : ''}`),
     reviewVersion: (eventId: string, draftId: string, reviewId: string) => request<ReviewReply>(
@@ -209,6 +225,10 @@ export function venueDraftApi(authorization: string) {
         }, commandId);
       }
       if ("history" in command) {
+        if (command.restoreTo) return request<CommandResult>(commands, {
+          type: 'RestoreDraftHistory', commandId, baseRevision, targetCommandId: command.history.commandId,
+          direction: command.undo ? 'UNDO' : 'REDO',
+        }, commandId);
         return request<CommandResult>(commands, {
           type: command.undo ? "UndoDraft" : "RedoDraft", commandId, baseRevision, targetCommandId: command.history.commandId,
         }, commandId);
