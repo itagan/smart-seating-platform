@@ -34,6 +34,7 @@ import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
+import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw } from "./venue-footprint";
 import { canConfigureTable } from "./venue-table-form";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
@@ -246,7 +247,11 @@ const listedEntities = computed(() => {
   return entities.value.filter(entity => entity.name.toLocaleLowerCase().includes(query));
 });
 watch(() => state.value?.draftId, () => { objectSearch.value = ''; });
-const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
+/**
+ * 统计从完整确认文档派生；候选、检索及图层隐藏不改变这些业务事实。
+ */
+const inventory = computed(() => inventoryCounts(entities.value, creatingRoom.value ? 0 : state.value?.document.features.length ?? 0));
+const seatCount = computed(() => inventory.value.seats);
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
 /**
  * 隐藏保留选择与计数。混选中任一物品隐藏时，必须先显式恢复分类才能编辑。
@@ -636,6 +641,7 @@ watch(featureForm, () => {
           <span v-else-if="editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
+          <span v-if="state && !creatingRoom" class="inventory-detail" aria-label="确认分类统计">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
           </div>
         </template>
         <template #observation="{ mode }">
@@ -944,6 +950,7 @@ watch(featureForm, () => {
 .workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
 .workspace .workspace-heading h1 { font-size:12px; font-weight:400; color:#52617b; }
 .workspace-heading .revision { padding:2px 6px; background:transparent; }
+.inventory-detail { flex-shrink:0; white-space:nowrap; font-size:11px; color:#52617b; }
 .editor-action-row { display:flex; align-items:center; gap:8px; min-height:34px; }
 .editor-action-row > .el-button { margin-left:0; }
 .editor-action-row > .history-menu { margin-right:auto; }
