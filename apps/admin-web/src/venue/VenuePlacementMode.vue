@@ -6,7 +6,7 @@ import { ElButton, ElCheckbox } from "../ep";
  * 简短说明与“结束放置”动作，形态沿用原型 RoomObjectsPanel 的连续选项。
  *
  * 契约边界：纯受控——开启状态、忙碌与放置流程全部由父级持有；本组件不存
- * 副本、不调 API。与原型的即时自动保存不同，正式版每件放置仍走预览确认；
+ * 副本、不调 API。画布单击与数值预览确认由宿主分别接入同一命令出口；
  * 候选/未知命令期间父级置 disabled，此时不能取消未知命令（按钮禁用 +
  * 处理器守卫，不发 finish）。
  */
@@ -70,7 +70,7 @@ function requestFinish() {
       @update:model-value="requestChange"
     >连续放置同类对象</ElCheckbox>
     <template v-if="active && enabled">
-      <p class="placement-note">每次确认后继续；Esc 或结束放置退出。</p>
+      <p class="placement-note">2D画布单击创建；数值需预览确认。Esc 或结束放置退出。</p>
       <ElButton class="placement-finish" native-type="button" :disabled="disabled" @click="requestFinish">结束放置</ElButton>
     </template>
   </div>

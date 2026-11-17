@@ -601,8 +601,8 @@ test("places a round table and zero-seat equipment without writing the candidate
   await page.getByRole("button", { name: /^舞台 0 席$/ }).click();
   // A physical click at the center of the SVG resolves to the room center.
   await page.getByRole("region", { name: "会场平面" }).locator(":scope > svg").click();
-  await expect(page.getByRole("heading", { name: "确认物品预览" })).toBeVisible();
-  await button(page, "确认保存").click();
+  // 画布单击直接创建；上方数值路径仍完整验证预览与显式确认。
+  await expect(page.getByRole("heading", { name: "确认物品预览" })).toHaveCount(0);
   await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
 
   const viewer = await context.newPage();

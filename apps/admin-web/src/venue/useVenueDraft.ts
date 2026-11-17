@@ -69,7 +69,7 @@ export function useVenueDraft() {
   const placement = shallowRef<PlacementInput>();
   /**
    * 连续放置是当前草稿的操作偏好，不进入文档、历史或服务请求。
-   * 每次接纳仍须先预览并确认；完成当前命令后才准备下一落点。
+   * 画布单击或数值确认均走同一命令；完成当前命令后才准备下一落点。
    */
   const continuousPlacement = ref(false);
   const selectedIds = shallowRef<readonly string[]>([]);
@@ -301,7 +301,7 @@ export function useVenueDraft() {
     placement.value = { preset, x: room.width / 2, z: room.depth / 2 };
     editMode.value = "place";
     error.value = "";
-    message.value = "在画布上选位置，或调整右侧坐标后预览。";
+    message.value = "移动指针查看预览，单击画布创建；输入坐标后预览确认。";
   }
 
   /**
@@ -420,6 +420,20 @@ export function useVenueDraft() {
   function locatePlacement(x: number, z: number) {
     if (editMode.value !== "place" || !placement.value || candidate.value || busy.value || phase.value !== "ready") return;
     placement.value = { ...placement.value, x, z };
+  }
+
+  /**
+   * 有效画布单击直接进入既有冻结/提交出口；指针只能提交按下时的草稿和修订。
+   * 数值输入仍只修改表单，调用preview后由操作者确认，不复用这个快捷出口。
+   */
+  async function placeOnCanvas(base: GestureBase, x: number, z: number) {
+    if (!event.value?.canEdit || !state.value || editMode.value !== 'place' || !placement.value
+        || busy.value || candidate.value || phase.value !== 'ready'
+        || state.value.draftId !== base.draftId || state.value.revision !== base.revision) return;
+    locatePlacement(x, z);
+    if (!canPreview.value) { error.value = previewIssue.value; return; }
+    preview();
+    await submit();
   }
 
   function selectObject(id?: string, toggle = false) {
@@ -894,7 +908,7 @@ export function useVenueDraft() {
 
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
-    presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
+    presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
     selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo,

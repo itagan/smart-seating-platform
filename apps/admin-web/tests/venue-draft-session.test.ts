@@ -32,6 +32,37 @@ async function setup(canEdit = true, existing = false) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("venue draft session", () => {
+  it('canvas creation rejects an old pointer baseline and submits one frozen placement for a valid click', async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state('draft-1', 1)));
+    await session.openDraft('draft-1'); session.startPlacement(screen);
+    await session.placeOnCanvas({ draftId: 'other', revision: 1 }, 5, 4);
+    await session.placeOnCanvas({ draftId: 'draft-1', revision: 0 }, 5, 4);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await session.placeOnCanvas({ draftId: 'draft-1', revision: 1 }, 18, 4);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(session.candidate.value).toBeUndefined();
+    fetch.mockResolvedValueOnce(response({ commandId: 'accepted', state: state('draft-1', 2) }));
+    await session.placeOnCanvas({ draftId: 'draft-1', revision: 1 }, 5, 4);
+    const sent = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body));
+    expect(sent).toMatchObject({ type: 'PlaceObject', baseRevision: 1, x: 5, z: 4, templateVersionId: screen.templateVersionId });
+    expect(fetch).toHaveBeenCalledTimes(4); expect(session.editMode.value).toBeUndefined();
+    expect(session.state.value?.revision).toBe(2);
+  });
+
+  it('unknown canvas creation keeps one command and does not accept another click', async () => {
+    const { fetch, session } = await setup(true, true);
+    fetch.mockResolvedValueOnce(response(state('draft-1', 1)));
+    await session.openDraft('draft-1'); session.setContinuousPlacement(true); session.startPlacement(screen);
+    fetch.mockRejectedValueOnce(new TypeError('lost response'));
+    await session.placeOnCanvas({ draftId: 'draft-1', revision: 1 }, 5, 4);
+    const pending = session.candidate.value;
+    expect(session.phase.value).toBe('unknown');
+    await session.placeOnCanvas({ draftId: 'draft-1', revision: 1 }, 10, 8);
+    expect(fetch).toHaveBeenCalledTimes(4); expect(session.candidate.value).toBe(pending);
+    expect(session.placementCandidate.value?.x).toBe(5);
+  });
+
   it.each(['commit', 'lookup', 'retry'] as const)('continuous placement waits for %s acknowledgement, then requires a fresh point', async path => {
     const { fetch, session } = await setup(true, true);
     fetch.mockResolvedValueOnce(response(state('draft-1', 1)));

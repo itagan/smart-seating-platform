@@ -34,6 +34,28 @@ async function place(page: Page, px: number, pz: number) {
   await expect(x(page)).toHaveValue(''); await expect(z(page)).toHaveValue('');
 }
 
+test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page }) => {
+  await scene(page);
+  await x(page).fill('5'); await z(page).fill('4');
+  await button(page, '3D').click();
+  const three = page.locator('canvas[aria-label="会场3D观察画布"]');
+  await expect(page.getByText('放置已暂停 · 返回2D继续', { exact: true })).toBeVisible();
+  await expect(three).toHaveAttribute('data-object-count', '0');
+  await expect(three).toHaveAttribute('data-seat-count', '0');
+  await expect(page.getByText('候选未保存', { exact: true })).toHaveCount(0);
+  await revision(page, 1);
+  await button(page, '2D').click();
+  await expect(x(page)).toHaveValue('5'); await expect(z(page)).toHaveValue('4');
+  await button(page, '预览放置').click(); await button(page, '3D').click();
+  await expect(three).toHaveAttribute('data-object-count', '1');
+  await expect(three).toHaveAttribute('data-seat-count', '10');
+  await expect(page.getByText('候选未保存', { exact: true })).toBeVisible();
+  await button(page, '取消预览').click();
+  await expect(three).toHaveAttribute('data-object-count', '0');
+  await expect(three).toHaveAttribute('data-seat-count', '0');
+  await revision(page, 1);
+});
+
 test('continuous placements have independent persisted identities and one-step undo', async ({ page, context }) => {
   const name = await scene(page);
   await place(page, 5, 4); await revision(page, 2);

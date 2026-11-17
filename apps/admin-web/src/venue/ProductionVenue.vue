@@ -33,6 +33,7 @@ import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import type { ObjectPreset } from "./venue-draft-api";
+import type { GestureBase } from './useVenuePointer';
 import { angleLabel, stepYaw } from "./venue-footprint";
 import { canConfigureTable } from "./venue-table-form";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
@@ -44,7 +45,7 @@ import { displayVenueView, entityDisplayLayer, entityDisplayed } from './venue-d
 // This shell binds service state to the desktop workbench; it never writes a scene directly.
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
-  presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement,
+  presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi,
@@ -243,11 +244,6 @@ const selectionHidden = computed(() => selectedObjects.value.some(entity => !ent
  */
 const visibleEntities = computed(() => entities.value.filter(entity => entityDisplayed(entity, displayLayers.value)));
 const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch]")?.focus();
-const placedGhost = computed(() => {
-  const item = placementCandidate.value ?? placement.value;
-  return editMode.value === "place" && item && Number.isFinite(item.x) && Number.isFinite(item.z) && !previewIssue.value
-    ? item : undefined;
-});
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED");
 const canSelectObject = computed(() => !!state.value && !lockedNavigation.value);
@@ -272,7 +268,10 @@ const sceneView = computed(() => {
     room: displayedRoom, preview: !!candidate.value,
     entities: instancePreview.value ? [] : entities.value,
     features: creatingRoom.value ? [] : state.value?.document.features ?? [],
-    selectedId: selectedId.value, placement: placedGhost.value, transform: transformCandidate.value,
+    /**
+     * 只把已冻结候选交给3D。未预览表单和2D悬停没有资格增加三维候选计数。
+     */
+    selectedId: selectedId.value, placement: placementCandidate.value, transform: transformCandidate.value,
     table: tableCandidate.value, removing: deleting.value?.entityId, batch: batchCandidate.value,
     meeting: meetingCandidate.value, templateObjects: instancePreview.value?.objects ?? templateRoomCandidate.value?.objects,
     templateFeatures: templateRoomCandidate.value?.features, featurePreview: featurePreview.value,
@@ -464,9 +463,15 @@ async function editTable() {
   inspector.value?.querySelector("input")?.focus();
 }
 
-function canvasPlacement(x: number, z: number) {
-  locatePlacement(x, z);
-  if (canPreview.value) preview();
+/**
+ * 画布单击沿统一命令保存；成功的连续模式留在画布，未知结果仍回到恢复入口。
+ */
+async function canvasPlacement(base: GestureBase, x: number, z: number) {
+  await placeOnCanvas(base, x, z);
+  await nextTick();
+  if (state.value?.draftId === base.draftId && editMode.value === 'place' && phase.value === 'ready' && !error.value) {
+    roomCanvas.value?.focusPlacement();
+  }
 }
 
 watch(event, () => { showLibrary.value = showObjects.value = showSpaces.value = false; });
@@ -607,10 +612,11 @@ watch(featureForm, () => {
           <ElButton ref="shortcutButton" size="small" @click="shortcutHelpOpen = true">快捷键</ElButton>
           </div>
         </template>
-        <template #summary>
+        <template #summary="{ mode }">
           <div class="workspace-heading">
           <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
           <span v-if="candidate" class="preview-badge">预览 · 尚未保存</span>
+          <span v-else-if="editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <span v-if="state && !creatingRoom" class="revision">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
           </div>
@@ -624,7 +630,7 @@ watch(featureForm, () => {
         </template>
         <template #default="{ active }">
         <VenueRoomCanvas toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
-                         :entities="instancePreview ? [] : visibleEntities" :placement="placedGhost" :display="canvasDisplay" @display="canvasDisplay = $event"
+                         :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="placement" :display="canvasDisplay" @display="canvasDisplay = $event"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
                          :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
@@ -634,8 +640,8 @@ watch(featureForm, () => {
                          :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !shortcutHelpOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
-                         :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy"
-                         @locate="canvasPlacement" @select="selectObject" @select-many="selectMany"
+                         :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
+                         @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
           <template v-if="selectedEntity && !selectedEntity.locked && canTransform" #tools>
             <ElButton size="small" @click="rotateSelected(-15)">旋转 −15°</ElButton>
@@ -749,7 +755,7 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="editMode === 'place' && placement">
           <h2>放置{{ placement.preset.name }}</h2>
-          <p class="hint">{{ placement.preset.slots.length }} 席 · 单击画布或输入中心坐标</p>
+          <p class="hint">{{ placement.preset.slots.length }} 席 · 2D画布单击创建；坐标输入后预览确认</p>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"

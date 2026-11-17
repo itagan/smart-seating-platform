@@ -17,6 +17,7 @@ import { ElButton } from "../ep";
 import type { SpatialIssue } from "./venue-spatial-review";
 import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
 import { useVenueViewport } from './useVenueViewport';
+import { useVenuePlacementPointer } from './useVenuePlacementPointer';
 import { fitViewport } from '../venue-viewport';
 import VenueViewportToolbar from './VenueViewportToolbar.vue';
 import VenueCanvasLabels from './VenueCanvasLabels.vue';
@@ -33,6 +34,10 @@ const props = defineProps<{
   display?: CanvasDisplay;
   confirmed?: DisplayRoom | null; candidate?: DisplayRoom | null;
   entities?: readonly VenueEntity[]; placement?: PlacementInput; locating?: boolean;
+  /**
+   * 未确认放置来源供本画布投影，坐标可为空；不直接当作可保存候选。
+   */
+  placementSource?: PlacementInput;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
   removing?: string;
   selectedIds?: readonly string[]; batch?: BatchPreview; meeting?: MeetingProposal;
@@ -46,7 +51,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   display: [value: CanvasDisplay];
   rotate: [degrees: number];
-  locate: [x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
+  place: [base: GestureBase, x: number, z: number]; select: [id?: string, toggle?: boolean]; commit: [id: string, revision: number, pose: ObjectPose];
   selectMany: [ids: readonly string[]]; commitBatch: [base: GestureBase, ids: readonly string[], dx: number, dz: number];
   reject: [message: string];
   selectFeature: [id: string];
@@ -117,7 +122,7 @@ const viewport = useVenueViewport(svg, stage, {
   context: () => `${props.draftId ?? ''}:${shown.value?.width}:${shown.value?.depth}`,
   enabled: () => !props.inactive && !!shown.value,
   blocked: () => pointer.active(),
-  beforeChange: () => keyboard.cancel(), selectedBounds: () => selectedBounds.value,
+  beforeChange: () => { keyboard.cancel(); placing.cancel(); }, selectedBounds: () => selectedBounds.value,
 });
 const { viewBox, zoom, panTool, panMode, panning } = viewport;
 const pointer = useVenuePointer(svg, {
@@ -135,6 +140,20 @@ const pointer = useVenuePointer(svg, {
   fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
 });
 const { drag, frame } = pointer;
+/**
+ * 放置与选择/移动互斥；临时影像使用完整席位占地，但不改表单或确认实体。
+ */
+const placing = useVenuePlacementPointer(svg, stage, {
+  enabled: () => !!props.locating && !props.inactive && !measure.active.value && !panMode.value,
+  source: () => props.placementSource, draftId: () => props.draftId, revision: () => props.revision,
+  inside: (x, z) => !!shown.value && x >= 0 && z >= 0 && x <= shown.value.width && z <= shown.value.depth,
+  fits: input => !!shown.value && fitsVenueRoom(shown.value, input.preset, input.preset.slots, input.x, input.z, input.rotationY ?? 0),
+  place: (base, x, z) => emit('place', base, x, z), reject: message => emit('reject', message),
+});
+/**
+ * 放置中只画真实悬停影像；数值已预览的候选仍由宿主冻结投影。
+ */
+const placementGhost = computed(() => props.locating ? placing.hover.value?.input : props.placement);
 /**
  * 手柄只显示当前可编辑单选；候选/隐藏/锁定/测量/平移与多选均不提供入口。
  */
@@ -157,8 +176,8 @@ const keyboard = useVenueKeyboardNudge(stage, {
 });
 const { preview: nudgePreview } = keyboard;
 // 内部布局变化可能先于 window.resize/keyup 到达；投影尺寸变化立即取消键盘候选。
-watch(svgSize, () => { pointer.cancel(); keyboard.cancel(); viewport.cancel(); }, { flush: 'sync' });
-watch(viewport.view, keyboard.cancel, { flush: 'sync' });
+watch(svgSize, () => { pointer.cancel(); keyboard.cancel(); placing.cancel(); viewport.cancel(); }, { flush: 'sync' });
+watch(viewport.view, () => { keyboard.cancel(); placing.cancel(); }, { flush: 'sync' });
 const draggingIds = computed(() => new Set([
   ...(drag.value?.kind === "copy" ? [] : drag.value?.ghosts.map(item => item.entity.entityId) ?? []),
   ...(nudgePreview.value?.ghosts.map(item => item.entity.entityId) ?? []),
@@ -211,19 +230,38 @@ function leaveMeasure(event: FocusEvent) {
   measure.cancel();
 }
 
+/**
+ * 浏览器click仅供两点测量，放置必须由主指针按下/松手闭环发出，避免拖入或迟到click创建。
+ */
 function locate(event: MouseEvent) {
-  if (panMode.value || (!props.locating && !measure.active.value) || !shown.value) return;
+  if (panMode.value || !measure.active.value || !shown.value) return;
   const point = pointer.world(event);
   if (!point || point.x < 0 || point.z < 0 || point.x > shown.value.width || point.z > shown.value.depth) return;
-  if (measure.active.value) { measure.point(point); return; }
-  emit("locate", Math.round(point.x * 1000) / 1000, Math.round(point.z * 1000) / 1000);
+  measure.point(point);
 }
 
 function beginPan(event: PointerEvent) { viewport.down(event); }
-function move(event: PointerEvent) { if (!viewport.move(event)) pointer.move(event); }
-function end(event: PointerEvent) { if (!viewport.end(event)) pointer.end(event); }
-function interrupt(event: PointerEvent) { viewport.interrupt(event); pointer.interrupt(event); }
+/**
+ * 平移优先，其次放置，最后既有对象手势；同一次事件只能有一个所有者。
+ */
+function move(event: PointerEvent) { if (!viewport.move(event) && !placing.move(event)) pointer.move(event); }
+/**
+ * 松手交给真实所有者；放置已取消时不能回退为click创建。
+ */
+function end(event: PointerEvent) { if (!viewport.end(event) && !placing.end(event)) pointer.end(event); }
+/**
+ * 各管理器按指针身份取消自身所有权，互不代替对方提交或恢复。
+ */
+function interrupt(event: PointerEvent) { viewport.interrupt(event); placing.interrupt(event); pointer.interrupt(event); }
+/**
+ * 滚轮包括交还浏览器的原生缩放意图，都先使旧放置按下失效。
+ */
+function wheel(event: WheelEvent) { placing.cancel(); viewport.wheel(event); }
+/**
+ * 焦点先交给画布；放置接纳按下后不再让对象手势消费同一次事件。
+ */
 function begin(event: PointerEvent) {
+  if (placing.down(event)) return;
   if (props.selectable && event.button === 0) stage.value?.focus({ preventScroll: true });
   pointer.down(event);
 }
@@ -267,16 +305,17 @@ function toggleRulers() {
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
-defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardAnchor });
+defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardAnchor,
+  focusPlacement: () => { if (!props.inactive && props.locating) viewport.focus(); } });
 </script>
 
 <template>
   <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0" @keydown="escapeMeasure" @focusout="leaveMeasure">
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
-           :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="viewport.wheel"
+           :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="wheel"
            @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent
-           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined"
+           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined; placing.leave()"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
           <pattern :id="gridId" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
@@ -312,9 +351,10 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
                           :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
-        <VenueObjectGlyph v-if="placement" :kind="placement.preset.kind" :width="placement.preset.width"
-                          :depth="placement.preset.depth" :x="placement.x" :z="placement.z"
-                          :rotation-y="placement.rotationY" :slots="placement.preset.slots" preview />
+        <VenueObjectGlyph v-if="placementGhost" :kind="placementGhost.preset.kind" :width="placementGhost.preset.width"
+                          :depth="placementGhost.preset.depth" :x="placementGhost.x" :z="placementGhost.z"
+                          :rotation-y="placementGhost.rotationY" :slots="placementGhost.preset.slots"
+                          :removing="locating && placing.hover.value?.valid === false" preview />
         <VenueObjectGlyph v-if="transformGhost" :kind="transformGhost.entity.kind" :width="transformGhost.entity.width"
                           :depth="transformGhost.entity.depth" :x="transformGhost.pose.x" :z="transformGhost.pose.z"
                           :rotation-y="transformGhost.pose.rotationY" :slots="transformGhost.entity.anchors" preview />
