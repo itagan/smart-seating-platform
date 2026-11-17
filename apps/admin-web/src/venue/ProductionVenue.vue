@@ -233,6 +233,19 @@ async function closeDifferences() {
 }
 const creatingRoom = computed(() => editMode.value === "create" || editMode.value === "template-create");
 const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
+/**
+ * 清单名称检索只属于当前草稿的阅读偏好，不能过滤确认事实或清除稳定选择。
+ * 切草稿清空关键字，避免新草稿因旧筛选看似没有物品。
+ */
+const objectSearch = ref('');
+/**
+ * 保持原顺序和对象身份，仅忽略名称大小写及查询首尾空白。
+ */
+const listedEntities = computed(() => {
+  const query = objectSearch.value.trim().toLocaleLowerCase();
+  return entities.value.filter(entity => entity.name.toLocaleLowerCase().includes(query));
+});
+watch(() => state.value?.draftId, () => { objectSearch.value = ''; });
 const seatCount = computed(() => entities.value.reduce((total, entity) => total + entity.anchors.length, 0));
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
 /**
@@ -545,9 +558,13 @@ watch(featureForm, () => {
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
         <template v-else-if="showObjects && room">
           <h2>已放置物品</h2>
+          <ElInput v-model="objectSearch" aria-label="搜索已放置物品" placeholder="搜索名称"
+            @keydown.esc.stop.prevent="objectSearch = ''" />
+          <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件</p>
           <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
+          <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品，清空搜索可查看全部。</p>
           <ul v-else class="placed-options">
-            <li v-for="entity in entities" :key="entity.entityId">
+            <li v-for="entity in listedEntities" :key="entity.entityId">
               <ElButton :class="{ selected: selectedIds.includes(entity.entityId) }" :aria-pressed="selectedIds.includes(entity.entityId)"
                         :disabled="lockedNavigation" @click="selectObject(entity.entityId, true)">
                 <span class="draft-entry"><span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span><small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}</small></span>
