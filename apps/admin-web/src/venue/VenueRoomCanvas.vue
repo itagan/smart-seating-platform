@@ -107,6 +107,11 @@ onBeforeUnmount(() => resize?.disconnect());
 // 候选与确认态使用同一个观察视口；尺寸/草稿改变才重新适应全场，几何修订不重置已完成的相机操作。
 const shown = computed(() => props.candidate ?? props.confirmed);
 const fit = computed(() => fitViewport(shown.value?.width ?? 18, shown.value?.depth ?? 12.5));
+/**
+ * 多选最后加入的稳定 ID 为主选。图层过滤只影响可见字形，
+ * 暂时隐藏主选时保留其顺序，避免观察偏好改写选择。
+ */
+const primaryEntityId = computed(() => props.selectedIds?.at(-1) ?? props.selectedId);
 const selectedBounds = computed(() => {
   const ids = props.selectedIds?.length ? props.selectedIds : props.selectedId ? [props.selectedId] : [];
   const bounds = (props.entities ?? []).filter(entity => ids.includes(entity.entityId)).map(entity =>
@@ -387,6 +392,7 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
                           :entity-id="entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
                           @activate="(id, toggle) => emit('select', id, toggle)" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
+                          :secondary="!!selectedIds?.includes(entity.entityId) && primaryEntityId !== entity.entityId"
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
                           :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />

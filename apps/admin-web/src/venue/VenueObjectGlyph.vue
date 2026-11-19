@@ -9,7 +9,7 @@ import type { EntityKind, PresetSlot } from "./venue-draft-api";
 const props = defineProps<{
   kind: EntityKind; width: number; depth: number; x: number; z: number;
   rotationY?: number; slots: readonly PresetSlot[]; preview?: boolean;
-  entityId?: string; selected?: boolean; selectable?: boolean; movable?: boolean; muted?: boolean; removing?: boolean;
+  entityId?: string; selected?: boolean; secondary?: boolean; selectable?: boolean; movable?: boolean; muted?: boolean; removing?: boolean;
   /**
    * 读屏名称，由父层按业务语义提供。
    * 缺省或全空白时回退稳定 entityId，可交互图形始终有名称。
@@ -109,7 +109,7 @@ const focusBox = computed(() => {
 <template>
   <!-- role/tabindex/aria-* 仅随可交互条件整组绑定；幽灵与不可选图形保持纯展示，不参与焦点。 -->
   <g :transform="`translate(${x} ${z}) rotate(${-(rotationY || 0) * 180 / Math.PI})`"
-     :data-venue-entity="entityId" :class="{ preview, equipment: !slots.length, selected, selectable, movable, muted, removing }"
+     :data-venue-entity="entityId" :class="{ preview, equipment: !slots.length, selected, secondary, selectable, movable, muted, removing }"
      v-bind="access" @keydown="activateByKey">
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
@@ -124,6 +124,8 @@ const focusBox = computed(() => {
 g { fill:#dce7fe; stroke:#476493; stroke-width:1.4; pointer-events:none; }
 g.equipment { fill:#e2e8f0; stroke:#596779; }
 g.selected { fill:#cddafe; stroke:#284baa; stroke-width:2.4; }
+/* 次选仍参与选择与命中，只有视觉描边降一级。 */
+g.selected.secondary { fill:#e5edfc; stroke:#6386bd; stroke-width:1.6; }
 g.selectable { pointer-events:visiblePainted; cursor:pointer; }
 g.movable { cursor:grab; }
 g.muted { opacity:.34; }

@@ -809,6 +809,10 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(moveX).toHaveValue('0');
   await expect(button(page, '预览批量操作')).toBeDisabled();
   await expect(shortcuts.getByRole('button', { name:'整体移动' })).toBeEnabled();
+  const selectionGlyphs = page.locator('[data-venue-entity].selected');
+  await expect(selectionGlyphs).toHaveCount(2);
+  await expect(selectionGlyphs.first()).toHaveClass(/secondary/);
+  await expect(selectionGlyphs.last()).not.toHaveClass(/secondary/);
   await page.screenshot({ path:info.outputPath('production-multi-shortcuts.png'), animations:'disabled' });
   await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
   await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
