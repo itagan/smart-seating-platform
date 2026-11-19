@@ -161,8 +161,6 @@ test('selection shortcuts preserve the current object and open existing candidat
   await button(page, '收起属性').click();
   await shortcuts.getByRole('button', { name:'阵列', exact:true }).click();
   await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
-  await button(page, '取消').click();
-  await shortcuts.getByRole('button', { name:'复制', exact:true }).click();
   await button(page, '预览批量操作').click();
   await expect(page.getByRole('heading', { name:'确认批量操作', exact:true })).toBeVisible();
   await button(page, '取消预览').click();

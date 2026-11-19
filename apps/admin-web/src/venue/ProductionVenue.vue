@@ -34,7 +34,7 @@ import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
-import type { ObjectPose, ObjectPreset } from "./venue-draft-api";
+import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw } from "./venue-footprint";
@@ -323,7 +323,14 @@ const visibleEntities = computed(() => entities.value.filter(entity => entityDis
 const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch]")?.focus();
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED");
-const canSelectObject = computed(() => !!state.value && !lockedNavigation.value);
+/**
+ * 副本落点沿用预设指针投影，来源身份和修订另行冻结供服务命令校验。
+ * 临时物品只用于绘制，真实物品与席位身份由批量复制服务生成。
+ */
+const pointerCopy = ref<{ entityId: string; draftId: string; revision: number; source: PlacementInput }>();
+watch([() => state.value?.draftId, () => state.value?.revision, selectedId, selectionHidden, lockedNavigation],
+  () => { pointerCopy.value = undefined; }, { flush:'sync' });
+const canSelectObject = computed(() => !!state.value && !lockedNavigation.value && !pointerCopy.value);
 /**
  * 可见性是编辑前的交互保护，服务端权限与锁定校验仍由既有命令负责。
  */
@@ -415,12 +422,12 @@ async function inspectSelection() {
 }
 
 /**
- * 复制和阵列共用批量入口及已冻结的稳定选择。若面板折叠，显式展开后回焦参数区。
+ * 阵列共用批量入口及已冻结的稳定选择。若面板折叠，显式展开后回焦参数区。
  * 本入口只打开输入，写入仍须通过既有的预览和确认。
  */
-async function openShortcutBatch(mode: 'copy' | 'array') {
+async function openShortcutArray() {
   if (!canTransform.value) return;
-  startBatch(mode);
+  startBatch('array');
   if (!inspectorVisible.value) togglePanel('inspector');
   await nextTick();
   inspector.value?.querySelector<HTMLElement>('[data-batch-heading]')?.focus();
@@ -453,12 +460,41 @@ async function selectPreset(preset: ObjectPreset) {
 }
 
 function escapeEditor() {
+  if (pointerCopy.value) { cancelPointerCopy(); return; }
   if (focused.value) { focused.value = false; return; }
   if (phase.value === "unknown") return;
   if (candidate.value) cancelPreview();
   else if (editMode.value === "meeting" || editMode.value === "template-instance") return; // 弹窗自行处理 Escape 及焦点。
   else if (editMode.value && !["create", "configure"].includes(editMode.value)) cancelEdit();
   else selectObject();
+}
+
+/**
+ * 取消只清除未提交的落点会话。按钮关闭后将焦点放回画布，保留来源选择。
+ */
+function cancelPointerCopy() {
+  pointerCopy.value = undefined;
+  error.value = '';
+  message.value = '已取消放置副本。';
+  document.querySelector<HTMLElement>('.room-canvas')?.focus({ preventScroll:true });
+}
+
+/**
+ * 复制只读取当前确认实体。锁定或隐藏来源无入口；界面切换或修订变化清除旧手势。
+ */
+async function startPointerCopy() {
+  const entity = selectedEntity.value;
+  const draft = state.value;
+  if (!entity || !draft || entity.locked || !canTransform.value || inspectorMode.value !== '2d'
+      || phase.value !== 'ready') return;
+  if (entities.value.length >= 200) { error.value = '此草稿已达到 200 件物品。'; return; }
+  error.value = '';
+  const { entityId, x, z, rotationY, templateVersionId, kind, name, width, depth, height, anchors } = entity;
+  pointerCopy.value = { entityId, draftId:draft.draftId, revision:draft.revision,
+    source:{ x, z, rotationY, preset:{ templateVersionId, kind, name, width, depth, height, slots:anchors } } };
+  message.value = '移动指针选择副本落点，单击创建，Esc 取消。';
+  await nextTick();
+  roomCanvas.value?.focusPlacement();
 }
 
 /**
@@ -493,6 +529,10 @@ function workspaceKey(event: KeyboardEvent) {
       const skipped = selectedObjects.value.length - snapshot.sources.length;
       error.value = "";
       if (key === "d") {
+        if (selectedObjects.value.length === 1 && inspectorMode.value === '2d') {
+          void startPointerCopy();
+          return;
+        }
         startBatch("copy", snapshot.sources.map(entity => entity.entityId), snapshot.revision);
         if (batchForm.value) batchForm.value = { ...batchForm.value, ...clipboardOffset(snapshot) };
         if (skipped) message.value = `准备复制 ${snapshot.sources.length} 件物品，已跳过 ${skipped} 件锁定物品。`;
@@ -584,6 +624,14 @@ async function editTable() {
  * 画布单击沿统一命令保存；成功的连续模式留在画布，未知结果仍回到恢复入口。
  */
 async function canvasPlacement(base: GestureBase, x: number, z: number) {
+  const copy = pointerCopy.value;
+  if (copy) {
+    if (base.draftId !== copy.draftId || base.revision !== copy.revision
+        || copy.entityId !== selectedId.value || selectionHidden.value || inspectorMode.value !== '2d') return;
+    pointerCopy.value = undefined;
+    await commitBatchGesture({ ...base, copy:true }, [copy.entityId], x - copy.source.x, z - copy.source.z);
+    return;
+  }
   await placeOnCanvas(base, x, z);
   await nextTick();
   if (state.value?.draftId === base.draftId && editMode.value === 'place' && phase.value === 'ready' && !error.value) {
@@ -715,7 +763,7 @@ watch(featureForm, () => {
         <VenueSceneViewport ref="sceneViewport" compact-ready :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
-                            @mode="inspectorMode = $event" @select="selectFromThree">
+                            @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
         <template #commands>
           <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
@@ -762,7 +810,7 @@ watch(featureForm, () => {
         </template>
         <template #default="{ active }">
         <VenueRoomCanvas toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
-                         :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="placement" :display="canvasDisplay" @display="canvasDisplay = $event"
+                         :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
                          :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
@@ -772,14 +820,14 @@ watch(featureForm, () => {
                          :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !shortcutHelpOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
-                         :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
+                         :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
-          <template v-if="(selectedEntity && !lockedNavigation) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
+          <template v-if="(selectedEntity && !lockedNavigation && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden" :delete-issue="deleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
-                @rotate="rotateSelected" @copy="openShortcutBatch('copy')" @array="openShortcutBatch('array')"
+                @rotate="rotateSelected" @copy="startPointerCopy" @array="openShortcutArray()"
                 @inspect="inspectSelection" @remove="previewDelete" />
             <div v-else class="empty-selection-note">
               <strong>未选择物品</strong>
@@ -788,10 +836,19 @@ watch(featureForm, () => {
           </template>
         </VenueRoomCanvas>
         </template>
-        <template #overlay><div id="venue-candidate-overlay" /></template>
+        <template #overlay>
+          <div id="venue-candidate-overlay" />
+          <div v-if="pointerCopy" class="floating-candidate pointer-copy-bar">
+            <div class="candidate-content">
+              <span role="status">放置副本 · {{ pointerCopy.source.preset.name }} · 单击创建</span>
+              <p v-if="error" class="error" role="alert">{{ error }}</p>
+            </div>
+            <ElButton size="small" @click="cancelPointerCopy">取消放置副本</ElButton>
+          </div>
+        </template>
         </VenueSceneViewport>
 
-        <p v-if="error && !floatingCandidate && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
+        <p v-if="error && !pointerCopy && !floatingCandidate && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
       <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || (!!candidate && !floatingCandidate)" class="inspector" aria-label="房间属性">
@@ -824,7 +881,7 @@ watch(featureForm, () => {
                               :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
                               :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
             <p v-else-if="candidate && 'batch' in candidate" class="hint">
-              整体移动 {{ candidate.batch.entityIds.length }} 件物品 · X {{ candidate.batch.dx }} 米 · Z {{ candidate.batch.dz }} 米
+              {{ candidate.batch.mode === 'COPY' ? '复制' : '整体移动' }} {{ candidate.batch.entityIds.length }} 件物品 · X {{ candidate.batch.dx }} 米 · Z {{ candidate.batch.dz }} 米
             </p>
             <template v-else-if="deleting">
               <p>{{ deleting.name }}</p>
@@ -889,6 +946,10 @@ watch(featureForm, () => {
           <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
         </template>
         <template v-else-if="candidate"></template>
+        <template v-else-if="pointerCopy">
+          <h2 class="object-title">{{ pointerCopy.source.preset.name }}</h2>
+          <p class="hint">放置副本时保留原件。副本继承尺寸、朝向和 {{ pointerCopy.source.preset.slots.length }} 个席位。</p>
+        </template>
         <template v-else-if="editMode === 'feature'">
           <h2>{{ featureMode === 'delete' ? '删除空间要素' : featureMode === 'create' ? '新增空间要素' : '编辑空间要素' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -1124,6 +1185,7 @@ watch(featureForm, () => {
  */
 .inline-candidate { display:contents; }
 .floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 10px; border:1px solid #b8cdf1; border-radius:6px; background:#edf4ff; box-shadow:0 4px 14px #17325818; }
+.pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
 .candidate-content p { margin:0; overflow-wrap:anywhere; }
 .candidate-actions { display:flex; flex-wrap:wrap; flex:0 0 auto; align-items:center; gap:6px; margin-left:auto; }

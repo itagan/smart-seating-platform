@@ -39,10 +39,11 @@ test('cut keeps immutable sources after deletion and paste creates new identitie
   await expect(shapes(page)).toHaveCount(0);
 });
 
-test('duplicate previews without changing the document and cancels cleanly', async ({ page }) => {
+test('clipboard paste previews without changing the document and cancels cleanly', async ({ page }) => {
   await scene(page);
   const original = await shapes(page).getAttribute('data-venue-entity');
-  await page.keyboard.press('Control+d');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
   await button(page, '预览批量操作').click();
   await expect(shapes(page)).toHaveCount(1);
   await expect(canvas(page).locator('g.preview')).toHaveCount(1);
@@ -216,7 +217,8 @@ for (const recovery of ['lookup', 'retry'] as const) {
   test(`accepted snapshot copy recovers a lost response through ${recovery} without duplicating identities`, async ({ page }) => {
     await scene(page);
     const sourceId = await shapes(page).getAttribute('data-venue-entity');
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('Control+v');
     await button(page, '预览批量操作').click();
     const requests: unknown[] = [];
     /*

@@ -53,7 +53,7 @@ function onMenuFocusOut(event: FocusEvent) {
     <template v-if="editable">
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
-      <ElButton size="small" :disabled="hidden" title="打开副本批量候选参数" @click="emit('copy')">复制</ElButton>
+      <ElButton size="small" :disabled="hidden || locked" aria-label="在画布放置副本" title="在画布放置副本" @click="emit('copy')">复制</ElButton>
       <ElButton size="small" :disabled="hidden" @click="emit('array')">阵列</ElButton>
     </template>
     <details ref="menu" @keydown.esc="onMenuEscape"
