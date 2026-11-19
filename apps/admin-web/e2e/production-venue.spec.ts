@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { pickOption, openVenueManagement } from "./helpers";
+import { addObject, createRoom, pickOption, openVenueManagement } from "./helpers";
 
 // This journey writes real data. Enable only against a disposable, local v2 fixture.
 test.skip(process.env.VENUE_LIVE_E2E !== "1", "requires a dedicated Java/MySQL fixture");
@@ -774,8 +774,17 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
   await expect(glyph).toHaveCount(0);
 });
 
-test("mixed multi-selection rejects an invalid move and pastes both objects as one edit", async ({ page }) => {
+test("mixed multi-selection rejects an invalid move and pastes both objects as one edit", async ({ page }, info) => {
   await page.setViewportSize({ width: 1366, height: 768 });
+  await createRoom(page);
+  await addObject(page, '圆桌', 5, 5);
+  await addObject(page, '舞台', 12, 3);
+  await button(page, '场景对象').click();
+  const prototypeSelection = page.locator('.selection-list input[type=checkbox]');
+  await prototypeSelection.first().check();
+  await prototypeSelection.last().check();
+  await expect(page.locator('.selection-shortcuts')).toContainText(/已选 2/);
+  await page.screenshot({ path:info.outputPath('prototype-multi-shortcuts.png'), animations:'disabled' });
   await connect(page);
   await button(page, "新建房间").click();
   await page.getByLabel("房间名称", { exact: true }).fill(`批量验收-${crypto.randomUUID().slice(0, 8)}`);
@@ -794,6 +803,17 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await library.getByRole("button", { name: /^圆桌 .+ 10 席$/ }).click();
   await library.getByRole("button", { name: /^舞台 .+ 0 席$/ }).click();
   await expect(page.getByRole("heading", { name: "已选 2 件物品" })).toBeVisible();
+  const shortcuts = page.getByRole('group', { name:'选中快捷操作' });
+  await expect(shortcuts.getByText('已选 2 件物品', { exact:true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('production-multi-shortcuts.png'), animations:'disabled' });
+  await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
+  await button(page, '取消').click();
+  await shortcuts.getByRole('button', { name:'旋转 +15°', exact:true }).click();
+  await expect(page.getByRole('region', { name:'画布候选确认' })).toBeVisible();
+  await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
+  await button(page, '取消预览').click();
+  await button(page, '取消').click();
   await button(page, "批量操作").click();
   await page.getByLabel("水平偏移 dX（米）", { exact: true }).fill("4");
   await button(page, "预览批量操作").click();

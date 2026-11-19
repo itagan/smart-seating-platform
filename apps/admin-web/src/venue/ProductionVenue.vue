@@ -422,12 +422,18 @@ async function inspectSelection() {
 }
 
 /**
- * 阵列共用批量入口及已冻结的稳定选择。若面板折叠，显式展开后回焦参数区。
- * 本入口只打开输入，写入仍须通过既有的预览和确认。
+ * 批量快捷动作沿用稳定选择及服务预览。旋转和删除直接比较，其他动作展开参数区。
+ * 所有候选均由现有批量命令确认；折叠不丢输入或候选。
  */
-async function openShortcutArray() {
+async function openShortcutBatch(mode: 'array' | 'move' | 'align' | 'delete', rotation?: number) {
   if (!canTransform.value) return;
-  startBatch('array');
+  startBatch(mode);
+  if (editMode.value !== 'batch' || !batchForm.value) return;
+  if (rotation !== undefined) batchForm.value = { ...batchForm.value, yawDegrees:rotation };
+  if (rotation !== undefined || mode === 'delete') {
+    preview();
+    return;
+  }
   if (!inspectorVisible.value) togglePanel('inspector');
   await nextTick();
   inspector.value?.querySelector<HTMLElement>('[data-batch-heading]')?.focus();
@@ -834,12 +840,19 @@ watch(featureForm, () => {
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
-          <template v-if="(selectedEntity && !lockedNavigation && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
+          <template v-if="(selectedObjects.length && !lockedNavigation && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden" :delete-issue="deleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
-                @rotate="rotateSelected" @copy="startPointerCopy" @array="openShortcutArray()"
+                @rotate="rotateSelected" @copy="startPointerCopy" @array="openShortcutBatch('array')"
                 @inspect="inspectSelection" @remove="previewDelete" />
+            <VenueSelectionShortcuts v-else-if="selectedObjects.length > 1" multiple
+                :name="`已选 ${selectedObjects.length} 件物品`" :editable="!!event?.canEdit"
+                :locked="selectedObjects.some(entity => entity.locked)" :hidden="selectionHidden"
+                :delete-issue="selectedObjects.some(entity => entity.locked || entity.anchors.some(seat => seat.locked)) ? '选择中包含锁定物品或席位' : ''"
+                @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
+                @rotate="openShortcutBatch('move', $event)" @batch="openShortcutBatch"
+                @inspect="inspectSelection" />
             <div v-else class="empty-selection-note">
               <strong>未选择物品</strong>
               <span>{{ event?.canEdit ? '从左侧物品库手工放置，或用标准会议布局快速生成。' : '可从场景对象列表或画布选择物品查看。' }}</span>
@@ -1080,7 +1093,7 @@ watch(featureForm, () => {
           </template>
         </template>
         <template v-else-if="selectedObjects.length > 1">
-          <h2>已选 {{ selectedObjects.length }} 件物品</h2>
+          <h2 class="object-title" tabindex="-1">已选 {{ selectedObjects.length }} 件物品</h2>
           <p v-if="selectionHidden" class="hint">部分所选分类已隐藏，先显示再批量编辑。</p>
           <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
           <p class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>

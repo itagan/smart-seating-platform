@@ -4,6 +4,7 @@ import { ElButton } from '../ep';
 
 defineProps<{
   name: string;
+  multiple?: boolean;
   editable: boolean;
   locked: boolean;
   hidden: boolean;
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   locate: [];
   rotate: [degrees: number];
   copy: [];
+  batch: [mode: "move" | "align" | "delete"];
   array: [];
   remove: [];
   inspect: [];
@@ -50,13 +52,21 @@ function onMenuFocusOut(event: FocusEvent) {
     <ElButton size="small" :aria-label="hidden ? '显示并定位所选' : '快捷定位所选'" @click="emit('locate')">
       {{ hidden ? '显示并定位' : '定位所选' }}
     </ElButton>
-    <template v-if="editable">
+    <template v-if="multiple && editable">
+      <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'move')">整体移动</ElButton>
+      <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
+      <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
+      <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'align')">排列</ElButton>
+      <ElButton size="small" :disabled="hidden || !!deleteIssue" :title="deleteIssue" @click="emit('batch', 'delete')">批量删除预览</ElButton>
+    </template>
+    <template v-if="editable && !multiple">
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
       <ElButton size="small" :disabled="hidden || locked" aria-label="在画布放置副本" title="在画布放置副本" @click="emit('copy')">复制</ElButton>
       <ElButton size="small" :disabled="hidden" @click="emit('array')">阵列</ElButton>
     </template>
-    <details ref="menu" @keydown.esc="onMenuEscape"
+    <ElButton v-if="multiple" size="small" @click="emit('inspect')">批量属性</ElButton>
+    <details v-else ref="menu" @keydown.esc="onMenuEscape"
              @focusout="onMenuFocusOut">
       <summary>更多</summary>
       <div class="selection-menu">
