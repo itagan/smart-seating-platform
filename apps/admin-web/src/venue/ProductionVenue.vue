@@ -727,7 +727,7 @@ watch(featureForm, () => {
 </script>
 
 <template>
-  <div class="venue-product" @keydown.esc="escapeEditor" @keydown="workspaceKey">
+  <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
     <header class="product-header">
       <div class="brand"><strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong><div v-if="signedIn" class="activity-switch">        <label for="venue-event">当前活动</label>
         <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
@@ -1218,7 +1218,21 @@ watch(featureForm, () => {
 </template>
 
 <style scoped>
-.venue-product { min-height:100dvh; background:#f6f8fc; color:#1c2840; font-size:14px; }
+.venue-product { --product-header-height:54px; min-height:100dvh; background:#f6f8fc; color:#1c2840; font-size:14px; }
+/* 专注仅收起产品导航，工作台工具仍提供退出与候选操作。 */
+.venue-product.canvas-focused { --product-header-height:0px; }
+.canvas-focused > .product-header { display:none; }
+/*
+ * 专注时横向空间足够，观察与面板操作共用首行，其余状态与 3D 偏好占满下一行。
+ * 窄桌面继续保留两层，避免工具换行吞掉或遮盖确认入口。
+ */
+@media (min-width:1200px) {
+  .canvas-focused .workspace :deep(.viewport-chrome) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
+  }
+  .canvas-focused .workspace :deep(.viewport-chrome > .workspace-heading),
+  .canvas-focused .workspace :deep(.viewport-chrome > .venue-three-toolbar) { grid-column:1 / -1; }
+}
 .product-header { display:flex; justify-content:space-between; align-items:center; gap:16px; min-height:54px; padding:8px 20px; border-bottom:1px solid #dbe2ee; background:#fff; }
 .product-header > div { display:flex; align-items:center; gap:16px; }
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
@@ -1229,8 +1243,8 @@ watch(featureForm, () => {
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
  * 底栏固定占一行，输入、选择和候选变化不会挤压绘图区或覆盖操作反馈。
  */
-.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; height:calc(100dvh - 54px); min-height:0; max-height:none; }
-.draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; background:#fff; height:calc(100dvh - 82px); overflow:auto; }
+.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
+.draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; background:#fff; height:calc(100dvh - var(--product-header-height) - 28px); overflow:auto; }
 .draft-list { border-right:1px solid #dbe2ee; }
 .library-nav { display:flex; flex-wrap:wrap; gap:8px; }
 .draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; }
@@ -1250,7 +1264,7 @@ watch(featureForm, () => {
 .draft-entry { display:grid; gap:3px; }
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
-.workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 82px); min-height:0; }
+.workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - var(--product-header-height) - 28px); min-height:0; }
 .workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:32px; margin-bottom:4px; }
 .workspace-heading h1 { flex:0 1 auto; min-width:0; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
@@ -1314,7 +1328,7 @@ watch(featureForm, () => {
 .draft-list { grid-column:1; grid-row:1; }
 .workspace { grid-column:2; grid-row:1; }
 .inspector { grid-column:3; grid-row:1; }
-.workbench.inspector-hidden .inspector { position:fixed; right:16px; top:156px; width:272px; max-height:calc(100dvh - 180px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:6px; box-shadow:0 6px 18px #17325812; }
+.workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:6px; box-shadow:0 6px 18px #17325812; }
 .activity-switch { display:grid; gap:2px; width:180px; }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
