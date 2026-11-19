@@ -49,9 +49,12 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await objectX.fill('5');
   await button(page, '3D').click();
   await expect(objectX).toBeDisabled();
-  await expect(button(page, '预览修改')).toBeDisabled();
-  await button(page, '2D').click();
+  await expect(button(page, '预览修改')).toHaveCount(0);
+  await expect(button(page, '预览删除')).toHaveCount(0);
+  await expect(button(page, '复制与阵列')).toHaveCount(0);
+  await button(page, '返回 2D 编辑').click();
   await expect(objectX).toHaveValue('5');
+  await expect(page.getByLabel('物品名称', { exact:true })).toBeFocused();
   await button(page, '预览修改').click();
   await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-preview-count', '1');
@@ -68,7 +71,7 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await button(page, '取消预览').click();
   await expect(gpu).toHaveAttribute('data-preview-count', '0');
   await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('5');
-  await button(page, '还原并退出').click(); await button(page, '2D').click();
+  await button(page, '返回 2D 编辑').click(); await button(page, '还原并退出').click();
   await expect(flat.locator(`[data-venue-entity="${id}"]`)).toHaveCount(1);
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);

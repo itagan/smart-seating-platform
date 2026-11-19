@@ -572,6 +572,17 @@ function workspaceKey(event: KeyboardEvent) {
  * 后续输入（包括暂时非法的值）留在同一会话，继续使用既有修订校验、预览和恢复。
  */
 const inspectorMode = ref<'2d' | '3d'>('2d');
+/**
+ * 观察入口只切换视图。返回后定位首个可编辑字段；候选或只读场景回到可见标题。
+ */
+async function returnToObjectEditor() {
+  sceneViewport.value?.show2d();
+  await nextTick();
+  const target = inspector.value?.querySelector<HTMLElement>('input:not([disabled])')
+    ?? inspector.value?.querySelector<HTMLElement>('.object-title')
+    ?? workspaceHeading.value;
+  target?.focus({ preventScroll:true });
+}
 const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTransform.value
   && !!selectedEntity.value && !selectedEntity.value.locked);
 const inspectorPose = computed<ObjectPose | undefined>({
@@ -1021,6 +1032,20 @@ watch(featureForm, () => {
           <p class="hint">空间检查：{{ spatialSummary }}。</p>
           <ElButton @click="features.select()">返回房间属性</ElButton>
         </template>
+        <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose)">
+          <h2>{{ selectedEntity?.name ?? (selectedObjects.length > 1 ? `已选 ${selectedObjects.length} 件物品` : '物品属性') }}</h2>
+          <p class="hint">3D 观察 · 属性只读</p>
+          <dl v-if="selectedEntity">
+            <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+            <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
+            <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
+          </dl>
+          <template v-if="inspectorPose">
+            <p class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
+            <VenueObjectForm :model-value="inspectorPose" disabled frozen :dirty="false" :can-preview="false" />
+          </template>
+          <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
+        </template>
         <template v-else-if="selectedEntity || inspectorPose">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <ElButton v-if="editMode === 'transform' && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -1041,7 +1066,6 @@ watch(featureForm, () => {
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
             <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
-            <p v-else-if="inspectorMode === '3d'" class="hint">3D 观察 · 返回 2D 编辑属性。</p>
             <ElButton v-if="event?.canEdit && !selectedEntity.locked && canConfigureTable(selectedEntity)"
                       data-edit-table :disabled="selectionHidden" @click="editTable">配置桌型与席位</ElButton>
             <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
