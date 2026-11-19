@@ -19,7 +19,7 @@ async function room(page: Page) {
 }
 
 for (const width of [1280, 1366, 1920]) {
-  test(`same-state visual comparison and navigation preserve the draft at ${width}`, async ({ page }, info) => {
+  test(`same-state visual comparison and navigation preserve the draft at ${width}`, async ({ page, context }, info) => {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     await page.setViewportSize({ width, height: width === 1280 ? 720 : width === 1366 ? 768 : 1080 });
@@ -30,7 +30,12 @@ for (const width of [1280, 1366, 1920]) {
       await button(page, '2D').click();
       await page.locator('#venue-library').evaluate(element => element.scrollTo(0, 0));
       await page.screenshot({ path: info.outputPath('prototype-selected.png'), animations:'disabled' });
-      await page.getByLabel('对象 X', { exact:true }).fill('5.5');
+      const prototypeX = page.getByLabel('对象 X', { exact:true });
+      await prototypeX.fill('100');
+      await button(page, '预览对象修改').click();
+      await expect(page.locator('.editor-error')).toContainText('超出范围');
+      await page.screenshot({ path:info.outputPath('prototype-error.png'), animations:'disabled' });
+      await prototypeX.fill('5.5');
       await button(page, '预览对象修改').click();
       await page.screenshot({ path:info.outputPath('prototype-candidate.png'), animations:'disabled' });
       await button(page, '3D').click();
@@ -39,6 +44,16 @@ for (const width of [1280, 1366, 1920]) {
       await button(page, '适应候选范围').click();
       await expect(page.locator('.venue-interactive-svg')).toBeVisible();
       await page.screenshot({ path:info.outputPath('prototype-candidate-fit.png'), animations:'disabled' });
+      await button(page, '专注画布').click();
+      await expect(button(page, '确认对象操作')).toBeVisible();
+      await page.screenshot({ path:info.outputPath('prototype-focused.png'), animations:'disabled' });
+      await button(page, '退出专注').click();
+      await button(page, '取消对象预览').click();
+      await button(page, '演示控制').click();
+      await page.getByRole('combobox', { name:'角色', exact:true }).selectOption('现场工作人员');
+      await button(page, '演示控制').click();
+      await expect(page.getByText(/业务编辑只读/)).toBeVisible();
+      await page.screenshot({ path:info.outputPath('prototype-readonly.png'), animations:'disabled' });
     }
     await room(page);
     const library = page.getByRole('region', { name: '物品库预设', exact: true });
@@ -67,6 +82,10 @@ for (const width of [1280, 1366, 1920]) {
     await expect(button(page, '旋转 +15°')).toBeEnabled();
     await page.screenshot({ path: info.outputPath('production-selected.png'), animations:'disabled' });
 
+    await objectX.fill('100');
+    await expect(page.getByRole('status').filter({ hasText:'物品或座位超出房间' })).toBeVisible();
+    await expect(button(page, '预览修改')).toBeDisabled();
+    await page.screenshot({ path:info.outputPath('production-error.png'), animations:'disabled' });
     await objectX.fill('5.5');
     await expect(objectX).toBeFocused();
     await expect(button(page, '旋转 +15°')).toHaveCount(0);
@@ -116,12 +135,33 @@ for (const width of [1280, 1366, 1920]) {
     expect(await canvas.boundingBox()).toEqual(bounds);
     await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
     await page.screenshot({ path:info.outputPath('production-candidate-fit.png'), animations:'disabled' });
+    await button(page, '专注画布').click();
+    await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name:'房间属性' })).toBeHidden();
+    await page.screenshot({ path:info.outputPath('production-focused.png'), animations:'disabled' });
+    await button(page, '退出专注').click();
     await button(page, '取消预览').click();
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeEnabled();
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(bounds);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const name = await page.locator('.workspace-heading h1').innerText();
+    const viewer = await context.newPage();
+    await viewer.setViewportSize({ width, height:width === 1280 ? 720 : width === 1366 ? 768 : 1080 });
+    const viewerWrites:string[] = [];
+    viewer.on('request', request => {
+      if (request.method() === 'POST' && request.url().endsWith('/commands')) viewerWrites.push(request.url());
+    });
+    await connect(viewer, 'viewer');
+    await button(viewer, `${name} 修订 2`).click();
+    await viewer.locator('[data-venue-entity]').click();
+    await expect(viewer.getByText('当前活动只读。', { exact:true })).toBeVisible();
+    await expect(viewer.getByLabel('物品名称', { exact:true })).toHaveCount(0);
+    await expect(viewer.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+    await viewer.screenshot({ path:info.outputPath('production-readonly.png'), animations:'disabled' });
+    expect(viewerWrites).toEqual([]);
+    await viewer.close();
     expect(errors).toEqual([]);
   });
 }
