@@ -132,8 +132,11 @@ g.muted { opacity:.34; }
 g.preview { fill:#e9e6ff; stroke:#5b50bb; stroke-dasharray:3 2; }
 g.removing { fill:#fbe6e8; stroke:#a52a3b; stroke-dasharray:4 3; }
 circle { fill:#fff; }
-/* 等效焦点提示由非缩放装饰框承担，避免SVG用户单位放大CSS outline。 */
-g:focus-visible { outline:none; }
+/*
+ * Chromium 对 SVG 鼠标焦点也可能绘制原生 outline，且会按世界坐标放大。
+ * 确认物品统一屏蔽原生描边，键盘仍用非缩放装饰框提示。
+ */
+g[data-venue-entity]:focus { outline:none; }
 .focus-ring { display:none; fill:none; stroke:#17233d; stroke-width:2; pointer-events:none; }
 g:focus-visible > .focus-ring { display:block; }
 </style>

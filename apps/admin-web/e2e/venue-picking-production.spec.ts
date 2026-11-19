@@ -35,6 +35,7 @@ test('confirmed glyphs expose keyboard selection and nudge without starting spac
   await expect(shape).toHaveAttribute('tabindex', '0'); await expect(shape).toHaveAccessibleName(/圆桌.*10席/);
   await canvas(page).focus(); await page.keyboard.press('Tab'); await expect(shape).toBeFocused();
   await page.keyboard.press('Enter'); await expect(shape).toHaveAttribute('aria-pressed', 'true');
+  await expect(shape.locator('[data-focus-ring]')).toBeVisible();
   await expect(shape.locator('[data-focus-ring]')).toHaveAttribute('vector-effect', 'non-scaling-stroke');
   expect(await shape.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('none');
   await page.keyboard.down('Control'); await page.keyboard.down('Space'); await page.keyboard.down('Space');

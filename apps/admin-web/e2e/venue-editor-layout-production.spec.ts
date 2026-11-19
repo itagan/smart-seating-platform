@@ -53,6 +53,7 @@ for (const width of [1280, 1366, 1920]) {
       await page.getByRole('combobox', { name:'角色', exact:true }).selectOption('现场工作人员');
       await button(page, '演示控制').click();
       await expect(page.getByText(/业务编辑只读/)).toBeVisible();
+      await button(page, '适应全场').click();
       await page.screenshot({ path:info.outputPath('prototype-readonly.png'), animations:'disabled' });
     }
     await room(page);
@@ -155,7 +156,10 @@ for (const width of [1280, 1366, 1920]) {
     });
     await connect(viewer, 'viewer');
     await button(viewer, `${name} 修订 2`).click();
-    await viewer.locator('[data-venue-entity]').click();
+    const selectedGlyph = viewer.locator('[data-venue-entity]');
+    await selectedGlyph.click();
+    await expect(selectedGlyph).toBeFocused();
+    await expect(selectedGlyph).toHaveCSS('outline-style', 'none');
     await expect(viewer.getByText('当前活动只读。', { exact:true })).toBeVisible();
     await expect(viewer.getByLabel('物品名称', { exact:true })).toHaveCount(0);
     await expect(viewer.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
