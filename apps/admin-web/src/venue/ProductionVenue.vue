@@ -61,7 +61,7 @@ const {
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
-  canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
+  canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview, reloadForHistory,
 } = useVenueDraft();
 const {
@@ -631,6 +631,18 @@ const batchInspectorInput = computed<BatchForm | undefined>({
     if (editMode.value === 'batch') batchForm.value = input;
   },
 });
+/**
+ * 字段错误只在无候选的 2D 编辑态浮现，服务拒绝仍沿用现有恢复入口。
+ */
+const visibleTransformProblem = computed(() => !candidate.value && !error.value && inspectorMode.value === '2d'
+  && phase.value === 'ready' && transformInputProblem.value?.fields.length ? transformInputProblem.value : undefined);
+
+async function focusInvalidTransform() {
+  if (!inspectorVisible.value) togglePanel('inspector');
+  await nextTick();
+  inspector.value?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus();
+}
+
 const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTransform.value
   && !!selectedEntity.value && !selectedEntity.value.locked);
 const inspectorPose = computed<ObjectPose | undefined>({
@@ -907,6 +919,10 @@ watch(featureForm, () => {
         </template>
         <template #overlay>
           <div id="venue-candidate-overlay" />
+          <div v-if="visibleTransformProblem" class="floating-candidate transform-error">
+            <span role="alert">{{ visibleTransformProblem.message }}</span>
+            <ElButton size="small" @click="focusInvalidTransform">修改相关字段</ElButton>
+          </div>
           <div v-if="pointerCopy" class="floating-candidate pointer-copy-bar">
             <div class="candidate-content">
               <span role="status">放置副本 · {{ pointerCopy.source.preset.name }} · 单击创建</span>
@@ -1112,11 +1128,12 @@ watch(featureForm, () => {
         <template v-else-if="selectedEntity || inspectorPose">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <ElButton v-if="editMode === 'transform' && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="editMode === 'transform' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <p v-if="editMode === 'transform' && previewIssue" id="venue-transform-issue"
+             :class="{ 'transform-error-text': !!visibleTransformProblem }" class="hint" role="status">{{ previewIssue }}</p>
           <VenueObjectForm v-if="inspectorPose" :key="selectedId" :model-value="inspectorPose"
                            :disabled="busy || phase !== 'ready' || inspectorMode === '3d' || !selectedEntity || selectedEntity.locked"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
-                           :dirty="editMode === 'transform'" @update:model-value="inspectorPose = $event"
+                           :dirty="editMode === 'transform'" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
                            @preview="preview" @cancel="cancelEdit" />
           <template v-if="selectedEntity && editMode !== 'transform'">
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
@@ -1274,6 +1291,8 @@ watch(featureForm, () => {
  */
 .inline-candidate { display:contents; }
 .floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 10px; border:1px solid #b8cdf1; border-radius:6px; background:#edf4ff; box-shadow:0 4px 14px #17325818; }
+.transform-error { justify-content:space-between; background:#fff2f3; border-color:#dba2ab; color:#7b2634; }
+.transform-error-text.hint { color:#7b2634; }
 .pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
 .candidate-content p { margin:0; overflow-wrap:anywhere; }

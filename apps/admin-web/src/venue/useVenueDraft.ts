@@ -151,20 +151,32 @@ export function useVenueDraft() {
     const locked = target.anchors.filter(seat => seat.locked);
     return locked.length ? `不能移除锁定席位：${locked.map(seat => seat.code).join("、")}` : "";
   });
-  function transformIssue(input: ObjectPose) {
+  /**
+   * 同一份校验供字段提示、预览和手势使用；越界涉及完整占地，
+   * 因此标记位置与朝向组，不猜测哪一个字段单独造成越界。
+   */
+  function transformProblem(input: ObjectPose): { message: string; fields: (keyof ObjectPose)[] } | undefined {
     const entity = selectedEntity.value;
-    if (!entity || !state.value) return "物品已不在最新草稿中，请结束编辑。";
-    if (entity.locked) return "物品已锁定，不能调整。";
-    if (!input.name.trim() || Array.from(input.name).length > 80) return "请输入 1–80 字的物品名称。";
-    if (![input.x, input.z, input.rotationY].every(Number.isFinite) || Math.abs(input.rotationY) > Math.PI) {
-      return "请输入有效的坐标和 −180° 到 180° 的朝向。";
+    if (!entity || !state.value) return { message:"物品已不在最新草稿中，请结束编辑。", fields:[] };
+    if (entity.locked) return { message:"物品已锁定，不能调整。", fields:[] };
+    if (!input.name.trim() || Array.from(input.name).length > 80) {
+      return { message:"请输入 1–80 字的物品名称。", fields:["name"] };
     }
-    if (samePose(input, entity)) return "物品属性没有变化。";
-    if (!fitsVenueRoom(state.value.document.room, entity, entity.anchors, input.x, input.z, input.rotationY)) {
-      return "物品或座位超出房间，请调整位置或朝向。";
+    const fields = (["x", "z", "rotationY"] as const).filter(field => !Number.isFinite(input[field])
+      || field === "rotationY" && Math.abs(input.rotationY) > Math.PI);
+    if (fields.length) return { message:"请输入有效的坐标和 −180° 到 180° 的朝向。", fields };
+    if (samePose(input, entity)) return { message:"物品属性没有变化。", fields:[] };
+    const room = state.value.document.room;
+    if (!fitsVenueRoom(room, entity, entity.anchors, input.x, input.z, input.rotationY)) {
+      // 中心本身越界时可确定相关轴；完整轮廓越界时保留几何字段分组。
+      const outside: (keyof ObjectPose)[] = [];
+      if (input.x < 0 || input.x > room.width) outside.push("x");
+      if (input.z < 0 || input.z > room.depth) outside.push("z");
+      return { message:"物品或座位超出房间，请调整位置或朝向。", fields:outside.length ? outside : ["x", "z", "rotationY"] };
     }
-    return "";
   }
+  const transformInputProblem = computed(() => editMode.value === "transform" && transformForm.value
+    ? transformProblem(transformForm.value) : undefined);
   const previewIssue = computed(() => {
     if (editMode.value === "feature") return features.issue.value;
     if (editMode.value === "batch" && batchForm.value) {
@@ -179,7 +191,7 @@ export function useVenueDraft() {
       }
       return tableInputIssue(tableForm.value, selectedEntity.value.kind === "ROUND_TABLE");
     }
-    if (editMode.value === "transform" && transformForm.value) return transformIssue(transformForm.value);
+    if (editMode.value === "transform" && transformForm.value) return transformInputProblem.value?.message ?? "";
     if (editMode.value !== "place") return roomInputIssue(form.value);
     if (!state.value || !placement.value) return "请先选择要放置的物品。";
     if (state.value.document.entities.length >= 200) return "此草稿已达到 200 件物品。";
@@ -468,7 +480,7 @@ export function useVenueDraft() {
   async function commitGesture(id: string, baseRevision: number, pose: ObjectPose) {
     if (lockedNavigation.value || state.value?.revision !== baseRevision || selectedId.value !== id
         || !event.value?.canEdit || !selectedEntity.value) return;
-    const issue = transformIssue(pose);
+    const issue = transformProblem(pose)?.message;
     if (issue) {
       if (!samePose(pose, selectedEntity.value)) error.value = issue;
       return;
@@ -921,7 +933,7 @@ export function useVenueDraft() {
      */
     historyApi: () => client,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
-    canPreview, previewIssue, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
+    canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview, reloadForHistory,
   };
 }

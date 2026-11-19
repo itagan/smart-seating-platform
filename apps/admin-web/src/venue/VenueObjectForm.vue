@@ -5,7 +5,19 @@ import type { ObjectPose } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
 
 const pose = defineModel<ObjectPose>({ required: true });
-defineProps<{ disabled: boolean; canPreview: boolean; dirty: boolean; frozen?: boolean }>();
+const props = defineProps<{
+  disabled: boolean; canPreview: boolean; dirty: boolean; frozen?: boolean;
+  invalidFields?: readonly (keyof ObjectPose)[];
+}>();
+
+/**
+ * 只给受校验影响的输入关联同一条错误说明。
+ */
+function fieldError(field: keyof ObjectPose) {
+  return props.invalidFields?.includes(field) ? {
+    'aria-invalid':true, 'aria-describedby':'venue-transform-issue', class:'invalid-field',
+  } : {};
+}
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 /**
@@ -35,13 +47,13 @@ const name = computed({
 <template>
   <form class="object-form" novalidate @submit.prevent="canPreview && emit('preview')">
     <label for="venue-object-name">物品名称</label>
-    <ElInput id="venue-object-name" v-model="name" maxlength="80" :disabled="disabled" />
+    <ElInput id="venue-object-name" v-bind="fieldError('name')" v-model="name" maxlength="80" :disabled="disabled" />
     <div class="coordinates">
-      <div><label for="venue-object-x">X 坐标（米）</label><ElInput id="venue-object-x" v-model.number="x" type="number" :disabled="disabled" /></div>
-      <div><label for="venue-object-z">Z 坐标（米）</label><ElInput id="venue-object-z" v-model.number="z" type="number" :disabled="disabled" /></div>
+      <div><label for="venue-object-x">X 坐标（米）</label><ElInput id="venue-object-x" v-bind="fieldError('x')" v-model.number="x" type="number" :disabled="disabled" /></div>
+      <div><label for="venue-object-z">Z 坐标（米）</label><ElInput id="venue-object-z" v-bind="fieldError('z')" v-model.number="z" type="number" :disabled="disabled" /></div>
     </div>
     <label for="venue-object-yaw">朝向（°）</label>
-    <ElInput id="venue-object-yaw" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
+    <ElInput id="venue-object-yaw" v-bind="fieldError('rotationY')" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
     <div v-if="!frozen" class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览修改</ElButton>
       <ElButton :disabled="!dirty" @click="emit('cancel')">还原并退出</ElButton>
@@ -53,5 +65,6 @@ const name = computed({
 .object-form,.coordinates > div { display:grid; gap:8px; }
 .coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .object-form.object-form label { margin:0; color:#485770; font-size:13px; }
+.invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 </style>

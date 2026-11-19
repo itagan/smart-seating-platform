@@ -86,7 +86,16 @@ for (const width of [1280, 1366, 1920]) {
     await objectX.fill('100');
     await expect(page.getByRole('status').filter({ hasText:'物品或座位超出房间' })).toBeVisible();
     await expect(button(page, '预览修改')).toBeDisabled();
+    await expect(objectX).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByLabel('Z 坐标（米）', { exact:true })).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(objectX).toHaveAccessibleDescription(/物品或座位超出房间/);
+    await expect(page.getByRole('alert')).toContainText('物品或座位超出房间');
+    expect(await canvas.boundingBox()).toEqual(bounds);
     await page.screenshot({ path:info.outputPath('production-error.png'), animations:'disabled' });
+    await button(page, '收起属性').click();
+    await button(page, '修改相关字段').click();
+    await expect(objectX).toBeFocused();
+    await expect(objectX).toHaveValue('100');
     await objectX.fill('5.5');
     await expect(objectX).toBeFocused();
     await expect(button(page, '旋转 +15°')).toHaveCount(0);
