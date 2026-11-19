@@ -117,6 +117,15 @@ async function inputForReport(kind: FeatureKind) {
   await startFeature(true);
   if (featureMode.value === 'create') featureForm.value = { ...featureForm.value, kind };
 }
+/**
+ * 对象和空间候选使用同一份不可变命令，切换 2D/3D 或折叠属性时只改变承载视图。
+ * 房间、模板和历史仍在原确认入口，避免把不同业务上下文压进对象浮层。
+ */
+const floatingCandidate = computed(() => {
+  const pending = candidate.value;
+  return !!pending && ('transform' in pending || 'placement' in pending || 'table' in pending
+    || 'batch' in pending || 'remove' in pending || 'spaceFeature' in pending);
+});
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
 const templateButton = ref<InstanceType<typeof ElButton>>();
@@ -235,12 +244,21 @@ watch(candidate, async (next, previous) => {
   else if (previous && "meeting" in previous) {
     if (!editMode.value) focusMeetingTrigger();
   }
-  else if (editMode.value) inspector.value?.querySelector("input")?.focus();
+  else if (!inspectorVisible.value) workspaceHeading.value?.focus({ preventScroll:true });
+  else if (editMode.value) {
+    const input = inspector.value?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])");
+    (input ?? workspaceHeading.value)?.focus({ preventScroll:true });
+  }
   else if (previous && "batch" in previous) batchFocus();
   else if (previous && "history" in previous) workspaceHeading.value?.focus();
   else if (selectedEntity.value) inspector.value?.querySelector<HTMLElement>(
     previous && "table" in previous ? "[data-edit-table]" : previous && "remove" in previous ? "[data-remove-object]" : ".object-title")?.focus();
   else workspaceHeading.value?.focus();
+});
+watch([busy, phase], async ([working, current]) => {
+  if (!floatingCandidate.value || (!working && current !== 'unknown')) return;
+  await nextTick();
+  if (floatingCandidate.value) candidateHeading.value?.focus({ preventScroll:true });
 });
 const room = computed(() => state.value?.document.room);
 const zones = computed(() => meetingZones(state.value?.document.features ?? []));
@@ -770,84 +788,107 @@ watch(featureForm, () => {
           </template>
         </VenueRoomCanvas>
         </template>
+        <template #overlay><div id="venue-candidate-overlay" /></template>
         </VenueSceneViewport>
 
-        <p v-if="error && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
+        <p v-if="error && !floatingCandidate && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
-      <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || !!candidate" class="inspector" aria-label="房间属性">
-        <template v-if="candidate">
-          <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
-          <template v-if="featurePreview">
-            <p>{{ featurePreview.type === 'DeleteSpaceFeature' ? '删除' : featurePreview.type === 'CreateSpaceFeature' ? '新增' : '修改' }}{{ featureKinds[featurePreview.feature.kind] }} · {{ featurePreview.feature.name }}</p>
-            <p class="hint">空间要素 {{ featurePreview.beforeCount }} → {{ featurePreview.afterCount }}；保留 {{ featurePreview.objectCount }} 件物品 / {{ featurePreview.seatCount }} 席。</p>
-            <p class="hint">中心 X {{ featurePreview.feature.x }} / Z {{ featurePreview.feature.z }} 米 · {{ featurePreview.feature.width }}×{{ featurePreview.feature.depth }} 米</p>
-            <p class="hint">{{ featurePreview.feature.source.detail }}<template v-if="featurePreview.feature.channelThreshold"><br>阈值 {{ featurePreview.feature.channelThreshold.minimumWidth }} 米 · {{ featurePreview.feature.channelThreshold.sourceDetail }}</template></p>
-            <p class="hint">此候选尚未执行检查；确认后须按新修订重新检查。</p>
-          </template>
-          <template v-else-if="instancePreview">
-            <p v-if="instancePreview.sourceVersion === instancePreview.targetVersion">恢复固定 v{{ instancePreview.sourceVersion }}</p>
-            <p v-else>升级 v{{ instancePreview.sourceVersion }} → v{{ instancePreview.targetVersion }}</p>
-            <p class="hint">预计 {{ instancePreview.objectCount }} 件物品 · {{ instancePreview.seatCount }} 席 · {{ instancePreview.featureCount }} 个空间要素。</p>
-            <p v-if="instancePreview.adoptedCount" class="hint">{{ instancePreview.adoptedCount }} 件本地物品归入模板，保留原身份和当前值。</p>
-            <ElButton ref="differencesButton" :disabled="busy" @click="showDifferences = true">查看变更明细</ElButton>
-          </template>
-          <template v-else-if="meetingCandidate">
-            <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
-            <p class="hint">新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席<br>
-              原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
-            <p class="hint">尚未执行现场空间检查。</p>
-          </template>
-          <VenueBatchImpact v-else-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
-                            :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
-                            :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
-          <p v-else-if="candidate && 'batch' in candidate" class="hint">
-            整体移动 {{ candidate.batch.entityIds.length }} 件物品 · X {{ candidate.batch.dx }} 米 · Z {{ candidate.batch.dz }} 米
-          </p>
-          <template v-else-if="deleting">
-            <p>{{ deleting.name }}</p>
-            <p class="hint">将移除 1 件物品和 {{ deleting.anchors.length }} 个业务席位。确认前不改变当前布局。</p>
-          </template>
-          <p v-else-if="historyCandidate">{{ historyCandidate.undo ? '撤销' : '重做' }}：{{ historyCandidate.history.label }}</p>
-          <template v-else-if="tableCandidate">
-            <p>{{ selectedEntity?.name }}</p>
-            <p class="hint">{{ tableCandidate.width }} × {{ tableCandidate.depth }} 米 · {{ selectedEntity?.anchors.length }} → {{ tableCandidate.slots.length }} 席</p>
-            <p class="hint">保留 {{ tableCandidate.retained }} · 新增 {{ tableCandidate.added }} · 移除 {{ tableCandidate.removed }}</p>
-            <details>
-              <summary>预览席号</summary>
-              <ul class="seat-codes"><li v-for="seat in tableCandidate.slots" :key="seat.slot">{{ seat.code }}</li></ul>
+      <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || (!!candidate && !floatingCandidate)" class="inspector" aria-label="房间属性">
+        <Teleport v-if="candidate" to="#venue-candidate-overlay" :disabled="!floatingCandidate">
+          <section :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
+                   :aria-label="floatingCandidate ? '画布候选确认' : undefined">
+          <div :class="floatingCandidate ? 'candidate-content' : 'inline-candidate'">
+            <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
+            <template v-if="featurePreview">
+              <p>{{ featurePreview.type === 'DeleteSpaceFeature' ? '删除' : featurePreview.type === 'CreateSpaceFeature' ? '新增' : '修改' }}{{ featureKinds[featurePreview.feature.kind] }} · {{ featurePreview.feature.name }}</p>
+              <p class="hint">空间要素 {{ featurePreview.beforeCount }} → {{ featurePreview.afterCount }}；保留 {{ featurePreview.objectCount }} 件物品 / {{ featurePreview.seatCount }} 席。</p>
+              <p class="hint">中心 X {{ featurePreview.feature.x }} / Z {{ featurePreview.feature.z }} 米 · {{ featurePreview.feature.width }}×{{ featurePreview.feature.depth }} 米</p>
+              <p class="hint">{{ featurePreview.feature.source.detail }}<template v-if="featurePreview.feature.channelThreshold"><br>阈值 {{ featurePreview.feature.channelThreshold.minimumWidth }} 米 · {{ featurePreview.feature.channelThreshold.sourceDetail }}</template></p>
+              <p class="hint">此候选尚未执行检查；确认后须按新修订重新检查。</p>
+            </template>
+            <template v-else-if="instancePreview">
+              <p v-if="instancePreview.sourceVersion === instancePreview.targetVersion">恢复固定 v{{ instancePreview.sourceVersion }}</p>
+              <p v-else>升级 v{{ instancePreview.sourceVersion }} → v{{ instancePreview.targetVersion }}</p>
+              <p class="hint">预计 {{ instancePreview.objectCount }} 件物品 · {{ instancePreview.seatCount }} 席 · {{ instancePreview.featureCount }} 个空间要素。</p>
+              <p v-if="instancePreview.adoptedCount" class="hint">{{ instancePreview.adoptedCount }} 件本地物品归入模板，保留原身份和当前值。</p>
+              <ElButton ref="differencesButton" :disabled="busy" @click="showDifferences = true">查看变更明细</ElButton>
+            </template>
+            <template v-else-if="meetingCandidate">
+              <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
+              <p class="hint">新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席<br>
+                原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
+              <p class="hint">尚未执行现场空间检查。</p>
+            </template>
+            <VenueBatchImpact v-else-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
+                              :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
+                              :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
+            <p v-else-if="candidate && 'batch' in candidate" class="hint">
+              整体移动 {{ candidate.batch.entityIds.length }} 件物品 · X {{ candidate.batch.dx }} 米 · Z {{ candidate.batch.dz }} 米
+            </p>
+            <template v-else-if="deleting">
+              <p>{{ deleting.name }}</p>
+              <p class="hint">将移除 1 件物品和 {{ deleting.anchors.length }} 个业务席位。确认前不改变当前布局。</p>
+            </template>
+            <p v-else-if="historyCandidate">{{ historyCandidate.undo ? '撤销' : '重做' }}：{{ historyCandidate.history.label }}</p>
+            <template v-else-if="tableCandidate">
+              <p>{{ selectedEntity?.name }}</p>
+              <p class="hint">{{ tableCandidate.width }} × {{ tableCandidate.depth }} 米 · {{ selectedEntity?.anchors.length }} → {{ tableCandidate.slots.length }} 席</p>
+              <p class="hint">保留 {{ tableCandidate.retained }} · 新增 {{ tableCandidate.added }} · 移除 {{ tableCandidate.removed }}</p>
+              <details>
+                <summary>预览席号</summary>
+                <ul class="seat-codes"><li v-for="seat in tableCandidate.slots" :key="seat.slot">{{ seat.code }}</li></ul>
+              </details>
+            </template>
+            <details v-else-if="transformCandidate" class="candidate-transform">
+              <summary>{{ transformCandidate.name }} · 变更明细</summary>
+              <p class="hint">X {{ selectedEntity?.x }} → {{ transformCandidate.x }} 米<br>Z {{ selectedEntity?.z }} → {{ transformCandidate.z }} 米<br>
+                朝向 {{ angleLabel(selectedEntity?.rotationY || 0) }}° → {{ angleLabel(transformCandidate.rotationY) }}°</p>
+              <p class="hint">保留现有 {{ selectedEntity?.anchors.length }} 席及其身份。</p>
             </details>
-          </template>
-          <template v-else-if="transformCandidate">
-            <p>{{ transformCandidate.name }}</p>
-            <p class="hint">X {{ selectedEntity?.x }} → {{ transformCandidate.x }} 米<br>Z {{ selectedEntity?.z }} → {{ transformCandidate.z }} 米<br>
-              朝向 {{ angleLabel(selectedEntity?.rotationY || 0) }}° → {{ angleLabel(transformCandidate.rotationY) }}°</p>
-            <p class="hint">保留现有 {{ selectedEntity?.anchors.length }} 席及其身份。</p>
-          </template>
-          <template v-else-if="placementCandidate">
-            <p>{{ placementCandidate.preset.name }} · {{ placementCandidate.preset.slots.length }} 席</p>
-            <p class="hint">X {{ placementCandidate.x }} 米 · Z {{ placementCandidate.z }} 米</p>
-            <p v-if="placementCandidate.template" class="hint">固定来源 · 桌型模板 v{{ placementCandidate.template.version }}</p>
-          </template>
-          <template v-else-if="templateRoomCandidate">
-            <p>{{ templateRoomCandidate.room.name }} · {{ templateRoomCandidate.templateName }} v{{ templateRoomCandidate.roomTemplate.version }}</p>
-            <p class="hint">复制 {{ templateRoomCandidate.objects.length }} 件物品 · {{ templateRoomCandidate.objects.reduce((count, item) => count + item.slots.length, 0) }} 席 · {{ templateRoomCandidate.featureCount }} 个空间要素。</p>
-            <p class="hint">新草稿拥有独立的物品与席位身份。原草稿不会改变。</p>
-          </template>
-          <template v-else-if="roomCandidate">
-            <p>{{ roomCandidate.name }} · {{ roomCandidate.width }} × {{ roomCandidate.depth }} × {{ roomCandidate.height }} 米</p>
-            <p class="hint">{{ roomCandidate.source.detail }}</p>
-          </template>
-          <p v-if="busy" class="hint" role="status">等待服务端返回结果。</p>
-          <template v-else-if="phase === 'unknown'">
-            <ElButton type="primary" :disabled="busy" @click="lookup">查回命令结果</ElButton>
-            <ElButton :disabled="busy" @click="submit">使用原命令重试</ElButton>
-          </template>
-          <template v-else>
-            <ElButton :type="deleting ? 'danger' : 'primary'" :disabled="busy" @click="submit">{{ deleting ? '确认删除' : '确认保存' }}</ElButton>
-            <ElButton :disabled="busy" @click="cancelPreview">取消预览</ElButton>
-          </template>
+            <template v-else-if="placementCandidate">
+              <p>{{ placementCandidate.preset.name }} · {{ placementCandidate.preset.slots.length }} 席</p>
+              <p class="hint">X {{ placementCandidate.x }} 米 · Z {{ placementCandidate.z }} 米</p>
+              <p v-if="placementCandidate.template" class="hint">固定来源 · 桌型模板 v{{ placementCandidate.template.version }}</p>
+            </template>
+            <template v-else-if="templateRoomCandidate">
+              <p>{{ templateRoomCandidate.room.name }} · {{ templateRoomCandidate.templateName }} v{{ templateRoomCandidate.roomTemplate.version }}</p>
+              <p class="hint">复制 {{ templateRoomCandidate.objects.length }} 件物品 · {{ templateRoomCandidate.objects.reduce((count, item) => count + item.slots.length, 0) }} 席 · {{ templateRoomCandidate.featureCount }} 个空间要素。</p>
+              <p class="hint">新草稿拥有独立的物品与席位身份。原草稿不会改变。</p>
+            </template>
+            <template v-else-if="roomCandidate">
+              <p>{{ roomCandidate.name }} · {{ roomCandidate.width }} × {{ roomCandidate.depth }} × {{ roomCandidate.height }} 米</p>
+              <p class="hint">{{ roomCandidate.source.detail }}</p>
+            </template>
+            <p v-if="floatingCandidate && error" class="error" role="alert">{{ error }}</p>
+          </div>
+          <div :class="floatingCandidate ? 'candidate-actions' : 'inline-candidate'">
+            <p v-if="busy" class="hint" role="status">等待服务端返回结果。</p>
+            <template v-else-if="phase === 'unknown'">
+              <ElButton type="primary" :disabled="busy" @click="lookup">查回命令结果</ElButton>
+              <ElButton :disabled="busy" @click="submit">使用原命令重试</ElButton>
+            </template>
+            <template v-else>
+              <ElButton v-if="floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
+              <ElButton :type="deleting ? 'danger' : 'primary'" :disabled="busy" @click="submit">{{ deleting ? '确认删除' : '确认保存' }}</ElButton>
+              <ElButton v-if="!floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
+            </template>
+          </div>
+          </section>
+        </Teleport>
+        <template v-if="floatingCandidate">
+          <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
+          <p class="hint">候选待确认 · 属性暂不可修改</p>
+          <VenueObjectForm v-if="transformCandidate" :model-value="transformCandidate"
+                           disabled frozen :dirty="false" :can-preview="false" />
+          <dl v-if="placementCandidate || featurePreview">
+            <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z }} 米</dd></div>
+            <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
+          </dl>
+          <p v-if="selectedEntity" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
+          <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
         </template>
+        <template v-else-if="candidate"></template>
         <template v-else-if="editMode === 'feature'">
           <h2>{{ featureMode === 'delete' ? '删除空间要素' : featureMode === 'create' ? '新增空间要素' : '编辑空间要素' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -1077,6 +1118,17 @@ watch(featureForm, () => {
 .hint,.status { color:#485770; }
 .status { min-height:1.5em; }
 .error { padding:8px; border:1px solid #dba2ab; background:#fff2f3; color:#7b2634; border-radius:6px; }
+/*
+ * 候选锚定共享 2D/3D 视口，始终浮于画布底部。内容独立滚动，
+ * 确认与结果恢复按钮保留在可见区域，不改变绘图区的宽高。
+ */
+.inline-candidate { display:contents; }
+.floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 10px; border:1px solid #b8cdf1; border-radius:6px; background:#edf4ff; box-shadow:0 4px 14px #17325818; }
+.candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
+.candidate-content p { margin:0; overflow-wrap:anywhere; }
+.candidate-actions { display:flex; flex-wrap:wrap; flex:0 0 auto; align-items:center; gap:6px; margin-left:auto; }
+.candidate-actions :deep(.el-button) { margin-left:0; }
+.candidate-transform summary { cursor:pointer; width:fit-content; max-width:100%; overflow-wrap:anywhere; }
 .workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
 .access-form { display:grid; gap:8px; }

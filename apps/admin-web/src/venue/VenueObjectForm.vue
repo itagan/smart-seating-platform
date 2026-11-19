@@ -5,7 +5,7 @@ import type { ObjectPose } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
 
 const pose = defineModel<ObjectPose>({ required: true });
-defineProps<{ disabled: boolean; canPreview: boolean; dirty: boolean }>();
+defineProps<{ disabled: boolean; canPreview: boolean; dirty: boolean; frozen?: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 /**
@@ -42,7 +42,7 @@ const name = computed({
     </div>
     <label for="venue-object-yaw">朝向（°）</label>
     <ElInput id="venue-object-yaw" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
-    <div class="actions">
+    <div v-if="!frozen" class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览修改</ElButton>
       <ElButton :disabled="!dirty" @click="emit('cancel')">还原并退出</ElButton>
     </div>

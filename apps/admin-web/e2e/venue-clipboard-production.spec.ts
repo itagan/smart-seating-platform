@@ -63,7 +63,7 @@ test('cancelled cut retains the original snapshot after source rename', async ({
   await page.keyboard.press('Control+v');
   await button(page, '预览批量操作').click();
   await expect(page.getByRole('heading', { name: '确认批量操作', exact: true })).toBeVisible();
-  await expect(page.getByRole('complementary', { name: '房间属性' })).not.toContainText('后来改名 副本');
+  await expect(page.getByRole('region', { name: '画布候选确认' })).not.toContainText('后来改名 副本');
   await expect(shapes(page)).toHaveCount(1);
   await button(page, '确认保存').click();
   await expect(shapes(page)).toHaveCount(2);

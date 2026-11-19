@@ -119,6 +119,7 @@ defineExpose({ show2d });
           :seat-count="view.seatCount" :feature-count="view.featureCount" :source-label="sourceLabel" :failure="failure"
           @back="show2d" @retry="show3d" />
       </div>
+      <slot name="overlay" />
       <p v-if="notice" class="view-notice" role="status">{{ notice }}</p>
     </div>
   </section>
