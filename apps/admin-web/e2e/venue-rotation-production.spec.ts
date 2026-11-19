@@ -54,7 +54,7 @@ test('Shift quantizes the absolute target and keyboard activation consumes repea
   await expect(handle(page)).toBeFocused(); await page.keyboard.down('Space'); await page.keyboard.up('Space');
   await expect(shape(page)).toHaveAttribute('transform', /rotate\(14\.999|rotate\(15/);
   await expect(button(page, '平移画布')).toHaveAttribute('aria-pressed', 'false');
-  await expect(button(page, '编辑属性')).toBeVisible();
+  await expect(page.getByLabel('物品名称', { exact: true })).toBeVisible();
 });
 
 for (const reason of ['escape', 'history', 'blur', 'focus', 'resize', 'view'] as const) {
@@ -84,7 +84,7 @@ test('center ambiguity is rejected and measurement/candidate states remove the h
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await button(page, '两点测量').click(); await expect(handle(page)).toHaveCount(0);
   await canvas(page).press('Escape'); await expect(handle(page)).toBeVisible();
-  await button(page, '编辑属性').click(); await expect(handle(page)).toHaveCount(0);
+  await page.getByLabel('物品名称', { exact: true }).fill('未提交名称'); await expect(handle(page)).toHaveCount(0);
   await button(page, '还原并退出').click(); await expect(handle(page)).toBeVisible();
   await page.locator('summary[aria-label="画布显示"]').click();
   await page.getByRole('checkbox', { name: '显示桌椅', exact: true }).press('Space');
@@ -108,7 +108,7 @@ test('real readonly account can select but never receives a rotation handle', as
 test('out-of-room rotation rejects the whole gesture and a click alone creates no history', async ({ page }) => {
   await scene(page); await handle(page).click();
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
-  await button(page, '编辑属性').click(); await page.getByLabel('Z 坐标（米）', { exact: true }).fill('1.3');
+  await page.getByLabel('Z 坐标（米）', { exact: true }).fill('1.3');
   await button(page, '预览修改').click(); await button(page, '确认保存').click();
   await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();
   const before = await shape(page).getAttribute('transform'); await rotate(page, 11, 1.3);

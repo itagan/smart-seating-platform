@@ -58,9 +58,16 @@ for (const width of [1280, 1366, 1920]) {
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
     await canvas.locator('[data-venue-entity]').click();
     await button(page, '2D').click();
+    const objectX = page.getByLabel('X 坐标（米）', { exact: true });
+    await expect(objectX).toHaveValue('5');
+    await expect(button(page, '预览修改')).toBeDisabled();
+    await expect(button(page, '旋转 +15°')).toBeEnabled();
     await page.screenshot({ path: info.outputPath('production-selected.png'), animations:'disabled' });
-    await button(page, '编辑属性').click();
-    await page.getByLabel('X 坐标（米）', { exact: true }).fill('5.5');
+
+    await objectX.fill('5.5');
+    await expect(objectX).toBeFocused();
+    await expect(button(page, '旋转 +15°')).toHaveCount(0);
+    await page.screenshot({ path:info.outputPath('production-input.png'), animations:'disabled' });
     await openVenueManagement(page); await page.locator('.scene-management summary').press('Escape');
     await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('5.5');
     await button(page, '预览修改').click();

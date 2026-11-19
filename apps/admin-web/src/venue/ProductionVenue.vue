@@ -33,7 +33,7 @@ import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
-import type { ObjectPreset } from "./venue-draft-api";
+import type { ObjectPose, ObjectPreset } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw } from "./venue-footprint";
@@ -216,8 +216,10 @@ async function refreshHistoryBaseline() {
 }
 
 
-// The form and the confirmation controls are mutually exclusive. Move focus when
-// switching so keyboard users do not lose their place when a button disappears.
+/**
+ * 确认区替换表单时显式回焦。取消后还在输入会话就回字段；
+ * 完成后回物品标题，避免把会场复制等快捷键交给文本输入框。
+ */
 watch(candidate, async (next, previous) => {
   if (!next && !previous) return;
   await nextTick();
@@ -236,7 +238,7 @@ watch(candidate, async (next, previous) => {
   else if (previous && "batch" in previous) batchFocus();
   else if (previous && "history" in previous) workspaceHeading.value?.focus();
   else if (selectedEntity.value) inspector.value?.querySelector<HTMLElement>(
-    previous && "table" in previous ? "[data-edit-table]" : previous && "remove" in previous ? "[data-remove-object]" : "[data-edit-object]")?.focus();
+    previous && "table" in previous ? "[data-edit-table]" : previous && "remove" in previous ? "[data-remove-object]" : ".object-title")?.focus();
   else workspaceHeading.value?.focus();
 });
 const room = computed(() => state.value?.document.room);
@@ -485,14 +487,32 @@ function workspaceKey(event: KeyboardEvent) {
 }
 
 /**
- * 只有可见所选才能进入属性编辑，原命令负责权限、锁定及修订校验。
+ * 单选表单先投影确认值。仅首次实际输入进入现有变换会话，保持未修改时的画布手势和导航。
+ * 后续输入（包括暂时非法的值）留在同一会话，继续使用既有修订校验、预览和恢复。
  */
-async function editObject() {
-  if (selectionHidden.value) return;
-  startTransform();
-  await nextTick();
-  inspector.value?.querySelector("input")?.focus();
-}
+const inspectorMode = ref<'2d' | '3d'>('2d');
+const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTransform.value
+  && !!selectedEntity.value && !selectedEntity.value.locked);
+const inspectorPose = computed<ObjectPose | undefined>({
+  get() {
+    if (editMode.value === 'transform') return transformForm.value;
+    if (!canEditSelectedPose.value || !selectedEntity.value) return undefined;
+    const { name, x, z, rotationY } = selectedEntity.value;
+    return { name, x, z, rotationY };
+  },
+  set(input) {
+    if (!input || inspectorMode.value !== '2d') return;
+    const confirmed = selectedEntity.value;
+    if (canEditSelectedPose.value && confirmed) {
+      if (input.name === confirmed.name && input.x === confirmed.x
+          && input.z === confirmed.z && input.rotationY === confirmed.rotationY) return;
+      startTransform();
+    }
+    if (editMode.value === 'transform' && !busy.value && !candidate.value && phase.value === 'ready') {
+      transformForm.value = input;
+    }
+  },
+});
 /**
  * 手柄键盘步进复用同一变换命令，等待保存与父层焦点恢复完成后再回到手柄。
  * 冻结草稿/单选身份，异步返回后若已换上下文则不移动新页面焦点。
@@ -654,7 +674,7 @@ watch(featureForm, () => {
         <VenueSceneViewport ref="sceneViewport" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
-                            @select="selectFromThree">
+                            @mode="inspectorMode = $event" @select="selectFromThree">
         <template #commands>
           <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
@@ -847,13 +867,6 @@ watch(featureForm, () => {
                           :disabled="busy || phase === 'conflict' || !selectedEntity || selectedEntity.locked"
                           :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
         </template>
-        <template v-else-if="editMode === 'transform' && transformForm">
-          <h2>编辑物品属性</h2>
-          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
-          <VenueObjectForm v-model="transformForm" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
-                           @preview="preview" @cancel="cancelEdit" />
-        </template>
         <template v-else-if="editMode === 'meeting'">
           <h2>房间属性</h2>
           <p class="hint">选择一档会议布局后，可在当前画布核对摆放位置。</p>
@@ -882,30 +895,39 @@ watch(featureForm, () => {
           <p class="hint">空间检查：{{ spatialSummary }}。</p>
           <ElButton @click="features.select()">返回房间属性</ElButton>
         </template>
-        <template v-else-if="selectedEntity">
-          <h2 class="object-title">{{ selectedEntity.name }}</h2>
-          <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
-          <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
-          <dl>
-            <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
-            <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
-            <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
-            <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
-          </dl>
-          <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
-          <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
-          <ElButton v-else data-edit-object type="primary" :disabled="selectionHidden" @click="editObject">编辑属性</ElButton>
-          <ElButton v-if="event?.canEdit && !selectedEntity.locked && canConfigureTable(selectedEntity)"
-                    data-edit-table :disabled="selectionHidden" @click="editTable">配置桌型与席位</ElButton>
-          <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
-                    :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
-          <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
-          <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch('array')">复制与阵列</ElButton>
-          <details v-if="selectedEntity.anchors.length">
-            <summary>查看席号</summary>
-            <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
-          </details>
-          <ElButton @click="selectObject()">返回物品列表</ElButton>
+        <template v-else-if="selectedEntity || inspectorPose">
+          <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
+          <ElButton v-if="editMode === 'transform' && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="editMode === 'transform' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <VenueObjectForm v-if="inspectorPose" :key="selectedId" :model-value="inspectorPose"
+                           :disabled="busy || phase !== 'ready' || inspectorMode === '3d' || !selectedEntity || selectedEntity.locked"
+                           :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
+                           :dirty="editMode === 'transform'" @update:model-value="inspectorPose = $event"
+                           @preview="preview" @cancel="cancelEdit" />
+          <template v-if="selectedEntity && editMode !== 'transform'">
+            <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
+            <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
+            <dl>
+              <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+              <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
+              <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
+              <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
+            </dl>
+            <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
+            <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
+            <p v-else-if="inspectorMode === '3d'" class="hint">3D 观察 · 返回 2D 编辑属性。</p>
+            <ElButton v-if="event?.canEdit && !selectedEntity.locked && canConfigureTable(selectedEntity)"
+                      data-edit-table :disabled="selectionHidden" @click="editTable">配置桌型与席位</ElButton>
+            <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
+                      :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
+            <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
+            <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch('array')">复制与阵列</ElButton>
+            <details v-if="selectedEntity.anchors.length">
+              <summary>查看席号</summary>
+              <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
+            </details>
+            <ElButton @click="selectObject()">返回物品列表</ElButton>
+          </template>
         </template>
         <template v-else-if="selectedObjects.length > 1">
           <h2>已选 {{ selectedObjects.length }} 件物品</h2>

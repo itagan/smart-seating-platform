@@ -42,7 +42,7 @@ test('confirmed glyphs expose keyboard selection and nudge without starting spac
   await page.keyboard.press('Enter'); await expect(shape).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Space'); await expect(button(page, '平移画布')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('ArrowRight'); await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();
-  await button(page, '编辑属性').click(); await expect(shape).not.toHaveAttribute('tabindex', '0');
+  await page.getByLabel('物品名称', { exact: true }).fill('未提交名称'); await expect(shape).not.toHaveAttribute('tabindex', '0');
   await button(page, '还原并退出').click(); await button(page, '两点测量').click();
   await expect(shape).not.toHaveAttribute('tabindex', '0'); await canvas(page).press('ArrowRight');
   await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();

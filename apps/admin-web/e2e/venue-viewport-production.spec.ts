@@ -67,7 +67,7 @@ test('wheel keeps its pointer anchor, cancels a nudge and preserves numeric cand
   expect(Math.abs(afterAnchor.x - anchor.x)).toBeLessThan(1); expect(Math.abs(afterAnchor.y - anchor.y)).toBeLessThan(1);
   await expect(canvas(page).locator('[data-keyboard-preview]')).toHaveCount(0);
   expect(await position(shape)).toEqual(before); await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
-  await button(page, '编辑属性').click(); await page.getByLabel('X 坐标（米）', { exact: true }).fill('9.5');
+  await page.getByLabel('X 坐标（米）', { exact: true }).fill('9.5');
   await button(page, '预览修改').click(); const view = await svg(page).getAttribute('viewBox');
   await button(page, '3D').click(); await button(page, '2D').click(); expect(await svg(page).getAttribute('viewBox')).toBe(view);
   await expect(button(page, '确认保存')).toBeEnabled(); await button(page, '放大画布').click();

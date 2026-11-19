@@ -52,7 +52,7 @@ test('hidden selection stays factual, cannot edit, and explicit reveal restores 
   await menu(page).click(); await page.getByRole('checkbox', { name: '显示桌椅', exact: true }).press('Space');
   await expect(shape).toHaveCount(0); await page.keyboard.press('Escape');
   await expect(page.getByText('1 件物品 · 10 席', { exact: true })).toBeVisible();
-  await expect(button(page, '编辑属性')).toBeDisabled(); await expect(button(page, '复制与阵列')).toBeDisabled();
+  await expect(page.getByLabel('物品名称', { exact: true })).toHaveCount(0); await expect(button(page, '复制与阵列')).toBeDisabled();
   await canvas(page).focus(); await page.keyboard.press('ArrowRight');
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await button(page, '3D').click();
@@ -63,7 +63,7 @@ test('hidden selection stays factual, cannot edit, and explicit reveal restores 
   await page.keyboard.press('Escape'); await button(page, '2D').click();
   await button(page, '显示所选物品分类').click();
   await expect(shape).toHaveAttribute('data-venue-entity', id!); await expect(shape).toHaveClass(/selected/);
-  await expect(button(page, '编辑属性')).toBeEnabled();
+  await expect(page.getByLabel('物品名称', { exact: true })).toBeEnabled();
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await canvas(page).focus(); await page.keyboard.press('Control+c');
   await menu(page).click(); await page.getByRole('checkbox', { name: '显示桌椅', exact: true }).press('Space');
@@ -74,7 +74,7 @@ test('hidden selection stays factual, cannot edit, and explicit reveal restores 
 });
 
 test('candidate freezes all seven categories, observing labels can change, and cancellation restores editing', async ({ page }) => {
-  await scene(page); await button(page, '编辑属性').click();
+  await scene(page);
   await page.getByLabel('X 坐标（米）', { exact: true }).fill('10');
   await button(page, '预览修改').click(); await menu(page).click();
   for (const name of ['桌椅', '设备', '分区', '通道', '柱体', '禁放区', '入口'])

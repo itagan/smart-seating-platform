@@ -18,7 +18,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await button('场景对象').click();
   const list = page.locator('.placed-options');
   await list.getByRole('button').filter({ hasText: '圆桌' }).click();
-  await button('编辑属性').click(); await page.getByLabel('物品名称', { exact: true }).fill('VIP Table');
+  await page.getByLabel('物品名称', { exact: true }).fill('VIP Table');
   await button('预览修改').click(); await button('确认保存').click();
   const canvas = page.getByRole('region', { name: '会场平面', exact: true });
   const before = await canvas.boundingBox();
@@ -27,7 +27,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   const search = page.getByRole('textbox', { name: '搜索已放置物品', exact: true });
   await search.fill('  vIp  '); await expect(list.getByRole('button')).toHaveCount(1);
   await expect(list.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
-  await button('编辑属性').click(); await page.getByLabel('物品名称', { exact: true }).fill('尚未保存');
+  await page.getByLabel('物品名称', { exact: true }).fill('尚未保存');
   await search.fill('不存在'); await expect(list).toHaveCount(0);
   await expect(page.getByText('显示 0 / 2 件 · 已选 1 件', { exact: true })).toBeVisible();
   await expect(page.getByLabel('物品名称', { exact: true })).toHaveValue('尚未保存');

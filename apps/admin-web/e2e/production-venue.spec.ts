@@ -43,9 +43,17 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await button(page, '2D').click(); await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
   await expect(gpu).toHaveAttribute('data-quality', 'low');
-  await button(page, '编辑属性').click();
-  await page.getByLabel('X 坐标（米）', { exact: true }).fill('5');
+  await expect(page.getByLabel('物品名称', { exact: true })).toHaveCount(0);
+  await button(page, '2D').click();
+  const objectX = page.getByLabel('X 坐标（米）', { exact: true });
+  await objectX.fill('5');
+  await button(page, '3D').click();
+  await expect(objectX).toBeDisabled();
+  await expect(button(page, '预览修改')).toBeDisabled();
+  await button(page, '2D').click();
+  await expect(objectX).toHaveValue('5');
   await button(page, '预览修改').click();
+  await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-preview-count', '1');
   await expect(gpu).toHaveAttribute('data-object-count', '1');
   await expect(page.getByText('候选未保存', { exact: true })).toBeVisible();
@@ -157,7 +165,6 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   const expectedDistance = Math.hypot(points[1]!.worldX - points[0]!.worldX, points[1]!.worldZ - points[0]!.worldZ);
   expect(Math.abs(Number(distance?.[1]) - expectedDistance)).toBeLessThan(0.001); // 毫米取整。
   await expect(page.getByText("已确认 · 修订 6", { exact: true })).toBeVisible();
-  await button(page, "编辑属性").click();
   await page.getByLabel("X 坐标（米）", { exact: true }).fill("5");
   await button(page, "预览修改").click(); await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
@@ -655,7 +662,6 @@ test("single object movement commits on release, while numeric edits require con
   await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
   await expect(page.getByText("15°", { exact: true })).toBeVisible();
 
-  await button(page, "编辑属性").click();
   const objectName = page.getByLabel("物品名称", { exact: true });
   await objectName.fill("主桌");
   await page.getByLabel("X 坐标（米）", { exact: true }).fill("19");
@@ -677,7 +683,7 @@ test("single object movement commits on release, while numeric edits require con
   await viewer.getByRole("button", { name: /^主桌.*10 席$/ }).click();
   await expect(viewer.getByRole("heading", { name: "主桌" })).toBeVisible();
   await expect(viewer.getByText("15°", { exact: true })).toBeVisible();
-  await expect(button(viewer, "编辑属性")).toHaveCount(0);
+  await expect(viewer.getByLabel("物品名称", { exact: true })).toHaveCount(0);
 });
 
 test("table configuration previews capacity and labels before saving the same table", async ({ page }) => {

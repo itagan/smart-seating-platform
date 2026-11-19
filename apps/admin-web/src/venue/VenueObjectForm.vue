@@ -5,10 +5,12 @@ import type { ObjectPose } from "./venue-draft-api";
 import { angleLabel } from "./venue-footprint";
 
 const pose = defineModel<ObjectPose>({ required: true });
-defineProps<{ disabled: boolean; canPreview: boolean }>();
+defineProps<{ disabled: boolean; canPreview: boolean; dirty: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
-// Degrees belong to the inspector only. Do not round the persisted angle when editing another field.
+/**
+ * 角度仅在表单显示时换算，编辑其他字段时保留确认态的弧度精度。
+ */
 const yaw = computed({
   get: () => Number.isFinite(pose.value.rotationY) ? angleLabel(pose.value.rotationY) : "",
   set: (value: number | "") => {
@@ -42,7 +44,7 @@ const name = computed({
     <ElInput id="venue-object-yaw" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
     <div class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览修改</ElButton>
-      <ElButton @click="emit('cancel')">还原并退出</ElButton>
+      <ElButton :disabled="!dirty" @click="emit('cancel')">还原并退出</ElButton>
     </div>
   </form>
 </template>
@@ -50,6 +52,6 @@ const name = computed({
 <style scoped>
 .object-form,.coordinates > div { display:grid; gap:8px; }
 .coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.object-form label { color:#485770; font-size:13px; }
+.object-form.object-form label { margin:0; color:#485770; font-size:13px; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 </style>

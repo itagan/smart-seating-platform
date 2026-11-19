@@ -94,7 +94,7 @@ test('mixed keyboard move is atomic, and rejected range does not consume history
 
 test('inputs, dirty forms, 3D and readonly accounts never start keyboard edits', async ({ page, context }) => {
   const name = await makeScene(page); const shape = canvas(page).locator('[data-venue-entity]'), before = await position(shape);
-  await button(page, '编辑属性').click(); await page.getByLabel('物品名称', { exact: true }).fill('未保存名称');
+  await page.getByLabel('物品名称', { exact: true }).fill('未保存名称');
   await page.getByLabel('物品名称', { exact: true }).press('ArrowRight');
   await canvas(page).focus(); await page.keyboard.press('ArrowRight');
   await revision(page, 2); await expect(page.getByLabel('物品名称', { exact: true })).toHaveValue('未保存名称');
@@ -149,7 +149,7 @@ test('shortcut help cancels a held gesture, traps focus and returns to its trigg
 test('keyboard release fences a peer revision and keeps the rejected pose for explicit review', async ({ page, context }) => {
   const name = await makeScene(page); const peer = await context.newPage(); await connect(peer);
   await button(peer, `${name} 修订 2`).click(); await canvas(peer).locator('[data-venue-entity]').click();
-  await button(peer, '编辑属性').click(); await peer.getByLabel('X 坐标（米）', { exact: true }).fill('8');
+  await peer.getByLabel('X 坐标（米）', { exact: true }).fill('8');
   await button(peer, '预览修改').click(); await button(peer, '确认保存').click(); await revision(peer, 3);
   const shape = canvas(page).locator('[data-venue-entity]'), before = await position(shape);
   await canvas(page).focus(); await page.keyboard.press('ArrowRight');

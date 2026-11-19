@@ -56,7 +56,7 @@ test('cancelled cut retains the original snapshot after source rename', async ({
   await scene(page);
   await page.keyboard.press('Control+x');
   await button(page, '取消预览').click();
-  await button(page, '编辑属性').click();
+
   await page.getByLabel('物品名称', { exact: true }).fill('后来改名');
   await button(page, '预览修改').click(); await button(page, '确认保存').click();
   await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();

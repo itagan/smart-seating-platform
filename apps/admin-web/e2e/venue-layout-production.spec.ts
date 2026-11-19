@@ -93,7 +93,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768
     await canvas.locator('[data-venue-entity]').click();
     await expect(page.getByRole('heading', { level: 2, name: /^圆桌/ })).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(dimensions);
-    await button(page, '编辑属性').click();
+
     await page.getByLabel('X 坐标（米）', { exact: true }).fill('9.5');
     expect(await canvas.boundingBox()).toEqual(dimensions);
     await button(page, '预览修改').click();
