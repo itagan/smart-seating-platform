@@ -247,3 +247,47 @@ test('selection shortcuts preserve the current object and open existing candidat
   await expect(shape).toHaveAttribute('data-venue-entity', id!);
   await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
 });
+
+test('narrow desktop keeps error, candidate and focus actions in view', async ({ page }, info) => {
+  // 1024 CSS px approximates the horizontal room on a 1280px surface at 125%.
+  // This case changes only the browser content viewport, not native browser zoom.
+  await page.setViewportSize({ width:1024, height:576 });
+  await room(page);
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1024);
+  await fits();
+  await button(page, '圆桌 10 席').click();
+  await page.getByLabel('X 坐标（米）', { exact:true }).fill('5');
+  await page.getByLabel('Z 坐标（米）', { exact:true }).fill('4');
+  await button(page, '预览放置').click();
+  await button(page, '确认保存').click();
+  const canvas = page.getByRole('region', { name:'会场平面' });
+  await canvas.locator('[data-venue-entity]').click();
+  const x = page.getByLabel('X 坐标（米）', { exact:true });
+  await x.fill('100');
+  const fix = button(page, '修改相关字段');
+  await expect(fix).toBeInViewport({ ratio:1 });
+  await fits();
+  await fix.click();
+  await expect(x).toBeFocused();
+  await x.fill('5.5');
+  await button(page, '预览修改').click();
+  await button(page, '3D').click();
+  await expect(page.locator('.three-surface canvas')).toBeVisible();
+  const workbench = (await page.getByRole('region', { name:'会场视图' }).boundingBox())!;
+  const observeHelp = page.getByText('观察状态与操作说明', { exact:true });
+  const helpBounds = (await observeHelp.boundingBox())!;
+  expect(helpBounds.x + helpBounds.width).toBeLessThanOrEqual(workbench.x + workbench.width);
+  const confirm = button(page, '确认保存');
+  await expect(confirm).toBeInViewport({ ratio:1 });
+  await fits();
+  await button(page, '专注画布').click();
+  await expect(confirm).toBeInViewport({ ratio:1 });
+  await expect(button(page, '退出专注')).toBeInViewport({ ratio:1 });
+  await fits();
+  await page.screenshot({ path:info.outputPath('production-narrow-focused.png'), animations:'disabled' });
+  await button(page, '退出专注').click();
+  await button(page, '2D').click();
+  await button(page, '取消预览').click();
+  await expect(x).toHaveValue('5.5');
+  await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+});
