@@ -454,7 +454,7 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
 .canvas-observation.hosted .review-tools,.canvas-observation.hosted .viewport-tools { position:static; inset:auto; border:0; padding:0; background:transparent; max-width:none; }
 .viewport-tools { position:absolute; inset:auto auto 44px 12px; max-width:calc(100% - 24px); }
 .pan-note { position:absolute; inset:62px auto auto 12px; padding:6px 10px; background:#fff; border:1px solid #b8c8eb; border-radius:5px; pointer-events:none; font-size:12px; }
-.canvas-tools { position:absolute; inset:12px 12px auto auto; display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
+.canvas-tools { position:absolute; inset:12px 12px auto auto; max-width:calc(100% - 24px); display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
 .review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:6px; }
 .review-tools :deep(.el-button + .el-button) { margin-left:0; }

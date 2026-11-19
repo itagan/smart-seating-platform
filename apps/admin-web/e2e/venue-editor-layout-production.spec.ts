@@ -110,3 +110,39 @@ test('default library read failure waits for explicit retry and readonly opens s
   expect(viewerReads).toBe(0);
   await viewer.close();
 });
+
+test('selection shortcuts preserve the current object and open existing candidate paths', async ({ page }, info) => {
+  await page.setViewportSize({ width:1280, height:720 });
+  await room(page);
+  await button(page, '圆桌 10 席').click();
+  await page.getByLabel('X 坐标（米）', { exact:true }).fill('5');
+  await page.getByLabel('Z 坐标（米）', { exact:true }).fill('4');
+  await button(page, '预览放置').click();
+  await button(page, '确认保存').click();
+  const canvas = page.getByRole('region', { name:'会场平面', exact:true });
+  const shape = canvas.locator('[data-venue-entity]');
+  await shape.click();
+  const id = await shape.getAttribute('data-venue-entity');
+  const shortcuts = page.getByRole('group', { name:'选中快捷操作' });
+  await expect(shortcuts.getByText(/^圆桌/)).toBeVisible();
+  await page.screenshot({ path:info.outputPath('selection-shortcuts.png'), animations:'disabled' });
+  await shortcuts.getByRole('button', { name:'快捷定位所选' }).click();
+  const more = shortcuts.locator('summary');
+  await more.click();
+  await expect(button(page, '删除预览')).toBeVisible();
+  await more.press('Escape');
+  await expect(more).toBeFocused();
+  await expect(shape).toHaveClass(/selected/);
+
+  await button(page, '收起属性').click();
+  await shortcuts.getByRole('button', { name:'阵列', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
+  await button(page, '取消').click();
+  await shortcuts.getByRole('button', { name:'复制', exact:true }).click();
+  await button(page, '预览批量操作').click();
+  await expect(page.getByRole('heading', { name:'确认批量操作', exact:true })).toBeVisible();
+  await button(page, '取消预览').click();
+  await button(page, '取消').click();
+  await expect(shape).toHaveAttribute('data-venue-entity', id!);
+  await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+});

@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconKeyboard } from '@tabler/icons-vue';
+import VenueSelectionShortcuts from "./VenueSelectionShortcuts.vue";
 import VenuePresetLibrary from "./VenuePresetLibrary.vue";
 import VenueRoomSummary from "./VenueRoomSummary.vue";
 import VenuePanelTools from "./VenuePanelTools.vue";
@@ -385,6 +386,28 @@ async function revealSelection() {
   await nextTick();
   roomCanvas.value?.locateSelection();
 }
+/**
+ * 折叠状态通过既有面板控制恢复属性，等待真实 DOM 可见后回焦。
+ * 只读、锁定和隐藏物品的标题也可聚焦，不尝试进入编辑态。
+ */
+async function inspectSelection() {
+  if (!inspectorVisible.value) togglePanel('inspector');
+  await nextTick();
+  inspector.value?.querySelector<HTMLElement>('.object-title')?.focus();
+}
+
+/**
+ * 复制和阵列共用批量入口及已冻结的稳定选择。若面板折叠，显式展开后回焦参数区。
+ * 本入口只打开输入，写入仍须通过既有的预览和确认。
+ */
+async function openShortcutBatch(mode: 'copy' | 'array') {
+  if (!canTransform.value) return;
+  startBatch(mode);
+  if (!inspectorVisible.value) togglePanel('inspector');
+  await nextTick();
+  inspector.value?.querySelector<HTMLElement>('[data-batch-heading]')?.focus();
+}
+
 async function startFeature(creating: boolean) {
   if (!creating && selectedFeatureHidden.value) return;
   features.start(creating);
@@ -734,11 +757,12 @@ watch(featureForm, () => {
                          :locating="active && editMode === 'place' && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
-          <template v-if="(selectedEntity && !selectedEntity.locked && canTransform) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
-            <template v-if="selectedEntity && !selectedEntity.locked && canTransform">
-              <ElButton size="small" @click="rotateSelected(-15)">旋转 −15°</ElButton>
-              <ElButton size="small" @click="rotateSelected(15)">旋转 +15°</ElButton>
-            </template>
+          <template v-if="(selectedEntity && !lockedNavigation) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
+            <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
+                :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden" :delete-issue="deleteIssue"
+                @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
+                @rotate="rotateSelected" @copy="openShortcutBatch('copy')" @array="openShortcutBatch('array')"
+                @inspect="inspectSelection" @remove="previewDelete" />
             <div v-else class="empty-selection-note">
               <strong>未选择物品</strong>
               <span>{{ event?.canEdit ? '从左侧物品库手工放置，或用标准会议布局快速生成。' : '可从场景对象列表或画布选择物品查看。' }}</span>
@@ -835,7 +859,7 @@ watch(featureForm, () => {
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束要素编辑</ElButton>
         </template>
         <template v-else-if="editMode === 'batch' && batchForm">
-          <h2>批量操作</h2>
+          <h2 data-batch-heading tabindex="-1">批量操作</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueBatchForm v-model="batchForm" :selected-count="batchTargets.length" :disabled="busy || phase === 'conflict'"
@@ -1102,6 +1126,8 @@ watch(featureForm, () => {
 .venue-product .draft-list .resource-search label { margin:0; padding:0; min-height:0; color:#52617b; font-size:12px; }
 .resource-search :deep(.el-input__wrapper) { min-height:32px; }
 .resource-search :deep(.el-input__inner) { height:30px; }
+/* 单选快捷条给房间顶部尺寸文字留一行，浮层仍不参与画布布局。 */
+.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { top:24px; }
 .empty-selection-note { display:grid; gap:4px; width:228px; max-width:100%; padding:6px 8px; background:#f8fbff; color:#52617b; font-size:11px; line-height:1.5; }
 .empty-selection-note strong { color:#17233d; }
 .history-actions { gap:4px; }
