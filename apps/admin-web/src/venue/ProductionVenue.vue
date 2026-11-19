@@ -756,6 +756,11 @@ watch(featureForm, () => {
           <label for="venue-preset-search">名称搜索</label>
           <ElInput id="venue-preset-search" v-model="presetSearch" aria-label="搜索物品" placeholder="搜索名称" />
         </div>
+        <div v-else-if="showObjects && room" class="resource-search">
+          <label for="venue-object-search">名称搜索</label>
+          <ElInput id="venue-object-search" v-model="objectSearch" aria-label="搜索已放置物品" placeholder="搜索名称"
+            @keydown.esc.stop.prevent="objectSearch = ''" />
+        </div>
         <div v-if="event" class="resource-actions">
           <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="start('configure')">房间尺寸</ElButton>
           <ElButton v-if="room" size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
@@ -778,8 +783,6 @@ watch(featureForm, () => {
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
         <template v-else-if="showObjects && room">
           <h2>已放置物品</h2>
-          <ElInput v-model="objectSearch" aria-label="搜索已放置物品" placeholder="搜索名称"
-            @keydown.esc.stop.prevent="objectSearch = ''" />
           <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件</p>
           <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
           <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品，清空搜索可查看全部。</p>
@@ -831,6 +834,7 @@ watch(featureForm, () => {
           <div class="editor-action-row">
           <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
             @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused" />
+          <ElButton ref="shortcutButton" class="shortcut-button" size="small" aria-label="快捷键" title="快捷键" @click="shortcutHelpOpen = true"><IconKeyboard :size="17" aria-hidden="true" /></ElButton>
           <div v-if="state?.history && event?.canEdit && !creatingRoom" class="history-actions" aria-label="场景历史">
             <ElButton size="small" :aria-label="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :title="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
               <IconArrowBackUp :size="17" aria-hidden="true" />
@@ -847,7 +851,6 @@ watch(featureForm, () => {
             @update:visible="historyTimeline.setVisible" @refresh="historyTimeline.refresh" @more="historyTimeline.more"
             @select="historyTimeline.select" />
           <ElButton v-if="historyTimeline.stale.value" size="small" :disabled="lockedNavigation" @click="refreshHistoryBaseline">加载最新修订</ElButton>
-          <ElButton ref="shortcutButton" size="small" aria-label="快捷键" title="快捷键" @click="shortcutHelpOpen = true"><IconKeyboard :size="17" aria-hidden="true" /></ElButton>
           </div>
         </template>
         <template #summary="{ mode }">
@@ -1232,14 +1235,17 @@ watch(featureForm, () => {
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
 .workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - 82px); min-height:0; }
 .workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:32px; margin-bottom:4px; }
-.workspace-heading h1 { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-heading h1 { flex:0 1 auto; min-width:0; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
-.workspace .workspace-heading h1 { font-size:12px; font-weight:400; color:#52617b; }
+.workspace .workspace-heading h1 { padding:4px 7px; border-radius:4px; background:#edf1f8; font-size:12px; font-weight:500; color:#415372; }
 .workspace-heading .revision { padding:2px 6px; background:transparent; }
 .inventory-detail { flex-shrink:0; white-space:nowrap; font-size:11px; color:#52617b; }
 .editor-action-row { display:flex; align-items:center; gap:8px; min-height:34px; }
 .editor-action-row > .el-button { margin-left:0; }
-.editor-action-row > .history-menu { margin-right:auto; }
+/*
+ * 面板、快捷键和历史保持一个左对齐操作组，避免视线横跨整行。
+ */
+.editor-action-row > .history-menu { flex-shrink:0; }
 .editor-status { grid-column:1 / -1; grid-row:2; min-width:0; display:flex; align-items:center; padding:0 12px; border-top:1px solid #dbe2ee; background:#fff; color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .editor-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .preview-badge { flex-shrink:0; color:#755515; font-size:12px; }
@@ -1328,10 +1334,10 @@ watch(featureForm, () => {
 .empty-selection-note { display:grid; gap:4px; width:228px; max-width:100%; padding:6px 8px; background:#f8fbff; color:#52617b; font-size:11px; line-height:1.5; }
 .empty-selection-note strong { color:#17233d; }
 .history-actions { gap:4px; }
-.history-actions :deep(.el-button),.editor-action-row > .el-button { width:30px; height:30px; min-height:30px; padding:0; }
+.history-actions :deep(.el-button),.editor-action-row > .shortcut-button { width:30px; height:30px; min-height:30px; padding:0; }
 .editor-action-row :deep(.panel-tools .el-button) { min-height:30px; }
 .editor-action-row { gap:4px; }
-.workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }
+.workspace-heading .confirmed-totals { margin-inline-start:auto; font-weight:700; color:#17233d; }
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
 .product-header .brand > span { font-size:14px; color:#4f5ecd; }

@@ -25,6 +25,8 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   const writes: string[] = [];
   page.on('request', request => { if (request.method() === 'POST') writes.push(request.url()); });
   const search = page.getByRole('textbox', { name: '搜索已放置物品', exact: true });
+  const resourceAction = page.getByRole('button', { name:'房间尺寸', exact:true });
+  expect((await search.boundingBox())!.y).toBeLessThan((await resourceAction.boundingBox())!.y);
   await search.fill('  vIp  '); await expect(list.getByRole('button')).toHaveCount(1);
   await expect(list.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('物品名称', { exact: true }).fill('尚未保存');
