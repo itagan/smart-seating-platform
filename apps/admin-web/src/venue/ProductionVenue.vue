@@ -712,7 +712,7 @@ watch(featureForm, () => {
       </aside>
 
       <main class="workspace">
-        <VenueSceneViewport ref="sceneViewport" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
+        <VenueSceneViewport ref="sceneViewport" compact-ready :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             @mode="inspectorMode = $event" @select="selectFromThree">

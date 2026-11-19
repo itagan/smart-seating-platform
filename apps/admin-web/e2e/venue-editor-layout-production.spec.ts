@@ -87,6 +87,17 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '3D').click();
     await expect(page.locator('.three-surface canvas')).toBeVisible();
     await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
+    const camera = page.getByRole('group', { name:'3D观察定位' });
+    const preferences = page.getByRole('group', { name:'3D观察工具' });
+    expect((await camera.boundingBox())!.y).toBeLessThan((await preferences.boundingBox())!.y);
+    await expect(page.getByText('候选未保存', { exact:true })).toBeVisible();
+    await expect(page.getByText(/^3D观察 · 修订/)).toHaveCount(0);
+    const help = preferences.getByText('观察状态与操作说明', { exact:true });
+    await help.click();
+    await expect(preferences.getByText(/浏览器报告的渲染后端/)).toBeVisible();
+    await help.press('Escape');
+    await expect(help).toBeFocused();
+    await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
     await page.screenshot({ path: info.outputPath('production-3d.png'), animations:'disabled' });
     await button(page, '2D').click(); await button(page, '取消预览').click();
     await expect(objectX).toHaveValue('5.5');

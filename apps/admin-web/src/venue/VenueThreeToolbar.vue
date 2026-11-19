@@ -20,6 +20,8 @@ type ToolbarQuality = "standard" | "low";
 
 // 仅回显、不持有：以下 props 全部由父组件拥有，本组件不写本地副本。
 defineProps<{
+  /** 机位与观察偏好分行展示；父层继续持有同一份相机和显示状态。 */
+  part: "camera" | "preferences";
   /** 当前画质档位：仅回显；切换通过 quality 事件交由父组件落状态。 */
   quality: ToolbarQuality;
   /** 是否已隐藏近侧墙：显示偏好，不是场景事实。 */
@@ -66,8 +68,7 @@ function closeDetails() {
 <template>
   <!-- 单行 flex、gap 4、nowrap：父层另放 2D/3D 切换，本栏在任何回显/禁用/展开状态下
        都不换行、不改变高度，画布尺寸因此稳定。说明浮层绝对定位，展开也不挤画布。 -->
-  <div class="venue-three-toolbar" role="group" aria-label="3D观察工具">
-    <div class="view-actions" role="group" aria-label="3D观察定位">
+  <div v-if="part === 'camera'" class="venue-three-toolbar view-actions" role="group" aria-label="3D观察定位">
       <ElButton :aria-pressed="view === 'room'" :disabled="disabled" title="框住整个房间" @click="emit('view', 'room')">全场</ElButton>
       <ElButton :aria-pressed="view === 'stage'" :disabled="disabled || !hasStage"
                 :title="hasStage ? '聚焦舞台对象' : '场景中没有舞台，无法聚焦舞台'" @click="emit('view', 'stage')">舞台</ElButton>
@@ -76,7 +77,12 @@ function closeDetails() {
       <ElButton :aria-pressed="view === 'eye'" :disabled="disabled"
                 :title="hasEntrance ? '从入口位置以人眼高度朝舞台方向观察' : '未配置入口：使用示意人眼位置观察'"
                 @click="emit('view', 'eye')">{{ hasEntrance ? '入口人眼' : '示意人眼' }}</ElButton>
-    </div>
+  </div>
+  <div v-else class="venue-three-toolbar" role="group" aria-label="3D观察工具">
+    <ElButton :aria-pressed="hideNearWall" :disabled="disabled"
+              title="仅改变近侧墙面显示；不删除空间要素或检查事实" @click="emit('wall')">
+      {{ hideNearWall ? '显示近墙' : '隐藏近墙' }}
+    </ElButton>
     <!-- 画质下拉固定 84px：受控回显 props.quality，change 只上报所选档位，
          不在本地保存副本；父组件负责实际降级与席号联动。 -->
     <ElSelect class="quality-select" aria-label="3D画质" :model-value="quality" :disabled="disabled"
@@ -84,19 +90,16 @@ function closeDetails() {
       <ElOption value="standard" label="标准" />
       <ElOption value="low" label="低配" />
     </ElSelect>
-    <ElButton :aria-pressed="hideNearWall" :disabled="disabled"
-              title="仅改变近侧墙面显示；不删除空间要素或检查事实" @click="emit('wall')">
-      {{ hideNearWall ? '显示近墙' : '隐藏近墙' }}
-    </ElButton>
     <ElButton :aria-pressed="hideSeatLabels" :disabled="disabled || quality === 'low'"
               :title="quality === 'low' ? '低配画质不渲染席号标签；切回标准后可隐藏或显示' : '仅改变席号标签显示；业务席位不变'"
               @click="emit('labels')">
       {{ hideSeatLabels ? '显示席号' : '隐藏席号' }}
     </ElButton>
+    <span class="observe-hint">观察只读 · 拖动移动相机</span>
     <!-- 只读说明：默认折叠，展开为浮层；内容不承载任何动作或资格/性能宣称。
          disabled 只禁用动作，帮助说明始终可读。 -->
     <details ref="observeDetails" class="three-notes" @keydown.esc.stop.prevent="closeDetails">
-      <summary>3D说明</summary>
+      <summary>观察状态与操作说明</summary>
       <div class="three-notes-body">
         <p class="backend-line">浏览器报告的渲染后端（原文）：{{ backend }}</p>
         <p>软件渲染或未知后端都不等于设备资格通过；此处不做设备资格或持续性能宣称。</p>
@@ -140,7 +143,8 @@ function closeDetails() {
 /* 相邻按钮间距统一交给外层 gap，关闭 Element Plus 的默认兄弟外边距。 */
 .venue-three-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
 .quality-select { width: 84px; flex-shrink: 0; }
-.three-notes { position: relative; flex-shrink: 0; }
+.observe-hint { color:#52617b; white-space:nowrap; }
+.three-notes { position:relative; flex-shrink:0; margin-left:auto; }
 /* 保留默认 list-item 显示以维持展开三角；inside 让标记不悬出到 flex 间隙中。 */
 .three-notes summary {
   min-height: 32px;

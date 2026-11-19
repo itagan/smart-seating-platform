@@ -12,6 +12,8 @@ const props = defineProps<{
   view?: VenueView; selection: ThreeSelection; visibleKinds: readonly string[];
   contextKey: string; revision: number; sourceLabel: string;
   readonly?: boolean;
+  /** 正式工作台已有确认统计，3D 只在画布上显示候选和异常。 */
+  compactReady?: boolean;
 }>();
 const emit = defineEmits<{
   select: [value: { entityId: string; seatId?: string } | { featureId: string }];
@@ -94,28 +96,31 @@ defineExpose({ show2d });
     <div class="viewport-chrome">
     <div class="view-toolbar" :class="{ 'is-three': mode === '3d' }">
       <slot name="observation" :mode="mode" />
+      <VenueThreeToolbar v-if="mode === '3d'" part="camera" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
+        :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
+        @view="locate" />
       <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
       <slot name="commands" :mode="mode" />
       <div class="view-modes" role="group" aria-label="会场视图切换">
         <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d"><IconMap :size="16" aria-hidden="true" />2D</ElButton>
         <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d"><IconCube :size="16" aria-hidden="true" />3D</ElButton>
       </div>
-      <VenueThreeToolbar v-if="mode === '3d'" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
-        :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
-        @view="locate" @quality="preferences = { ...preferences, quality: $event }"
-        @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
-        @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
-      <span v-else-if="!$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
+      <span v-if="mode === '2d' && !$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
     </div>
     <slot name="secondary" :mode="mode" />
     <slot name="summary" :mode="mode" />
+      <VenueThreeToolbar v-if="mode === '3d'" part="preferences" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
+        :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
+        @quality="preferences = { ...preferences, quality: $event }"
+        @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
+        @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
     </div>
     <div class="view-body">
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->
       <div v-show="mode === '2d'" class="two-surface"><slot :active="mode === '2d'" /></div>
       <div v-if="mode === '3d'" ref="host" class="three-surface" />
-      <div v-if="view && (mode === '3d' || failure)" class="view-status">
-        <VenueThreeStatus :mode="status" :preview="view.preview" :revision="revision" :object-count="view.objectCount"
+      <div v-if="view && (failure || mode === '3d' && (status !== 'ready' || !compactReady || view.preview))" class="view-status" :class="{ 'candidate-only': compactReady && status === 'ready' }">
+        <VenueThreeStatus :mode="status" :compact-ready="compactReady" :preview="view.preview" :revision="revision" :object-count="view.objectCount"
           :seat-count="view.seatCount" :feature-count="view.featureCount" :source-label="sourceLabel" :failure="failure"
           @back="show2d" @retry="show3d" />
       </div>
@@ -141,7 +146,7 @@ defineExpose({ show2d });
 /*
  * 3D观察选项单独成组，避免与通用工具交错；展开说明仍为浮层，不参与画布尺寸计算。
  */
-.view-toolbar.is-three :deep(.venue-three-toolbar) { flex-basis:100%; }
+.viewport-chrome > :deep(.venue-three-toolbar) { margin:0 0 6px; }
 .view-body { position:relative; min-width:0; min-height:0; }
 .two-surface,.three-surface { position:absolute; inset:0; }
 .two-surface { display:flex; }
@@ -149,6 +154,7 @@ defineExpose({ show2d });
 .three-surface { overflow:hidden; border:1px solid #dbe2ee; border-radius:8px; background:#fafcff; }
 .three-surface :deep(canvas) { display:block; width:100%; height:100%; touch-action:none; }
 .view-status { position:absolute; top:8px; left:8px; right:8px; pointer-events:none; }
+.view-status.candidate-only { left:auto; right:12px; }
 .view-status :deep([data-mode=failed]) { pointer-events:auto; }
 .view-notice { position:absolute; left:8px; right:8px; bottom:8px; margin:0; padding:6px 10px; color:#725313; background:#fff8e8; font-size:13px; }
 </style>
