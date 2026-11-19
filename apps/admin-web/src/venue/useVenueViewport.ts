@@ -37,10 +37,25 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     }, factor));
   }
   function fit() { if (!options.enabled() || options.blocked()) return; cancel(); change(options.fit()); focus(); }
+  /**
+   * 测量实际 SVG 投影，扣除纵向留白后预留底部浮层。只改变观察坐标，
+   * 不改选中身份；候选入口保留按钮焦点，普通定位仍回到画布。
+   */
+  function focusBounds(bounds: RoomBounds, bottomInset = 0) {
+    if (!options.enabled() || options.blocked()) return;
+    const rect = svg.value?.getBoundingClientRect();
+    const baseline = options.fit();
+    const height = rect ? Math.min(rect.height, rect.width * baseline.depth / baseline.width) : 0;
+    const margin = rect ? (rect.height - height) / 2 : 0;
+    const covered = height > 0 ? Math.max(0, bottomInset - margin) / height : 0;
+    cancel();
+    change(focusViewport(baseline, bounds, covered));
+  }
   function locate() {
     const bounds = options.selectedBounds();
     if (!bounds || !options.enabled() || options.blocked()) return;
-    cancel(); change(focusViewport(options.fit(), bounds)); focus();
+    focusBounds(bounds);
+    focus();
   }
   function togglePan() {
     if (!options.enabled() || options.blocked()) return;
@@ -120,6 +135,6 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
     document.removeEventListener('visibilitychange', cancel); document.removeEventListener('focusin', focusChanged, true);
   });
-  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, togglePan, wheel,
+  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, focusBounds, togglePan, wheel,
     down, move, end, interrupt, cancel, consumeClick, focus };
 }

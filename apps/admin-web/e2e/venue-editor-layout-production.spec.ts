@@ -36,6 +36,9 @@ for (const width of [1280, 1366, 1920]) {
       await button(page, '3D').click();
       await expect(page.locator('.room-three canvas')).toBeVisible();
       await page.screenshot({ path:info.outputPath('prototype-3d.png'), animations:'disabled' });
+      await button(page, '适应候选范围').click();
+      await expect(page.locator('.venue-interactive-svg')).toBeVisible();
+      await page.screenshot({ path:info.outputPath('prototype-candidate-fit.png'), animations:'disabled' });
     }
     await room(page);
     const library = page.getByRole('region', { name: '物品库预设', exact: true });
@@ -84,6 +87,8 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '展开属性').click();
     await page.screenshot({ path: info.outputPath('production-candidate.png'), animations:'disabled' });
     expect(await canvas.boundingBox()).toEqual(bounds);
+    const svg = canvas.locator(':scope > svg');
+    const beforeFit = await svg.getAttribute('viewBox');
     await button(page, '3D').click();
     await expect(page.locator('.three-surface canvas')).toBeVisible();
     await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
@@ -99,7 +104,19 @@ for (const width of [1280, 1366, 1920]) {
     await expect(help).toBeFocused();
     await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
     await page.screenshot({ path: info.outputPath('production-3d.png'), animations:'disabled' });
-    await button(page, '2D').click(); await button(page, '取消预览').click();
+    const fit = overlay.getByRole('button', { name:'适应候选范围' });
+    await fit.click();
+    await expect(canvas).toBeVisible();
+    await expect(svg).not.toHaveAttribute('viewBox', beforeFit!);
+    await expect(fit).toBeFocused();
+    const projected = (await svg.locator('g.preview').boundingBox())!;
+    const currentOverlay = (await overlay.boundingBox())!;
+    expect(projected.y + projected.height).toBeLessThan(currentOverlay.y);
+    expect(projected.y).toBeGreaterThan(bounds!.y);
+    expect(await canvas.boundingBox()).toEqual(bounds);
+    await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+    await page.screenshot({ path:info.outputPath('production-candidate-fit.png'), animations:'disabled' });
+    await button(page, '取消预览').click();
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeEnabled();
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();

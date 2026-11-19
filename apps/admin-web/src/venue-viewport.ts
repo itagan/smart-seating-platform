@@ -26,14 +26,21 @@ export function zoomViewport(
 export function panViewport(start: Viewport, from: Point, to: Point): Viewport {
   return { ...start, x: start.x + (from.x - to.x), z: start.z + (from.z - to.z) };
 }
-export function focusViewport(fit: Viewport, o: { minX: number; maxX: number; minZ: number; maxZ: number }): Viewport {
+/**
+ * 将边界居中到可用视口。底部被确认浮层遮住的比例只影响观察窗口，
+ * 横纵比例仍与全场一致，后续缩放可继续沿用同一基准。
+ */
+export function focusViewport(
+  fit: Viewport, o: { minX: number; maxX: number; minZ: number; maxZ: number }, bottomFraction = 0,
+): Viewport {
+  const covered = Math.min(0.8, Math.max(0, bottomFraction));
   const zoom = Math.max(
     0.25,
     Math.min(
       8,
       Math.min(
         fit.width / (o.maxX - o.minX + 1.6),
-        fit.depth / (o.maxZ - o.minZ + 1.6),
+        fit.depth * (1 - covered) / (o.maxZ - o.minZ + 1.6),
       ),
     ),
   );
@@ -41,7 +48,7 @@ export function focusViewport(fit: Viewport, o: { minX: number; maxX: number; mi
     depth = fit.depth / zoom;
   return {
     x: (o.minX + o.maxX - width) / 2,
-    z: (o.minZ + o.maxZ - depth) / 2,
+    z: (o.minZ + o.maxZ - depth * (1 - covered)) / 2,
     width,
     depth,
   };

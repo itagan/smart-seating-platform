@@ -202,6 +202,44 @@ const batchGhosts = computed(() => {
     return source ? [{ ...ghost, source }] : [];
   });
 });
+/**
+ * 候选适配与字形使用同一几何，包含旋转后的占地与席位。删除使用将被移除的原件。
+ * 快照粘贴只读渲染来源，无需以当前选择或业务身份替代历史对象。
+ */
+const candidateBounds = computed(() => {
+  const bounds = batchGhosts.value.map(ghost =>
+    footprintBounds(ghost.source, ghost.source.anchors, ghost.x, ghost.z, ghost.rotationY));
+  const transformed = transformGhost.value;
+  if (transformed) bounds.push(footprintBounds(transformed.entity, transformed.entity.anchors,
+    transformed.pose.x, transformed.pose.z, transformed.pose.rotationY));
+  const table = tableGhost.value;
+  if (table) bounds.push(footprintBounds(table.preview, table.preview.slots, table.entity.x, table.entity.z, table.entity.rotationY));
+  const placement = props.placement;
+  if (placement) bounds.push(footprintBounds(placement.preset, placement.preset.slots,
+    placement.x, placement.z, placement.rotationY ?? 0));
+  const feature = props.featurePreview?.feature;
+  if (feature) bounds.push({ minX: feature.x - feature.width / 2, maxX: feature.x + feature.width / 2,
+    minZ: feature.z - feature.depth / 2, maxZ: feature.z + feature.depth / 2 });
+  for (const entity of props.entities ?? []) {
+    if (entity.entityId === props.removing || props.batch?.removedIds?.includes(entity.entityId)) {
+      bounds.push(footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY));
+    }
+  }
+  if (!bounds.length) return;
+  return { minX: Math.min(...bounds.map(item => item.minX)), maxX: Math.max(...bounds.map(item => item.maxX)),
+    minZ: Math.min(...bounds.map(item => item.minZ)), maxZ: Math.max(...bounds.map(item => item.maxZ)) };
+});
+
+/**
+ * 以实际确认区顶边为可见下限，适配按钮无需写入候选或移走当前键盘焦点。
+ */
+function fitCandidate(overlayTop: number) {
+  const bounds = candidateBounds.value;
+  const rect = svg.value?.getBoundingClientRect();
+  if (!bounds || !rect) return false;
+  viewport.focusBounds(bounds, Math.max(0, rect.bottom - overlayTop + 8));
+  return true;
+}
 const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
 
 const featureLabelSize = computed(() => {
@@ -306,7 +344,7 @@ function toggleRulers() {
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
-defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardAnchor,
+defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHandle, clipboardAnchor,
   focusPlacement: () => { if (!props.inactive && props.locating) viewport.focus(); } });
 </script>
 

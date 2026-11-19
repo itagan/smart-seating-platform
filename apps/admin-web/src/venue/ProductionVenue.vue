@@ -126,6 +126,11 @@ const floatingCandidate = computed(() => {
   return !!pending && ('transform' in pending || 'placement' in pending || 'table' in pending
     || 'batch' in pending || 'remove' in pending || 'spaceFeature' in pending);
 });
+const candidatePanel = ref<HTMLElement>();
+const canFitCandidate = computed(() => floatingCandidate.value && !!(
+  transformCandidate.value || tableCandidate.value || placementCandidate.value || featurePreview.value
+  || deleting.value || batchCandidate.value?.ghosts.length || batchCandidate.value?.removedIds.length
+));
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
 const templateButton = ref<InstanceType<typeof ElButton>>();
@@ -260,6 +265,21 @@ watch([busy, phase], async ([working, current]) => {
   await nextTick();
   if (floatingCandidate.value) candidateHeading.value?.focus({ preventScroll:true });
 });
+/**
+ * 确认区在两种视图间保持挂载。切回 2D 后重新测量浮层并核对原候选，
+ * 避免下一帧的观察请求作用到另一个命令。
+ */
+async function fitObjectCandidate() {
+  const pending = candidate.value;
+  if (!pending || !canFitCandidate.value || busy.value || phase.value !== 'ready') return;
+  if (inspectorMode.value === '3d') sceneViewport.value?.show2d();
+  await nextTick();
+  if (candidate.value !== pending || busy.value || !candidatePanel.value) return;
+  if (roomCanvas.value?.fitCandidate(candidatePanel.value.getBoundingClientRect().top)) {
+    message.value = '已在 2D 适应候选范围，候选仍未确认。';
+  }
+}
+
 const room = computed(() => state.value?.document.room);
 const zones = computed(() => meetingZones(state.value?.document.features ?? []));
 /**
@@ -877,7 +897,7 @@ watch(featureForm, () => {
 
       <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || (!!candidate && !floatingCandidate)" class="inspector" aria-label="房间属性">
         <Teleport v-if="candidate" to="#venue-candidate-overlay" :disabled="!floatingCandidate">
-          <section :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
+          <section ref="candidatePanel" :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
                    :aria-label="floatingCandidate ? '画布候选确认' : undefined">
           <div :class="floatingCandidate ? 'candidate-content' : 'inline-candidate'">
             <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
@@ -950,6 +970,7 @@ watch(featureForm, () => {
               <ElButton :disabled="busy" @click="submit">使用原命令重试</ElButton>
             </template>
             <template v-else>
+              <ElButton v-if="canFitCandidate" @click="fitObjectCandidate">适应候选范围</ElButton>
               <ElButton v-if="floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
               <ElButton :type="deleting ? 'danger' : 'primary'" :disabled="busy" @click="submit">{{ deleting ? '确认删除' : '确认保存' }}</ElButton>
               <ElButton v-if="!floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
