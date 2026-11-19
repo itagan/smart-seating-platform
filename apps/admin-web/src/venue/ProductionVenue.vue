@@ -1134,14 +1134,18 @@ watch(featureForm, () => {
                            :disabled="busy || phase !== 'ready' || inspectorMode === '3d' || !selectedEntity || selectedEntity.locked"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
                            :dirty="editMode === 'transform'" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
-                           @preview="preview" @cancel="cancelEdit" />
+                           @preview="preview" @cancel="cancelEdit">
+            <template v-if="selectedEntity" #dimensions>
+              <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
+            </template>
+          </VenueObjectForm>
           <template v-if="selectedEntity && editMode !== 'transform'">
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
             <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
-            <dl>
-              <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
-              <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
-              <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
+            <dl v-if="!inspectorPose || selectedSeat">
+              <div v-if="!inspectorPose"><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+              <div v-if="!inspectorPose"><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
+              <div v-if="!inspectorPose"><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
               <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
@@ -1293,6 +1297,8 @@ watch(featureForm, () => {
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }
 .entity-list { display:grid; gap:8px; padding-inline-start:20px; max-height:35vh; overflow:auto; }
 .entity-list :deep(button) { height:auto; min-height:32px; justify-content:flex-start; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+/* 可编辑坐标由字段承载，尺寸和席位仍取确认文档。 */
+.object-dimensions { color:#52617b; font-size:12px; margin:0 0 4px; }
 .object-title { overflow-wrap:anywhere; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
 .seat-codes li { background:#edf1f8; border-radius:4px; padding:3px 6px; overflow-wrap:anywhere; max-width:100%; }

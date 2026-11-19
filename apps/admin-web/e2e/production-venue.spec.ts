@@ -653,17 +653,18 @@ test("single object movement commits on release, while numeric edits require con
   await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(page.getByText("X 5 米 · Z 5 米", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("X 坐标（米）", { exact: true })).toHaveValue("5");
+  await expect(page.getByLabel("Z 坐标（米）", { exact: true })).toHaveValue("5");
 
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
   await page.mouse.move(center.x + 80, center.y + 35, { steps: 3 });
   await page.mouse.up();
   await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
-  await expect(page.getByText("X 5 米 · Z 5 米", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("X 坐标（米）", { exact: true })).not.toHaveValue("5");
   await button(page, "旋转 +15°").click();
   await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
-  await expect(page.getByText("15°", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("朝向（°）", { exact: true })).toHaveValue("15");
 
   const objectName = page.getByLabel("物品名称", { exact: true });
   await objectName.fill("主桌");

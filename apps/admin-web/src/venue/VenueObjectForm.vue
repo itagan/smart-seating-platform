@@ -46,8 +46,11 @@ const name = computed({
 
 <template>
   <form class="object-form" novalidate @submit.prevent="canPreview && emit('preview')">
+    <strong v-if="$slots.dimensions">基础信息</strong>
     <label for="venue-object-name">物品名称</label>
     <ElInput id="venue-object-name" v-bind="fieldError('name')" v-model="name" maxlength="80" :disabled="disabled" />
+    <slot name="dimensions" />
+    <strong v-if="$slots.dimensions">位置与朝向</strong>
     <div class="coordinates">
       <div><label for="venue-object-x">X 坐标（米）</label><ElInput id="venue-object-x" v-bind="fieldError('x')" v-model.number="x" type="number" :disabled="disabled" /></div>
       <div><label for="venue-object-z">Z 坐标（米）</label><ElInput id="venue-object-z" v-bind="fieldError('z')" v-model.number="z" type="number" :disabled="disabled" /></div>
