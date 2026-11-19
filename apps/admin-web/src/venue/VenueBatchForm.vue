@@ -9,7 +9,7 @@ import type { BatchForm } from "./venue-batch";
  * 是否允许预览(disabled/canPreview)及命令解释全部归父级。
  */
 const model = defineModel<BatchForm>({ required: true });
-const props = defineProps<{ copyOnly?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
+const props = defineProps<{ copyOnly?: boolean; pristine?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 // useId 保证同页多份检查器实例的控件 id 不冲突,label 依赖它关联输入。
@@ -159,7 +159,7 @@ function submitForm() {
     <div class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">预览批量操作</ElButton>
       <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
-      <ElButton native-type="button" @click="emit('cancel')">取消</ElButton>
+      <ElButton native-type="button" :disabled="pristine" @click="emit('cancel')">取消</ElButton>
     </div>
   </form>
 </template>

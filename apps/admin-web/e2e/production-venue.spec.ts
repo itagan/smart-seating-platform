@@ -805,6 +805,10 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByRole("heading", { name: "已选 2 件物品" })).toBeVisible();
   const shortcuts = page.getByRole('group', { name:'选中快捷操作' });
   await expect(shortcuts.getByText('已选 2 件物品', { exact:true })).toBeVisible();
+  const moveX = page.getByLabel('水平偏移 dX（米）', { exact:true });
+  await expect(moveX).toHaveValue('0');
+  await expect(button(page, '预览批量操作')).toBeDisabled();
+  await expect(shortcuts.getByRole('button', { name:'整体移动' })).toBeEnabled();
   await page.screenshot({ path:info.outputPath('production-multi-shortcuts.png'), animations:'disabled' });
   await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
   await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
@@ -814,8 +818,9 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await button(page, '取消预览').click();
   await button(page, '取消').click();
-  await button(page, "批量操作").click();
-  await page.getByLabel("水平偏移 dX（米）", { exact: true }).fill("4");
+  await moveX.fill('4');
+  await expect(moveX).toBeFocused();
+  await expect(shortcuts).toHaveCount(0);
   await button(page, "预览批量操作").click();
   await expect(page.getByRole("alert")).toContainText("物品或座位超出房间");
   await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
@@ -928,14 +933,12 @@ test("desktop arrangement, array and batch removal share the same preview and hi
   const stage = library.getByRole("button", { name: /^舞台 .+ 0 席$/ });
   const round = library.getByRole("button", { name: /^圆桌 .+ 10 席$/ });
   await round.click(); await podium.click(); await stage.click();
-  await button(page, "批量操作").click();
   await pickOption(page, "批量模式", "对齐");
   await pickOption(page, "对齐目标", "前缘");
   await button(page, "预览批量操作").click();
   await expect(page.getByText("对齐物品", { exact: true })).toBeVisible();
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
-  await button(page, "批量操作").click();
   await pickOption(page, "批量模式", "分布");
   await button(page, "预览批量操作").click();
   await expect(page.getByText("等距分布", { exact: true })).toBeVisible();
@@ -949,7 +952,6 @@ test("desktop arrangement, array and batch removal share the same preview and hi
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
   await stage.click();
-  await button(page, "批量操作").click();
   await pickOption(page, "批量模式", "删除");
   await button(page, "预览批量操作").click();
   await expect(page.getByText("批量删除", { exact: true })).toBeVisible();

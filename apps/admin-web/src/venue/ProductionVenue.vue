@@ -34,6 +34,7 @@ import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
+import { newBatchForm, type BatchForm } from "./venue-batch";
 import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
@@ -340,7 +341,7 @@ const selectionHidden = computed(() => selectedObjects.value.some(entity => !ent
  * 仅画布点选/框选与几何渲染消费可见集合；业务命令和报告仍用完整entities。
  */
 const visibleEntities = computed(() => entities.value.filter(entity => entityDisplayed(entity, displayLayers.value)));
-const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch]")?.focus();
+const batchFocus = () => inspector.value?.querySelector<HTMLElement>("[data-start-batch], [data-batch-heading]")?.focus();
 const canEditRoom = computed(() => !!event.value?.canEdit && !!room.value &&
   room.value.source.kind !== "SURVEYED");
 /**
@@ -609,6 +610,27 @@ async function returnToObjectEditor() {
     ?? workspaceHeading.value;
   target?.focus({ preventScroll:true });
 }
+/**
+ * 多选默认表单从确认选择派生。首个变更才建立批量会话，
+ * 使初始属性可见与画布框选、拖动和快捷键并存。
+ */
+const initialBatchInput = newBatchForm();
+const batchInspectorInput = computed<BatchForm | undefined>({
+  get() {
+    if (editMode.value === 'batch') return batchForm.value;
+    if (inspectorMode.value === '2d' && selectedObjects.value.length > 1 && canTransform.value) return initialBatchInput;
+  },
+  set(input) {
+    if (!input || busy.value || candidate.value || phase.value !== 'ready') return;
+    if (editMode.value !== 'batch') {
+      if (!canTransform.value || inspectorMode.value !== '2d' || selectedObjects.value.length < 2) return;
+      if (input.mode === initialBatchInput.mode && input.dx === initialBatchInput.dx && input.dz === initialBatchInput.dz
+          && input.yawDegrees === initialBatchInput.yawDegrees) return;
+      startBatch(input.mode);
+    }
+    if (editMode.value === 'batch') batchForm.value = input;
+  },
+});
 const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTransform.value
   && !!selectedEntity.value && !selectedEntity.value.locked);
 const inspectorPose = computed<ObjectPose | undefined>({
@@ -1005,12 +1027,16 @@ watch(featureForm, () => {
           <ElButton v-else :disabled="busy" @click="cancelEdit">结束删除</ElButton>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束要素编辑</ElButton>
         </template>
-        <template v-else-if="editMode === 'batch' && batchForm">
-          <h2 data-batch-heading tabindex="-1">批量操作</h2>
+        <template v-else-if="batchInspectorInput">
+          <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
+          <p v-if="editMode !== 'batch'" class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
-          <VenueBatchForm v-model="batchForm" :selected-count="batchTargets.length" :disabled="busy || phase === 'conflict'"
-                          :copy-only="batchSourceRevision !== undefined" :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
+          <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <VenueBatchForm v-model="batchInspectorInput" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"
+                          :disabled="busy || phase === 'conflict'" :pristine="editMode !== 'batch'"
+                          :copy-only="batchSourceRevision !== undefined" :can-preview="editMode === 'batch' && canPreview"
+                          @preview="preview" @cancel="cancelEdit" />
+          <ElButton v-if="editMode !== 'batch'" @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="editMode === 'delete' || editMode === 'history'">
           <h2>{{ editMode === 'delete' ? '删除未完成' : '历史操作未完成' }}</h2>
@@ -1118,7 +1144,6 @@ watch(featureForm, () => {
           <p v-if="selectionHidden" class="hint">部分所选分类已隐藏，先显示再批量编辑。</p>
           <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
           <p class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>
-          <ElButton v-if="event?.canEdit" data-start-batch type="primary" :disabled="selectionHidden" @click="startBatch()">批量操作</ElButton>
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">
