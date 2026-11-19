@@ -9,7 +9,7 @@ import type { VenueRoom } from "./venue-draft-api";
  * 契约边界：纯受控展示件——
  * - 房间事实与权限全部由父级持有，本组件不保存任何业务状态副本；
  * - 不调用 API、不生成身份、不持久化；全场物品清单也不在此重复，
- *   统一由父级左侧“已放置”承载，避免出现第二份事实；
+ *   统一由父级左侧“场景对象”承载，避免出现第二份事实；
  * - 唯一出口是 configure 事件（无载荷），打开房间表单等后续流程由父级负责。
  */
 const props = defineProps<{
@@ -65,7 +65,7 @@ function requestConfigure() {
     <!-- 来源按 room.source.detail 原样纯文本展示：不依据 source.kind 自造
          “实测 / 非实测”结论，未核验来源不得被表述成实测。 -->
     <p class="room-source">{{ room.source.detail }}</p>
-    <p class="room-hint">从左侧添加，或在画布 / 已放置中选择物品查看属性。</p>
+    <p class="room-hint">从左侧添加，或在画布 / 场景对象中选择物品查看属性。</p>
     <!-- canConfigure=false 且 readonly=true 才显示只读说明；其余组合不造动作。 -->
     <ElButton v-if="canConfigure" class="room-configure" native-type="button" :disabled="busy" @click="requestConfigure">调整房间</ElButton>
     <p v-else-if="readonly" class="room-hint">可查看已确认草稿，无法提交修改。</p>

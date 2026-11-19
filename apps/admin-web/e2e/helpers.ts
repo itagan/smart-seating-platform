@@ -1,4 +1,13 @@
 import { expect, type Page } from '@playwright/test';
+/**
+ * 正式工作台低频入口归入会场管理；只操作可见DOM，不旁路菜单或修改Vue状态。
+ */
+export async function openVenueManagement(page: Page) {
+  const menu = page.locator('.scene-management');
+  if (!(await menu.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await menu.getByText('会场管理', { exact: true }).click();
+  }
+}
 export const surface = (page: Page) => page.locator('.venue-interactive-svg');
 export const objects = (page: Page) => surface(page).locator('g[data-entity-id]');
 export async function revision(page: Page) {

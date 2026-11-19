@@ -37,7 +37,8 @@ test('labels use real 11px screen bounds and observation preferences never write
   await page.getByRole('checkbox', { name: '显示画布网格', exact: true }).press('Space');
   await expect(canvas(page).locator('[data-room-floor]')).toHaveAttribute('fill', '#fff');
   await page.getByRole('checkbox', { name: '显示标尺与刻度', exact: true }).press('Space');
-  await expect(button(page, '标尺')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('checkbox', { name: '显示标尺与刻度', exact: true })).toBeChecked();
+  await expect(canvas(page).locator('g.rulers')).toBeVisible();
   await pickOption(page, '2D席号显示', '全席号压力对照'); await expect(labels).toHaveCount(10);
   await page.keyboard.press('Escape'); await expect(menu(page)).toBeFocused();
   expect(await canvas(page).boundingBox()).toEqual(area);

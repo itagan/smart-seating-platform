@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ElButton } from "../ep";
-import { IconFocusCentered, IconHandStop, IconZoomIn, IconZoomOut } from "@tabler/icons-vue";
+import { IconFocusCentered, IconHandStop, IconPointer, IconZoomIn, IconZoomOut } from "@tabler/icons-vue";
 
 /**
  * 2D 视口工具栏（纯受控展示 + 意图转发）。
@@ -25,6 +25,10 @@ defineProps<{
    * 宿主顶栏使用图标定位入口，读屏名称保持完整；独立画布继续显示文字。
    */
   compact?: boolean;
+  /**
+   * 宿主选择模式由画布判定；点击只请求退出平移或测量，不改写业务选择。
+   */
+  selecting?: boolean;
   /** 当前缩放百分数：相对“适应全场”（100=恰好框住全场）的比值；父层在 25..800 内
    *  钳制后回显，允许带小数；本组件只负责取整显示和到达边界时禁用按钮。 */
   zoom: number;
@@ -46,6 +50,10 @@ const emit = defineEmits<{
   locate: [];
   /** 请求切换平移模式：不带目标值，父层持有的 pan 是唯一状态源。 */
   pan: [];
+  /**
+   * 请求回到点选模式，实际取消互斥工具由画布统一负责。
+   */
+  select: [];
 }>();
 </script>
 
@@ -53,6 +61,8 @@ const emit = defineEmits<{
   <!-- 紧凑白底细边工具条：自身不做任何定位（摆放位置由父层决定），flex 可换行以适配
        窄容器；百分比槽位定宽，数值变化不引起条宽跳动。所有动作均为视图意图。 -->
   <div class="venue-viewport-toolbar tw:min-w-0" role="group" aria-label="2D视口工具">
+    <ElButton v-if="compact" native-type="button" :aria-pressed="selecting" :disabled="disabled"
+      aria-label="选择物品" title="选择物品" @click="emit('select')"><IconPointer :size="16" aria-hidden="true" />选择</ElButton>
     <!-- 平移开关：受控回显 aria-pressed；只上报切换意图，不自行改写 pan。
          退出平移恢复点选等手势互斥由父层处理。 -->
     <ElButton :class="{ 'is-pan-on': pan }" native-type="button"
@@ -61,6 +71,7 @@ const emit = defineEmits<{
               @click="emit('pan')">
       <IconHandStop :size="16" aria-hidden="true" />平移
     </ElButton>
+    <slot name="tools" />
     <!-- 到达下界 25% 即禁用缩小：不可达的意图不必发出，父层钳制仍是最后防线。 -->
     <ElButton class="icon-btn" native-type="button" aria-label="缩小画布"
               title="缩小画布（最低25%）"
@@ -126,6 +137,10 @@ const emit = defineEmits<{
   background: #eef5ff;
   border-color: #9ebff0;
 }
+/*
+ * 选择、平移、测量共享按下态视觉；aria-pressed仍由画布的互斥工具状态决定。
+ */
+.venue-viewport-toolbar :deep(.el-button[aria-pressed="true"]) { color:var(--blue); background:#eef5ff; border-color:#9ebff0; }
 /* 百分比槽位：至少容纳最大值 800%，等宽数字 + 定宽居中，数值变化不引起条宽跳动。 */
 .zoom-value {
   flex-shrink: 0;

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { pickOption } from "./helpers";
+import { pickOption, openVenueManagement } from "./helpers";
 
 // This journey writes real data. Enable only against a disposable, local v2 fixture.
 test.skip(process.env.VENUE_LIVE_E2E !== "1", "requires a dedicated Java/MySQL fixture");
@@ -109,7 +109,7 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   const baseline = await canvas.boundingBox();
   await page.getByText("要素图层", { exact: true }).click();
   await page.getByRole("checkbox", { name: "柱体", exact: true }).press("Space");
-  await button(page, "空间检查报告").click();
+  await openVenueManagement(page); await button(page, "空间检查报告").click();
   const dialog = page.getByRole("dialog", { name: "基础空间检查" });
   await expect(dialog.getByText("尚未检查", { exact: true })).toBeVisible();
   let dropped = false;
@@ -129,13 +129,16 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await expect(dialog.locator('[data-check-id="SP05"][data-check-status="UNKNOWN"]')).toBeVisible();
   await dialog.locator('[data-check-id="SP03"]').getByRole("button", { name: "定位并查看属性", exact: true }).click();
   await expect(page.getByRole("heading", { name: "中央通道", exact: true })).toBeVisible();
-  await button(page, "空间检查报告").click();
+  await openVenueManagement(page); await button(page, "空间检查报告").click();
   await dialog.locator('[data-check-id="SP02"]').getByRole("button", { name: "定位并查看属性", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(canvas.locator('[data-spatial-marker^="SP02:"][data-stale="false"]')).toHaveCount(1);
   await expect(page.getByText("已确认 · 修订 6", { exact: true })).toBeVisible();
   expect((await canvas.boundingBox())?.height).toBe(baseline?.height);
-  await button(page, "标尺").click(); await button(page, "两点测量").click();
+  await page.getByLabel('画布显示', { exact: true }).click();
+  await page.getByRole('checkbox', { name: '显示标尺与刻度', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: '显示标尺与刻度', exact: true }).press('Escape');
+  await button(page, "两点测量").click();
   await canvas.press("Escape");
   await expect(button(page, "两点测量")).toHaveAttribute("aria-pressed", "false");
   await button(page, "两点测量").click();
@@ -160,7 +163,7 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
   await expect(canvas.getByText(/距离 [\d.]+ 米/)).toHaveCount(0);
   await expect(canvas.locator('[data-spatial-marker^="SP02:"][data-stale="true"]')).toHaveCount(1);
-  await button(page, "空间检查报告").click();
+  await openVenueManagement(page); await button(page, "空间检查报告").click();
   await expect(dialog.getByText("上次检查已过期", { exact: true })).toBeVisible();
   await button(page, "重新检查当前布局").click();
   await expect(dialog.locator('[data-check-id="SP02"][data-check-status="PASS"]')).toBeVisible();
@@ -168,7 +171,7 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await expect(button(page, "空间检查报告")).toBeFocused();
   const viewer = await context.newPage(); await connect(viewer, "viewer");
   await viewer.getByRole("button", { name: `${name} 修订 7`, exact: true }).click();
-  await button(viewer, "空间检查报告").click();
+  await openVenueManagement(viewer); await button(viewer, "空间检查报告").click();
   await expect(viewer.getByRole("dialog", { name: "基础空间检查" })).toContainText("当前活动只读");
   await expect(button(viewer, "重新检查当前布局")).toHaveCount(0);
   await button(viewer, '返回画布').click();
@@ -287,6 +290,7 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "预览创建草稿").click();
   await button(page, "确认保存").click();
   await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
+  await openVenueManagement(page); await button(page, "草稿").click();
   await page.getByRole("button", { name: `${origin} 修订 1`, exact: true }).click();
   await button(page, "物品库").click();
   await button(page, "舞台 0 席").click();
@@ -299,10 +303,10 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "确认保存模板").click();
   await expect(page.getByRole("button", { name: `${template} 场馆模板 · 最新 v2` })).toBeVisible();
   await button(page, "关闭模板库").click();
-  await button(page, "草稿").click();
+  await openVenueManagement(page); await button(page, "草稿").click();
   await page.getByRole("button", { name: `${clone} 修订 1`, exact: true }).click();
 
-  await button(page, "模板来源").click();
+  await openVenueManagement(page); await button(page, "模板来源").click();
   await expect(page.getByText("固定 v1 · 最新 v2 · 1 项本地覆盖")).toBeVisible();
   await button(page, "升级版本").click();
 
@@ -340,7 +344,7 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
   await expect(page.getByText("1 件物品 · 0 席", { exact: true }).first()).toBeVisible();
 
-  await button(page, "模板来源").click();
+  await openVenueManagement(page); await button(page, "模板来源").click();
   await button(page, "恢复固定版本").click();
   await button(page, "预览模板变更").click();
   await expect(page.getByText("恢复固定 v2", { exact: true })).toBeVisible();
@@ -353,7 +357,7 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   const viewer = await context.newPage();
   await connect(viewer, "viewer");
   await viewer.getByRole("button", { name: `${clone} 修订 5`, exact: true }).click();
-  await button(viewer, "模板来源").click();
+  await openVenueManagement(viewer); await button(viewer, "模板来源").click();
   await expect(viewer.getByText("当前活动只读，可查看固定来源。")).toBeVisible();
   await expect(button(viewer, "预览模板变更")).toHaveCount(0);
   await viewer.close();
@@ -398,7 +402,7 @@ test("template library saves versions without editing the source and reuses pinn
   await button(page, "预览放置").click();
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
-  await button(page, "已放置").click();
+  await button(page, "场景对象").click();
   await page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌.*10 席$/ }).click();
   await button(page, "模板库").click();
   await button(page, "保存桌型模板").click();
@@ -610,7 +614,7 @@ test("places a round table and zero-seat equipment without writing the candidate
   await viewer.getByRole("button", { name: new RegExp(name) }).click();
   await expect(viewer.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
   await expect(viewer.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
-  await button(viewer, "已放置").click();
+  await button(viewer, "场景对象").click();
   await expect(viewer.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("listitem").filter({ hasText: /舞台 .+0 席/ })).toBeVisible();
   await expect(button(viewer, "物品库")).toHaveCount(0);
 });
@@ -669,7 +673,7 @@ test("single object movement commits on release, while numeric edits require con
   const viewer = await context.newPage();
   await connect(viewer, "viewer");
   await viewer.getByRole("button", { name: new RegExp(name) }).click();
-  await button(viewer, "已放置").click();
+  await button(viewer, "场景对象").click();
   await viewer.getByRole("button", { name: /^主桌.*10 席$/ }).click();
   await expect(viewer.getByRole("heading", { name: "主桌" })).toBeVisible();
   await expect(viewer.getByText("15°", { exact: true })).toBeVisible();
@@ -688,7 +692,7 @@ test("table configuration previews capacity and labels before saving the same ta
   await button(page, "圆桌 10 席").click();
   await button(page, "预览放置").click();
   await button(page, "确认保存").click();
-  await button(page, "已放置").click();
+  await button(page, "场景对象").click();
   await page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+10 席$/ }).click();
   await button(page, "配置桌型与席位").click();
   const count = page.getByLabel("圆桌席数", { exact: true });
@@ -713,7 +717,7 @@ test("table configuration previews capacity and labels before saving the same ta
 
   await connect(page);
   await page.getByRole("button", { name: new RegExp(draft) }).click();
-  await button(page, "已放置").click();
+  await button(page, "场景对象").click();
   await page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+12 席$/ }).click();
   await button(page, "配置桌型与席位").click();
   await expect(page.getByLabel("席号前缀", { exact: true })).toHaveValue("A1");
@@ -735,7 +739,7 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
   await button(page, "确认保存").click();
   const glyph = page.locator("g[data-venue-entity]");
   const identity = await glyph.getAttribute("data-venue-entity");
-  await button(page, "已放置").click();
+  await button(page, "场景对象").click();
   const round = page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+10 席$/ });
   await round.click();
   await button(page, "预览删除").click();
@@ -776,7 +780,7 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
     await button(page, "预览放置").click();
     await button(page, "确认保存").click();
   }
-  await button(page, "已放置").click();
+  await button(page, "场景对象").click();
   const library = page.getByRole("complementary", { name: "活动与会场草稿" });
   await library.getByRole("button", { name: /^圆桌 .+ 10 席$/ }).click();
   await library.getByRole("button", { name: /^舞台 .+ 0 席$/ }).click();
@@ -889,7 +893,7 @@ test("desktop arrangement, array and batch removal share the same preview and hi
     await page.getByLabel("Z 坐标（米）", { exact: true }).fill(z);
     await button(page, "预览放置").click(); await button(page, "确认保存").click();
   }
-  await button(page, "已放置").click();
+  await button(page, "场景对象").click();
   const library = page.getByRole("complementary", { name: "活动与会场草稿" });
   const podium = library.getByRole("button", { name: /^讲台 .+ 0 席$/ });
   const stage = library.getByRole("button", { name: /^舞台 .+ 0 席$/ });

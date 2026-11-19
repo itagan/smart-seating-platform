@@ -14,6 +14,7 @@ import { useCanvasMeasure } from "./useCanvasMeasure";
 import { measureLabel } from "../venue-measure";
 import { rulerTicks } from "../venue-ruler";
 import { ElButton } from "../ep";
+import { IconRulerMeasure } from '@tabler/icons-vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
 import { useVenueViewport } from './useVenueViewport';
@@ -405,15 +406,22 @@ defineExpose({ locateSelection: viewport.locate, focusRotationHandle, clipboardA
       </svg>
       <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget">
         <div class="canvas-observation" :class="{ hosted: !!toolbarTarget }">
-      <div v-if="confirmed && !hideReviewTools" class="review-tools" aria-label="画布查看工具">
+      <div v-if="confirmed && !hideReviewTools && !toolbarTarget" class="review-tools" aria-label="画布查看工具">
         <ElButton size="small" :aria-pressed="display ? display.scale : rulers" @click="toggleRulers">标尺</ElButton>
         <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
       <div class="viewport-tools">
-        <VenueViewportToolbar :compact="!!toolbarTarget" :zoom="zoom" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
+        <VenueViewportToolbar :compact="!!toolbarTarget" :selecting="!panTool && !measure.active.value" :zoom="zoom" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
           @zoom="factor => { viewport.zoomBy(factor); viewport.focus(); }" @fit="viewport.fit" @locate="viewport.locate"
-          @pan="() => { measure.cancel(); viewport.togglePan(); }" />
+          @pan="() => { measure.cancel(); viewport.togglePan(); }"
+          @select="() => { measure.cancel(); if (panTool) viewport.togglePan(); viewport.focus(); }">
+          <template v-if="toolbarTarget && confirmed && !hideReviewTools" #tools>
+            <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable"
+              aria-label="两点测量" title="两点测量" @click="() => { if (panTool) viewport.togglePan(); measure.toggle(); stage?.focus(); }"><IconRulerMeasure :size="16" aria-hidden="true" />测量</ElButton>
+            <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
+          </template>
+        </VenueViewportToolbar>
       </div>
         </div>
       </Teleport>

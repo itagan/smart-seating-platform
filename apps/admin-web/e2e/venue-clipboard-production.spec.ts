@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { pickOption } from './helpers';
+import { pickOption, openVenueManagement } from './helpers';
 import type { DraftState } from '../src/venue/venue-draft-api';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
@@ -73,7 +73,7 @@ test('cancelled cut retains the original snapshot after source rename', async ({
 test('switching drafts clears clipboard and does not open a stale paste', async ({ page }) => {
   await scene(page);
   await page.keyboard.press('Control+c');
-  await button(page, '草稿').click();
+  await openVenueManagement(page); await button(page, '草稿').click();
   await button(page, '新建房间').click();
   await page.getByLabel('房间名称', { exact: true }).fill(`空白目标-${crypto.randomUUID().slice(0, 7)}`);
   await button(page, '预览房间').click(); await button(page, '确认保存').click();
@@ -198,7 +198,7 @@ test('cut blocked by a locked seat keeps the snapshot and explains why no deleti
       entities: state.document.entities.map(entity => ({ ...entity,
         anchors: entity.anchors.map((seat, index) => ({ ...seat, locked: index === 0 })) })) } } });
   });
-  await button(page, '草稿').click(); await button(page, `${name} 修订 2`).click();
+  await openVenueManagement(page); await button(page, '草稿').click(); await button(page, `${name} 修订 2`).click();
   await shapes(page).click();
   const writes: string[] = [];
   page.on('request', request => { if (request.method() === 'POST') writes.push(request.url()); });

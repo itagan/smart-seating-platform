@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { pickOption } from './helpers';
+import { pickOption, openVenueManagement } from './helpers';
 import type { DraftState } from '../src/venue/venue-draft-api';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
@@ -60,7 +60,7 @@ for (const interruption of ['escape', 'history', 'blur', 'focus', 'resize', 'vie
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    if (interruption === 'dialog') await button(page, '空间检查报告').click();
+    if (interruption === 'dialog') { await openVenueManagement(page); await button(page, '空间检查报告').click(); }
     await page.keyboard.up('ArrowRight');
     if (interruption === 'hidden') await page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange'));
@@ -116,7 +116,7 @@ test('locked HTTP fixture rejects keyboard before any write request', async ({ p
     await route.fulfill({ response, json: { ...state, document: { ...state.document,
       entities: state.document.entities.map(entity => ({ ...entity, locked: true })) } } });
   });
-  await button(page, '草稿').click();
+  await openVenueManagement(page); await button(page, '草稿').click();
   await button(page, `${name} 修订 2`).click();
   const shape = canvas(page).locator('[data-venue-entity]'); await shape.click(); const before = await position(shape);
   const writes: string[] = []; page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/commands')) writes.push(request.url()); });

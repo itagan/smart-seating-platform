@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { pickOption } from './helpers';
+import { pickOption, openVenueManagement } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -88,7 +88,7 @@ test('space and middle pan cancel without history and a new room resets the view
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^撤销：/ }).click();
   await expect(canvas(page).locator('[data-venue-entity]')).toHaveCount(0);
-  await button(page, '草稿').click(); await button(page, '新建房间').click();
+  await openVenueManagement(page); await button(page, '草稿').click(); await button(page, '新建房间').click();
   await button(page, '预览房间').click(); await button(page, '确认保存').click();
   await expect(observation(page)).toContainText('100%');
 });
@@ -140,7 +140,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768
 test('fixed review navigation owns a separate viewport and cannot alter the draft camera or geometry', async ({ page }) => {
   await scene(page); await button(page, '放大画布').click();
   const draftView = await svg(page).getAttribute('viewBox');
-  await button(page, '评审版本').click(); const dialog = page.getByRole('dialog', { name: '评审版本', exact: true });
+  await openVenueManagement(page); await button(page, '评审版本').click(); const dialog = page.getByRole('dialog', { name: '评审版本', exact: true });
   await dialog.getByLabel('评审名称', { exact: true }).fill('独立视口证据');
   await dialog.getByRole('button', { name: '保存当前确认态评审', exact: true }).click();
   const fixed = dialog.getByRole('region', { name: '固定评审布局', exact: true });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { pickOption } from './helpers';
+import { pickOption, openVenueManagement } from './helpers';
 
 // 仅向独立本地 Java/MySQL 夹具写入合成数据；评审不是正式发布。
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires dedicated Java/MySQL fixture');
@@ -24,10 +24,10 @@ test('fixed review survives dropped response, later edits, reload and viewer acc
   await button(page, '预览放置').click(); await button(page, '确认保存').click();
   const entityId = await page.getByRole('region', { name: '会场平面', exact: true })
     .locator('[data-venue-entity]').getAttribute('data-venue-entity');
-  await button(page, '空间检查报告').click(); await button(page, '执行基础检查').click();
+  await openVenueManagement(page); await button(page, '空间检查报告').click(); await button(page, '执行基础检查').click();
   await expect(page.getByRole('dialog', { name: '基础空间检查' }).getByText('本次受限检查完成', { exact: true })).toBeVisible();
   await button(page, '返回画布').click();
-  await button(page, '评审版本').click();
+  await openVenueManagement(page); await button(page, '评审版本').click();
   const dialog = page.getByRole('dialog', { name: '评审版本', exact: true });
   await expect(dialog.getByText('尚无评审版本', { exact: true })).toBeVisible();
   await dialog.getByLabel('评审名称', { exact: true }).fill('场务第一轮');
@@ -65,7 +65,7 @@ test('fixed review survives dropped response, later edits, reload and viewer acc
   await button(page, '配置桌型与席位').click();
   await page.getByLabel('圆桌席数', { exact: true }).fill('12');
   await button(page, '预览席位配置').click(); await button(page, '确认保存').click();
-  await button(page, '评审版本').click();
+  await openVenueManagement(page); await button(page, '评审版本').click();
   await expect(dialog.getByText(/评审基于旧修订/)).toBeVisible();
   await dialog.getByLabel('评审名称', { exact: true }).fill('场务第二轮');
   await dialog.getByRole('button', { name: '保存当前确认态评审', exact: true }).click();
@@ -76,12 +76,12 @@ test('fixed review survives dropped response, later edits, reload and viewer acc
   await expect(fixed.locator('canvas')).toHaveAttribute('data-seat-count', '10');
   await dialog.getByRole('button', { name: '返回草稿', exact: true }).click();
   await page.reload(); await connect(page);
-  await button(page, `${name} 修订 3`).click(); await button(page, '评审版本').click();
+  await button(page, `${name} 修订 3`).click(); await openVenueManagement(page); await button(page, '评审版本').click();
   await dialog.getByRole('button', { name: /评审 #1 · 场务第一轮/ }).click();
   await expect(dialog.getByRole('region', { name: '固定评审布局', exact: true })
     .locator(`[data-venue-entity="${entityId}"]`)).toHaveCount(1);
   const viewer = await context.newPage(); await connect(viewer, 'viewer');
-  await button(viewer, `${name} 修订 3`).click(); await button(viewer, '评审版本').click();
+  await button(viewer, `${name} 修订 3`).click(); await openVenueManagement(viewer); await button(viewer, '评审版本').click();
   const readOnly = viewer.getByRole('dialog', { name: '评审版本', exact: true });
   await expect(readOnly.getByLabel('评审名称', { exact: true })).toHaveCount(0);
   await readOnly.getByRole('button', { name: /评审 #1 · 场务第一轮/ }).click();
@@ -94,7 +94,7 @@ test('stale review creation preserves its name and requires an explicit reload b
   await createRoom(page, name);
   const other = await context.newPage(); await connect(other);
   await button(other, `${name} 修订 1`).click();
-  await button(page, '评审版本').click();
+  await openVenueManagement(page); await button(page, '评审版本').click();
   const dialog = page.getByRole('dialog', { name: '评审版本', exact: true });
   await dialog.getByLabel('评审名称', { exact: true }).fill('保留名称');
   await button(other, '调整房间').click(); await other.getByRole('spinbutton', { name: '房间宽度', exact: true }).fill('22');

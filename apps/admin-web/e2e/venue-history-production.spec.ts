@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { pickOption } from './helpers';
+import { pickOption, openVenueManagement } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -82,7 +82,7 @@ test('late history metadata cannot reopen or populate a different draft', async 
   await page.route('**/history?**', async route => { await gate; await route.continue(); });
   await menu(page).click();
   await expect(panel(page)).toContainText('正在读取历史…');
-  await button(page, '草稿').click(); await button(page, '新建房间').click();
+  await openVenueManagement(page); await button(page, '草稿').click(); await button(page, '新建房间').click();
   await page.getByLabel('房间名称', { exact: true }).fill(`新历史-${crypto.randomUUID().slice(0, 8)}`);
   await button(page, '预览房间').click(); await button(page, '确认保存').click();
   await revision(page, 1);

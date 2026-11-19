@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { ObjectPreset } from "./venue-draft-api";
 
@@ -10,8 +10,8 @@ import type { ObjectPreset } from "./venue-draft-api";
  * 契约边界：本组件是纯受控展示件——
  * - 预设清单、选中项与禁用状态全部由父级持有，组件不保存业务状态副本；
  * - 不生成 templateVersionId / entityId 等任何身份，不调用 API，不修改草稿模型；
- * - 唯一出口是 select 事件，载荷就是父级传入的同一 ObjectPreset 引用；
- * - 关键字搜索是纯本地视图过滤，不触发任何业务命令。
+ * - 业务动作的唯一出口是 select 事件，载荷就是父级传入的同一 ObjectPreset 引用；
+ * - keyword模型只同步宿主持有的视图检索偏好，不触发任何业务命令。
  */
 const props = defineProps<{
   /**
@@ -26,6 +26,14 @@ const props = defineProps<{
    * 存在候选 / 命令等待确认等状态时为 true：卡片整体禁用且不派发 select。
    */
   disabled: boolean;
+  /**
+   * 默认进入物品库时目录可能尚在读取；加载与无结果分开表达，不制造空目录结论。
+   */
+  loading?: boolean;
+  /**
+   * 工作台可将同一搜索输入放在资源导航之前；隐藏组件内输入时仍沿用同一关键字。
+   */
+  hideSearch?: boolean;
 }>();
 
 /**
@@ -47,10 +55,10 @@ const emit = defineEmits<{
 const TABLE_KINDS: ReadonlySet<string> = new Set(["ROUND_TABLE", "LONG_TABLE", "U_SHAPE", "CLASSROOM", "THEATER"]);
 
 /**
- * 本地搜索关键字：只影响本组件的视图过滤，不是草稿状态，也不对外发送；
+ * 搜索关键字由宿主会话持有：只影响视图过滤，不是草稿状态，也不调用服务；
  * 因此禁用态（disabled）不关闭搜索框，用户仍可先缩小范围再等待恢复。
  */
-const keyword = ref("");
+const keyword = defineModel<string>('keyword', { default: '' });
 
 /**
  * 按“桌椅 → 舞台设备”顺序输出的分组视图：每组只保留名称命中关键字的预设，
@@ -85,7 +93,7 @@ function choose(preset: ObjectPreset) {
 
 <template>
   <section class="preset-library" aria-label="物品库预设">
-    <ElInput v-model="keyword" class="preset-search" aria-label="搜索物品" placeholder="搜索名称" />
+    <ElInput v-if="!hideSearch" v-model="keyword" class="preset-search" aria-label="搜索物品" placeholder="搜索名称" />
     <template v-for="group in groups" :key="group.key">
       <h3>{{ group.title }}</h3>
       <div class="preset-grid">
@@ -110,7 +118,8 @@ function choose(preset: ObjectPreset) {
         </ElButton>
       </div>
     </template>
-    <p v-if="searchEmpty" class="preset-empty">没有匹配的物品</p>
+    <p v-if="loading" class="preset-empty" role="status">正在载入物品…</p>
+    <p v-else-if="searchEmpty" class="preset-empty">{{ presets.length ? '没有匹配的物品' : '尚未载入物品，请重试物品库入口。' }}</p>
   </section>
 </template>
 

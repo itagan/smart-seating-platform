@@ -15,7 +15,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await button('预览放置').click(); await button('确认保存').click();
   await button('大屏 0 席').click(); await button('预览放置').click(); await button('确认保存').click();
   await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();
-  await button('已放置').click();
+  await button('场景对象').click();
   const list = page.locator('.placed-options');
   await list.getByRole('button').filter({ hasText: '圆桌' }).click();
   await button('编辑属性').click(); await page.getByLabel('物品名称', { exact: true }).fill('VIP Table');

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { ElButton } from '../ep';
+import { IconCube, IconMap } from '@tabler/icons-vue';
 import type { SavedThreeCamera } from '../venue-display';
 import type { VenueView } from './venue-view-projection';
 import type { ThreePreferences, ThreeSelection, ThreeView, VenueThreeEngine } from './venue-three-engine';
@@ -91,12 +92,13 @@ defineExpose({ show2d });
 <template>
   <section class="venue-viewport" aria-label="会场视图">
     <div class="viewport-chrome">
-    <div class="view-toolbar">
+    <div class="view-toolbar" :class="{ 'is-three': mode === '3d' }">
       <slot name="observation" :mode="mode" />
+      <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
       <slot name="commands" :mode="mode" />
       <div class="view-modes" role="group" aria-label="会场视图切换">
-        <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d">2D</ElButton>
-        <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d">3D</ElButton>
+        <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d"><IconMap :size="16" aria-hidden="true" />2D</ElButton>
+        <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d"><IconCube :size="16" aria-hidden="true" />3D</ElButton>
       </div>
       <VenueThreeToolbar v-if="mode === '3d'" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
         :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
@@ -104,7 +106,6 @@ defineExpose({ show2d });
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
         @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
       <span v-else-if="!$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
-      <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
     </div>
     <slot name="secondary" :mode="mode" />
     <slot name="summary" :mode="mode" />
@@ -127,12 +128,19 @@ defineExpose({ show2d });
 .venue-viewport { display:grid; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:360px; min-width:0; }
 .viewport-chrome { min-width:0; }
 .view-toolbar { display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:4px; min-height:42px; min-width:0; z-index:3; }
-.view-modes { display:flex; flex-shrink:0; gap:4px; }
+.view-modes { display:flex; flex-shrink:0; gap:0; margin-left:auto; }
+.view-modes :deep(.el-button) { padding:0 8px; border-radius:0; }
+.view-modes :deep(.el-button:first-child) { border-radius:6px 0 0 6px; }
+.view-modes :deep(.el-button:last-child) { border-radius:0 6px 6px 0; }
 .view-modes :deep(.el-button + .el-button) { margin-left:0; }
 .view-modes :deep([aria-pressed=true]) { background:#eaf0fc; color:#3157ad; border-color:#a5b6dc; }
 .view-hint { color:#52617b; font-size:12px; }
-.display-tools { margin-left:auto; flex-shrink:0; display:flex; align-items:center; gap:6px; }
+.display-tools { flex-shrink:0; display:flex; align-items:center; gap:6px; }
 .view-toolbar :deep(.venue-three-toolbar) { border:0; padding:0; }
+/*
+ * 3D观察选项单独成组，避免与通用工具交错；展开说明仍为浮层，不参与画布尺寸计算。
+ */
+.view-toolbar.is-three :deep(.venue-three-toolbar) { flex-basis:100%; }
 .view-body { position:relative; min-width:0; min-height:0; }
 .two-surface,.three-surface { position:absolute; inset:0; }
 .two-surface { display:flex; }
