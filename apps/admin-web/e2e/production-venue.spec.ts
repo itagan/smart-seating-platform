@@ -34,7 +34,8 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   const viewport = await gpu.boundingBox();
   await button(page, '所选对象').click();
   await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
-  await pickOption(page, '3D画质', '低配');
+  await button(page, '切换低配').click();
+  await expect(button(page, '切换标准')).toBeFocused();
   await expect(gpu).toHaveAttribute('data-quality', 'low');
   await expect(gpu).toHaveAttribute('data-pixel-ratio', '1');
   await expect(gpu).toHaveAttribute('data-label-count', '0');
@@ -43,6 +44,8 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await button(page, '2D').click(); await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
   await expect(gpu).toHaveAttribute('data-quality', 'low');
+  await button(page, '切换标准').click();
+  await expect(gpu).toHaveAttribute('data-quality', 'standard');
   await expect(page.getByLabel('物品名称', { exact: true })).toHaveCount(0);
   await button(page, '2D').click();
   const objectX = page.getByLabel('X 坐标（米）', { exact: true });

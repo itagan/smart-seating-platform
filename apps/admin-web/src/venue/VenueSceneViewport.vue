@@ -12,8 +12,8 @@ const props = defineProps<{
   view?: VenueView; selection: ThreeSelection; visibleKinds: readonly string[];
   contextKey: string; revision: number; sourceLabel: string;
   readonly?: boolean;
-  /** 正式工作台已有确认统计，3D 只在画布上显示候选和异常。 */
-  compactReady?: boolean;
+  /** 正式工作台简化观察工具并在画布上只显示候选或异常。 */
+  compactObservation?: boolean;
 }>();
 const emit = defineEmits<{
   select: [value: { entityId: string; seatId?: string } | { featureId: string }];
@@ -109,7 +109,7 @@ defineExpose({ show2d });
     </div>
     <slot name="secondary" :mode="mode" />
     <slot name="summary" :mode="mode" />
-      <VenueThreeToolbar v-if="mode === '3d'" part="preferences" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
+      <VenueThreeToolbar v-if="mode === '3d'" part="preferences" :quality-toggle="compactObservation" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
         :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
         @quality="preferences = { ...preferences, quality: $event }"
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
@@ -119,8 +119,8 @@ defineExpose({ show2d });
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->
       <div v-show="mode === '2d'" class="two-surface"><slot :active="mode === '2d'" /></div>
       <div v-if="mode === '3d'" ref="host" class="three-surface" />
-      <div v-if="view && (failure || mode === '3d' && (status !== 'ready' || !compactReady || view.preview))" class="view-status" :class="{ 'candidate-only': compactReady && status === 'ready' }">
-        <VenueThreeStatus :mode="status" :compact-ready="compactReady" :preview="view.preview" :revision="revision" :object-count="view.objectCount"
+      <div v-if="view && (failure || mode === '3d' && (status !== 'ready' || !compactObservation || view.preview))" class="view-status" :class="{ 'candidate-only': compactObservation && status === 'ready' }">
+        <VenueThreeStatus :mode="status" :compact-ready="compactObservation" :preview="view.preview" :revision="revision" :object-count="view.objectCount"
           :seat-count="view.seatCount" :feature-count="view.featureCount" :source-label="sourceLabel" :failure="failure"
           @back="show2d" @retry="show3d" />
       </div>

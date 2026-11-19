@@ -24,6 +24,8 @@ defineProps<{
   part: "camera" | "preferences";
   /** 当前画质档位：仅回显；切换通过 quality 事件交由父组件落状态。 */
   quality: ToolbarQuality;
+  /** 正式工作台使用快捷切换；固定评审维持明确档位选择。 */
+  qualityToggle?: boolean;
   /** 是否已隐藏近侧墙：显示偏好，不是场景事实。 */
   hideNearWall: boolean;
   /** 是否已隐藏席号标签：仅标准画质有效；低配一律不渲染席号，按钮禁用。 */
@@ -85,7 +87,11 @@ function closeDetails() {
     </ElButton>
     <!-- 画质下拉固定 84px：受控回显 props.quality，change 只上报所选档位，
          不在本地保存副本；父组件负责实际降级与席号联动。 -->
-    <ElSelect class="quality-select" aria-label="3D画质" :model-value="quality" :disabled="disabled"
+    <ElButton v-if="qualityToggle" :disabled="disabled" :title="quality === 'low' ? '当前为低配画质' : '当前为标准画质'"
+              @click="emit('quality', quality === 'low' ? 'standard' : 'low')">
+      {{ quality === 'low' ? '切换标准' : '切换低配' }}
+    </ElButton>
+    <ElSelect v-else class="quality-select" aria-label="3D画质" :model-value="quality" :disabled="disabled"
               @change="value => emit('quality', value)">
       <ElOption value="standard" label="标准" />
       <ElOption value="low" label="低配" />
