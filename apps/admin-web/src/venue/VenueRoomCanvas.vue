@@ -527,6 +527,11 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
+      <!-- 日常手势提示只在可选择的空闲画布出现，让出候选、错误及手势中的反馈。 -->
+      <p v-if="toolbarTarget && selectable && !inactive && !locating && !panMode && !measure.active.value
+        && !measure.result.value && !frame && !drag && !nudgePreview" class="canvas-idle-hint">
+        {{ editable ? '单击选择 · 框选多选 · 空格拖动平移' : '只读 · 可选择与定位' }}
+      </p>
       <p v-if="!toolbarTarget" class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
@@ -562,6 +567,7 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .selection-dimensions { fill:#196b64; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; pointer-events:none; }
 .unpreviewed-pose { opacity:.38; pointer-events:none; }
+.canvas-idle-hint { position:absolute; bottom:16px; left:12px; max-width:calc(100% - 24px); margin:0; padding:4px 8px; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbfff2; color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .room-coordinates { fill:#52617b; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }

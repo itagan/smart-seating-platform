@@ -72,6 +72,9 @@ for (const width of [1280, 1366, 1920]) {
     await expect(page.locator('.scene-management')).not.toHaveAttribute('open');
     const canvas = page.getByRole('region', { name: '会场平面', exact: true });
     const bounds = await canvas.boundingBox();
+    const idleHint = canvas.getByText('单击选择 · 框选多选 · 空格拖动平移', { exact:true });
+    await expect(idleHint).toBeVisible();
+    await expect(idleHint).toHaveCSS('pointer-events', 'none');
     const toolRows = async () => ({
       view: (await page.locator('.view-toolbar').boundingBox())!,
       actions: (await page.locator('.editor-action-row').boundingBox())!,
@@ -191,6 +194,7 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '预览修改').click();
     const overlay = page.getByRole('region', { name:'画布候选确认' });
     await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();
+    await expect(idleHint).toHaveCount(0);
     const candidateStatus = page.getByRole('status').filter({ hasText:'候选未保存' });
     await expect(candidateStatus).toHaveCount(1);
     await expect(candidateStatus).toHaveCSS('pointer-events', 'none');
