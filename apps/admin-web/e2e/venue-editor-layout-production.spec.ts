@@ -101,6 +101,7 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toHaveAccessibleDescription(/物品或座位超出房间/);
     await expect(page.getByRole('alert')).toContainText('物品或座位超出房间');
     expect(await canvas.boundingBox()).toEqual(bounds);
+    await expect(canvas.locator('[data-unpreviewed-pose]')).toHaveCount(0);
     await page.screenshot({ path:info.outputPath('production-error.png'), animations:'disabled' });
     await button(page, '收起属性').click();
     await button(page, '修改相关字段').click();
@@ -109,6 +110,12 @@ for (const width of [1280, 1366, 1920]) {
     await objectX.fill('5.5');
     await expect(objectX).toBeFocused();
     await expect(button(page, '旋转 +15°')).toHaveCount(0);
+    const inputGhost = canvas.locator('[data-unpreviewed-pose]');
+    await expect(inputGhost).toHaveAttribute('transform', /^translate\(5\.5 4\)/);
+    await expect(inputGhost).not.toHaveAttribute('tabindex');
+    await expect(canvas.locator('[data-venue-entity]')).toHaveAttribute('transform', /^translate\(5 4\)/);
+    await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+    expect(await canvas.boundingBox()).toEqual(bounds);
     await page.screenshot({ path:info.outputPath('production-input.png'), animations:'disabled' });
     await openVenueManagement(page); await page.locator('.scene-management summary').press('Escape');
     await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('5.5');
@@ -118,6 +125,7 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
     await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
+    await expect(inputGhost).toHaveCount(0);
     const candidateGlyph = canvas.locator('g.preview');
     await expect(candidateGlyph).toHaveAttribute('transform', /^translate\(5\.5 4\)/);
     await expect(canvas.locator('[data-venue-entity]')).toHaveCount(0);
@@ -194,6 +202,7 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '取消预览').click();
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeEnabled();
+    await expect(inputGhost).toBeVisible();
     await expect(canvas.locator('[data-venue-entity]')).toHaveAttribute('transform', /^translate\(5 4\)/);
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(bounds);

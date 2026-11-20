@@ -40,6 +40,10 @@ const props = defineProps<{
    */
   placementSource?: PlacementInput;
   selectedId?: string; revision?: number; selectable?: boolean; editable?: boolean; transform?: ObjectPose; table?: TablePreview;
+  /**
+   * 经宿主校验但未显式预览的输入，仅在二维添加对照轮廓。
+   */
+  unpreviewedPose?: ObjectPose;
   removing?: string;
   selectedIds?: readonly string[]; batch?: BatchPreview; meeting?: MeetingProposal;
   templateObjects?: readonly LayoutGhost[];
@@ -202,6 +206,14 @@ const drawnEntities = computed(() => {
   return (props.entities ?? []).map(entity => entity.entityId === ghost.entity.entityId
     ? { ...entity, ...ghost.pose }
     : entity);
+});
+/**
+ * 限定到画布当前可见的确认物品。临时轮廓不进入候选适配、绘制标签或命中数据。
+ */
+const inputGhost = computed(() => {
+  if (props.inactive || props.transform || !props.unpreviewedPose) return undefined;
+  const entity = props.entities?.find(item => item.entityId === props.selectedId);
+  return entity ? { entity, pose: props.unpreviewedPose } : undefined;
 });
 const tableGhost = computed(() => {
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
@@ -408,6 +420,10 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
                           :muted="tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
+        <VenueObjectGlyph v-if="inputGhost" class="unpreviewed-pose" aria-hidden="true" data-unpreviewed-pose
+                          :kind="inputGhost.entity.kind" :width="inputGhost.entity.width" :depth="inputGhost.entity.depth"
+                          :x="inputGhost.pose.x" :z="inputGhost.pose.z" :rotation-y="inputGhost.pose.rotationY"
+                          :slots="inputGhost.entity.anchors" preview />
         <VenueObjectGlyph v-if="placementGhost" :kind="placementGhost.preset.kind" :width="placementGhost.preset.width"
                           :depth="placementGhost.preset.depth" :x="placementGhost.x" :z="placementGhost.z"
                           :rotation-y="placementGhost.rotationY" :slots="placementGhost.preset.slots"
@@ -520,6 +536,7 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .nudge-note { position:absolute; inset:auto 12px 88px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
+.unpreviewed-pose { opacity:.38; pointer-events:none; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .room-coordinates { fill:#52617b; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }

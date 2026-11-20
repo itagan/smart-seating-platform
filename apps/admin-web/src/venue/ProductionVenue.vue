@@ -638,6 +638,19 @@ const batchInspectorInput = computed<BatchForm | undefined>({
 const visibleTransformProblem = computed(() => !candidate.value && !error.value && inspectorMode.value === '2d'
   && phase.value === 'ready' && transformInputProblem.value?.fields.length ? transformInputProblem.value : undefined);
 
+/**
+ * 合法但尚未预览的位姿仅供 2D 绘制。沿用预览校验，非法输入、服务恢复和冻结候选均不生成轮廓，
+ * 名称变化也不叠加相同的几何。3D 继续消费确认事实及显式候选。
+ */
+const unpreviewedPose = computed(() => {
+  const input = transformForm.value;
+  const confirmed = selectedEntity.value;
+  if (inspectorMode.value !== '2d' || editMode.value !== 'transform' || !canPreview.value
+    || candidate.value || error.value || !input || !confirmed || selectionHidden.value) return undefined;
+  if (input.x === confirmed.x && input.z === confirmed.z && input.rotationY === confirmed.rotationY) return undefined;
+  return input;
+});
+
 async function focusInvalidTransform() {
   if (!inspectorVisible.value) togglePanel('inspector');
   await nextTick();
@@ -890,7 +903,7 @@ watch(featureForm, () => {
         <VenueRoomCanvas toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
-                         :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :table="tableCandidate" :removing="deleting?.entityId"
+                         :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :unpreviewed-pose="unpreviewedPose" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :template-features="templateRoomCandidate?.features"
