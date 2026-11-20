@@ -278,6 +278,27 @@ const featureLabelSize = computed(() => {
 });
 const rulerScale = computed(() => 12 / featureLabelSize.value);
 /**
+ * 单选尺寸显示物品本身的宽和深，席位只用于确定标注留白。
+ * 文本保持水平，优先放在旋转手柄的另一侧。视口边缘空间不足时尝试换边。
+ */
+const selectionDimensions = computed(() => {
+  if (props.inactive || props.selectedIds?.length !== 1 || props.removing || tableGhost.value
+    || props.batch || drag.value || nudgePreview.value || frame.value || measure.active.value) return undefined;
+  const entity = drawnEntities.value.find(item => item.entityId === props.selectedId);
+  if (!entity) return undefined;
+  const bounds = footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY);
+  const view = viewport.view.value;
+  const topHandle = Math.cos(entity.rotationY) >= 0;
+  const scale = rulerScale.value;
+  const above = bounds.minZ - (rotationEntity.value && topHandle ? 46 : 13) / scale;
+  const below = bounds.maxZ + (rotationEntity.value && !topHandle ? 46 : 13) / scale;
+  const margin = 7 / scale;
+  const positions = topHandle ? [below, above] : [above, below];
+  const z = positions.find(value => value >= view.z + margin && value <= view.z + view.depth - margin);
+  return z === undefined ? undefined : { x:entity.x, z, width:entity.width, depth:entity.depth };
+});
+
+/**
  * 网格采用原型的屏幕密度规则，观察缩放不会产生密集摩尔纹。
  */
 const gridSize = computed(() => gridStep(1 / rulerScale.value));
@@ -455,6 +476,9 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
           :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
           :active="!inactive" :busy="!!drag || !!frame || !!nudgePreview || panning" />
+        <text v-if="selectionDimensions" class="selection-dimensions" data-selection-dimensions
+              :x="selectionDimensions.x" :y="selectionDimensions.z" :font-size="11 / rulerScale"
+              text-anchor="middle" dominant-baseline="central" aria-hidden="true">宽 {{ selectionDimensions.width }} × 深 {{ selectionDimensions.depth }} 米</text>
         <VenueRotationHandle v-if="rotationEntity && rotationPose" :x="rotationPose.x" :z="rotationPose.z"
           :depth="rotationEntity.depth" :rotation-y="rotationPose.rotationY" :pixels-per-world="rulerScale"
           @begin="beginRotation" @step="stepRotation" />
@@ -536,6 +560,7 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .nudge-note { position:absolute; inset:auto 12px 88px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
+.selection-dimensions { fill:#196b64; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; pointer-events:none; }
 .unpreviewed-pose { opacity:.38; pointer-events:none; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .room-coordinates { fill:#52617b; }

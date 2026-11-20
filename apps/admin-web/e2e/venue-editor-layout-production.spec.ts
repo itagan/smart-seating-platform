@@ -91,6 +91,14 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toHaveValue('5');
     await expect(button(page, '预览修改')).toBeDisabled();
     await expect(button(page, '旋转 +15°')).toBeEnabled();
+    const dimensions = canvas.locator('[data-selection-dimensions]');
+    await expect(dimensions).toHaveText('宽 1.8 × 深 1.8 米');
+    await expect(dimensions).toHaveCSS('pointer-events', 'none');
+    await expect.poll(() => canvas.evaluate(element => {
+      const label = element.querySelector('[data-selection-dimensions]')!.getBoundingClientRect();
+      const handle = element.querySelector('[data-rotation-handle]')!.getBoundingClientRect();
+      return label.top - handle.bottom;
+    })).toBeGreaterThan(0);
     await page.screenshot({ path: info.outputPath('production-selected.png'), animations:'disabled' });
 
     await objectX.fill('100');
