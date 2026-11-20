@@ -144,6 +144,9 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '预览修改').click();
     const overlay = page.getByRole('region', { name:'画布候选确认' });
     await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();
+    const candidateStatus = page.getByRole('status').filter({ hasText:'候选未保存' });
+    await expect(candidateStatus).toHaveCount(1);
+    await expect(candidateStatus).toHaveCSS('pointer-events', 'none');
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
     await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
@@ -186,7 +189,8 @@ for (const width of [1280, 1366, 1920]) {
     const camera = page.getByRole('group', { name:'3D观察定位' });
     const preferences = page.getByRole('group', { name:'3D观察工具' });
     expect((await camera.boundingBox())!.y).toBeLessThan((await preferences.boundingBox())!.y);
-    await expect(page.getByText('候选未保存', { exact:true })).toBeVisible();
+    await expect(candidateStatus).toHaveCount(1);
+    await expect(candidateStatus).toBeVisible();
     await expect(page.getByText(/^3D观察 · 修订/)).toHaveCount(0);
     const help = preferences.getByText('观察状态与操作说明', { exact:true });
     await help.click();
@@ -224,6 +228,7 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '取消预览').click();
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeEnabled();
+    await expect(candidateStatus).toHaveCount(0);
     await expect(inputGhost).toBeVisible();
     await expect(canvas.locator('[data-venue-entity]')).toHaveAttribute('transform', /^translate\(5 4\)/);
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
@@ -259,6 +264,7 @@ for (const width of [1280, 1366, 1920]) {
       await button(page, '预览修改').click();
       await overlay.getByRole('button', { name:'确认保存' }).click();
       await expect(overlay.getByRole('heading', { name:'保存结果待确认' })).toBeVisible();
+      await expect(candidateStatus).toHaveCount(0);
       await expect(overlay.getByRole('button', { name:'使用原命令重试' })).toBeVisible();
       await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
       expect(await canvas.boundingBox()).toEqual(bounds);

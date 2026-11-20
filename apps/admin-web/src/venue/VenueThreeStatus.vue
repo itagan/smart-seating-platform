@@ -7,8 +7,6 @@ import { ElButton } from '../ep';
 const props = defineProps<{
   /** 当前 3D 视图状态，三态互斥，由父层拥有并切换。 */
   mode: 'loading' | 'ready' | 'failed';
-  /** 正式工作台已独立显示确认统计，摘要仅保留当前候选状态。 */
-  compactReady?: boolean;
   /** true 表示正在观察未提交候选，计数属于显示候选而不是确认统计。 */
   preview: boolean;
   /** 当前显示集合对应的草稿修订号。 */
@@ -46,11 +44,11 @@ const failureText = computed(() => props.failure?.trim() || '3D 载入失败，�
          来源过长时单行省略，完整原文与候选语义经 title 可读，不撑破单行布局。 -->
     <div v-else-if="mode === 'ready'" class="line" role="status">
       <span
-        v-if="!compactReady" class="summary"
+        class="summary"
         :title="preview ? '当前为候选预览；计数属于显示候选，不是确认统计。' : '计数按当前显示集合统计，不代表实测核验或安全认证。'"
       >{{ readySummary }}</span>
       <span v-if="preview" class="draft" title="候选尚未保存；计数属于显示候选，不是确认统计。">候选未保存</span>
-      <span v-if="sourceLabel && !compactReady" class="source" :title="sourceLabel">{{ sourceLabel }}</span>
+      <span v-if="sourceLabel" class="source" :title="sourceLabel">{{ sourceLabel }}</span>
     </div>
 
     <!-- 失败：原文呈现失败原因并说明几何/候选/输入保留；按钮只 emit 对应事件。 -->

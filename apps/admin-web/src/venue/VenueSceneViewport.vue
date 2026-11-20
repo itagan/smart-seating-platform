@@ -14,6 +14,12 @@ const props = defineProps<{
   readonly?: boolean;
   /** 正式工作台简化观察工具并在画布上只显示候选或异常。 */
   compactObservation?: boolean;
+  /**
+   * 画布确认的冻结候选。房间等独立确认入口在 2D 不使用该标记。
+   */
+  floatingCandidate?: boolean;
+  /** 在途或结果未知时由确认区呈现状态，避免把可能已写入的结果提示为未保存。 */
+  candidateWriting?: boolean;
 }>();
 const emit = defineEmits<{
   select: [value: { entityId: string; seatId?: string } | { featureId: string }];
@@ -123,11 +129,13 @@ defineExpose({ show2d });
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->
       <div v-show="mode === '2d'" class="two-surface"><slot :active="mode === '2d'" /></div>
       <div v-if="mode === '3d'" ref="host" class="three-surface" />
-      <div v-if="view && (failure || mode === '3d' && (status !== 'ready' || !compactObservation || view.preview))" class="view-status" :class="{ 'candidate-only': compactObservation && status === 'ready' }">
-        <VenueThreeStatus :mode="status" :compact-ready="compactObservation" :preview="view.preview" :revision="revision" :object-count="view.objectCount"
+      <div v-if="view && (failure || mode === '3d' && (status !== 'ready' || !compactObservation))" class="view-status">
+        <VenueThreeStatus :mode="status" :preview="view.preview" :revision="revision" :object-count="view.objectCount"
           :seat-count="view.seatCount" :feature-count="view.featureCount" :source-label="sourceLabel" :failure="failure"
           @back="show2d" @retry="show3d" />
       </div>
+      <p v-else-if="compactObservation && !candidateWriting && (mode === '2d' ? floatingCandidate : view?.preview)"
+         class="canvas-candidate-status" role="status">候选未保存</p>
       <slot name="overlay" />
       <p v-if="notice" class="view-notice" role="status">{{ notice }}</p>
     </div>
@@ -158,7 +166,12 @@ defineExpose({ show2d });
 .three-surface { overflow:hidden; border:1px solid #dbe2ee; border-radius:8px; background:#fafcff; }
 .three-surface :deep(canvas) { display:block; width:100%; height:100%; touch-action:none; }
 .view-status { position:absolute; top:8px; left:8px; right:8px; pointer-events:none; }
-.view-status.candidate-only { left:auto; right:12px; }
+
+/*
+ * 双视图共享一个轻量候选标记，不占布局，也不遮挡画布鼠标命中。
+ * 加载和失败由上方状态区优先呈现，以便读屏和恢复操作。
+ */
+.canvas-candidate-status { position:absolute; top:12px; right:12px; margin:0; padding:4px 8px; min-width:128px; border:1px solid #b8cdf1; border-radius:5px; background:#edf4ff; color:#254e89; font-size:11px; font-weight:600; pointer-events:none; }
 .view-status :deep([data-mode=failed]) { pointer-events:auto; }
 .view-notice { position:absolute; left:8px; right:8px; bottom:8px; margin:0; padding:6px 10px; color:#725313; background:#fff8e8; font-size:13px; }
 </style>
