@@ -804,13 +804,19 @@ watch(featureForm, () => {
 <template>
   <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
     <header class="product-header">
-      <div class="brand"><strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong><div v-if="signedIn" class="activity-switch">        <label for="venue-event">当前活动</label>
-        <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
-                  :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
-                  :disabled="lockedNavigation || !events.length" @change="chooseEvent">
-          <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
-        </ElSelect></div><span>会场搭建</span></div>
-      <div>
+      <div class="header-context">
+        <strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong>
+        <div v-if="signedIn" class="activity-switch">
+          <label for="venue-event">当前活动</label>
+          <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
+                    :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
+                    :disabled="lockedNavigation || !events.length" @change="chooseEvent">
+            <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
+          </ElSelect>
+        </div>
+      </div>
+      <span class="header-current" aria-current="page">会场搭建</span>
+      <div class="header-actions">
         <span class="local-badge">本地联调</span>
         <a href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
@@ -1354,8 +1360,21 @@ watch(featureForm, () => {
 /* 专注仅收起产品导航，工作台工具仍提供退出与候选操作。 */
 .venue-product.canvas-focused { --product-header-height:0px; }
 .canvas-focused > .product-header { display:none; }
-.product-header { display:flex; justify-content:space-between; align-items:center; gap:16px; min-height:54px; padding:8px 20px; border-bottom:1px solid #dbe2ee; background:#fff; }
-.product-header > div { display:flex; align-items:center; gap:16px; }
+/*
+ * 活动上下文和联调动作分居两侧，当前页面保持在整页中线。
+ * 较窄时让活动选择器收缩，避免长活动名称挤动页面标记或退出入口。
+ */
+.product-header { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:12px; height:54px; padding:0 16px; border-bottom:1px solid #dbe2ee; background:#fff; }
+.header-context,.header-actions { display:flex; align-items:center; gap:12px; min-width:0; }
+.header-context strong,.header-actions { white-space:nowrap; }
+.header-actions { justify-self:end; }
+.header-current { display:grid; place-items:center; align-self:stretch; padding-inline:8px; border-bottom:2px solid var(--blue); color:var(--blue); font-weight:600; }
+@media (max-width:760px) {
+  .product-header { display:flex; justify-content:space-between; gap:6px; padding-inline:8px; }
+  .header-context,.header-actions { gap:6px; }
+  .header-current { padding-inline:0; white-space:nowrap; }
+  .header-actions .local-badge { display:none; }
+}
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
 .product-header strong svg { color:#4f5ecd; }
 .product-header a { color:#3a50aa; text-underline-offset:3px; }
@@ -1474,14 +1493,13 @@ watch(featureForm, () => {
 .workspace { grid-column:2; grid-row:1; }
 .inspector { grid-column:3; grid-row:1; }
 .workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:6px; box-shadow:0 6px 18px #17325812; }
-.activity-switch { display:grid; gap:2px; width:180px; }
+.activity-switch { display:grid; gap:2px; width:180px; min-width:0; grid-template-columns:minmax(0,1fr); }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
  * 保持选择器在54px顶栏内，避免活动选择器覆盖工作台入口。
  */
 .product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:10px; color:#52617b; }
 .activity-switch :deep(.el-select__wrapper) { min-height:30px; }
-.product-header { height:54px; min-height:54px; padding:4px 16px; }
 .workspace { padding:10px 12px; }
 .draft-list { padding:12px; }
 .draft-list nav.library-nav { display:flex; gap:0; border-bottom:1px solid #dbe2ee; }
@@ -1553,6 +1571,5 @@ watch(featureForm, () => {
 .workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
-.product-header .brand > span { font-size:14px; color:#4f5ecd; }
 @media (min-width:1600px) { .workbench { --resource-width:232px; --inspector-width:304px; } }
 </style>

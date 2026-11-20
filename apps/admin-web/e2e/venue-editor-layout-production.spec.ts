@@ -60,6 +60,11 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '适应全场').click();
     await page.screenshot({ path:info.outputPath('prototype-readonly.png'), animations:'disabled' });
     await room(page);
+    const pageMarker = page.locator('.product-header [aria-current="page"]');
+    await expect(pageMarker).toHaveText('会场搭建');
+    const markerBounds = (await pageMarker.boundingBox())!;
+    expect(Math.abs(markerBounds.x + markerBounds.width / 2 - width / 2)).toBeLessThan(2);
+    await expect(page.getByRole('link', { name:'查看会场原型' })).toBeVisible();
     const library = page.getByRole('region', { name: '物品库预设', exact: true });
     await expect(library.getByRole('button')).toHaveCount(8);
     await expect(button(page, '调整房间')).toBeEnabled();
