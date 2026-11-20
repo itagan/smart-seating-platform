@@ -694,6 +694,15 @@ async function focusInvalidTransform() {
   inspector.value?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus();
 }
 
+/**
+ * 无效输入没有可定位的候选边界。定位同一稳定选择的确认轮廓，
+ * 因此既能看到问题来源，也保留当前字段和修订供继续修改。
+ */
+function locateInvalidTransform() {
+  if (!visibleTransformProblem.value || !selectedEntity.value || selectionHidden.value) return;
+  roomCanvas.value?.locateSelection();
+}
+
 const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTransform.value
   && !!selectedEntity.value && !selectedEntity.value.locked);
 const inspectorPose = computed<ObjectPose | undefined>({
@@ -1000,8 +1009,17 @@ watch(featureForm, () => {
         <template #overlay>
           <div id="venue-candidate-overlay" />
           <div v-if="visibleTransformProblem" class="floating-candidate transform-error">
-            <span role="alert">{{ visibleTransformProblem.message }}</span>
-            <ElButton size="small" @click="focusInvalidTransform">修改相关字段</ElButton>
+            <div class="candidate-content">
+              <span role="alert">{{ visibleTransformProblem.message }}</span>
+              <details v-if="selectedEntity">
+                <summary>错误详情与对象身份</summary>
+                <p>{{ selectedEntity.name }} · 已确认中心 X {{ selectedEntity.x }} 米、Z {{ selectedEntity.z }} 米</p>
+              </details>
+            </div>
+            <div class="transform-error-actions candidate-actions">
+              <ElButton size="small" @click="focusInvalidTransform">修改相关字段</ElButton>
+              <ElButton v-if="selectedEntity" size="small" :disabled="selectionHidden" @click="locateInvalidTransform">定位问题物品（1）</ElButton>
+            </div>
           </div>
           <div v-if="pointerCopy" class="floating-candidate pointer-copy-bar">
             <div class="candidate-content">
@@ -1421,6 +1439,7 @@ watch(featureForm, () => {
 .inline-candidate { display:contents; }
 .floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 10px; border:1px solid #b8cdf1; border-radius:6px; background:#edf4ff; box-shadow:0 4px 14px #17325818; }
 .transform-error { justify-content:space-between; background:#fff2f3; border-color:#dba2ab; color:#7b2634; }
+.transform-error-actions { width:100%; justify-content:space-between; }
 .transform-error-text.hint { color:#7b2634; }
 .pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
