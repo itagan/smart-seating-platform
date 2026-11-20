@@ -84,7 +84,7 @@ async function closeShortcuts() {
   shortcutButton.value?.ref?.focus();
 }
 const reportView = ref(false);
-const reportButton = ref<InstanceType<typeof ElButton>>();
+let reportTrigger: HTMLElement | undefined;
 const reviewButton = ref<InstanceType<typeof ElButton>>();
 async function closeReviews() {
   reviews.close();
@@ -95,8 +95,22 @@ const locatedIssueId = ref<string>();
 const spatialMarkers = computed(() => candidate.value ? [] : spatial.report.value?.issues.filter(i =>
   i.status !== 'PASS' && i.x !== null && i.z !== null) ?? []);
 const spatialSummary = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '上次报告已过期，请重检' : '已有当前修订的受限报告');
-async function openReport() { reportView.value = true; await spatial.load(); }
-async function closeReport() { reportView.value = false; await nextTick(); reportButton.value?.ref?.focus(); }
+/**
+ * 状态栏与会场管理共享报告；关闭时把焦点还给本次触发者。
+ * 若窗口变化让入口隐藏，回到工作区标题，保留原选择和画布。
+ */
+async function openReport(click: MouseEvent) {
+  reportTrigger = click.currentTarget instanceof HTMLElement ? click.currentTarget : undefined;
+  reportView.value = true;
+  await spatial.load();
+}
+async function closeReport() {
+  reportView.value = false;
+  await nextTick();
+  const target = reportTrigger?.getClientRects().length ? reportTrigger : workspaceHeading.value;
+  reportTrigger = undefined;
+  target?.focus({ preventScroll:true });
+}
 /**
  * 报告定位先恢复目标分类，再按稳定引用选择；不改变报告或场景修订。
  */
@@ -820,7 +834,7 @@ watch(featureForm, () => {
                     @click="showLibrary = showObjects = showSpaces = false">草稿</ElButton>
           <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
                     @click="startTemplateInstance">模板来源</ElButton>
-        <ElButton v-if="room" ref="reportButton" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
+        <ElButton v-if="room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
           </div>
         </details>
@@ -911,7 +925,8 @@ watch(featureForm, () => {
             <span class="revision confirmed-totals">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
             <span class="inventory-detail" aria-label="确认分类统计">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
           </div>
-          <span v-if="state && !creatingRoom" class="workspace-check-status">空间检查：{{ spatialSummary }}</span>
+          <ElButton v-if="state && !creatingRoom" class="workspace-check-status" size="small"
+                    :title="`空间检查：${spatialSummary}`" :disabled="lockedNavigation" @click="openReport">空间检查：{{ spatialSummary }}</ElButton>
           </div>
         </template>
         <template #observation="{ mode }">
@@ -1476,7 +1491,8 @@ watch(featureForm, () => {
 .workspace-check-status { display:none; white-space:nowrap; font-size:11px; color:#52617b; }
 @container venue-workspace (min-width: 740px) {
   .confirmed-inventory { margin-inline:auto; }
-  .workspace-check-status { display:block; flex:0 0 122px; overflow:hidden; text-overflow:ellipsis; text-align:end; }
+  .workspace-check-status { display:inline-flex; flex:0 0 122px; min-width:0; min-height:26px; height:26px; padding:0 6px; margin:0; }
+  .workspace-check-status :deep(span) { overflow:hidden; text-overflow:ellipsis; display:block; }
 }
 .workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }

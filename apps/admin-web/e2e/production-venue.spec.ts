@@ -181,12 +181,12 @@ test("spatial reports persist, recover a lost response, go stale and keep measur
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
   await expect(canvas.getByText(/距离 [\d.]+ 米/)).toHaveCount(0);
   await expect(canvas.locator('[data-spatial-marker^="SP02:"][data-stale="true"]')).toHaveCount(1);
-  await openVenueManagement(page); await button(page, "空间检查报告").click();
+  await button(page, "空间检查：上次报告已过期，请重检").click();
   await expect(dialog.getByText("上次检查已过期", { exact: true })).toBeVisible();
   await button(page, "重新检查当前布局").click();
   await expect(dialog.locator('[data-check-id="SP02"][data-check-status="PASS"]')).toBeVisible();
   await button(page, "返回画布").click();
-  await expect(button(page, "空间检查报告")).toBeFocused();
+  await expect(button(page, "空间检查：已有当前修订的受限报告")).toBeFocused();
   const viewer = await context.newPage(); await connect(viewer, "viewer");
   await viewer.getByRole("button", { name: `${name} 修订 7`, exact: true }).click();
   await openVenueManagement(viewer); await button(viewer, "空间检查报告").click();
