@@ -876,7 +876,12 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await threeShortcut.getByRole('button', { name:'定位所选' }).click();
   await expect(page.locator('canvas[aria-label="会场3D观察画布"]')).toHaveAttribute('data-camera-mode', 'selected');
   await page.screenshot({ path:info.outputPath('production-multi-3d.png'), animations:'disabled' });
+  const threeCanvas = page.locator('canvas[aria-label="会场3D观察画布"]');
+  const expandedWidth = await threeCanvas.getAttribute('data-rendered-width');
   await button(page, '展开属性').click();
+  await expect(threeCanvas).not.toHaveAttribute('data-rendered-width', expandedWidth!);
+  await expect(threeCanvas).toHaveAttribute('data-camera-mode', 'selected');
+  await page.screenshot({ path:info.outputPath('production-multi-3d-restored.png'), animations:'disabled' });
   await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await button(page, '返回 2D 编辑').click();
   await expect(moveX).toBeFocused();

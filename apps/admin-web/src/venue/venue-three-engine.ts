@@ -38,7 +38,7 @@ export class VenueThreeEngine {
     // WebGL创建或后续资源初始化均可能失败；统一释放已创建部分后交给外层回退。
     try {
       this.renderer = new T.WebGLRenderer({ antialias: true });
-      this.renderer.setClearColor('#fafcff'); this.renderer.setPixelRatio(this.pixelRatio());
+      this.renderer.setClearColor('#fafcff');
       this.objects = new RoomObjectProjection(this.renderer.capabilities.maxTextureSize);
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.maxPolarAngle = Math.PI / 2.05;
@@ -53,8 +53,8 @@ export class VenueThreeEngine {
       this.controls.addEventListener('change', this.schedule);
       this.controls.addEventListener('start', this.free);
       document.addEventListener('visibilitychange', this.visibility);
-      this.resize = new ResizeObserver(() => this.resized()); this.resize.observe(host);
-      this.describeBackend(); this.resized();
+      this.resize = new ResizeObserver(this.schedule); this.resize.observe(host);
+      this.describeBackend(); this.schedule();
     } catch (error) { this.dispose(); throw error; }
   }
 
@@ -62,7 +62,6 @@ export class VenueThreeEngine {
     if (this.dead || this.broken) return;
     const first = !this.view;
     this.view = view; this.selection = selection; this.preferences = { ...preferences };
-    this.renderer.setPixelRatio(this.pixelRatio());
     const changedRoom = this.environment.updateRoom(view.room);
     this.visibleFeatures = view.features.filter(item => visibleKinds.includes(item.kind));
     const selected = view.objects.filter(item => selection.entityIds.includes(item.businessId ?? item.sourceEntityId ?? '')).map(item => item.entityId);
@@ -136,13 +135,20 @@ export class VenueThreeEngine {
     this.camera.updateProjectionMatrix(); this.controls.update();
   }
   private pixelRatio() { return this.preferences.quality === 'standard' ? Math.min(devicePixelRatio, 2) : 1; }
-  private resized() {
-    if (this.dead || !this.host.clientWidth || !this.host.clientHeight) return;
-    this.renderer.setSize(this.host.clientWidth, this.host.clientHeight);
-    this.camera.aspect = this.host.clientWidth / this.host.clientHeight; this.camera.updateProjectionMatrix();
-    if (this.view && this.cameraMode !== 'free') this.locate(this.cameraMode);
-    // 被隐藏的入口或已删除的目标可能无法重定位；尺寸改变后仍须绘制现有相机。
-    this.schedule();
+  private canvasWidth = 0;
+  private canvasHeight = 0;
+  /**
+   * setSize 会清空 WebGL 缓冲。只在即将绘制的帧中改尺寸，
+   * 让画布尺寸、相机宽高比和新像素在同一次呈现中生效。
+   */
+  private applySize(width: number, height: number) {
+    const ratio = this.pixelRatio();
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+    if (width === this.canvasWidth && height === this.canvasHeight) return;
+    this.canvasWidth = width; this.canvasHeight = height;
+    this.renderer.setSize(width, height);
+    this.camera.aspect = width / height; this.camera.updateProjectionMatrix();
+    if (this.cameraMode !== 'free') this.locate(this.cameraMode);
   }
   private free = () => { this.cameraMode = 'free'; this.callbacks.mode('free'); };
   private visibility = () => { if (document.hidden && this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; } else this.schedule(); };
@@ -171,14 +177,18 @@ export class VenueThreeEngine {
   private schedule = () => {
     if (this.dead || this.broken || this.frame || document.hidden) return;
     this.frame = requestAnimationFrame(() => {
-      this.frame = 0; if (this.dead || this.broken || !this.view) return;
       try {
+        if (this.dead || this.broken || !this.view) return;
+        const width = this.host.clientWidth, height = this.host.clientHeight;
+        if (!width || !height) return;
+        this.applySize(width, height);
         this.camera.updateMatrixWorld(true);
         this.environment.hideNearWall(this.camera, this.view.room, this.preferences.hideNearWall);
         this.objects.prepareLabels(this.camera, this.renderer.domElement.clientHeight);
         this.renderer.render(this.scene, this.camera);
         // 只读 DOM 诊断可关联实际投影和拾取，不是容量/GPU资格结论。
         Object.assign(this.renderer.domElement.dataset, { cameraMode: this.cameraMode, quality: this.preferences.quality,
+          renderedWidth: String(width), renderedHeight: String(height),
           objectCount: String(this.view.objectCount), seatCount: String(this.view.seatCount), featureCount: String(this.view.featureCount),
           // 显示过滤后的渲染数独立列出，不能覆盖完整业务统计或被用作容量资格。
           renderedObjectCount: String(this.view.objects.filter(item => !item.muted && !item.removing).length),
@@ -187,6 +197,7 @@ export class VenueThreeEngine {
           selectedEntityId: this.selection.entityId ?? '', selectedSeatId: this.selection.seatId ?? '', pixelRatio: String(this.renderer.getPixelRatio()),
           labelCount: String(this.objects.stats().labelCount), model: this.objects.stats().renderModel });
       } catch { this.fail('3D绘制失败；可继续使用2D和文字列表。'); }
+      finally { this.frame = 0; }
     });
   };
   private describeBackend() {
