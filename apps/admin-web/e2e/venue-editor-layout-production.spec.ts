@@ -108,7 +108,10 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
     await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
+    const compactHeight = (await overlay.boundingBox())!.height;
+    expect(compactHeight).toBeLessThanOrEqual(60);
     await overlay.getByText('变更明细', { exact:true }).click();
+    expect((await overlay.boundingBox())!.height).toBeGreaterThan(compactHeight);
     await expect(overlay.getByText(/X 5 → 5.5 米/)).toBeVisible();
     await overlay.getByText('变更明细', { exact:true }).click();
     const overlayBounds = (await overlay.boundingBox())!;
@@ -189,6 +192,22 @@ for (const width of [1280, 1366, 1920]) {
     expect(viewerWrites).toEqual([]);
     await viewer.close();
     expect(errors).toEqual([]);
+
+    if (width === 1280) {
+      await page.route('**/scene-drafts/*/commands', async route => {
+        const committed = await route.fetch();
+        expect(committed.ok()).toBe(true);
+        await route.abort();
+      });
+      await button(page, '预览修改').click();
+      await overlay.getByRole('button', { name:'确认保存' }).click();
+      await expect(overlay.getByRole('heading', { name:'保存结果待确认' })).toBeVisible();
+      await expect(overlay.getByRole('button', { name:'使用原命令重试' })).toBeVisible();
+      await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+      expect(await canvas.boundingBox()).toEqual(bounds);
+      await overlay.getByRole('button', { name:'查回命令结果' }).click();
+      await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
+    }
   });
 }
 

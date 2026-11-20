@@ -940,7 +940,8 @@ watch(featureForm, () => {
         <Teleport v-if="candidate" to="#venue-candidate-overlay" :disabled="!floatingCandidate">
           <section ref="candidatePanel" :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
                    :aria-label="floatingCandidate ? '画布候选确认' : undefined">
-          <div :class="floatingCandidate ? 'candidate-content' : 'inline-candidate'">
+          <div :class="[floatingCandidate ? 'candidate-content' : 'inline-candidate',
+                        { 'compact-transform-candidate': floatingCandidate && transformCandidate && !busy && phase !== 'unknown' && !error }]">
             <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
             <template v-if="featurePreview">
               <p>{{ featurePreview.type === 'DeleteSpaceFeature' ? '删除' : featurePreview.type === 'CreateSpaceFeature' ? '新增' : '修改' }}{{ featureKinds[featurePreview.feature.kind] }} · {{ featurePreview.feature.name }}</p>
@@ -1322,6 +1323,14 @@ watch(featureForm, () => {
 .candidate-content p { margin:0; overflow-wrap:anywhere; }
 .candidate-actions { display:flex; flex-wrap:wrap; flex:0 0 auto; align-items:center; gap:6px; margin-left:auto; }
 .candidate-actions :deep(.el-button) { margin-left:0; }
+/*
+ * 正常单选候选沿用原型的一行影响摘要。保留标题作为程序化焦点，
+ * 将焦点环画在浮层上。展开及失败恢复继续按原内容高度布局。
+ */
+.compact-transform-candidate { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
+.compact-transform-candidate h2 { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.floating-candidate:has(.compact-transform-candidate h2:focus-visible) { outline:2px solid #2766dc; outline-offset:2px; }
+.compact-transform-candidate .candidate-transform[open] { flex-basis:100%; }
 .candidate-transform summary { cursor:pointer; width:fit-content; max-width:100%; overflow-wrap:anywhere; }
 .workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
