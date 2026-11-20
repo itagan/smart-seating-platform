@@ -49,6 +49,7 @@ test('fixed review survives dropped response, later edits, reload and viewer acc
   await expect(fixed.locator(`[data-venue-entity="${entityId}"]`)).toHaveCount(1);
   await fixed.getByRole('button', { name: '3D', exact: true }).click();
   await expect(fixed.locator('canvas')).toHaveAttribute('data-seat-count', '10');
+  await expect(fixed.getByRole('button', { name:'显示全部墙面', exact:true })).toHaveAttribute('aria-pressed', 'true');
   // 元数据展开应只滚动资料区，不改变三维画布高度。
   const before = await fixed.boundingBox();
   await dialog.getByText('固定身份、时间与来源', { exact: true }).click();

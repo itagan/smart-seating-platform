@@ -24,7 +24,11 @@ const status = ref<'loading' | 'ready' | 'failed'>('loading');
 const host = ref<HTMLDivElement>();
 const engine = shallowRef<VenueThreeEngine>();
 const cameraMode = ref<ThreeView>('room');
-const preferences = ref<ThreePreferences>({ quality: 'standard', hideNearWall: true, hideSeatLabels: false });
+/**
+ * 工作台从完整房间开始观察，沿用原型的近侧墙默认值。
+ * 固定评审继续采用便于读图的初始机位偏好；两边的墙体开关均只保存在当前界面会话。
+ */
+const preferences = ref<ThreePreferences>({ quality: 'standard', hideNearWall: !props.compactObservation, hideSeatLabels: false });
 const backend = ref('正在读取图形后端');
 const failure = ref('');
 const notice = ref('');

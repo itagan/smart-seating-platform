@@ -83,7 +83,7 @@ function closeDetails() {
   <div v-else class="venue-three-toolbar" role="group" aria-label="3D观察工具">
     <ElButton :aria-pressed="hideNearWall" :disabled="disabled"
               title="仅改变近侧墙面显示；不删除空间要素或检查事实" @click="emit('wall')">
-      {{ hideNearWall ? '显示近墙' : '隐藏近墙' }}
+      {{ hideNearWall ? '显示全部墙面' : '隐藏近侧墙' }}
     </ElButton>
     <!-- 画质下拉固定 84px：受控回显 props.quality，change 只上报所选档位，
          不在本地保存副本；父组件负责实际降级与席号联动。 -->

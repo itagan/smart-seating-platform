@@ -39,10 +39,12 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await expect(gpu).toHaveAttribute('data-quality', 'low');
   await expect(gpu).toHaveAttribute('data-pixel-ratio', '1');
   await expect(gpu).toHaveAttribute('data-label-count', '0');
-  await button(page, '显示近墙').click();
+  await button(page, '隐藏近侧墙').click();
+  await expect(button(page, '显示全部墙面')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await button(page, '2D').click(); await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
+  await expect(button(page, '显示全部墙面')).toBeEnabled();
   await expect(gpu).toHaveAttribute('data-quality', 'low');
   await button(page, '切换标准').click();
   await expect(gpu).toHaveAttribute('data-quality', 'standard');
