@@ -118,6 +118,9 @@ const outlineBox = computed(() => {
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
+    <!-- 剧院式无桌面，淡色占地仅帮助辨认排布边界，不参与选中、碰撞或席位命中。 -->
+    <rect v-if="kind === 'THEATER' && !preview" class="theater-footprint" :x="-width / 2" :y="-depth / 2"
+          :width="width" :height="depth" aria-hidden="true" vector-effect="non-scaling-stroke" />
     <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" r=".21" vector-effect="non-scaling-stroke" />
     <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" data-selection-outline
       class="selection-outline" aria-hidden="true" vector-effect="non-scaling-stroke" />
@@ -129,17 +132,18 @@ const outlineBox = computed(() => {
 </template>
 
 <style scoped lang="less">
-g { fill:#dce7fe; stroke:#476493; stroke-width:1.4; pointer-events:none; }
-g.equipment { fill:#e2e8f0; stroke:#596779; }
-g.selected { fill:#cddafe; stroke:#284baa; stroke-width:2.4; }
+g { fill:#eef2f7; stroke:#71849e; stroke-width:1.15; pointer-events:none; }
+g.selected { fill:#b4d3ff; stroke:#4167a5; stroke-width:1.5; }
 /* 次选仍参与选择与命中，只有视觉描边降一级。 */
-g.selected.secondary { fill:#e5edfc; stroke:#6386bd; stroke-width:1.6; }
+g.selected.secondary { fill:#e9f1fd; stroke:#6386bd; stroke-width:1.15; }
 g.selectable { pointer-events:visiblePainted; cursor:pointer; }
 g.movable { cursor:grab; }
 g.muted { opacity:.34; }
 g.preview { fill:#e9e6ff; stroke:#5b50bb; stroke-dasharray:3 2; }
 g.removing { fill:#fbe6e8; stroke:#a52a3b; stroke-dasharray:4 3; }
 circle { fill:#fff; }
+g:not(.selected,.preview,.removing) > circle { stroke:#7c91ac; stroke-width:1; }
+.theater-footprint { fill:#f6f9fd; stroke:#a9bad0; stroke-width:1; stroke-dasharray:3 2; pointer-events:none; }
 /* 只调整等待确认的投影色，失败和临时手势仍保留原有反馈。 */
 g.reviewCandidate:not(.removing) { fill:#c4dcff; stroke:#71849e; stroke-width:1.15; stroke-dasharray:none; }
 g.reviewCandidate:not(.removing) > circle { stroke:#7c91ac; stroke-width:1; }

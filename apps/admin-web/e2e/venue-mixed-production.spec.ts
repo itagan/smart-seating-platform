@@ -60,6 +60,9 @@ for (const [width, height] of [[1280,720],[1366,768],[1920,1080]] as const) {
     const glyphs = page.getByRole('region', { name:'会场平面' }).locator('[data-venue-entity]');
     const ids = await glyphs.evaluateAll(items => items.map(item => item.getAttribute('data-venue-entity')).sort());
     expect(new Set(ids).size).toBe(8);
+    const theaterFootprint = glyphs.locator('.theater-footprint');
+    await expect(theaterFootprint).toHaveCount(1);
+    await expect(theaterFootprint).toHaveCSS('pointer-events', 'none');
     await expect(page.getByText('8 件物品 · 44 席', { exact:true })).toBeVisible();
     await glyphs.last().press('Enter');
     await expect(page.getByRole('heading', { name:/^讲台 / })).toBeVisible();
