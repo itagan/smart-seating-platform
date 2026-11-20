@@ -404,10 +404,11 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
           <pattern :id="gridId" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
-            <path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#e1e8f2" stroke-width="1" vector-effect="non-scaling-stroke" />
+            <rect :width="gridSize" :height="gridSize" fill="#fbfdff" />
+            <path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#e4ebf4" stroke-width=".6" vector-effect="non-scaling-stroke" />
           </pattern>
         </defs>
-        <rect :width="shown.width" :height="shown.depth" :class="{ candidate }" :fill="displayOptions.grid ? `url(#${gridId})` : '#fff'" data-room-floor
+        <rect :width="shown.width" :height="shown.depth" :class="{ candidate }" :fill="displayOptions.grid ? `url(#${gridId})` : '#fbfdff'" data-room-floor
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
         <VenueFeatureGlyph v-for="feature in features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))"
                            :key="feature.featureId" :feature="feature" :feature-id="feature.featureId"
@@ -432,7 +433,8 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
         <VenueObjectGlyph v-for="entity in drawnEntities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
                           :entity-id="transformGhost?.entity.entityId === entity.entityId ? undefined : entity.entityId"
-                          :preview="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
+                          :preview="transformGhost?.entity.entityId === entity.entityId"
+                          :review-candidate="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
                           @activate="(id, toggle) => emit('select', id, toggle)" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
                           :secondary="!!selectedIds?.includes(entity.entityId) && primaryEntityId !== entity.entityId"
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
@@ -445,19 +447,20 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
         <VenueObjectGlyph v-if="placementGhost" :kind="placementGhost.preset.kind" :width="placementGhost.preset.width"
                           :depth="placementGhost.preset.depth" :x="placementGhost.x" :z="placementGhost.z"
                           :rotation-y="placementGhost.rotationY" :slots="placementGhost.preset.slots"
-                          :removing="locating && placing.hover.value?.valid === false" preview />
+                          :removing="locating && placing.hover.value?.valid === false"
+                          :review-candidate="!!placement" :pixels-per-world="rulerScale" preview />
         <VenueObjectGlyph v-if="tableGhost" :kind="tableGhost.entity.kind" :width="tableGhost.preview.width"
                           :depth="tableGhost.preview.depth" :x="tableGhost.entity.x" :z="tableGhost.entity.z"
-                          :rotation-y="tableGhost.entity.rotationY" :slots="tableGhost.preview.slots" preview />
+                          :rotation-y="tableGhost.entity.rotationY" :slots="tableGhost.preview.slots" :pixels-per-world="rulerScale" preview review-candidate />
         <VenueObjectGlyph v-for="(ghost, index) in batchGhosts" :key="`${ghost.sourceId}-${index}`"
                           :kind="ghost.source.kind" :width="ghost.source.width" :depth="ghost.source.depth"
-                          :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" preview />
+                          :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" :pixels-per-world="rulerScale" preview review-candidate />
         <VenueObjectGlyph v-for="object in meeting?.objects" :key="object.key" :kind="object.kind"
                           :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
-                          :rotation-y="object.rotationY" :slots="object.slots" preview />
+                          :rotation-y="object.rotationY" :slots="object.slots" :pixels-per-world="rulerScale" preview review-candidate />
         <VenueObjectGlyph v-for="object in templateObjects" :key="object.key" :kind="object.kind"
                           :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
-                          :rotation-y="object.rotationY" :slots="object.slots" preview />
+                          :rotation-y="object.rotationY" :slots="object.slots" :pixels-per-world="rulerScale" preview review-candidate />
         <g v-if="nudgePreview" :class="{ 'nudge-invalid': !!nudgePreview.issue }" data-keyboard-preview>
           <VenueObjectGlyph v-for="ghost in nudgePreview.ghosts" :key="ghost.entity.entityId" :data-nudge-entity="ghost.entity.entityId"
             :kind="ghost.entity.kind" :width="ghost.entity.width" :depth="ghost.entity.depth" :x="ghost.pose.x" :z="ghost.pose.z"

@@ -167,6 +167,7 @@ for (const width of [1280, 1366, 1920]) {
     const inputGhost = canvas.locator('[data-unpreviewed-pose]');
     await expect(inputGhost).toHaveAttribute('transform', /^translate\(5\.5 4\)/);
     await expect(inputGhost).not.toHaveAttribute('tabindex');
+    await expect(inputGhost.locator('.candidate-outline')).toHaveCount(0);
     await expect(canvas.locator('[data-venue-entity]')).toHaveAttribute('transform', /^translate\(5 4\)/);
     await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(bounds);
@@ -245,6 +246,7 @@ for (const width of [1280, 1366, 1920]) {
     await expect(canvas).toBeVisible();
     await expect(svg).not.toHaveAttribute('viewBox', beforeFit!);
     await expect(fit).toBeFocused();
+    await expect(svg.locator('g.preview .candidate-outline')).toHaveAttribute('aria-hidden', 'true');
     const projected = (await svg.locator('g.preview').boundingBox())!;
     const currentOverlay = (await overlay.boundingBox())!;
     expect(projected.y + projected.height).toBeLessThan(currentOverlay.y);

@@ -35,7 +35,7 @@ test('labels use real 11px screen bounds and observation preferences never write
   await expect(canvas(page).locator('[data-label-kind="name"][data-label-visible="true"]')).toHaveCount(0);
   await pickOption(page, '2D席号显示', '隐藏'); await expect(labels).toHaveCount(0);
   await page.getByRole('checkbox', { name: '显示画布网格', exact: true }).press('Space');
-  await expect(canvas(page).locator('[data-room-floor]')).toHaveAttribute('fill', '#fff');
+  await expect(canvas(page).locator('[data-room-floor]')).toHaveAttribute('fill', '#fbfdff');
   await page.getByRole('checkbox', { name: '显示标尺与刻度', exact: true }).press('Space');
   await expect(page.getByRole('checkbox', { name: '显示标尺与刻度', exact: true })).toBeChecked();
   await expect(canvas(page).locator('g.rulers')).toBeVisible();

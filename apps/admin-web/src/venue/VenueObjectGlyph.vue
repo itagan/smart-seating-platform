@@ -9,6 +9,10 @@ import type { EntityKind, PresetSlot } from "./venue-draft-api";
 const props = defineProps<{
   kind: EntityKind; width: number; depth: number; x: number; z: number;
   rotationY?: number; slots: readonly PresetSlot[]; preview?: boolean;
+  /**
+   * 显式确认候选使用蓝色包围框。指针试摆、拖动和未预览输入沿用临时反馈。
+   */
+  reviewCandidate?: boolean;
   entityId?: string; selected?: boolean; secondary?: boolean; selectable?: boolean; movable?: boolean; muted?: boolean; removing?: boolean;
   /**
    * 读屏名称，由父层按业务语义提供。
@@ -83,8 +87,8 @@ function activateByKey(event: KeyboardEvent) {
   if (!event.repeat) emit("activate", id, event.ctrlKey || event.metaKey);
 }
 /**
- * 用主体与席位的局部并集承载选中框及焦点框，外扩量换算自 4 CSS 像素。
- * 两者均为装饰，既不参与命中，也不产生稳定身份或席位。
+ * 用主体与席位的局部并集承载候选框、选中框及焦点框，外扩量换算自 4 CSS 像素。
+ * 这些边框均为装饰，既不参与命中，也不产生稳定身份或席位。
  */
 const outlineBox = computed(() => {
   /*
@@ -109,7 +113,7 @@ const outlineBox = computed(() => {
 <template>
   <!-- role/tabindex/aria-* 仅随可交互条件整组绑定；幽灵与不可选图形保持纯展示，不参与焦点。 -->
   <g :transform="`translate(${x} ${z}) rotate(${-(rotationY || 0) * 180 / Math.PI})`"
-     :data-venue-entity="entityId" :class="{ preview, equipment: !slots.length, selected, secondary, selectable, movable, muted, removing }"
+     :data-venue-entity="entityId" :class="{ preview, reviewCandidate, equipment: !slots.length, selected, secondary, selectable, movable, muted, removing }"
      v-bind="access" @keydown="activateByKey">
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
@@ -117,6 +121,8 @@ const outlineBox = computed(() => {
     <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" r=".21" vector-effect="non-scaling-stroke" />
     <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" data-selection-outline
       class="selection-outline" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <rect v-if="reviewCandidate && !removing" v-bind="outlineBox" class="candidate-outline"
+      aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-if="interactiveId" v-bind="outlineBox" data-focus-ring class="focus-ring" aria-hidden="true"
       vector-effect="non-scaling-stroke" />
   </g>
@@ -134,6 +140,10 @@ g.muted { opacity:.34; }
 g.preview { fill:#e9e6ff; stroke:#5b50bb; stroke-dasharray:3 2; }
 g.removing { fill:#fbe6e8; stroke:#a52a3b; stroke-dasharray:4 3; }
 circle { fill:#fff; }
+/* 只调整等待确认的投影色，失败和临时手势仍保留原有反馈。 */
+g.reviewCandidate:not(.removing) { fill:#c4dcff; stroke:#71849e; stroke-width:1.15; stroke-dasharray:none; }
+g.reviewCandidate:not(.removing) > circle { stroke:#7c91ac; stroke-width:1; }
+.candidate-outline { fill:none; stroke:#709ee8; stroke-width:1; stroke-dasharray:3 2; pointer-events:none; }
 /*
  * Chromium 对 SVG 鼠标焦点也可能绘制原生 outline，且会按世界坐标放大。
  * 确认物品统一屏蔽原生描边，键盘仍用非缩放装饰框提示。
