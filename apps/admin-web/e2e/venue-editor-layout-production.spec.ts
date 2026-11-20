@@ -18,11 +18,11 @@ async function room(page: Page) {
   await expect(page.getByText('已确认 · 修订 1', { exact: true })).toBeVisible();
 }
 
-for (const width of [1280, 1366, 1920]) {
+for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
   test(`same-state visual comparison and navigation preserve the draft at ${width}`, async ({ page, context }, info) => {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.setViewportSize({ width, height: width === 1280 ? 720 : width === 1366 ? 768 : 1080 });
+    await page.setViewportSize({ width, height });
     await createRoom(page);
     await page.screenshot({ path: info.outputPath('prototype-empty.png'), animations:'disabled' });
     await previewObjectPlacement(page, '圆桌', 5, 4);
@@ -293,7 +293,7 @@ for (const width of [1280, 1366, 1920]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     const name = await page.locator('.workspace-heading h1').innerText();
     const viewer = await context.newPage();
-    await viewer.setViewportSize({ width, height:width === 1280 ? 720 : width === 1366 ? 768 : 1080 });
+    await viewer.setViewportSize({ width, height });
     const viewerWrites:string[] = [];
     viewer.on('request', request => {
       if (request.method() === 'POST' && request.url().endsWith('/commands')) viewerWrites.push(request.url());
