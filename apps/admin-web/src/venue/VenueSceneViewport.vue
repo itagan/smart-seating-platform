@@ -135,6 +135,8 @@ defineExpose({ show2d });
       </div>
       <p v-else-if="compactObservation && !candidateWriting && (mode === '2d' ? floatingCandidate : view?.preview)"
          class="canvas-candidate-status" role="status">候选未保存</p>
+      <slot v-if="mode === '3d' && status === 'ready' && hasSelection && !view?.preview"
+            name="selection-shortcut" :locate="locate" />
       <slot name="overlay" />
       <p v-if="notice" class="view-notice" role="status">{{ notice }}</p>
     </div>

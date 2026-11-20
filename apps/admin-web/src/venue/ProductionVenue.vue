@@ -957,6 +957,14 @@ watch(featureForm, () => {
           </template>
         </VenueRoomCanvas>
         </template>
+        <template #selection-shortcut="{ locate }">
+          <!-- 观察快捷条只调用相机，沿用视口对可见选择和候选的保护。 -->
+          <div class="three-selection-shortcut" role="group" aria-label="3D选中快捷操作">
+            <strong>{{ selectedEntity?.name ?? `已选 ${selectedObjects.length} 件物品` }}</strong>
+            <ElButton size="small" @click="locate('selected')">定位所选</ElButton>
+            <span>只读</span>
+          </div>
+        </template>
         <template #overlay>
           <div id="venue-candidate-overlay" />
           <div v-if="visibleTransformProblem" class="floating-candidate transform-error">
@@ -1437,6 +1445,10 @@ watch(featureForm, () => {
 .resource-search :deep(.el-input__inner) { height:30px; }
 /* 单选快捷条给房间顶部尺寸文字留一行，浮层仍不参与画布布局。 */
 .workspace :deep(.canvas-tools:has(.selection-shortcuts)) { top:24px; }
+/* 与候选标记共用画布右上空间，由视口控制两者的显示条件。 */
+.three-selection-shortcut { position:absolute; top:12px; right:12px; max-width:calc(100% - 24px); display:flex; align-items:center; gap:6px; padding:4px 6px; border:1px solid #dbe6f5; border-radius:6px; background:#fff; font-size:12px; }
+.three-selection-shortcut strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.three-selection-shortcut span { flex:none; padding:3px 5px; background:#edf1f8; color:#52617b; border-radius:4px; }
 .empty-selection-note { display:grid; gap:4px; width:228px; max-width:100%; padding:6px 8px; background:#f8fbff; color:#52617b; font-size:11px; line-height:1.5; }
 .empty-selection-note strong { color:#17233d; }
 .history-actions { gap:4px; }
