@@ -184,7 +184,11 @@ export class VenueThreeEngine {
         this.applySize(width, height);
         this.camera.updateMatrixWorld(true);
         this.environment.hideNearWall(this.camera, this.view.room, this.preferences.hideNearWall);
-        this.objects.prepareLabels(this.camera, this.renderer.domElement.clientHeight);
+        /*
+         * 给正式业务席号额外保留每边 4 CSS 像素。全景让出拥挤席号，
+         * 靠近后重新呈现，显示与拾取仍使用同一完整席号。
+         */
+        this.objects.prepareLabels(this.camera, this.renderer.domElement.clientHeight, 4);
         this.renderer.render(this.scene, this.camera);
         // 只读 DOM 诊断可关联实际投影和拾取，不是容量/GPU资格结论。
         Object.assign(this.renderer.domElement.dataset, { cameraMode: this.cameraMode, quality: this.preferences.quality,

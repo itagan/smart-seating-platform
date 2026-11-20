@@ -69,6 +69,9 @@ for (const [width, height] of [[1280,720],[1366,768],[1920,1080]] as const) {
     const three = page.locator('canvas[aria-label="会场3D观察画布"]');
     await expect(three).toHaveAttribute('data-object-count', '8');
     await expect(three).toHaveAttribute('data-seat-count', '44');
+    const visibleLabels = async () => Number(await three.getAttribute('data-label-count'));
+    await expect.poll(visibleLabels).toBeGreaterThan(0);
+    expect(await visibleLabels()).toBeLessThan(44);
     await expect(page.getByRole('complementary', { name:'房间属性' }).getByRole('heading', { name:/^讲台 / })).toBeVisible();
     await page.screenshot({ path:info.outputPath('production-mixed-3d.png'), animations:'disabled' });
     await button(page, '2D').click();

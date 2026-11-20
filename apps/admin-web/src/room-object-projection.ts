@@ -133,13 +133,17 @@ export class RoomObjectProjection {
   previewPose(id:string,x:number,z:number,rotationY:number){const h=this.handles.get(id);if(!h)return;h.group.position.set(x,0,z);h.group.rotation.y=rotationY;const changed=new Set<string>();this.updatePose(id,changed);this.finishMatrices(changed);}
   /** 悬停高亮：只做色调刷新（hover 变化频率高，不走整体 sync）。 */
   setHover(id:string|undefined){const next=id||"";if(next===this.hoveredId)return;this.hoveredId=next;this.updateColors();}
-  prepareLabels(camera:T.PerspectiveCamera,pixelHeight:number){
+  /**
+   * 自适应标签可增加屏幕留白。留白只参与取舍，
+   * 图集尺寸、拾取边界和业务席号继续沿用原投影。
+   */
+  prepareLabels(camera:T.PerspectiveCamera,pixelHeight:number,labelClearance=0){
     // 全席号（full）模式的标签集合与世界系批矩阵均与相机关阵无关（朝向由着色器承担）：
     // 键不含相机状态，相机移动不再重跑 4800 条目构建与全量签名比对（GMAX 尖峰根因）。
     // 自适应（adaptive）模式的可见集依赖视锥与屏幕空间，保持按相机状态重算。
     const adaptive=this.labelMode==='adaptive';
     const cameraKey=`${this.labelVersion}/${this.standard}/${this.labelMode}/`+(adaptive
-      ?`${this.selectionVersion}|${camera.matrixWorld.elements.join(',')}|${camera.projectionMatrix.elements.join(',')}|${pixelHeight}`
+      ?`${this.selectionVersion}|${camera.matrixWorld.elements.join(',')}|${camera.projectionMatrix.elements.join(',')}|${pixelHeight}|${labelClearance}`
       :`${pixelHeight}`);
     if(cameraKey===this.cameraKey)return;this.cameraKey=cameraKey;
     this.atlas.layout(adaptive,pixelHeight);
@@ -160,7 +164,16 @@ export class RoomObjectProjection {
       }
     }
     if(adaptive){
-      const width=pixelHeight*camera.aspect,boxes=entries.flatMap(e=>{const h=this.handles.get(e.entityId)!,point=new T.Vector3(e.local.elements[12],1.05,e.local.elements[14]).applyMatrix4(h.group.matrix).project(camera),w=this.atlas.measure(e.code);if(point.z< -1||point.z>1)return [];return [{key:e.entityId+':'+e.seatId,x:(point.x+1)*width/2-w/2,y:(1-point.y)*pixelHeight/2-this.fontPx/2,width:w,height:this.fontPx,priority:e.entityId===this.status.selected?0:this.selected.has(e.entityId)?1:2}];});
+      const width=pixelHeight*camera.aspect;
+      const boxes=entries.flatMap(e=>{
+        const h=this.handles.get(e.entityId)!;
+        const point=new T.Vector3(e.local.elements[12],1.05,e.local.elements[14]).applyMatrix4(h.group.matrix).project(camera);
+        if(point.z< -1||point.z>1)return [];
+        const w=this.atlas.measure(e.code)+2*labelClearance;
+        const height=this.fontPx+2*labelClearance;
+        return [{key:e.entityId+':'+e.seatId,x:(point.x+1)*width/2-w/2,y:(1-point.y)*pixelHeight/2-height/2,
+          width:w,height,priority:e.entityId===this.status.selected?0:this.selected.has(e.entityId)?1:2}];
+      });
       const visible=visibleLabelKeys(boxes,{x:0,y:0,width,height:pixelHeight},this.labelLimit);entries=entries.filter(e=>visible.has(e.entityId+':'+e.seatId));
     }
     const labelKey=entries.map(e=>e.entityId+':'+e.seatId+':'+e.code+':'+e.chunk+':'+e.local.elements[12]+','+e.local.elements[14]).join('|');if(labelKey===this.labelsKey)return;this.labelsKey=labelKey;

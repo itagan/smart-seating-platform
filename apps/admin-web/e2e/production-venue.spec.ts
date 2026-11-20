@@ -32,8 +32,10 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await expect(gpu).toHaveAttribute('data-seat-count', '10');
   await expect(gpu).toHaveAttribute('data-selected-entity-id', id!);
   const viewport = await gpu.boundingBox();
+  const overviewLabels = Number(await gpu.getAttribute('data-label-count'));
   await button(page, '所选对象').click();
   await expect(gpu).toHaveAttribute('data-camera-mode', 'selected');
+  await expect.poll(async () => Number(await gpu.getAttribute('data-label-count'))).toBeGreaterThan(overviewLabels);
   await button(page, '切换低配').click();
   await expect(button(page, '切换标准')).toBeFocused();
   await expect(gpu).toHaveAttribute('data-quality', 'low');
