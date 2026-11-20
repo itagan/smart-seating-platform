@@ -25,10 +25,12 @@ for (const [width, height] of [[1280,720],[1366,768],[1920,1080]] as const) {
     await createRoom(page);
     for (const [kind, , x, z] of items) await addObject(page, kind, x, z);
     await expect(page.getByText('8 个物品 · 44 业务席位', { exact:true })).toBeVisible();
+    await expect(page.locator('#room-objects').getByRole('heading', { name:/^讲台 / })).toBeVisible();
     await page.locator('#venue-library').evaluate(element => element.scrollTo(0, 0));
     await page.screenshot({ path:info.outputPath('prototype-mixed-2d.png'), animations:'disabled' });
     await button(page, '3D').click();
     await expect(page.locator('.room-three canvas')).toBeVisible();
+    await expect(page.locator('#room-objects').getByRole('heading', { name:/^讲台 / })).toBeVisible();
     await page.screenshot({ path:info.outputPath('prototype-mixed-3d.png'), animations:'disabled' });
 
     await connect(page);
@@ -67,6 +69,7 @@ for (const [width, height] of [[1280,720],[1366,768],[1920,1080]] as const) {
     const three = page.locator('canvas[aria-label="会场3D观察画布"]');
     await expect(three).toHaveAttribute('data-object-count', '8');
     await expect(three).toHaveAttribute('data-seat-count', '44');
+    await expect(page.getByRole('complementary', { name:'房间属性' }).getByRole('heading', { name:/^讲台 / })).toBeVisible();
     await page.screenshot({ path:info.outputPath('production-mixed-3d.png'), animations:'disabled' });
     await button(page, '2D').click();
     expect(await glyphs.evaluateAll(items => items.map(item => item.getAttribute('data-venue-entity')).sort())).toEqual(ids);
