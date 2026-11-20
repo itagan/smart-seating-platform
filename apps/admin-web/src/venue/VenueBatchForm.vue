@@ -16,13 +16,16 @@ const emit = defineEmits<{ preview: []; cancel: [] }>();
 const formId = useId();
 const fieldId = (field: string) => `${formId}-${field}`;
 
-/** 下拉选项:label 只描述界面含义,边缘/轴的几何解释留给父级命令。 */
+/**
+ * 第一行是调整现有布局的操作，第二行是增减物品的操作。
+ * 选择模式只更新表单，预览与保存仍由现有命令处理。
+ */
 const modeOptions: { value: BatchForm["mode"]; label: string }[] = [
   { value: "move", label: "移动" },
-  { value: "copy", label: "复制" },
-  { value: "array", label: "阵列" },
   { value: "align", label: "对齐" },
   { value: "distribute", label: "分布" },
+  { value: "copy", label: "复制" },
+  { value: "array", label: "阵列" },
   { value: "delete", label: "删除" },
 ];
 const edgeOptions: { value: BatchForm["edge"]; label: string }[] = [
@@ -89,11 +92,10 @@ function submitForm() {
 <template>
   <form class="batch-form" novalidate @submit.prevent="submitForm">
     <p v-if="!pristine" class="summary">已选 {{ selectedCount }} 个对象</p>
-    <div class="field">
-      <label :for="fieldId('mode')">批量模式</label>
-      <ElSelect :id="fieldId('mode')" v-model="mode" aria-label="批量模式" :disabled="disabled || copyOnly">
-        <ElOption v-for="option in modeOptions" :key="option.value" :value="option.value" :label="option.label" />
-      </ElSelect>
+    <p v-if="copyOnly" class="summary">批量模式 · 复制剪贴板快照</p>
+    <div v-else class="batch-modes" role="group" aria-label="批量模式">
+      <ElButton v-for="option in modeOptions" :key="option.value" native-type="button" size="small"
+                :aria-pressed="mode === option.value" :disabled="disabled" @click="mode = option.value">{{ option.label }}</ElButton>
     </div>
     <p class="hint">{{ modeHints[model.mode] ?? "" }}</p>
 
@@ -167,6 +169,9 @@ function submitForm() {
 <style scoped>
 /* 与 VenueTableForm 相同的紧凑两栏结构与配色,适配 272px 检查栏。 */
 .batch-form { display: grid; gap: 8px; min-width: 0; }
+.batch-modes { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; }
+.batch-modes :deep(.el-button) { margin:0; min-height:30px; padding-inline:4px; }
+.batch-modes :deep([aria-pressed="true"]) { background:#edf3ff; border-color:#9cb6ed; color:#204fa5; }
 .batch-form label { color: #485770; font-size: 13px; }
 .field { display: grid; gap: 6px; min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

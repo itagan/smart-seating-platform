@@ -843,6 +843,7 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByRole('heading', { name:'批量布局与编辑' })).toBeVisible();
   const moveX = page.getByLabel('水平偏移 dX（米）', { exact:true });
   await expect(moveX).toHaveValue('0');
+  await expect(page.getByRole('group', { name:'批量模式' }).getByRole('button', { name:'移动', exact:true })).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, '预览批量操作')).toBeDisabled();
   await expect(shortcuts.getByRole('button', { name:'整体移动' })).toBeEnabled();
   const selectionGlyphs = page.locator('[data-venue-entity].selected');
@@ -978,13 +979,13 @@ test("desktop arrangement, array and batch removal share the same preview and hi
   const stage = library.getByRole("button", { name: /^舞台 .+ 0 席$/ });
   const round = library.getByRole("button", { name: /^圆桌 .+ 10 席$/ });
   await round.click(); await podium.click(); await stage.click();
-  await pickOption(page, "批量模式", "对齐");
+  await page.getByRole("group", { name: "批量模式" }).getByRole("button", { name: "对齐", exact: true }).click();
   await pickOption(page, "对齐目标", "前缘");
   await button(page, "预览批量操作").click();
   await expect(page.getByText("对齐物品", { exact: true })).toBeVisible();
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
-  await pickOption(page, "批量模式", "分布");
+  await page.getByRole("group", { name: "批量模式" }).getByRole("button", { name: "分布", exact: true }).click();
   await button(page, "预览批量操作").click();
   await expect(page.getByText("等距分布", { exact: true })).toBeVisible();
   await button(page, "确认保存").click();
@@ -997,7 +998,7 @@ test("desktop arrangement, array and batch removal share the same preview and hi
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
   await stage.click();
-  await pickOption(page, "批量模式", "删除");
+  await page.getByRole("group", { name: "批量模式" }).getByRole("button", { name: "删除", exact: true }).click();
   await button(page, "预览批量操作").click();
   await expect(page.getByText("批量删除", { exact: true })).toBeVisible();
   await button(page, "取消预览").click();

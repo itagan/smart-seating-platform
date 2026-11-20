@@ -28,7 +28,8 @@ test('cut keeps immutable sources after deletion and paste creates new identitie
   await button(page, '确认删除').click();
   await expect(shapes(page)).toHaveCount(0);
   await page.keyboard.press('Control+v');
-  await expect(page.getByRole('combobox', { name: '批量模式', exact: true })).toBeDisabled();
+  await expect(page.getByText('批量模式 · 复制剪贴板快照', { exact:true })).toBeVisible();
+  await expect(page.getByRole('group', { name:'批量模式' })).toHaveCount(0);
   await button(page, '预览批量操作').click();
   await expect(canvas(page).locator('g.preview')).toHaveCount(1);
   await expect(shapes(page)).toHaveCount(0);
