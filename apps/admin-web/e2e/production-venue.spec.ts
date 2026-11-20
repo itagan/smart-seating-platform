@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { addObject, createRoom, pickOption, openVenueManagement } from "./helpers";
 
 // This journey writes real data. Enable only against a disposable, local v2 fixture.
@@ -779,8 +779,35 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
   await expect(glyph).toHaveCount(0);
 });
 
-test("mixed multi-selection rejects an invalid move and pastes both objects as one edit", async ({ page }, info) => {
-  await page.setViewportSize({ width: 1366, height: 768 });
+/**
+ * 在相同选择下分别收起一侧。每次先复原，再测试另一侧，
+ * 避免将单侧布局混成专注模式或用两个不同的选择状态配对。
+ */
+async function captureMultiPanelStates(page: Page, info: TestInfo, version: 'prototype' | 'production') {
+  const selection = page.locator('.selection-shortcuts');
+  const surface = page.locator(version === 'prototype' ? '.venue-interactive-svg' : '.room-canvas');
+  const bounds = (await surface.boundingBox())!;
+  await page.screenshot({ path:info.outputPath(`${version}-multi-shortcuts.png`), animations:'disabled' });
+  for (const [side, label, prototypeId, productionId] of [
+    ['resources', '资源', '#venue-library', '#production-resources'],
+    ['inspector', '属性', '#room-objects', '#production-inspector'],
+  ]) {
+    const panel = page.locator(version === 'prototype' ? prototypeId : productionId);
+    await button(page, `收起${label}`).click();
+    await expect(panel).toBeHidden();
+    await expect(selection).toContainText(/已选 2/);
+    expect((await surface.boundingBox())!.width).toBeGreaterThan(bounds.width);
+    await page.screenshot({ path:info.outputPath(`${version}-multi-${side}-collapsed.png`), animations:'disabled' });
+    await button(page, `展开${label}`).click();
+    await expect(panel).toBeVisible();
+    await expect(selection).toContainText(/已选 2/);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+}
+
+for (const viewport of [{ width:1280, height:720 }, { width:1366, height:768 }, { width:1920, height:1080 }]) {
+test(`mixed multi-selection rejects an invalid move and pastes both objects as one edit at ${viewport.width}`, async ({ page }, info) => {
+  await page.setViewportSize(viewport);
   await createRoom(page);
   await addObject(page, '圆桌', 5, 5);
   await addObject(page, '舞台', 12, 3);
@@ -789,7 +816,7 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await prototypeSelection.first().check();
   await prototypeSelection.last().check();
   await expect(page.locator('.selection-shortcuts')).toContainText(/已选 2/);
-  await page.screenshot({ path:info.outputPath('prototype-multi-shortcuts.png'), animations:'disabled' });
+  await captureMultiPanelStates(page, info, 'prototype');
   await connect(page);
   await button(page, "新建房间").click();
   await page.getByLabel("房间名称", { exact: true }).fill(`批量验收-${crypto.randomUUID().slice(0, 8)}`);
@@ -818,7 +845,8 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(selectionGlyphs).toHaveCount(2);
   await expect(selectionGlyphs.first()).toHaveClass(/secondary/);
   await expect(selectionGlyphs.last()).not.toHaveClass(/secondary/);
-  await page.screenshot({ path:info.outputPath('production-multi-shortcuts.png'), animations:'disabled' });
+  await captureMultiPanelStates(page, info, 'production');
+  await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
   await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
   await button(page, '取消').click();
@@ -851,6 +879,8 @@ test("mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
   await expect(page.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
 });
+
+}
 
 test("canvas box selection and group drag preserve one revision and recover a stale release", async ({ page, context }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
