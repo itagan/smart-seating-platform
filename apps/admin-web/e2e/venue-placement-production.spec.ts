@@ -40,6 +40,7 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await button(page, '3D').click();
   const three = page.locator('canvas[aria-label="会场3D观察画布"]');
   await expect(page.getByText('放置已暂停 · 返回2D继续', { exact: true })).toBeVisible();
+  await expect(page.locator('.placement-note')).toHaveText('返回 2D 继续放置，或结束本次放置。');
   await expect(three).toHaveAttribute('data-object-count', '0');
   await expect(three).toHaveAttribute('data-seat-count', '0');
   await expect(page.getByText('候选未保存', { exact: true })).toHaveCount(0);
@@ -93,6 +94,8 @@ test('uncertain placement cannot change mode or end and retry uses exactly the o
     await expect(page.locator(area)).toContainText('保存结果待查回');
   }
   await expect(page.getByText('预览 · 尚未保存', { exact:true })).toHaveCount(0);
+  const placementNote = page.locator('.placement-note');
+  await expect(placementNote).toHaveText('先查回结果，或使用原命令重试。');
   await expect(overlay.getByRole('button', { name:'查回命令结果' })).toBeInViewport({ ratio:1 });
   await expect(overlay.getByRole('button', { name:'使用原命令重试' })).toBeInViewport({ ratio:1 });
   await expect(overlay.getByRole('button', { name:'取消预览' })).toHaveCount(0);
@@ -105,6 +108,7 @@ test('uncertain placement cannot change mode or end and retry uses exactly the o
   await button(page, '使用原命令重试').click(); await revision(page, 2);
   expect(bodies).toHaveLength(2); expect(bodies[1]).toBe(bodies[0]);
   await expect(shapes(page)).toHaveCount(1); await expect(x(page)).toHaveValue('');
+  await expect(placementNote).toContainText('Esc 或结束放置退出');
   await expect(toggle(page)).toBeEnabled(); await button(page, '结束放置').click();
 });
 
@@ -117,6 +121,7 @@ test('stale next placement keeps input until explicit reload and requires a new 
   await x(page).fill('10'); await z(page).fill('8'); await button(page, '预览放置').click();
   await button(page, '确认保存').click(); await expect(button(page, '加载最新修订并保留输入')).toBeVisible();
   await expect(toggle(page)).toBeDisabled(); await expect(x(page)).toHaveValue('10');
+  await expect(page.locator('.placement-note')).toHaveText('先加载最新修订，再核对当前输入。');
   await button(page, '加载最新修订并保留输入').click(); await revision(page, 3);
   await expect(x(page)).toHaveValue('10'); await expect(shapes(page)).toHaveCount(1);
   await button(page, '预览放置').click(); await button(page, '确认保存').click(); await revision(page, 4);

@@ -23,6 +23,10 @@ const props = defineProps<{
    * 实际正在放置（含候选/未知命令阶段）：与 enabled 同时为真才显示说明与结束按钮。
    */
   active: boolean;
+  /**
+   * 当前候选、观察或恢复阶段的可用操作，由会话提供。
+   */
+  guidance?: string;
 }>();
 
 /**
@@ -70,7 +74,7 @@ function requestFinish() {
       @update:model-value="requestChange"
     >连续放置同类对象</ElCheckbox>
     <template v-if="active && enabled">
-      <p class="placement-note">2D画布单击创建；数值需预览确认。Esc 或结束放置退出。</p>
+      <p class="placement-note">{{ guidance ?? '2D 画布单击创建；数值需预览确认。Esc 或结束放置退出。' }}</p>
       <ElButton class="placement-finish" native-type="button" :disabled="disabled" @click="requestFinish">结束放置</ElButton>
     </template>
   </div>

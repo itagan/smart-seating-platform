@@ -315,6 +315,18 @@ const candidateWriteStatus = computed(() => {
 });
 const editorStatus = computed(() => candidateWriteStatus.value ?? message.value);
 
+/**
+ * 连续放置提示与实际可用动作一致。先处理在途写入、旧修订和候选，
+ * 再提示双视图往返或下一次画布落点。
+ */
+const continuousPlacementGuidance = computed(() => {
+  if (busy.value) return '等待服务端返回结果。';
+  if (phase.value === 'unknown') return '先查回结果，或使用原命令重试。';
+  if (phase.value === 'conflict') return '先加载最新修订，再核对当前输入。';
+  if (candidate.value) return '先确认或取消当前候选，再继续放置。';
+  if (inspectorMode.value === '3d') return '返回 2D 继续放置，或结束本次放置。';
+});
+
 const room = computed(() => state.value?.document.room);
 const zones = computed(() => meetingZones(state.value?.document.features ?? []));
 /**
@@ -929,7 +941,7 @@ watch(featureForm, () => {
           <div class="library-placement-controls">
             <p class="library-guidance"><small>合成预设 · 非实测</small><br>{{ inspectorMode === '3d' ? '返回 2D 放置物品' : '点击物品卡，在画布落点放置' }}</p>
             <VenuePlacementMode v-if="inspectorMode === '2d' || (editMode === 'place' && continuousPlacement)"
-              :enabled="continuousPlacement" :active="editMode === 'place'"
+              :enabled="continuousPlacement" :active="editMode === 'place'" :guidance="continuousPlacementGuidance"
               :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
               @change="setContinuousPlacement" @finish="cancelEdit" />
             <div id="venue-library-placement" />
