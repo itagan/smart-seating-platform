@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createRoom, addObject, selectObject, pickOption, openVenueManagement } from './helpers';
+import { createRoom, previewObjectPlacement, confirmObject, selectObject, pickOption, openVenueManagement } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -25,7 +25,10 @@ for (const width of [1280, 1366, 1920]) {
     await page.setViewportSize({ width, height: width === 1280 ? 720 : width === 1366 ? 768 : 1080 });
     await createRoom(page);
     await page.screenshot({ path: info.outputPath('prototype-empty.png'), animations:'disabled' });
-    await addObject(page, '圆桌', 5, 4); await selectObject(page);
+    await previewObjectPlacement(page, '圆桌', 5, 4);
+    await expect(button(page, '确认对象操作')).toBeVisible();
+    await page.screenshot({ path:info.outputPath('prototype-placement.png'), animations:'disabled' });
+    await confirmObject(page); await selectObject(page);
     await button(page, '2D').click();
     await page.locator('#venue-library').evaluate(element => element.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath('prototype-selected.png'), animations:'disabled' });
@@ -83,7 +86,16 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '圆桌 10 席').click();
     await page.getByLabel('X 坐标（米）', { exact: true }).fill('5');
     await page.getByLabel('Z 坐标（米）', { exact: true }).fill('4');
-    await button(page, '预览放置').click(); await button(page, '确认保存').click();
+    await button(page, '预览放置').click();
+    const placement = page.getByRole('region', { name:'画布候选确认' });
+    await expect(placement.getByText('圆桌 · 新增 1 件物品 · 10 席', { exact:true })).toBeVisible();
+    expect((await placement.boundingBox())!.height).toBeLessThanOrEqual(60);
+    await placement.getByText('放置明细', { exact:true }).click();
+    await expect(placement.getByText('X 5 米 · Z 4 米', { exact:true })).toBeVisible();
+    await placement.getByText('放置明细', { exact:true }).click();
+    expect(await canvas.boundingBox()).toEqual(bounds);
+    await page.screenshot({ path:info.outputPath('production-placement.png'), animations:'disabled' });
+    await button(page, '确认保存').click();
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
     await canvas.locator('[data-venue-entity]').click();
     await button(page, '2D').click();

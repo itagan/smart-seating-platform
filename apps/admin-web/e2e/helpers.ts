@@ -27,7 +27,7 @@ export async function library(page: Page) {
   if (await expand.isVisible()) await expand.click();
   await page.getByRole('button', { name: '物品库', exact: true }).click();
 }
-export async function addObject(page: Page, kind = '圆桌', x = 5, z = 5) {
+export async function previewObjectPlacement(page: Page, kind: string, x: number, z: number) {
   await library(page);
   await pickOption(page, '添加对象类型', kind);
   if (!await page.getByLabel('添加 X', { exact: true }).isVisible())
@@ -35,6 +35,9 @@ export async function addObject(page: Page, kind = '圆桌', x = 5, z = 5) {
   await page.getByLabel('添加 X', { exact: true }).fill(String(x));
   await page.getByLabel('添加 Z', { exact: true }).fill(String(z));
   await page.getByRole('button', { name: '按坐标预览添加', exact: true }).click();
+}
+export async function addObject(page: Page, kind = '圆桌', x = 5, z = 5) {
+  await previewObjectPlacement(page, kind, x, z);
   await confirmObject(page);
 }
 export async function confirmObject(page: Page) {
