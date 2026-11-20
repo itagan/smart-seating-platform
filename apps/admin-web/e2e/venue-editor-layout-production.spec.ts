@@ -108,6 +108,14 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '2D').click();
     const objectX = page.getByLabel('X 坐标（米）', { exact: true });
     await expect(objectX).toHaveValue('5');
+    const inspector = page.getByRole('complementary', { name:'房间属性' });
+    await expect(inspector.getByRole('group', { name:'当前选择摘要' })).toHaveText('1 桌组 · 0 设备 · 10 席');
+    await expect(inspector.getByText('属性已确认', { exact:true })).toBeVisible();
+    const objectZ = inspector.getByLabel('Z 坐标（米）', { exact:true });
+    const xField = (await objectX.boundingBox())!;
+    const zField = (await objectZ.boundingBox())!;
+    expect(zField.y).toBeGreaterThanOrEqual(xField.y + xField.height);
+    expect(zField.width).toBe(xField.width);
     await expect(button(page, '预览修改')).toBeDisabled();
     await expect(button(page, '旋转 +15°')).toBeEnabled();
     const dimensions = canvas.locator('[data-selection-dimensions]');
@@ -135,6 +143,7 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toBeFocused();
     await expect(objectX).toHaveValue('100');
     await objectX.fill('5.5');
+    await expect(inspector.getByText('属性输入未预览', { exact:true })).toBeVisible();
     await expect(objectX).toBeFocused();
     const protectedTools = page.getByRole('group', { name:'选中快捷操作' });
     await expect(protectedTools.getByText('输入未预览', { exact:true })).toBeVisible();

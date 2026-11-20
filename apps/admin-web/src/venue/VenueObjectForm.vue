@@ -65,8 +65,8 @@ const name = computed({
 </template>
 
 <style scoped>
-.object-form,.coordinates > div { display:grid; gap:8px; }
-.coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.object-form,.coordinates > div { display:grid; gap:6px; }
+.coordinates { display:grid; gap:6px; }
 .object-form.object-form label { margin:0; color:#485770; font-size:13px; }
 .invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }

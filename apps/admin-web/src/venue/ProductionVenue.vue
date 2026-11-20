@@ -1209,6 +1209,11 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedEntity || inspectorPose">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
+          <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
+          <div v-if="selectedEntity && inspectorPose" class="object-selection-summary" role="group" aria-label="当前选择摘要">
+            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
+          </div>
+          <p v-if="inspectorPose" class="object-edit-state">{{ editMode === 'transform' ? '属性输入未预览' : '属性已确认' }}</p>
           <ElButton v-if="editMode === 'transform' && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'transform' && previewIssue" id="venue-transform-issue"
              :class="{ 'transform-error-text': !!visibleTransformProblem }" class="hint" role="status">{{ previewIssue }}</p>
@@ -1381,6 +1386,7 @@ watch(featureForm, () => {
 .object-title { overflow-wrap:anywhere; }
 .object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
 .object-selection-summary p { margin:0; }
+.object-edit-state { margin:0; color:#485770; font-size:12px; font-weight:600; }
 .batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
 .seat-codes li { background:#edf1f8; border-radius:4px; padding:3px 6px; overflow-wrap:anywhere; max-width:100%; }
