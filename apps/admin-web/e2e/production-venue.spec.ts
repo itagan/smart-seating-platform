@@ -820,7 +820,7 @@ async function captureMultiPanelStates(page: Page, info: TestInfo, version: 'pro
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
 }
 
-for (const viewport of [{ width:1280, height:720 }, { width:1366, height:768 }, { width:1920, height:1080 }]) {
+for (const viewport of [{ width:1280, height:720 }, { width:1366, height:768 }, { width:1440, height:900 }, { width:1920, height:1080 }]) {
 test(`mixed multi-selection rejects an invalid move and pastes both objects as one edit at ${viewport.width}`, async ({ page }, info) => {
   await page.setViewportSize(viewport);
   await createRoom(page);

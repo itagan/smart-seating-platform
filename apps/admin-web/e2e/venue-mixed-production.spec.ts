@@ -19,7 +19,7 @@ async function connect(page: Page, actor = 'editor') {
   await pickOption(page, '当前活动', '正式版合成活动 A');
 }
 
-for (const [width, height] of [[1280,720],[1366,768],[1920,1080]] as const) {
+for (const [width, height] of [[1280,720],[1366,768],[1440,900],[1920,1080]] as const) {
   test(`eight presets, shared viewing and persisted mixed scene at ${width}`, async ({ page, context }, info) => {
     await page.setViewportSize({ width, height });
     await createRoom(page);
