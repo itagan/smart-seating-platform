@@ -1096,7 +1096,7 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
-          <div v-if="editMode !== 'batch'" class="batch-selection-summary" aria-label="当前选择摘要" role="group">
+          <div v-if="editMode !== 'batch'" class="object-selection-summary" aria-label="当前选择摘要" role="group">
             <p v-if="primarySelection"><strong>主选</strong> {{ primarySelection.name }}</p>
             <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
             <p v-if="selectedObjects.some(item => item.locked)">选择包含已锁定物品</p>
@@ -1171,16 +1171,17 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose)">
           <h2>{{ selectedEntity?.name ?? (selectedObjects.length > 1 ? `已选 ${selectedObjects.length} 件物品` : '物品属性') }}</h2>
+          <div class="object-selection-summary" role="group" aria-label="当前选择摘要">
+            <p v-if="primarySelection"><strong>主选</strong> {{ primarySelection.name }}</p>
+            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
+            <p v-if="selectedObjects.some(item => item.locked)">选择包含已锁定物品</p>
+          </div>
           <p class="hint">3D 观察 · 属性只读</p>
           <dl v-if="selectedEntity">
             <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
-            <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
             <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
-          <template v-if="inspectorPose">
-            <p class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
-            <VenueObjectForm :model-value="inspectorPose" disabled frozen :dirty="false" :can-preview="false" />
-          </template>
+          <p v-if="inspectorPose" class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
           <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
         </template>
         <template v-else-if="selectedEntity || inspectorPose">
@@ -1355,8 +1356,8 @@ watch(featureForm, () => {
 #venue-library-placement :deep(.coordinates label) { margin:0; }
 #venue-library-placement :deep(.actions .el-button) { margin:0; min-height:32px; padding-inline:8px; }
 .object-title { overflow-wrap:anywhere; }
-.batch-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
-.batch-selection-summary p { margin:0; }
+.object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
+.object-selection-summary p { margin:0; }
 .batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
 .seat-codes li { background:#edf1f8; border-radius:4px; padding:3px 6px; overflow-wrap:anywhere; max-width:100%; }
