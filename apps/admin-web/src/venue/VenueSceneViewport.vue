@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { ElButton } from '../ep';
 import { IconCube, IconMap } from '@tabler/icons-vue';
 import type { SavedThreeCamera } from '../venue-display';
-import type { VenueView } from './venue-view-projection';
+import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
 import type { ThreePreferences, ThreeSelection, ThreeView, VenueThreeEngine } from './venue-three-engine';
 import VenueThreeToolbar from './VenueThreeToolbar.vue';
 import VenueThreeStatus from './VenueThreeStatus.vue';
@@ -41,8 +41,7 @@ const notice = ref('');
 let ticket = 0;
 let savedCamera: { key: string; value: SavedThreeCamera } | undefined;
 const geometryKey = computed(() => `${props.contextKey}:${props.view?.room.width}:${props.view?.room.depth}:${props.view?.room.height}`);
-const hasSelection = computed(() => !!props.selection.entityId && !!props.view?.objects.some(item =>
-  !item.removing && (item.businessId === props.selection.entityId || item.sourceEntityId === props.selection.entityId)));
+const hasSelection = computed(() => !!props.view && visibleSelectionObjects(props.view, props.selection.entityIds).length > 0);
 const hasStage = computed(() => !!props.view?.objects.some(item => !item.muted && !item.removing && item.entity?.kind === '舞台'));
 const hasEntrance = computed(() => !!props.view?.features.some(item => !item.muted && !item.removing && item.kind === 'ENTRANCE'));
 

@@ -4,7 +4,7 @@ import { RoomObjectProjection } from '../room-object-projection';
 import { roomHitIdentity } from '../room-three-batches';
 import type { SavedThreeCamera } from '../venue-display';
 import { VenueThreeEnvironment } from './venue-three-environment';
-import type { VenueView, ViewObject } from './venue-view-projection';
+import { visibleSelectionObjects, type VenueView, type ViewObject } from './venue-view-projection';
 
 export type ThreeView = SavedThreeCamera['mode'];
 export type ThreePreferences = { quality: 'standard' | 'low'; hideNearWall: boolean; hideSeatLabels: boolean };
@@ -79,13 +79,11 @@ export class VenueThreeEngine {
   locate(mode: Exclude<ThreeView, 'free'>): boolean {
     if (!this.view || this.dead || this.broken) return false;
     const room = this.view.room;
-    const selected = this.selection.entityId ? [...this.view.objects].reverse().find(item =>
-      (item.businessId === this.selection.entityId || item.sourceEntityId === this.selection.entityId) && !item.removing)
-      : undefined;
     const stage = this.view.objects.find(item => item.entity?.kind === '舞台' && !item.muted && !item.removing);
     if (mode === 'selected' || mode === 'stage') {
-      const target = mode === 'selected' ? selected : stage; if (!target) return false;
-      this.fitObject(target);
+      const targets = mode === 'selected' ? visibleSelectionObjects(this.view, this.selection.entityIds) : stage ? [stage] : [];
+      if (!targets.length) return false;
+      this.fitObjects(targets);
     } else if (mode === 'eye') {
       const all = this.view.features.filter(item => item.kind === 'ENTRANCE' && !item.removing);
       const entrance = this.visibleFeatures.find(item => item.kind === 'ENTRANCE' && !item.removing);
@@ -109,9 +107,17 @@ export class VenueThreeEngine {
     this.camera.near = value.near; this.camera.far = value.far; this.camera.updateProjectionMatrix(); this.controls.update();
     this.cameraMode = value.mode; this.callbacks.mode(value.mode); this.schedule();
   }
-  private fitObject(item: ViewObject) {
-    this.fit((item.minX + item.maxX) / 2, item.topY / 2, (item.minZ + item.maxZ) / 2,
-      Math.max(3, item.maxX - item.minX + 2), item.topY + 2, Math.max(3, item.maxZ - item.minZ + 2));
+  /**
+   * 框住选中集合的占地和席位并集，完全复用单件定位的视角与留白。
+   */
+  private fitObjects(items: readonly ViewObject[]) {
+    const minX = Math.min(...items.map(item => item.minX));
+    const maxX = Math.max(...items.map(item => item.maxX));
+    const minZ = Math.min(...items.map(item => item.minZ));
+    const maxZ = Math.max(...items.map(item => item.maxZ));
+    const topY = Math.max(...items.map(item => item.topY));
+    this.fit((minX + maxX) / 2, topY / 2, (minZ + maxZ) / 2,
+      Math.max(3, maxX - minX + 2), topY + 2, Math.max(3, maxZ - minZ + 2));
   }
   private fit(x: number, y: number, z: number, width: number, height: number, depth: number) {
     // 将房间八角投影到相机的水平/垂直基向量，按限制更紧的视角求距；

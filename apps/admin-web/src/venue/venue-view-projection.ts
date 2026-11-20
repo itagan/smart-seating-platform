@@ -102,3 +102,15 @@ export function projectVenueView(input: ViewInput): VenueView {
     featureCount: features.filter(item => !item.muted && !item.removing).length,
     preview: !!input.preview || objects.some(item => item.preview || item.removing) || features.some(item => item.preview || item.removing) };
 }
+
+/**
+ * 相机只读取当前可见投影。确认物品被变换候选替换时使用候选范围；
+ * 仍有确认原件时，不把从它复制的候选纳入所选范围。
+ */
+export function visibleSelectionObjects(view: VenueView, ids: readonly string[]): ViewObject[] {
+  const selected = new Set(ids);
+  const visible = view.objects.filter(item => !item.muted && !item.removing);
+  const originals = new Set(visible.flatMap(item => item.businessId ? [item.businessId] : []));
+  return visible.filter(item => item.businessId ? selected.has(item.businessId)
+    : !!item.sourceEntityId && selected.has(item.sourceEntityId) && !originals.has(item.sourceEntityId));
+}

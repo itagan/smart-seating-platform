@@ -825,6 +825,8 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await button(page, '3D').click();
   await expect(page.locator('.room-three canvas')).toBeVisible();
   await expect(page.locator('#room-objects').getByRole('heading', { name:'已选 2 个物品', exact:true })).toBeVisible();
+  await button(page, '所选对象').click();
+
   await page.screenshot({ path:info.outputPath('prototype-multi-3d.png'), animations:'disabled' });
   await connect(page);
   await button(page, "新建房间").click();
@@ -867,6 +869,9 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.locator('canvas[aria-label="会场3D观察画布"]')).toBeVisible();
   await expect(selectionSummary).toContainText(/主选 舞台/);
   await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
+  await button(page, '所选对象').click();
+  await expect(page.locator('canvas[aria-label="会场3D观察画布"]')).toHaveAttribute('data-camera-mode', 'selected');
+  await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await page.screenshot({ path:info.outputPath('production-multi-3d.png'), animations:'disabled' });
   await button(page, '返回 2D 编辑').click();
   await expect(moveX).toBeFocused();
