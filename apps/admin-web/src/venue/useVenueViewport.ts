@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue';
-import { panViewport, zoomViewport, focusViewport, type Point, type Viewport } from '../venue-viewport';
+import { panViewport, zoomViewport, focusViewport, fitCandidateViewport, type Point, type Viewport } from '../venue-viewport';
 import type { RoomBounds } from './venue-footprint';
 
 type PanSession = { pointerId: number; view: Viewport; from: Point; inverse: DOMMatrix };
@@ -38,23 +38,23 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
   }
   function fit() { if (!options.enabled() || options.blocked()) return; cancel(); change(options.fit()); focus(); }
   /**
-   * 测量实际 SVG 投影，扣除纵向留白后预留底部浮层。只改变观察坐标，
-   * 不改选中身份；候选入口保留按钮焦点，普通定位仍回到画布。
+   * 候选和普通选择分别取景。候选扣除底部浮层并保留确认按钮焦点，
+   * 普通定位沿用全场宽深比例且把焦点归还画布。
    */
-  function focusBounds(bounds: RoomBounds, bottomInset = 0) {
-    if (!options.enabled() || options.blocked()) return;
+  function fitCandidate(bounds: RoomBounds, overlayTop: number) {
+    if (!options.enabled() || options.blocked()) return false;
     const rect = svg.value?.getBoundingClientRect();
-    const baseline = options.fit();
-    const height = rect ? Math.min(rect.height, rect.width * baseline.depth / baseline.width) : 0;
-    const margin = rect ? (rect.height - height) / 2 : 0;
-    const covered = height > 0 ? Math.max(0, bottomInset - margin) / height : 0;
+    const next = rect && fitCandidateViewport(options.fit(), bounds, rect, overlayTop);
+    if (!next) return false;
     cancel();
-    change(focusViewport(baseline, bounds, covered));
+    change(next);
+    return true;
   }
   function locate() {
     const bounds = options.selectedBounds();
     if (!bounds || !options.enabled() || options.blocked()) return;
-    focusBounds(bounds);
+    cancel();
+    change(focusViewport(options.fit(), bounds));
     focus();
   }
   function togglePan() {
@@ -135,6 +135,6 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
     document.removeEventListener('visibilitychange', cancel); document.removeEventListener('focusin', focusChanged, true);
   });
-  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, focusBounds, togglePan, wheel,
+  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, fitCandidate, togglePan, wheel,
     down, move, end, interrupt, cancel, consumeClick, focus };
 }

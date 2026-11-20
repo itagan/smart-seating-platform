@@ -263,10 +263,7 @@ const candidateBounds = computed(() => {
  */
 function fitCandidate(overlayTop: number) {
   const bounds = candidateBounds.value;
-  const rect = svg.value?.getBoundingClientRect();
-  if (!bounds || !rect) return false;
-  viewport.focusBounds(bounds, Math.max(0, rect.bottom - overlayTop + 8));
-  return true;
+  return !!bounds && viewport.fitCandidate(bounds, overlayTop);
 }
 const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
 

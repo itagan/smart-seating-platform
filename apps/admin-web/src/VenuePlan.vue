@@ -37,6 +37,7 @@ import type {
   SpaceFeature,
   SpaceCheckReport,
 } from "./room-core";
+import { fitCandidateViewport } from "./venue-viewport";
 import {
   screenPoint,
   fitViewport,
@@ -392,19 +393,11 @@ function exitMeasure() {
 }
 function fitReviewBounds(bounds: Pick<RoomObject, 'minX'|'maxX'|'minZ'|'maxZ'>, overlay: DOMRect) {
   const rect = svg.value?.getBoundingClientRect();
-  if (!rect?.width || !rect.height) return;
-  const top = rect.top + 16, bottom = Math.min(rect.bottom - 16, overlay.top - 12);
-  const available = Math.max(rect.height * .35, bottom - top);
-  const scale = Math.max((bounds.maxX - bounds.minX + 1.6) / Math.max(1, rect.width - 32),
-    (bounds.maxZ - bounds.minZ + 1.6) / available, fit.value.width / (rect.width * 8));
-  const width = rect.width * scale, depth = rect.height * scale;
+  const next = rect && fitCandidateViewport(fit.value, bounds, rect, overlay.top);
+  if (!next) return;
   suspendInteraction();
   const previous = view.value;
-  view.value = {
-    width, depth,
-    x: (bounds.minX + bounds.maxX - width) / 2,
-    z: (bounds.minZ + bounds.maxZ) / 2 - (top - rect.top + available / 2) * scale,
-  };
+  view.value = next;
   return previous;
 }
 function restoreViewport(previous: Viewport) {

@@ -53,3 +53,31 @@ export function focusViewport(
     depth,
   };
 }
+
+/**
+ * 候选取景使用 SVG 的实际像素比例，按确认区顶边留出空间。
+ * 边界需包含完整占地和席位。保留视口边距及最大缩放限制，避免小物件撑满画布。
+ */
+export function fitCandidateViewport(
+  fit: Viewport,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
+  rect: { top: number; bottom: number; width: number; height: number },
+  overlayTop: number,
+): Viewport | undefined {
+  if (!rect.width || !rect.height) return;
+  const top = rect.top + 16;
+  const bottom = Math.min(rect.bottom - 16, overlayTop - 12);
+  const available = Math.max(rect.height * .35, bottom - top);
+  const scale = Math.max(
+    (bounds.maxX - bounds.minX + 1.6) / Math.max(1, rect.width - 32),
+    (bounds.maxZ - bounds.minZ + 1.6) / available,
+    fit.width / (rect.width * 8),
+  );
+  const width = rect.width * scale;
+  const depth = rect.height * scale;
+  return {
+    width, depth,
+    x: (bounds.minX + bounds.maxX - width) / 2,
+    z: (bounds.minZ + bounds.maxZ) / 2 - (top - rect.top + available / 2) * scale,
+  };
+}
