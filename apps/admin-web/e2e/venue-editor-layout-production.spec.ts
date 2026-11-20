@@ -84,8 +84,15 @@ for (const width of [1280, 1366, 1920]) {
     await expect(page.locator('.scene-management summary')).toBeFocused();
     expect(await canvas.boundingBox()).toEqual(bounds);
     await button(page, '圆桌 10 席').click();
-    await page.getByLabel('X 坐标（米）', { exact: true }).fill('5');
+    const placementX = page.getByLabel('X 坐标（米）', { exact:true });
+    await expect(page.locator('#production-resources').getByLabel('X 坐标（米）', { exact:true })).toBeFocused();
+    await placementX.fill('5');
+    await button(page, '收起资源').click();
+    await expect(page.locator('#production-inspector').getByLabel('X 坐标（米）', { exact:true })).toHaveValue('5');
+    await button(page, '展开资源').click();
+    await expect(page.locator('#production-resources').getByLabel('X 坐标（米）', { exact:true })).toHaveValue('5');
     await page.getByLabel('Z 坐标（米）', { exact: true }).fill('4');
+    await page.screenshot({ path:info.outputPath('production-placement-input.png'), animations:'disabled' });
     await button(page, '预览放置').click();
     const placement = page.getByRole('region', { name:'画布候选确认' });
     await expect(placement.getByText('圆桌 · 新增 1 件物品 · 10 席', { exact:true })).toBeVisible();

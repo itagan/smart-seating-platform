@@ -204,6 +204,11 @@ const clipboard = ref<ClipboardSnapshot>();
  * 侧栏及专注偏好独立于业务编辑状态，伸缩时不清空表单与候选。
  */
 const { resourcesVisible, inspectorVisible, focused, toggle: togglePanel } = useVenuePanels();
+/**
+ * 物品库可见时让数值放置留在来源旁。模板入口和折叠布局仍可通过右栏访问同一表单。
+ */
+const placementInLibrary = computed(() => resourcesVisible.value && showLibrary.value && !!room.value && !!event.value?.canEdit);
+
 
 /**
  * 历史可读不代表可写；输入、候选和结果未知时保留原意图，禁止叠加恢复命令。
@@ -249,6 +254,9 @@ watch(candidate, async (next, previous) => {
   }
   else if (previous && "meeting" in previous) {
     if (!editMode.value) focusMeetingTrigger();
+  }
+  else if (editMode.value === 'place' && placementInLibrary.value) {
+    document.getElementById('venue-placement-x')?.focus({ preventScroll:true });
   }
   else if (!inspectorVisible.value) workspaceHeading.value?.focus({ preventScroll:true });
   else if (editMode.value) {
@@ -490,7 +498,7 @@ async function selectPreset(preset: ObjectPreset) {
   changeLayer(preset.slots.length ? 'tables' : 'equipment', true);
   startPlacement(preset);
   await nextTick();
-  inspector.value?.querySelector("input")?.focus();
+  document.getElementById("venue-placement-x")?.focus();
 }
 
 function escapeEditor() {
@@ -840,6 +848,7 @@ watch(featureForm, () => {
           <VenuePlacementMode :enabled="continuousPlacement" :active="editMode === 'place'"
             :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
             @change="setContinuousPlacement" @finish="cancelEdit" />
+          <div id="venue-library-placement" />
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :loading="busy && !presets.length"
             :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
@@ -1113,11 +1122,16 @@ watch(featureForm, () => {
         <template v-else-if="editMode === 'place' && placement">
           <h2>放置{{ placement.preset.name }}</h2>
           <p class="hint">{{ placement.preset.slots.length }} 席 · 2D画布单击创建；坐标输入后预览确认</p>
-          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
-          <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
-                              @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
-          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
+          <Teleport to="#venue-library-placement" :disabled="!placementInLibrary">
+            <div class="numeric-placement" aria-label="数值放置" role="group">
+              <h3 v-if="placementInLibrary">按坐标放置{{ placement.preset.name }}</h3>
+              <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+              <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+              <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
+                                  @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
+              <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
+            </div>
+          </Teleport>
         </template>
         <template v-else-if="editMode === 'table' && tableForm">
           <h2>桌型与席位配置</h2>
@@ -1332,6 +1346,14 @@ watch(featureForm, () => {
 .entity-list :deep(button) { height:auto; min-height:32px; justify-content:flex-start; text-align:left; white-space:normal; overflow-wrap:anywhere; }
 /* 可编辑坐标由字段承载，尺寸和席位仍取确认文档。 */
 .object-dimensions { color:#52617b; font-size:12px; margin:0 0 4px; }
+#venue-library-placement:empty { display:none; }
+.numeric-placement { display:grid; gap:8px; min-width:0; }
+.numeric-placement h3,.numeric-placement p { margin:0; font-size:12px; }
+#venue-library-placement .numeric-placement { padding:8px; border:1px solid #dbe6f5; border-radius:6px; background:#f6f9fd; }
+/* 左栏宽度固定；去掉通用表单外边距，保留物品卡和完成放置动作的可见空间。 */
+#venue-library-placement :deep(.placement-form) { gap:8px; }
+#venue-library-placement :deep(.coordinates label) { margin:0; }
+#venue-library-placement :deep(.actions .el-button) { margin:0; min-height:32px; padding-inline:8px; }
 .object-title { overflow-wrap:anywhere; }
 .batch-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
 .batch-selection-summary p { margin:0; }
