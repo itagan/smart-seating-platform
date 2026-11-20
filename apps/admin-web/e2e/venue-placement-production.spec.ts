@@ -73,8 +73,11 @@ test('continuous placements have independent persisted identities and one-step u
   await viewer.close();
 });
 
-test('uncertain placement cannot change mode or end and retry uses exactly the original command', async ({ page }) => {
+test('uncertain placement cannot change mode or end and retry uses exactly the original command', async ({ page }, info) => {
+  await page.setViewportSize({ width:1280, height:720 });
   await scene(page);
+  const canvas = page.getByRole('region', { name:'会场平面', exact:true });
+  const canvasBounds = await canvas.boundingBox();
   const bodies: string[] = []; let dropped = false;
   await page.route('**/commands', async route => {
     if (route.request().postDataJSON()?.type !== 'PlaceObject') { await route.continue(); return; }
@@ -84,9 +87,21 @@ test('uncertain placement cannot change mode or end and retry uses exactly the o
   });
   await x(page).fill('5'); await z(page).fill('4'); await button(page, '预览放置').click();
   await expect(toggle(page)).toBeDisabled(); await button(page, '确认保存').click();
-  await expect(page.getByRole('heading', { name: '保存结果待确认', exact: true })).toBeVisible();
+  const overlay = page.getByRole('region', { name:'画布候选确认' });
+  await expect(overlay.getByRole('heading', { name:'保存结果待确认' })).toBeFocused();
+  for (const area of ['.workspace-heading', '.inspector', '.editor-status']) {
+    await expect(page.locator(area)).toContainText('保存结果待查回');
+  }
+  await expect(page.getByText('预览 · 尚未保存', { exact:true })).toHaveCount(0);
+  await expect(overlay.getByRole('button', { name:'查回命令结果' })).toBeInViewport({ ratio:1 });
+  await expect(overlay.getByRole('button', { name:'使用原命令重试' })).toBeInViewport({ ratio:1 });
+  await expect(overlay.getByRole('button', { name:'取消预览' })).toHaveCount(0);
+  await revision(page, 1);
+  expect(await canvas.boundingBox()).toEqual(canvasBounds);
   await expect(button(page, '结束放置')).toBeDisabled(); await expect(toggle(page)).toBeDisabled();
+  await page.screenshot({ path:info.outputPath('production-placement-unknown-1280.png'), animations:'disabled' });
   await page.keyboard.press('Escape');
+  await expect(overlay).toBeVisible();
   await button(page, '使用原命令重试').click(); await revision(page, 2);
   expect(bodies).toHaveLength(2); expect(bodies[1]).toBe(bodies[0]);
   await expect(shapes(page)).toHaveCount(1); await expect(x(page)).toHaveValue('');

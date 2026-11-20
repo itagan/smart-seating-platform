@@ -304,6 +304,17 @@ async function fitObjectCandidate() {
   }
 }
 
+/**
+ * 客户端尚未读到回执时，确认修订仍是本地最后收到的事实。
+ * 对在途和未知候选统一描述写入状态，避免误导操作者重复创建。
+ */
+const candidateWriteStatus = computed(() => {
+  if (!candidate.value) return undefined;
+  if (busy.value) return '等待服务端返回结果';
+  if (phase.value === 'unknown') return '保存结果待查回';
+});
+const editorStatus = computed(() => candidateWriteStatus.value ?? message.value);
+
 const room = computed(() => state.value?.document.room);
 const zones = computed(() => meetingZones(state.value?.document.features ?? []));
 /**
@@ -978,7 +989,7 @@ watch(featureForm, () => {
         <template #summary="{ mode }">
           <div class="workspace-heading">
           <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
-          <span v-if="candidate" class="preview-badge">预览 · 尚未保存</span>
+          <span v-if="candidate" class="preview-badge">{{ candidateWriteStatus ?? '预览 · 尚未保存' }}</span>
           <span v-else-if="editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <div v-if="state && !creatingRoom" class="confirmed-inventory">
@@ -1164,7 +1175,7 @@ watch(featureForm, () => {
                role="group" aria-label="当前选择摘要">
             <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
           </div>
-          <p class="hint">{{ inspectorMode === '3d' ? '3D 观察 · 候选待确认' : '候选待确认 · 属性暂不可修改' }}</p>
+          <p class="hint">{{ candidateWriteStatus ?? (inspectorMode === '3d' ? '3D 观察 · 候选待确认' : '候选待确认 · 属性暂不可修改') }}</p>
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :dirty="false" :can-preview="false">
             <template v-if="selectedEntity" #dimensions>
@@ -1346,7 +1357,7 @@ watch(featureForm, () => {
           <p class="hint">选择草稿后查看尺寸和来源。</p>
         </template>
       </aside>
-        <footer class="editor-status" role="status"><span :title="message">{{ message }}</span></footer>
+        <footer class="editor-status" role="status"><span :title="editorStatus">{{ editorStatus }}</span></footer>
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
                           :conflict="phase === 'conflict'" :zones="zones"
