@@ -219,6 +219,8 @@ for (const width of [1280, 1366, 1920]) {
     await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
     await expect(objectX).toHaveCount(0);
     await expect(page.getByText('3D 观察 · 候选待确认', { exact:true })).toBeVisible();
+    await expect(page.locator('.library-guidance').filter({ hasText:'返回 2D 放置物品' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name:'连续放置同类对象' })).toHaveCount(0);
     await button(page, '返回 2D').click();
     await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();
     await expect(objectX).toHaveValue('5.5');

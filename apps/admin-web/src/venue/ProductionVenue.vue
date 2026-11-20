@@ -884,11 +884,14 @@ watch(featureForm, () => {
           <ElButton v-if="selectedIds.length" :disabled="lockedNavigation" @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="showLibrary && room && event?.canEdit">
-          <p class="library-guidance">合成预设 · 非实测<br>点击物品卡，在画布落点放置</p>
-          <VenuePlacementMode :enabled="continuousPlacement" :active="editMode === 'place'"
-            :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
-            @change="setContinuousPlacement" @finish="cancelEdit" />
-          <div id="venue-library-placement" />
+          <div class="library-placement-controls">
+            <p class="library-guidance"><small>合成预设 · 非实测</small><br>{{ inspectorMode === '3d' ? '返回 2D 放置物品' : '点击物品卡，在画布落点放置' }}</p>
+            <VenuePlacementMode v-if="inspectorMode === '2d' || (editMode === 'place' && continuousPlacement)"
+              :enabled="continuousPlacement" :active="editMode === 'place'"
+              :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
+              @change="setContinuousPlacement" @finish="cancelEdit" />
+            <div id="venue-library-placement" />
+          </div>
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :loading="busy && !presets.length"
             :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
@@ -1495,7 +1498,14 @@ watch(featureForm, () => {
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
 .management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; display:grid; gap:4px; width:174px; max-width:calc(100vw - 24px); padding:6px; border:1px solid #dbe2ee; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17325814; }
-.library-guidance { margin:0; color:#52617b; font-size:12px; line-height:1.8; }
+/*
+ * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
+ * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。
+ */
+.library-placement-controls { display:grid; gap:6px; }
+#venue-library-placement:empty { display:none; }
+.library-guidance { margin:0; color:#52617b; font-size:12px; line-height:1.5; }
+.library-guidance small { font-size:10px; }
 .resource-search { display:grid; gap:6px; }
 /*
  * 全局旧原型label使用三个:not选择器及12px外边距；显式限定工作台层级，避免其撑高搜索区。

@@ -137,7 +137,7 @@ function choose(preset: ObjectPreset) {
 
 /* 分组标题沿用原型“桌椅 / 舞台设备”文案与层级。 */
 .preset-library h3 {
-  margin: 14px 0 8px;
+  margin: 12px 0 8px;
   font-size: 13px;
   color: #17233d;
 }
@@ -207,7 +207,7 @@ function choose(preset: ObjectPreset) {
 }
 
 .preset-card small {
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.3;
   color: #52617b;
   overflow-wrap: anywhere;

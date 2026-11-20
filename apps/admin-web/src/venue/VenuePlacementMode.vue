@@ -91,7 +91,14 @@ function requestFinish() {
   align-items: center;
   gap: 6px;
   margin-right: 0;
+  height: auto;
+  min-height: 24px;
   white-space: normal;
+}
+.placement-toggle :deep(.el-checkbox__label) {
+  padding-left: 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 /* 放置中说明：蓝灰弱化文字，说明连续语义与两个退出方式；自然折行。 */
