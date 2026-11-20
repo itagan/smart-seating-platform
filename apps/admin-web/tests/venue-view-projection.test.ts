@@ -158,7 +158,7 @@ describe("单件放置候选", () => {
 });
 
 describe("对象变换候选", () => {
-  it("原对象变暗、候选复用稳定席位身份，计数不因替换漂移", () => {
+  it("只绘制候选并复用稳定席位身份，计数不因替换漂移", () => {
     // 业务边界：移动是替换不是新增；保留槽位的 seatId/anchorId 必须原样跟随，
     // 否则确认时会造成错座或身份重建。
     const e1 = confirmedEntity("e1");
@@ -166,10 +166,9 @@ describe("对象变换候选", () => {
       selectedId: e1.entityId,
       transform: { name: "确认圆桌 e1 移动", x: 6, z: 7, rotationY: Math.PI / 2 },
     }));
-    const original = confirmedObject(view, "e1")!;
-    expect(original.muted).toBe(true);
-    expect(original.removing).toBe(false); // 变暗是替换提示，不是删除。
-    expect(original.entity!.x).toBe(5); // 原几何保留供取消恢复对照。
+    expect(view.objects).toHaveLength(1);
+    expect(confirmedObject(view, "e1")).toBeUndefined();
+    expect(e1.x).toBe(5); // 确认原位留在输入中，取消时复用。
     const candidate = previewObjects(view).find(item => item.sourceEntityId === "e1")!;
     expect(candidate.businessId).toBeUndefined();
     expect(candidate.entity).toMatchObject({ name: "确认圆桌 e1 移动", x: 6, z: 7, rotationY: Math.PI / 2 });

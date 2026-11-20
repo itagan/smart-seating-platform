@@ -51,16 +51,22 @@ const shapeOf = (entity: VenueEntity): Shape => ({ ...entity, slots: entity.anch
 
 /** 正式确认态和所有已支持候选共用一份输入；显示偏好在后续渲染过滤，不改这里的计数。 */
 export function projectVenueView(input: ViewInput): VenueView {
-  const objects = input.entities.map(entity => object(entity.entityId, shapeOf(entity), entity));
   const sources = new Map(input.entities.map(entity => [entity.entityId, entity]));
+  const selected = sources.get(input.selectedId ?? '');
+  const transformSource = input.transform && selected;
+  /*
+   * 数值变换与 2D 一样只绘制候选轮廓，避免原位和候选的席号叠在一起。
+   * 原实体仍保留在输入中供撤销候选及命令校验；候选只继承槽位身份，不能被拾取写入。
+   */
+  const objects = input.entities.filter(entity => entity !== transformSource)
+    .map(entity => object(entity.entityId, shapeOf(entity), entity));
   const add = (key: string, shape: Shape, source?: VenueEntity) => objects.push(object(`view:${key}`, shape, source, true));
   const replace = (entityId: string) => { const original = objects.find(item => item.businessId === entityId); if (original) original.muted = true; };
   if (input.placement) {
     const p = input.placement;
     add('placement', { ...p.preset, x: p.x, z: p.z, rotationY: p.rotationY ?? 0 });
   }
-  const selected = sources.get(input.selectedId ?? '');
-  if (selected && input.transform) { replace(selected.entityId); add('transform', { ...shapeOf(selected), ...input.transform }, selected); }
+  if (transformSource && input.transform) add('transform', { ...shapeOf(transformSource), ...input.transform }, transformSource);
   if (selected && input.table) {
     replace(selected.entityId); add('table', { ...shapeOf(selected), width: input.table.width, depth: input.table.depth, slots: input.table.slots }, selected);
   }
