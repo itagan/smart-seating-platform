@@ -4,7 +4,7 @@ import { ElButton, ElInput } from "../ep";
 import type { TableInput } from "./venue-draft-api";
 
 const model = defineModel<TableInput>({ required: true });
-const props = defineProps<{ round: boolean; disabled: boolean; busy: boolean; canPreview: boolean }>();
+const props = defineProps<{ round: boolean; disabled: boolean; busy: boolean; dirty: boolean; frozen?: boolean; canPreview: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 type NumberField = "width" | "depth" | "seatsA" | "seatsB" | "numberStart";
@@ -51,16 +51,16 @@ const prefix = computed({
       <div><label for="venue-table-prefix">席号前缀</label><ElInput id="venue-table-prefix" v-model="prefix" :disabled="disabled" /></div>
       <div><label for="venue-table-start">起始编号</label><ElInput id="venue-table-start" v-model.number="start" type="number" step="1" :disabled="disabled" /></div>
     </div>
-    <div class="actions">
+    <div v-if="!frozen" class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview">{{ busy ? '正在预览…' : '预览席位配置' }}</ElButton>
-      <ElButton :disabled="busy" @click="emit('cancel')">还原并退出</ElButton>
+      <ElButton :disabled="busy || !dirty" @click="emit('cancel')">还原席位配置</ElButton>
     </div>
   </form>
 </template>
 
 <style scoped>
 .table-form,.fields > div { display:grid; gap:6px; }
-.fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-.table-form label { color:#485770; font-size:13px; }
+.fields { display:grid; gap:6px; }
+.table-form.table-form label { margin:0; color:#485770; font-size:13px; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 </style>

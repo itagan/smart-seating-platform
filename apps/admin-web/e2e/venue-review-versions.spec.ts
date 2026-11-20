@@ -63,7 +63,6 @@ test('fixed review survives dropped response, later edits, reload and viewer acc
   await expect(button(page, '评审版本')).toBeFocused();
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await page.getByRole('region', { name: '会场平面', exact: true }).locator('[data-venue-entity]').click();
-  await button(page, '配置桌型与席位').click();
   await page.getByLabel('圆桌席数', { exact: true }).fill('12');
   await button(page, '预览席位配置').click(); await button(page, '确认保存').click();
   await openVenueManagement(page); await button(page, '评审版本').click();

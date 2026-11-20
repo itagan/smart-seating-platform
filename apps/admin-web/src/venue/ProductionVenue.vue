@@ -39,7 +39,7 @@ import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw } from "./venue-footprint";
-import { canConfigureTable } from "./venue-table-form";
+import { canConfigureTable, tableInputs } from "./venue-table-form";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
@@ -274,13 +274,14 @@ watch(candidate, async (next, previous) => {
   }
   else if (!inspectorVisible.value) workspaceHeading.value?.focus({ preventScroll:true });
   else if (editMode.value) {
-    const input = inspector.value?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])");
-    (input ?? workspaceHeading.value)?.focus({ preventScroll:true });
+    const input = inspector.value?.querySelector<HTMLElement>(editMode.value === 'table'
+      ? ".inline-table input:not([disabled])" : "input:not([disabled]), button:not([disabled])");
+    (input ?? workspaceHeading.value)?.focus({ preventScroll:editMode.value !== 'table' });
   }
   else if (previous && "batch" in previous) batchFocus();
   else if (previous && "history" in previous) workspaceHeading.value?.focus();
   else if (selectedEntity.value) inspector.value?.querySelector<HTMLElement>(
-    previous && "table" in previous ? "[data-edit-table]" : previous && "remove" in previous ? "[data-remove-object]" : ".object-title")?.focus();
+    previous && "remove" in previous ? "[data-remove-object]" : ".object-title")?.focus();
   else workspaceHeading.value?.focus();
 });
 watch([busy, phase], async ([working, current]) => {
@@ -635,10 +636,11 @@ async function returnToObjectEditor() {
   sceneViewport.value?.show2d();
   await nextTick();
   const target = (floatingCandidate.value ? candidateHeading.value : undefined)
-    ?? inspector.value?.querySelector<HTMLElement>('input:not([disabled])')
+    ?? inspector.value?.querySelector<HTMLElement>(editMode.value === 'table'
+      ? '.inline-table input:not([disabled])' : 'input:not([disabled])')
     ?? inspector.value?.querySelector<HTMLElement>('.object-title')
     ?? workspaceHeading.value;
-  target?.focus({ preventScroll:true });
+  target?.focus({ preventScroll:editMode.value !== 'table' || !!floatingCandidate.value });
 }
 /**
  * 多选默认表单从确认选择派生。首个变更才建立批量会话，
@@ -697,7 +699,7 @@ const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTr
 const inspectorPose = computed<ObjectPose | undefined>({
   get() {
     if (editMode.value === 'transform') return transformForm.value;
-    if (!canEditSelectedPose.value || !selectedEntity.value) return undefined;
+    if ((!canEditSelectedPose.value && editMode.value !== 'table') || !selectedEntity.value) return undefined;
     const { name, x, z, rotationY } = selectedEntity.value;
     return { name, x, z, rotationY };
   },
@@ -731,14 +733,29 @@ async function rotateFromHandle(degrees: number) {
 }
 
 /**
- * 桌型配置沿用同一可见性保护，不因席号观察入口绕过隐藏分类。
+ * 从确认物品投影桌型字段。只有实际编辑才开启既有席位配置会话，
+ * 让展开属性与画布选择、拖动并存，并由该会话负责修订及失败恢复。
  */
-async function editTable() {
-  if (selectionHidden.value) return;
-  startTable();
-  await nextTick();
-  inspector.value?.querySelector("input")?.focus();
-}
+const inspectorTable = computed({
+  get() {
+    if (inspectorMode.value !== '2d') return undefined;
+    if (editMode.value === 'table') return tableForm.value;
+    const entity = selectedEntity.value;
+    if (canEditSelectedPose.value && entity && canConfigureTable(entity)) return tableInputs(entity);
+  },
+  set(input) {
+    if (!input || inspectorMode.value !== '2d' || busy.value || candidate.value || phase.value !== 'ready') return;
+    if (editMode.value !== 'table') {
+      const confirmed = inspectorTable.value;
+      if (!confirmed || Object.keys(confirmed).every(key => {
+        const field = key as keyof typeof confirmed;
+        return confirmed[field] === input[field];
+      })) return;
+      startTable();
+    }
+    if (editMode.value === 'table') tableForm.value = input;
+  },
+});
 
 /**
  * 画布单击沿统一命令保存；成功的连续模式留在画布，未知结果仍回到恢复入口。
@@ -1094,6 +1111,11 @@ watch(featureForm, () => {
           <p class="hint">{{ inspectorMode === '3d' ? '3D 观察 · 候选待确认' : '候选待确认 · 属性暂不可修改' }}</p>
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :dirty="false" :can-preview="false" />
+          <section v-if="tableCandidate && tableForm && inspectorMode === '2d'" class="inline-table" aria-label="桌型与席位编号">
+            <h3>桌型、席位与编号</h3>
+            <VenueTableForm :model-value="tableForm" :round="selectedEntity?.kind === 'ROUND_TABLE'"
+                            disabled frozen :busy="busy" :dirty="false" :can-preview="false" />
+          </section>
           <dl v-if="placementCandidate || featurePreview || (transformCandidate && inspectorMode === '3d')">
             <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x ?? transformCandidate?.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z ?? transformCandidate?.z }} 米</dd></div>
             <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
@@ -1156,14 +1178,6 @@ watch(featureForm, () => {
             </div>
           </Teleport>
         </template>
-        <template v-else-if="editMode === 'table' && tableForm">
-          <h2>桌型与席位配置</h2>
-          <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
-          <VenueTableForm v-model="tableForm" :round="selectedEntity?.kind === 'ROUND_TABLE'" :busy="busy"
-                          :disabled="busy || phase === 'conflict' || !selectedEntity || selectedEntity.locked"
-                          :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
-        </template>
         <template v-else-if="editMode === 'meeting'">
           <h2>房间属性</h2>
           <p class="hint">选择一档会议布局后，可在当前画布核对摆放位置。</p>
@@ -1192,7 +1206,7 @@ watch(featureForm, () => {
           <p class="hint">空间检查：{{ spatialSummary }}。</p>
           <ElButton @click="features.select()">返回房间属性</ElButton>
         </template>
-        <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose)">
+        <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose || tableForm)">
           <h2>{{ selectedEntity?.name ?? (selectedObjects.length > 1 ? `已选 ${selectedObjects.length} 件物品` : '物品属性') }}</h2>
           <div class="object-selection-summary" role="group" aria-label="当前选择摘要">
             <p v-if="primarySelection"><strong>主选</strong> {{ primarySelection.name }}</p>
@@ -1204,21 +1218,22 @@ watch(featureForm, () => {
             <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
             <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
-          <p v-if="inspectorPose" class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
+          <p v-if="transformForm || tableForm" class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
           <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
         </template>
-        <template v-else-if="selectedEntity || inspectorPose">
+        <template v-else-if="selectedEntity || inspectorPose || inspectorTable">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
           <div v-if="selectedEntity && inspectorPose" class="object-selection-summary" role="group" aria-label="当前选择摘要">
             <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
           </div>
-          <p v-if="inspectorPose" class="object-edit-state">{{ editMode === 'transform' ? '属性输入未预览' : '属性已确认' }}</p>
-          <ElButton v-if="editMode === 'transform' && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="editMode === 'transform' && previewIssue" id="venue-transform-issue"
+          <p v-if="inspectorPose || inspectorTable" class="object-edit-state">{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</p>
+          <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue" id="venue-transform-issue"
              :class="{ 'transform-error-text': !!visibleTransformProblem }" class="hint" role="status">{{ previewIssue }}</p>
           <VenueObjectForm v-if="inspectorPose" :key="selectedId" :model-value="inspectorPose"
-                           :disabled="busy || phase !== 'ready' || inspectorMode === '3d' || !selectedEntity || selectedEntity.locked"
+                           :disabled="busy || phase !== 'ready' || editMode === 'table' || !selectedEntity || selectedEntity.locked"
+                           :frozen="editMode === 'table'"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
                            :dirty="editMode === 'transform'" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
                            @preview="preview" @cancel="cancelEdit">
@@ -1226,7 +1241,14 @@ watch(featureForm, () => {
               <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
             </template>
           </VenueObjectForm>
-          <template v-if="selectedEntity && editMode !== 'transform'">
+          <section v-if="inspectorTable" class="inline-table" aria-label="桌型与席位编号">
+            <h3>桌型、席位与编号</h3>
+            <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
+                            :busy="busy" :disabled="busy || phase !== 'ready' || !selectedEntity || selectedEntity.locked"
+                            :dirty="editMode === 'table'" :can-preview="editMode === 'table' && canPreview"
+                            @update:model-value="inspectorTable = $event" @preview="preview" @cancel="cancelEdit" />
+          </section>
+          <template v-if="selectedEntity && !editMode">
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
             <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
             <dl v-if="!inspectorPose || selectedSeat">
@@ -1237,8 +1259,6 @@ watch(featureForm, () => {
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
             <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
-            <ElButton v-if="event?.canEdit && !selectedEntity.locked && canConfigureTable(selectedEntity)"
-                      data-edit-table :disabled="selectionHidden" @click="editTable">配置桌型与席位</ElButton>
             <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
                       :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
@@ -1386,6 +1406,7 @@ watch(featureForm, () => {
 .object-title { overflow-wrap:anywhere; }
 .object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
 .object-selection-summary p { margin:0; }
+.inline-table h3 { margin:0 0 8px; font-size:13px; }
 .object-edit-state { margin:0; color:#485770; font-size:12px; font-weight:600; }
 .batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
