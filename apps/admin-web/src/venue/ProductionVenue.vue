@@ -361,6 +361,15 @@ const selectedObjects = computed(() => entities.value.filter(entity => selectedI
  * 批量命令另用会话冻结的目标，剪贴板快照不会被摘要混入当前选择。
  */
 const primarySelection = computed(() => selectedObjects.value.find(entity => entity.entityId === selectedIds.value.at(-1)));
+
+/**
+ * 清单与画布共用稳定选择顺序。过滤或隐藏物品只改变可见性，
+ * 已选身份和最后加入的主选仍由会话持有。
+ */
+function rowSelection(entityId: string) {
+  if (!selectedIds.value.includes(entityId)) return undefined;
+  return primarySelection.value?.entityId === entityId ? '主选' : '次选';
+}
 const selectedInventory = computed(() => inventoryCounts(selectedObjects.value, 0));
 
 /**
@@ -881,9 +890,14 @@ watch(featureForm, () => {
           <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品，清空搜索可查看全部。</p>
           <ul v-else class="placed-options">
             <li v-for="entity in listedEntities" :key="entity.entityId">
-              <ElButton :class="{ selected: selectedIds.includes(entity.entityId) }" :aria-pressed="selectedIds.includes(entity.entityId)"
+              <ElButton class="placed-option" :class="{ 'primary-object': primarySelection?.entityId === entity.entityId }"
+                        :aria-pressed="selectedIds.includes(entity.entityId)" :aria-description="rowSelection(entity.entityId)"
                         :disabled="lockedNavigation" @click="selectObject(entity.entityId, true)">
-                <span class="draft-entry"><span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span><small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}</small></span>
+                <span class="placed-check" aria-hidden="true">{{ selectedIds.includes(entity.entityId) ? '✓' : '' }}</span>
+                <span class="draft-entry">
+                  <span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span>
+                  <small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}<span v-if="rowSelection(entity.entityId)" class="placed-role" aria-hidden="true"> · {{ rowSelection(entity.entityId) }}</span></small>
+                </span>
               </ElButton>
             </li>
           </ul>
@@ -1401,6 +1415,17 @@ watch(featureForm, () => {
 .inspector dl dd { margin:0; }
 .draft-list ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; }
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+/*
+ * 选中标记只反映按钮状态，整行仍是单一点击/键盘目标。
+ * 主选强调边缘，次选保持淡底，文字同时表明两者角色。
+ */
+.placed-options .placed-option { gap:8px; padding:6px 8px; border-inline-start:2px solid transparent; border-radius:4px; }
+.placed-options .placed-option :deep(> span) { display:flex; align-items:center; gap:8px; min-width:0; }
+.placed-options .placed-option[aria-pressed="true"] { background:#eef5ff; color:#263857; }
+.placed-options .placed-option.primary-object { border-inline-start-color:var(--blue); background:#e7f0ff; }
+.placed-check { flex:none; display:grid; place-items:center; width:14px; height:14px; border:1px solid #a9bad3; border-radius:3px; font-size:11px; }
+.placed-option[aria-pressed="true"] .placed-check { background:var(--blue); border-color:var(--blue); color:#fff; }
+.placed-role { color:#305a9d; }
 .draft-entry { display:grid; gap:3px; }
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }

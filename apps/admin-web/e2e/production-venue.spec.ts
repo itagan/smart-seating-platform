@@ -851,8 +851,13 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   }
   await button(page, "场景对象").click();
   const library = page.getByRole("complementary", { name: "活动与会场草稿" });
-  await library.getByRole("button", { name: /^圆桌 .+ 10 席$/ }).click();
-  await library.getByRole("button", { name: /^舞台 .+ 0 席$/ }).click();
+  const roundRow = library.getByRole("button", { name: /^圆桌 .+ 10 席$/ });
+  const stageRow = library.getByRole("button", { name: /^舞台 .+ 0 席$/ });
+  await roundRow.click();
+  await stageRow.click();
+  await expect(roundRow).toHaveAttribute('aria-pressed', 'true');
+  await expect(roundRow).toHaveAccessibleDescription('次选');
+  await expect(stageRow).toHaveAccessibleDescription('主选');
   await expect(page.getByRole("heading", { name: "已选 2 件物品" })).toBeVisible();
   const shortcuts = page.getByRole('group', { name:'选中快捷操作' });
   await expect(shortcuts.getByText('已选 2 件物品', { exact:true })).toBeVisible();
