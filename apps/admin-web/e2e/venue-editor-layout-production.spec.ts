@@ -107,6 +107,10 @@ for (const width of [1280, 1366, 1920]) {
     await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
+    await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
+    await overlay.getByText('变更明细', { exact:true }).click();
+    await expect(overlay.getByText(/X 5 → 5.5 米/)).toBeVisible();
+    await overlay.getByText('变更明细', { exact:true }).click();
     const overlayBounds = (await overlay.boundingBox())!;
     expect(overlayBounds.y + overlayBounds.height).toBeLessThanOrEqual(bounds!.y + bounds!.height);
     expect(overlayBounds.y).toBeGreaterThan(bounds!.y + bounds!.height / 2);

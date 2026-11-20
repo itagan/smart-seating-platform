@@ -982,12 +982,16 @@ watch(featureForm, () => {
                 <ul class="seat-codes"><li v-for="seat in tableCandidate.slots" :key="seat.slot">{{ seat.code }}</li></ul>
               </details>
             </template>
-            <details v-else-if="transformCandidate" class="candidate-transform">
-              <summary>{{ transformCandidate.name }} · 变更明细</summary>
-              <p class="hint">X {{ selectedEntity?.x }} → {{ transformCandidate.x }} 米<br>Z {{ selectedEntity?.z }} → {{ transformCandidate.z }} 米<br>
-                朝向 {{ angleLabel(selectedEntity?.rotationY || 0) }}° → {{ angleLabel(transformCandidate.rotationY) }}°</p>
-              <p class="hint">保留现有 {{ selectedEntity?.anchors.length }} 席及其身份。</p>
-            </details>
+            <template v-else-if="transformCandidate">
+              <!-- 属性候选只修改现有物品；席位随物品投影，确认前后都保留原身份。 -->
+              <p><strong>{{ transformCandidate.name }} · 修改 1 件物品 · 席位增减 0</strong></p>
+              <details class="candidate-transform">
+                <summary>变更明细</summary>
+                <p class="hint">X {{ selectedEntity?.x }} → {{ transformCandidate.x }} 米<br>Z {{ selectedEntity?.z }} → {{ transformCandidate.z }} 米<br>
+                  朝向 {{ angleLabel(selectedEntity?.rotationY || 0) }}° → {{ angleLabel(transformCandidate.rotationY) }}°</p>
+                <p class="hint">保留现有 {{ selectedEntity?.anchors.length }} 席及其身份。</p>
+              </details>
+            </template>
             <template v-else-if="placementCandidate">
               <p>{{ placementCandidate.preset.name }} · {{ placementCandidate.preset.slots.length }} 席</p>
               <p class="hint">X {{ placementCandidate.x }} 米 · Z {{ placementCandidate.z }} 米</p>
