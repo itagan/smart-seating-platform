@@ -639,6 +639,12 @@ const visibleTransformProblem = computed(() => !candidate.value && !error.value 
   && phase.value === 'ready' && transformInputProblem.value?.fields.length ? transformInputProblem.value : undefined);
 
 /**
+ * 未预览输入仍可观察定位；在途、冲突及候选由对应界面接管快捷条。
+ */
+const showProtectedSelection = computed(() => editMode.value === 'transform'
+  && !busy.value && !candidate.value && phase.value === 'ready');
+
+/**
  * 合法但尚未预览的位姿仅供 2D 绘制。沿用预览校验，非法输入、服务恢复和冻结候选均不生成轮廓，
  * 名称变化也不叠加相同的几何。3D 继续消费确认事实及显式候选。
  */
@@ -914,9 +920,10 @@ watch(featureForm, () => {
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
-          <template v-if="(selectedObjects.length && !lockedNavigation && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
+          <template v-if="(selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
-                :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden" :delete-issue="deleteIssue"
+                :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden"
+                :pending-input="showProtectedSelection" :delete-issue="deleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
                 @rotate="rotateSelected" @copy="startPointerCopy" @array="openShortcutBatch('array')"
                 @inspect="inspectSelection" @remove="previewDelete" />

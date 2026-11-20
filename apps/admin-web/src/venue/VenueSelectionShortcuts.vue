@@ -5,6 +5,10 @@ import { ElButton } from '../ep';
 defineProps<{
   name: string;
   multiple?: boolean;
+  /**
+   * 未预览输入允许观察，禁用会启动另一项编辑的入口。
+   */
+  pendingInput?: boolean;
   editable: boolean;
   locked: boolean;
   hidden: boolean;
@@ -49,7 +53,8 @@ function onMenuFocusOut(event: FocusEvent) {
 <template>
   <div class="selection-shortcuts" role="group" aria-label="选中快捷操作">
     <strong :title="name">{{ name }}</strong>
-    <ElButton size="small" :aria-label="hidden ? '显示并定位所选' : '快捷定位所选'" @click="emit('locate')">
+    <span v-if="pendingInput" class="pending-input">输入未预览</span>
+    <ElButton size="small" :aria-label="hidden ? '显示并定位所选' : '快捷定位所选'" :disabled="pendingInput && hidden" @click="emit('locate')">
       {{ hidden ? '显示并定位' : '定位所选' }}
     </ElButton>
     <template v-if="multiple && editable">
@@ -60,10 +65,10 @@ function onMenuFocusOut(event: FocusEvent) {
       <ElButton size="small" :disabled="hidden || !!deleteIssue" :title="deleteIssue" @click="emit('batch', 'delete')">批量删除预览</ElButton>
     </template>
     <template v-if="editable && !multiple">
-      <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
-      <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
-      <ElButton size="small" :disabled="hidden || locked" aria-label="在画布放置副本" title="在画布放置副本" @click="emit('copy')">复制</ElButton>
-      <ElButton size="small" :disabled="hidden" @click="emit('array')">阵列</ElButton>
+      <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
+      <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
+      <ElButton size="small" :disabled="pendingInput || hidden || locked" aria-label="在画布放置副本" title="在画布放置副本" @click="emit('copy')">复制</ElButton>
+      <ElButton size="small" :disabled="pendingInput || hidden" @click="emit('array')">阵列</ElButton>
     </template>
     <ElButton v-if="multiple" size="small" @click="emit('inspect')">批量属性</ElButton>
     <details v-else ref="menu" @keydown.esc="onMenuEscape"
@@ -71,9 +76,9 @@ function onMenuFocusOut(event: FocusEvent) {
       <summary>更多</summary>
       <div class="selection-menu">
         <ElButton size="small" @click="closeMenu(false); emit('inspect')">查看物品详情</ElButton>
-        <ElButton v-if="editable" size="small" :disabled="hidden || !!deleteIssue"
-                  :title="deleteIssue" @click="closeMenu(false); emit('remove')">删除预览</ElButton>
-        <small v-if="editable">{{ deleteIssue || '确认前不会删除物品。' }}</small>
+        <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || !!deleteIssue"
+                  :title="pendingInput ? '请先预览或还原输入' : deleteIssue" @click="closeMenu(false); emit('remove')">删除预览</ElButton>
+        <small v-if="editable">{{ pendingInput ? '请先预览或还原输入。' : deleteIssue || '确认前不会删除物品。' }}</small>
       </div>
     </details>
   </div>
@@ -83,6 +88,7 @@ function onMenuFocusOut(event: FocusEvent) {
 .selection-shortcuts { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:3px; min-width:0; font-size:12px; }
 .selection-shortcuts strong { min-width:0; max-width:145px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:5px; }
 .selection-shortcuts :deep(.el-button) { height:30px; min-height:30px; padding-inline:6px; margin:0; }
+.pending-input { padding:3px 5px; border-radius:4px; background:#fff1d8; color:#824e16; white-space:nowrap; }
 .selection-shortcuts details { position:relative; }
 .selection-shortcuts summary { padding:5px 6px; cursor:pointer; }
 .selection-menu { position:absolute; top:calc(100% + 6px); right:0; width:176px; display:grid; gap:5px; padding:6px; border:1px solid #dbe2ee; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17325814; }
