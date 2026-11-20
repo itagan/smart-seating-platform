@@ -132,6 +132,13 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '3D').click();
     await expect(page.locator('.three-surface canvas')).toBeVisible();
     await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
+    await expect(objectX).toHaveCount(0);
+    await expect(page.getByText('3D 观察 · 候选待确认', { exact:true })).toBeVisible();
+    await button(page, '返回 2D').click();
+    await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();
+    await expect(objectX).toHaveValue('5.5');
+    await expect(objectX).toBeDisabled();
+    await button(page, '3D').click();
     const camera = page.getByRole('group', { name:'3D观察定位' });
     const preferences = page.getByRole('group', { name:'3D观察工具' });
     expect((await camera.boundingBox())!.y).toBeLessThan((await preferences.boundingBox())!.y);

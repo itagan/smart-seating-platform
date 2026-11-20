@@ -605,7 +605,8 @@ const inspectorMode = ref<'2d' | '3d'>('2d');
 async function returnToObjectEditor() {
   sceneViewport.value?.show2d();
   await nextTick();
-  const target = inspector.value?.querySelector<HTMLElement>('input:not([disabled])')
+  const target = (floatingCandidate.value ? candidateHeading.value : undefined)
+    ?? inspector.value?.querySelector<HTMLElement>('input:not([disabled])')
     ?? inspector.value?.querySelector<HTMLElement>('.object-title')
     ?? workspaceHeading.value;
   target?.focus({ preventScroll:true });
@@ -1026,15 +1027,16 @@ watch(featureForm, () => {
         </Teleport>
         <template v-if="floatingCandidate">
           <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
-          <p class="hint">候选待确认 · 属性暂不可修改</p>
-          <VenueObjectForm v-if="transformCandidate" :model-value="transformCandidate"
+          <p class="hint">{{ inspectorMode === '3d' ? '3D 观察 · 候选待确认' : '候选待确认 · 属性暂不可修改' }}</p>
+          <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :dirty="false" :can-preview="false" />
-          <dl v-if="placementCandidate || featurePreview">
-            <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z }} 米</dd></div>
+          <dl v-if="placementCandidate || featurePreview || (transformCandidate && inspectorMode === '3d')">
+            <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x ?? transformCandidate?.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z ?? transformCandidate?.z }} 米</dd></div>
             <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
           </dl>
           <p v-if="selectedEntity" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
           <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
+          <ElButton v-if="inspectorMode === '3d'" @click="returnToObjectEditor">返回 2D</ElButton>
         </template>
         <template v-else-if="candidate"></template>
         <template v-else-if="pointerCopy">
