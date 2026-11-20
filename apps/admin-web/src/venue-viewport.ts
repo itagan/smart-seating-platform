@@ -67,7 +67,9 @@ export function fitCandidateViewport(
   if (!rect.width || !rect.height) return;
   const top = rect.top + 16;
   const bottom = Math.min(rect.bottom - 16, overlayTop - 12);
-  const available = Math.max(rect.height * .35, bottom - top);
+  // 明细展开时按真实留白缩小取景；假定最小高度会让占地落到确认条后面。
+  const available = bottom - top;
+  if (available <= 0) return;
   const scale = Math.max(
     (bounds.maxX - bounds.minX + 1.6) / Math.max(1, rect.width - 32),
     (bounds.maxZ - bounds.minZ + 1.6) / available,

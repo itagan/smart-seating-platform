@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { fitCandidateViewport } from "../src/venue-viewport";
 import {
   beginGesture,
   updateGesture,
@@ -128,6 +129,17 @@ describe("venue viewport and gesture math", () => {
     });
     focusViewport(fit, activeActivity(w).scene.objects[0]);
     expect(w).toEqual(before);
+  });
+  it("fits a candidate above an expanded overlay using the remaining height", () => {
+    const rect = { top: 100, bottom: 500, width: 500, height: 400 };
+    const bounds = { minX: 3, maxX: 12, minZ: 2, maxZ: 10 };
+    const overlayTop = 200;
+    const room = fitViewport(18, 12.5);
+    const view = fitCandidateViewport(room, bounds, rect, overlayTop)!;
+    const screenY = (z: number) => rect.top + (z - view.z) * rect.height / view.depth;
+    expect(screenY(bounds.minZ)).toBeGreaterThan(rect.top + 16);
+    expect(screenY(bounds.maxZ)).toBeLessThan(overlayTop - 12);
+    expect(fitCandidateViewport(room, bounds, rect, 120)).toBeUndefined();
   });
   it("movement preserves grab offset and heading; rotation uses right-handed Y semantics and normalizes branch cuts", () => {
     const o = createObject("圆桌", "one", 5, 7);

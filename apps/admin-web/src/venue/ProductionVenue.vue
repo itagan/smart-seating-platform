@@ -1510,7 +1510,7 @@ watch(featureForm, () => {
 .pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
 .candidate-content p { margin:0; overflow-wrap:anywhere; }
-.candidate-actions { display:flex; flex-wrap:wrap; flex:0 0 auto; align-items:center; gap:6px; margin-left:auto; }
+.candidate-actions { display:flex; flex-wrap:wrap; flex:0 1 auto; min-width:0; max-width:100%; align-items:center; gap:6px; margin-left:auto; }
 .candidate-actions :deep(.el-button) { margin-left:0; }
 /*
  * 正常单选候选沿用原型的一行影响摘要。保留标题作为程序化焦点，
