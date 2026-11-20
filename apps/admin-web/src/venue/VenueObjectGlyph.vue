@@ -83,10 +83,10 @@ function activateByKey(event: KeyboardEvent) {
   if (!event.repeat) emit("activate", id, event.ctrlKey || event.metaKey);
 }
 /**
- * 用主体与席位的局部并集承载焦点框；外扩量换算自4 CSS像素。
- * rect是纯装饰，既不参与命中，也不产生稳定身份或席位。
+ * 用主体与席位的局部并集承载选中框及焦点框，外扩量换算自 4 CSS 像素。
+ * 两者均为装饰，既不参与命中，也不产生稳定身份或席位。
  */
-const focusBox = computed(() => {
+const outlineBox = computed(() => {
   /*
    * 投影缺失时使用安全比例；该回退只影响装饰尺寸。
    */
@@ -115,7 +115,9 @@ const focusBox = computed(() => {
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
     <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" r=".21" vector-effect="non-scaling-stroke" />
-    <rect v-if="interactiveId" v-bind="focusBox" data-focus-ring class="focus-ring" aria-hidden="true"
+    <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" data-selection-outline
+      class="selection-outline" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <rect v-if="interactiveId" v-bind="outlineBox" data-focus-ring class="focus-ring" aria-hidden="true"
       vector-effect="non-scaling-stroke" />
   </g>
 </template>
@@ -137,6 +139,8 @@ circle { fill:#fff; }
  * 确认物品统一屏蔽原生描边，键盘仍用非缩放装饰框提示。
  */
 g[data-venue-entity]:focus { outline:none; }
+.selection-outline { fill:none; stroke:#4167b7; stroke-width:1; stroke-dasharray:3 2; pointer-events:none; }
+g.secondary > .selection-outline { stroke:#97accb; stroke-dasharray:2 2; }
 .focus-ring { display:none; fill:none; stroke:#17233d; stroke-width:2; pointer-events:none; }
 g:focus-visible > .focus-ring { display:block; }
 </style>

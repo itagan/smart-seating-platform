@@ -845,6 +845,8 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(selectionGlyphs).toHaveCount(2);
   await expect(selectionGlyphs.first()).toHaveClass(/secondary/);
   await expect(selectionGlyphs.last()).not.toHaveClass(/secondary/);
+  await expect(selectionGlyphs.locator('[data-selection-outline]')).toHaveCount(2);
+  await expect(selectionGlyphs.first().locator('[data-selection-outline]')).toHaveCSS('pointer-events', 'none');
   await captureMultiPanelStates(page, info, 'production');
   await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
