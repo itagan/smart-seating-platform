@@ -108,6 +108,10 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
     await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
+    const candidateGlyph = canvas.locator('g.preview');
+    await expect(candidateGlyph).toHaveAttribute('transform', /^translate\(5\.5 4\)/);
+    await expect(canvas.locator('[data-venue-entity]')).toHaveCount(0);
+    await expect(canvas.locator('[data-label-kind="name"]')).toHaveAttribute('x', '5.5');
     const compactHeight = (await overlay.boundingBox())!.height;
     expect(compactHeight).toBeLessThanOrEqual(60);
     await overlay.getByText('变更明细', { exact:true }).click();
@@ -169,6 +173,7 @@ for (const width of [1280, 1366, 1920]) {
     await button(page, '取消预览').click();
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeEnabled();
+    await expect(canvas.locator('[data-venue-entity]')).toHaveAttribute('transform', /^translate\(5 4\)/);
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(bounds);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

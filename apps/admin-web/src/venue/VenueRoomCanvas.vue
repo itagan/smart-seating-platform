@@ -192,6 +192,17 @@ const transformGhost = computed(() => {
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
   return entity && props.transform ? { entity, pose: props.transform } : undefined;
 });
+/**
+ * 数值属性候选只替换原件的二维绘制。席号、名称和轮廓共用候选位姿，
+ * 避免两组重叠的席位被看成新增。选择、命中判断和提交仍读取确认实体。
+ */
+const drawnEntities = computed(() => {
+  const ghost = transformGhost.value;
+  if (!ghost) return props.entities ?? [];
+  return (props.entities ?? []).map(entity => entity.entityId === ghost.entity.entityId
+    ? { ...entity, ...ghost.pose }
+    : entity);
+});
 const tableGhost = computed(() => {
   const entity = props.entities?.find(item => item.entityId === props.selectedId);
   return entity && props.table ? { entity, preview: props.table } : undefined;
@@ -388,21 +399,19 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
           <text :x="shown.width - featureLabelSize * .5" :y="shown.depth - featureLabelSize * .6" text-anchor="end">Z · {{ shown.depth }} 米</text>
         </g>
         <circle v-else cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
-        <VenueObjectGlyph v-for="entity in entities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
+        <VenueObjectGlyph v-for="entity in drawnEntities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
-                          :entity-id="entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
+                          :entity-id="transformGhost?.entity.entityId === entity.entityId ? undefined : entity.entityId"
+                          :preview="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
                           @activate="(id, toggle) => emit('select', id, toggle)" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
                           :secondary="!!selectedIds?.includes(entity.entityId) && primaryEntityId !== entity.entityId"
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
-                          :muted="transformGhost?.entity.entityId === entity.entityId || tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
+                          :muted="tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
         <VenueObjectGlyph v-if="placementGhost" :kind="placementGhost.preset.kind" :width="placementGhost.preset.width"
                           :depth="placementGhost.preset.depth" :x="placementGhost.x" :z="placementGhost.z"
                           :rotation-y="placementGhost.rotationY" :slots="placementGhost.preset.slots"
                           :removing="locating && placing.hover.value?.valid === false" preview />
-        <VenueObjectGlyph v-if="transformGhost" :kind="transformGhost.entity.kind" :width="transformGhost.entity.width"
-                          :depth="transformGhost.entity.depth" :x="transformGhost.pose.x" :z="transformGhost.pose.z"
-                          :rotation-y="transformGhost.pose.rotationY" :slots="transformGhost.entity.anchors" preview />
         <VenueObjectGlyph v-if="tableGhost" :kind="tableGhost.entity.kind" :width="tableGhost.preview.width"
                           :depth="tableGhost.preview.depth" :x="tableGhost.entity.x" :z="tableGhost.entity.z"
                           :rotation-y="tableGhost.entity.rotationY" :slots="tableGhost.preview.slots" preview />
@@ -426,7 +435,7 @@ defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHand
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
-        <VenueCanvasLabels :entities="entities ?? []" :display="displayOptions" :pixels-per-world="rulerScale"
+        <VenueCanvasLabels :entities="drawnEntities" :display="displayOptions" :pixels-per-world="rulerScale"
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
           :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
           :active="!inactive" :busy="!!drag || !!frame || !!nudgePreview || panning" />

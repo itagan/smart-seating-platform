@@ -318,6 +318,7 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "关闭模板库").click();
   await openVenueManagement(page); await button(page, "草稿").click();
   await page.getByRole("button", { name: `${clone} 修订 1`, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
 
   await openVenueManagement(page); await button(page, "模板来源").click();
   await expect(page.getByText("固定 v1 · 最新 v2 · 1 项本地覆盖")).toBeVisible();
