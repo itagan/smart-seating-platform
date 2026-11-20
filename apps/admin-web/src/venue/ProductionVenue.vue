@@ -872,8 +872,11 @@ watch(featureForm, () => {
           <span v-if="candidate" class="preview-badge">预览 · 尚未保存</span>
           <span v-else-if="editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
-          <span v-if="state && !creatingRoom" class="revision confirmed-totals">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
-          <span v-if="state && !creatingRoom" class="inventory-detail" aria-label="确认分类统计">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
+          <div v-if="state && !creatingRoom" class="confirmed-inventory">
+            <span class="revision confirmed-totals">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
+            <span class="inventory-detail" aria-label="确认分类统计">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
+          </div>
+          <span v-if="state && !creatingRoom" class="workspace-check-status">空间检查：{{ spatialSummary }}</span>
           </div>
         </template>
         <template #observation="{ mode }">
@@ -1233,17 +1236,6 @@ watch(featureForm, () => {
 /* 专注仅收起产品导航，工作台工具仍提供退出与候选操作。 */
 .venue-product.canvas-focused { --product-header-height:0px; }
 .canvas-focused > .product-header { display:none; }
-/*
- * 专注时横向空间足够，观察与面板操作共用首行，其余状态与 3D 偏好占满下一行。
- * 窄桌面继续保留两层，避免工具换行吞掉或遮盖确认入口。
- */
-@media (min-width:1200px) {
-  .canvas-focused .workspace :deep(.viewport-chrome) {
-    display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
-  }
-  .canvas-focused .workspace :deep(.viewport-chrome > .workspace-heading),
-  .canvas-focused .workspace :deep(.viewport-chrome > .venue-three-toolbar) { grid-column:1 / -1; }
-}
 .product-header { display:flex; justify-content:space-between; align-items:center; gap:16px; min-height:54px; padding:8px 20px; border-bottom:1px solid #dbe2ee; background:#fff; }
 .product-header > div { display:flex; align-items:center; gap:16px; }
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
@@ -1391,7 +1383,30 @@ watch(featureForm, () => {
 .history-actions :deep(.el-button),.editor-action-row > .shortcut-button { width:30px; height:30px; min-height:30px; padding:0; }
 .editor-action-row :deep(.panel-tools .el-button) { min-height:30px; }
 .editor-action-row { gap:4px; }
-.workspace-heading .confirmed-totals { margin-inline-start:auto; font-weight:700; color:#17233d; }
+/*
+ * 用实际工作区宽度合并工具行，侧栏折叠与专注共用同一条件。
+ * 3D 机位组比 2D 操作组短，独立阈值给常用双栏视口留够按钮空间。
+ */
+.workspace { container:venue-workspace / inline-size; }
+@container venue-workspace (min-width: 820px) {
+  .workspace :deep(.viewport-chrome:has(> .view-toolbar.is-three)) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
+  }
+  .workspace :deep(.viewport-chrome > .workspace-heading),
+  .workspace :deep(.viewport-chrome > .venue-three-toolbar) { grid-column:1 / -1; }
+}
+@container venue-workspace (min-width: 1040px) {
+  .workspace :deep(.viewport-chrome) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
+  }
+}
+.confirmed-inventory { margin-inline-start:auto; display:flex; align-items:center; gap:8px; flex-shrink:0; }
+.workspace-check-status { display:none; white-space:nowrap; font-size:11px; color:#52617b; }
+@container venue-workspace (min-width: 740px) {
+  .confirmed-inventory { margin-inline:auto; }
+  .workspace-check-status { display:block; flex:0 0 122px; overflow:hidden; text-overflow:ellipsis; text-align:end; }
+}
+.workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
 .product-header .brand > span { font-size:14px; color:#4f5ecd; }

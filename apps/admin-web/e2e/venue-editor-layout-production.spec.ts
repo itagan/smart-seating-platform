@@ -64,6 +64,16 @@ for (const width of [1280, 1366, 1920]) {
     await expect(page.locator('.scene-management')).not.toHaveAttribute('open');
     const canvas = page.getByRole('region', { name: '会场平面', exact: true });
     const bounds = await canvas.boundingBox();
+    const toolRows = async () => ({
+      view: (await page.locator('.view-toolbar').boundingBox())!,
+      actions: (await page.locator('.editor-action-row').boundingBox())!,
+    });
+    const initialTools = await toolRows();
+    if (width === 1920) expect(initialTools.actions.y).toBeLessThan(initialTools.view.y + initialTools.view.height);
+    else expect(initialTools.actions.y).toBeGreaterThanOrEqual(initialTools.view.y + initialTools.view.height);
+    const stats = (await page.locator('.confirmed-inventory').boundingBox())!;
+    expect(stats.x + stats.width / 2).toBeLessThan(bounds!.x + bounds!.width * .75);
+    await expect(page.getByText('空间检查：尚未检查', { exact:true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('production-empty.png'), animations:'disabled' });
     await openVenueManagement(page);
     await expect(button(page, '评审版本')).toBeVisible();
@@ -139,6 +149,10 @@ for (const width of [1280, 1366, 1920]) {
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
     await button(page, '3D').click();
+    if (width >= 1366) {
+      const threeTools = await toolRows();
+      expect(threeTools.actions.y).toBeLessThan(threeTools.view.y + threeTools.view.height);
+    }
     const camera = page.getByRole('group', { name:'3D观察定位' });
     const preferences = page.getByRole('group', { name:'3D观察工具' });
     expect((await camera.boundingBox())!.y).toBeLessThan((await preferences.boundingBox())!.y);
