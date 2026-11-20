@@ -196,6 +196,9 @@ for (const width of [1280, 1366, 1920]) {
     await expect(candidateStatus).toHaveCSS('pointer-events', 'none');
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
+    const frozenSeats = inspector.getByRole('region', { name:'桌型与席位编号' }).getByLabel('圆桌席数', { exact:true });
+    await expect(frozenSeats).toHaveValue('10');
+    await expect(frozenSeats).toBeDisabled();
     await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
     await expect(inputGhost).toHaveCount(0);
     const candidateGlyph = canvas.locator('g.preview');

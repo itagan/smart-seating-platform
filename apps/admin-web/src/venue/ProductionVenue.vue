@@ -776,6 +776,17 @@ const inspectorTable = computed({
 });
 
 /**
+ * 位置候选只改位姿，桌型从确认物品投影。席位候选则冻结本次配置输入，
+ * 由底部确认条展示增减影响；右栏字段在确认、失败或查回期间始终只读。
+ */
+const frozenCandidateTable = computed(() => {
+  if (inspectorMode.value !== '2d') return undefined;
+  if (tableCandidate.value) return tableForm.value;
+  const entity = selectedEntity.value;
+  if (transformCandidate.value && entity && canConfigureTable(entity)) return tableInputs(entity);
+});
+
+/**
  * 画布单击沿统一命令保存；成功的连续模式留在画布，未知结果仍回到恢复入口。
  */
 async function canvasPlacement(base: GestureBase, x: number, z: number) {
@@ -1149,19 +1160,27 @@ watch(featureForm, () => {
         </Teleport>
         <template v-if="floatingCandidate">
           <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
+          <div v-if="selectedEntity && transformCandidate && inspectorMode === '2d'" class="object-selection-summary"
+               role="group" aria-label="当前选择摘要">
+            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
+          </div>
           <p class="hint">{{ inspectorMode === '3d' ? '3D 观察 · 候选待确认' : '候选待确认 · 属性暂不可修改' }}</p>
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
-                           disabled frozen :dirty="false" :can-preview="false" />
-          <section v-if="tableCandidate && tableForm && inspectorMode === '2d'" class="inline-table" aria-label="桌型与席位编号">
+                           disabled frozen :dirty="false" :can-preview="false">
+            <template v-if="selectedEntity" #dimensions>
+              <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
+            </template>
+          </VenueObjectForm>
+          <section v-if="frozenCandidateTable" class="inline-table" aria-label="桌型与席位编号">
             <h3>桌型、席位与编号</h3>
-            <VenueTableForm :model-value="tableForm" :round="selectedEntity?.kind === 'ROUND_TABLE'"
+            <VenueTableForm :model-value="frozenCandidateTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             disabled frozen :busy="busy" :dirty="false" :can-preview="false" />
           </section>
           <dl v-if="placementCandidate || featurePreview || (transformCandidate && inspectorMode === '3d')">
             <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x ?? transformCandidate?.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z ?? transformCandidate?.z }} 米</dd></div>
             <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
           </dl>
-          <p v-if="selectedEntity" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
+          <p v-if="selectedEntity && (!transformCandidate || inspectorMode === '3d')" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
           <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
           <ElButton v-if="inspectorMode === '3d'" @click="returnToObjectEditor">返回 2D</ElButton>
         </template>
