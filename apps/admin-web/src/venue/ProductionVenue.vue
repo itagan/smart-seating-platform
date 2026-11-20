@@ -334,6 +334,13 @@ const inventory = computed(() => inventoryCounts(entities.value, creatingRoom.va
 const seatCount = computed(() => inventory.value.seats);
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
 /**
+ * 摘要只读已确认选择。主选沿用 2D 画布的最后加入顺序，
+ * 批量命令另用会话冻结的目标，剪贴板快照不会被摘要混入当前选择。
+ */
+const primarySelection = computed(() => selectedObjects.value.find(entity => entity.entityId === selectedIds.value.at(-1)));
+const selectedInventory = computed(() => inventoryCounts(selectedObjects.value, 0));
+
+/**
  * 隐藏保留选择与计数。混选中任一物品隐藏时，必须先显式恢复分类才能编辑。
  */
 const selectionHidden = computed(() => selectedObjects.value.some(entity => !entityDisplayed(entity, displayLayers.value)));
@@ -1078,7 +1085,12 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
-          <p v-if="editMode !== 'batch'" class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>
+          <div v-if="editMode !== 'batch'" class="batch-selection-summary" aria-label="当前选择摘要" role="group">
+            <p v-if="primarySelection"><strong>主选</strong> {{ primarySelection.name }}</p>
+            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
+            <p v-if="selectedObjects.some(item => item.locked)">选择包含已锁定物品</p>
+          </div>
+          <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量布局与编辑</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueBatchForm v-model="batchInspectorInput" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"
@@ -1319,6 +1331,9 @@ watch(featureForm, () => {
 /* 可编辑坐标由字段承载，尺寸和席位仍取确认文档。 */
 .object-dimensions { color:#52617b; font-size:12px; margin:0 0 4px; }
 .object-title { overflow-wrap:anywhere; }
+.batch-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
+.batch-selection-summary p { margin:0; }
+.batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
 .seat-codes li { background:#edf1f8; border-radius:4px; padding:3px 6px; overflow-wrap:anywhere; max-width:100%; }
 .hint,.status { color:#485770; }

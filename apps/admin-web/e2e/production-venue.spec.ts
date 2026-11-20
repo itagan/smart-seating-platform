@@ -837,6 +837,10 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByRole("heading", { name: "已选 2 件物品" })).toBeVisible();
   const shortcuts = page.getByRole('group', { name:'选中快捷操作' });
   await expect(shortcuts.getByText('已选 2 件物品', { exact:true })).toBeVisible();
+  const selectionSummary = page.getByRole('group', { name:'当前选择摘要' });
+  await expect(selectionSummary).toContainText(/主选 舞台/);
+  await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
+  await expect(page.getByRole('heading', { name:'批量布局与编辑' })).toBeVisible();
   const moveX = page.getByLabel('水平偏移 dX（米）', { exact:true });
   await expect(moveX).toHaveValue('0');
   await expect(button(page, '预览批量操作')).toBeDisabled();

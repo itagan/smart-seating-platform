@@ -88,7 +88,7 @@ function submitForm() {
 
 <template>
   <form class="batch-form" novalidate @submit.prevent="submitForm">
-    <p class="summary">已选 {{ selectedCount }} 个对象</p>
+    <p v-if="!pristine" class="summary">已选 {{ selectedCount }} 个对象</p>
     <div class="field">
       <label :for="fieldId('mode')">批量模式</label>
       <ElSelect :id="fieldId('mode')" v-model="mode" aria-label="批量模式" :disabled="disabled || copyOnly">
