@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconKeyboard } from '@tabler/icons-vue';
 import VenueSelectionSummary from "./VenueSelectionSummary.vue";
+import VenueObjectContextMenu from "./VenueObjectContextMenu.vue";
 import VenueSelectionShortcuts from "./VenueSelectionShortcuts.vue";
 import VenuePresetLibrary from "./VenuePresetLibrary.vue";
 import VenueRoomSummary from "./VenueRoomSummary.vue";
@@ -427,6 +428,12 @@ function rowSelection(entityId: string) {
   if (!selectedIds.value.includes(entityId)) return undefined;
   return primarySelection.value?.entityId === entityId ? '主选' : '次选';
 }
+/**
+ * 画布快捷条与右键入口共用已确认选择的锁定判定。
+ */
+const selectedHasLocks = computed(() => selectedObjects.value.some(entity => entity.locked));
+const batchDeleteIssue = computed(() => selectedObjects.value.some(entity => entity.locked || entity.anchors.some(seat => seat.locked))
+  ? '选择中包含锁定物品或席位' : '');
 const selectedInventory = computed(() => inventoryCounts(selectedObjects.value, 0));
 
 /**
@@ -1091,8 +1098,8 @@ watch(featureForm, () => {
                 @inspect="inspectSelection" @remove="previewDelete" />
             <VenueSelectionShortcuts v-else-if="selectedObjects.length > 1" multiple
                 :name="`已选 ${selectedObjects.length} 件物品`" :editable="!!event?.canEdit"
-                :locked="selectedObjects.some(entity => entity.locked)" :hidden="selectionHidden"
-                :delete-issue="selectedObjects.some(entity => entity.locked || entity.anchors.some(seat => seat.locked)) ? '选择中包含锁定物品或席位' : ''"
+                :locked="selectedHasLocks" :hidden="selectionHidden"
+                :delete-issue="batchDeleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
                 @rotate="openShortcutBatch('move', $event)" @batch="openShortcutBatch"
                 @inspect="inspectSelection" />
@@ -1100,6 +1107,13 @@ watch(featureForm, () => {
               <strong>未选择物品</strong>
               <span>{{ event?.canEdit ? '从左侧物品库手工放置，或用标准会议布局快速生成。' : '可从场景对象列表或画布选择物品查看。' }}</span>
             </div>
+          </template>
+          <template #object-context="{ close }">
+            <VenueObjectContextMenu :multiple="selectedObjects.length > 1" :editable="canTransform"
+                :locked="selectedHasLocks" :delete-issue="selectedObjects.length > 1 ? batchDeleteIssue : deleteIssue"
+                @copy="close(); startPointerCopy()" @rotate="angle => { close(); rotateSelected(angle); }"
+                @remove="close(); previewDelete()" @remove-many="close(); openShortcutBatch('delete')"
+                @arrange="close(); openShortcutBatch('align')" @inspect="close(); inspectSelection()" />
           </template>
         </VenueRoomCanvas>
         </template>

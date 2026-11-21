@@ -52,6 +52,17 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   }
 
   /**
+   * 点选和右键均按确认轮廓命中，使用同一屏幕像素容差和稳定 ID。
+   */
+  function pick(point: RoomPoint, matrix: DOMMatrix) {
+    return pickVenueEntity(options.entities(), point, Math.hypot(matrix.a, matrix.b), options.selection()[0]);
+  }
+  function objectAt(event: MouseEvent) {
+    const point = world(event), matrix = svg.value?.getScreenCTM();
+    return point && matrix ? pick(point, matrix) : undefined;
+  }
+
+  /**
    * 先清除所有权再释放捕获，避免lostpointercapture重入以及晚到松手再次提交。
    */
   function cancel() {
@@ -79,7 +90,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     /*
      * 所有指针从同一确认集合选最近轮廓；不能让DOM层叠顺序或预览幽灵抢走稳定身份。
      */
-    const id = rotateId ?? (start && matrix ? pickVenueEntity(options.entities(), start, Math.hypot(matrix.a, matrix.b), options.selection()[0]) : undefined);
+    const id = rotateId ?? (start && matrix ? pick(start, matrix) : undefined);
     const entity = options.entities().find(item => item.entityId === id);
     // 固定评审没有可写草稿上下文，但稳定物品仍可点选以观察/定位。
     // 只读点选不持有手势、不发命令；写入手势仍在下方要求真实draftId和revision。
@@ -268,5 +279,5 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
     document.removeEventListener('focusin', focusChanged, true);
   });
   // 只暴露拥有权查询供键盘互斥；其他输入源不可接管或改写指针会话。
-  return { drag, frame, world, down, move, end, interrupt, cancel, active: () => session !== undefined };
+  return { drag, frame, world, objectAt, down, move, end, interrupt, cancel, active: () => session !== undefined };
 }

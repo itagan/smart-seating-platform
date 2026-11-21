@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom, footprintBounds, rotationHandleGeometry } from "./venue-footprint";
@@ -389,6 +389,71 @@ function toggleRulers() {
   else rulers.value = !rulers.value;
 }
 /**
+ * 右键只拥有菜单位置和当前确认选择。确认修订、选择、投影或交互模式改变时，
+ * 关闭旧菜单；动作仍转发给工作台现有用例，菜单自身不提交命令。
+ */
+const objectContext = ref<{ x: number; y: number; id: string }>();
+const objectContextRoot = ref<HTMLElement>();
+const slots = defineSlots<{ tools?: () => unknown; 'object-context'?: (props: { close: () => void }) => unknown }>();
+const canOpenObjectContext = computed(() => !!slots['object-context'] && props.selectable && !props.inactive
+  && !props.locating && !measure.active.value && !panMode.value);
+function closeObjectContext(restoreFocus = false) {
+  if (!objectContext.value) return;
+  objectContext.value = undefined;
+  if (restoreFocus) stage.value?.focus({ preventScroll: true });
+}
+async function openObjectContext(event: MouseEvent) {
+  if (!slots['object-context']) return;
+  event.preventDefault();
+  closeObjectContext();
+  if (!canOpenObjectContext.value || pointer.active() || panning.value) return;
+  const id = pointer.objectAt(event);
+  const rect = stage.value?.getBoundingClientRect();
+  if (!id || !rect) return;
+  const revision = props.revision;
+  const draftId = props.draftId;
+  if (!props.selectedIds?.includes(id)) emit('select', id);
+  await nextTick();
+  if (!canOpenObjectContext.value || props.revision !== revision || props.draftId !== draftId
+    || !props.selectedIds?.includes(id)) return;
+  objectContext.value = { id, x: event.clientX - rect.left, y: event.clientY - rect.top };
+  await nextTick();
+  const menu = objectContextRoot.value;
+  if (!menu || objectContext.value?.id !== id) return;
+  objectContext.value = { id, x: Math.max(4, Math.min(objectContext.value.x, rect.width - menu.offsetWidth - 4)),
+    y: Math.max(4, Math.min(objectContext.value.y, rect.height - menu.offsetHeight - 4)) };
+  menu.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+}
+watch([() => props.revision, () => props.draftId, () => props.selectedIds, canOpenObjectContext, viewBox], () => closeObjectContext());
+watch(objectContext, (open, _, onCleanup) => {
+  if (!open) return;
+  const outside = (event: PointerEvent) => {
+    if (event.target instanceof Node && !objectContextRoot.value?.contains(event.target)) closeObjectContext();
+  };
+  document.addEventListener('pointerdown', outside, true);
+  onCleanup(() => document.removeEventListener('pointerdown', outside, true));
+});
+function objectContextFocusout(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && objectContextRoot.value?.contains(event.relatedTarget)) return;
+  closeObjectContext();
+}
+function objectContextKey(event: KeyboardEvent) {
+  event.stopPropagation();
+  if (event.key === 'Escape') {
+    event.preventDefault(); closeObjectContext(true);
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const buttons = Array.from(objectContextRoot.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.focus({ preventScroll:true });
+}
+
+/**
  * 展开的帮助消费一次 Esc，焦点留在摘要，外层编辑器保留现有选择与专注状态。
  */
 function closeCanvasHelp(event: KeyboardEvent) {
@@ -412,7 +477,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
            :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="wheel"
-           @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent
+           @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent @contextmenu="openObjectContext"
            @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined; placing.leave()"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
@@ -554,6 +619,11 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           </div>
         </details>
       </div>
+      <div v-if="objectContext" ref="objectContextRoot" class="object-context"
+           :style="{ left: `${objectContext.x}px`, top: `${objectContext.y}px` }"
+           @focusout="objectContextFocusout" @keydown="objectContextKey">
+        <slot name="object-context" :close="() => closeObjectContext(true)" />
+      </div>
       <p v-if="!toolbarTarget" class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
@@ -596,6 +666,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-help-body p { margin:0; }
 .canvas-help-body p + p { margin-top:6px; }
 .canvas-idle-hint { margin:0; padding:4px 8px; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbfff2; color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
+.object-context { position:absolute; z-index:12; width:176px; max-width:calc(100% - 8px); max-height:calc(100% - 8px); overflow:auto; padding:5px; border:1px solid #dbe3ef; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17233d12; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .room-coordinates { fill:#52617b; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
