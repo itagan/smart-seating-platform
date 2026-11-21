@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconKeyboard } from '@tabler/icons-vue';
+import VenueSelectionSummary from "./VenueSelectionSummary.vue";
 import VenueSelectionShortcuts from "./VenueSelectionShortcuts.vue";
 import VenuePresetLibrary from "./VenuePresetLibrary.vue";
 import VenueRoomSummary from "./VenueRoomSummary.vue";
@@ -1231,11 +1232,14 @@ watch(featureForm, () => {
         </Teleport>
         <template v-if="floatingCandidate">
           <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
-          <div v-if="selectedEntity && transformCandidate && inspectorMode === '2d'" class="object-selection-summary"
-               role="group" aria-label="当前选择摘要">
-            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
+          <VenueSelectionSummary v-if="selectedObjects.length && inspectorMode === '3d'" :inventory="selectedInventory"
+                                 :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
+          <VenueSelectionSummary v-else-if="selectedEntity && transformCandidate" :inventory="selectedInventory" />
+          <div v-if="inspectorMode === '3d'" class="three-inspector-note">
+            <p class="hint">{{ candidateWriteStatus ?? '3D 观察 · 候选待确认' }}</p>
+            <ElButton @click="returnToObjectEditor">返回 2D</ElButton>
           </div>
-          <p class="hint">{{ candidateWriteStatus ?? (inspectorMode === '3d' ? '3D 观察 · 候选待确认' : '候选待确认 · 属性暂不可修改') }}</p>
+          <p v-else class="hint">{{ candidateWriteStatus ?? '候选待确认 · 属性暂不可修改' }}</p>
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :dirty="false" :can-preview="false">
             <template v-if="selectedEntity" #dimensions>
@@ -1251,9 +1255,10 @@ watch(featureForm, () => {
             <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x ?? transformCandidate?.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z ?? transformCandidate?.z }} 米</dd></div>
             <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
           </dl>
-          <p v-if="selectedEntity && (!transformCandidate || inspectorMode === '3d')" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
-          <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
-          <ElButton v-if="inspectorMode === '3d'" @click="returnToObjectEditor">返回 2D</ElButton>
+          <template v-if="inspectorMode === '2d'">
+            <p v-if="selectedEntity && !transformCandidate" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
+            <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
+          </template>
         </template>
         <template v-else-if="candidate"></template>
         <template v-else-if="pointerCopy">
@@ -1272,11 +1277,8 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
-          <div v-if="editMode !== 'batch'" class="object-selection-summary" aria-label="当前选择摘要" role="group">
-            <p v-if="primarySelection"><strong>主选</strong> {{ primarySelection.name }}</p>
-            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
-            <p v-if="selectedObjects.some(item => item.locked)">选择包含已锁定物品</p>
-          </div>
+          <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory"
+                                 :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量布局与编辑</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
@@ -1339,25 +1341,22 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose || tableForm)">
           <h2>{{ selectedEntity?.name ?? (selectedObjects.length > 1 ? `已选 ${selectedObjects.length} 件物品` : '物品属性') }}</h2>
-          <div class="object-selection-summary" role="group" aria-label="当前选择摘要">
-            <p v-if="primarySelection"><strong>主选</strong> {{ primarySelection.name }}</p>
-            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
-            <p v-if="selectedObjects.some(item => item.locked)">选择包含已锁定物品</p>
+          <VenueSelectionSummary :inventory="selectedInventory"
+                                 :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
+          <div class="three-inspector-note">
+            <p class="hint">3D 观察 · 属性只读</p>
+            <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
           </div>
-          <p class="hint">3D 观察 · 属性只读</p>
           <dl v-if="selectedEntity">
             <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
             <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
           <p v-if="transformForm || tableForm" class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
-          <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
         </template>
         <template v-else-if="selectedEntity || inspectorPose || inspectorTable">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
-          <div v-if="selectedEntity && inspectorPose" class="object-selection-summary" role="group" aria-label="当前选择摘要">
-            <p>{{ selectedInventory.tables }} 桌组 · {{ selectedInventory.equipment }} 设备 · {{ selectedInventory.seats }} 席</p>
-          </div>
+          <VenueSelectionSummary v-if="selectedEntity && inspectorPose" :inventory="selectedInventory" />
           <p v-if="inspectorPose || inspectorTable" class="object-edit-state">{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</p>
           <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue && !visibleTransformProblem" class="hint" role="status">{{ previewIssue }}</p>
@@ -1560,8 +1559,8 @@ watch(featureForm, () => {
 #venue-library-placement :deep(.coordinates label) { margin:0; }
 #venue-library-placement :deep(.actions .el-button) { margin:0; min-height:32px; padding-inline:8px; }
 .object-title { overflow-wrap:anywhere; }
-.object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
-.object-selection-summary p { margin:0; }
+.three-inspector-note { display:grid; gap:6px; padding:8px; background:#f2f6fc; }
+.three-inspector-note .hint { margin:0; }
 .inline-table h3 { margin:0 0 8px; font-size:13px; }
 .object-edit-state { margin:0; color:#485770; font-size:12px; font-weight:600; }
 .batch-parameter-heading { margin:0; font-size:13px; }

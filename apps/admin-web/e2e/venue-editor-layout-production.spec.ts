@@ -269,7 +269,14 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(page.locator('.three-surface canvas')).toBeVisible();
     await expect(overlay.getByRole('button', { name:'确认保存' })).toBeVisible();
     await expect(objectX).toHaveCount(0);
-    await expect(page.getByText('3D 观察 · 候选待确认', { exact:true })).toBeVisible();
+    const observing = inspector.getByText('3D 观察 · 候选待确认', { exact:true });
+    await expect(observing).toBeVisible();
+    const confirmedSelection = inspector.getByRole('group', { name:'当前选择摘要' });
+    await expect(confirmedSelection).toContainText('1 桌组 · 0 设备 · 10 席');
+    await expect(confirmedSelection.getByText('主选', { exact:true })).toBeVisible();
+    await expect(inspector.getByText('X 5.5 · Z 4 米', { exact:true })).toBeVisible();
+    const returnToEdit = inspector.getByRole('button', { name:'返回 2D', exact:true });
+    expect((await returnToEdit.boundingBox())!.y).toBeLessThan((await inspector.getByText('候选中心').boundingBox())!.y);
     await expect(page.locator('.library-guidance').filter({ hasText:'返回 2D 放置物品' })).toBeVisible();
     await expect(page.getByRole('checkbox', { name:'连续放置同类对象' })).toHaveCount(0);
     await button(page, '返回 2D').click();
