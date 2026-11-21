@@ -387,6 +387,18 @@ function toggleRulers() {
   if (props.display) emit('display', { ...props.display, scale: !props.display.scale });
   else rulers.value = !rulers.value;
 }
+/**
+ * 展开的帮助消费一次 Esc，焦点留在摘要，外层编辑器保留现有选择与专注状态。
+ */
+function closeCanvasHelp(event: KeyboardEvent) {
+  const details = event.currentTarget as HTMLDetailsElement;
+  if (!details.open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  details.open = false;
+  details.querySelector("summary")?.focus();
+}
+
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
@@ -527,11 +539,20 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
-      <!-- 日常手势提示只在可选择的空闲画布出现，让出候选、错误及手势中的反馈。 -->
-      <p v-if="toolbarTarget && selectable && !inactive && !locating && !panMode && !measure.active.value
-        && !measure.result.value && !frame && !drag && !nudgePreview" class="canvas-idle-hint">
-        {{ editable ? '单击选择 · 框选多选 · 空格拖动平移' : '只读 · 可选择与定位' }}
-      </p>
+      <!-- 帮助在画布上方独立展开，手势、测量、候选和输入保护期间让出反馈位置。 -->
+      <div v-if="toolbarTarget && selectable && !inactive && !locating && !panMode && !measure.active.value
+        && !measure.result.value && !frame && !drag && !nudgePreview" class="canvas-help">
+        <p class="canvas-idle-hint">
+          {{ editable ? '单击选择 · 框选多选 · 空格拖动平移' : '只读 · 可选择与定位' }}
+        </p>
+        <details class="canvas-help-details" @keydown.esc="closeCanvasHelp">
+          <summary>操作帮助</summary>
+          <div class="canvas-help-body">
+            <p>空白拖动框选，Ctrl/⌘＋拖框切换为相交选择。滚轮缩放，空格＋拖动平移。</p>
+            <p v-if="editable">拖动物品移动，拖动旋转手柄调整朝向。按住 Shift 以 15° 步进旋转。Ctrl/⌘＋Z 撤销，Esc 取消当前操作。</p>
+          </div>
+        </details>
+      </div>
       <p v-if="!toolbarTarget" class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
@@ -567,7 +588,13 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .selection-dimensions { fill:#196b64; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; pointer-events:none; }
 .unpreviewed-pose { opacity:.38; pointer-events:none; }
-.canvas-idle-hint { position:absolute; bottom:16px; left:12px; max-width:calc(100% - 24px); margin:0; padding:4px 8px; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbfff2; color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
+.canvas-help { position:absolute; bottom:6px; left:12px; right:12px; display:grid; justify-items:start; gap:4px; pointer-events:none; }
+.canvas-help-details { max-width:min(420px, 100%); z-index:2; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbff; color:#52617b; font-size:11px; pointer-events:auto; }
+.canvas-help-details summary { padding:3px 6px; cursor:pointer; }
+.canvas-help-body { padding:2px 8px 8px; }
+.canvas-help-body p { margin:0; }
+.canvas-help-body p + p { margin-top:6px; }
+.canvas-idle-hint { margin:0; padding:4px 8px; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbfff2; color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .room-coordinates { fill:#52617b; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }

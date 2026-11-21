@@ -25,6 +25,12 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
     await page.setViewportSize({ width, height });
     await createRoom(page);
     await page.screenshot({ path: info.outputPath('prototype-empty.png'), animations:'disabled' });
+    if (width === 1280) {
+      const prototypeHelp = page.locator('.venue-plan-help summary');
+      await prototypeHelp.click();
+      await page.screenshot({ path:info.outputPath('prototype-help.png'), animations:'disabled' });
+      await prototypeHelp.click();
+    }
     await previewObjectPlacement(page, '圆桌', 5, 4);
     await expect(button(page, '确认对象操作')).toBeVisible();
     await page.screenshot({ path:info.outputPath('prototype-placement.png'), animations:'disabled' });
@@ -76,6 +82,19 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
     const idleHint = canvas.getByText('单击选择 · 框选多选 · 空格拖动平移', { exact:true });
     await expect(idleHint).toBeVisible();
     await expect(idleHint).toHaveCSS('pointer-events', 'none');
+    const canvasHelp = canvas.locator('summary').filter({ hasText: '操作帮助' });
+    const helpDetails = canvas.locator('.canvas-help-details');
+    await expect(helpDetails).not.toHaveAttribute('open');
+    await canvasHelp.press('Enter');
+    await expect(helpDetails).toHaveAttribute('open', '');
+    await expect(helpDetails.getByText(/空白拖动框选/)).toBeVisible();
+    expect(await canvas.boundingBox()).toEqual(bounds);
+    if (width === 1280) {
+      await page.screenshot({ path:info.outputPath('production-help.png'), animations:'disabled' });
+    }
+    await canvasHelp.press('Escape');
+    await expect(helpDetails).not.toHaveAttribute('open');
+    await expect(canvasHelp).toBeFocused();
     const toolRows = async () => ({
       view: (await page.locator('.view-toolbar').boundingBox())!,
       actions: (await page.locator('.editor-action-row').boundingBox())!,
