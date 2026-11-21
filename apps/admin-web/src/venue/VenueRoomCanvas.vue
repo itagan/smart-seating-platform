@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
-import { fitsVenueRoom, footprintBounds } from "./venue-footprint";
+import { fitsVenueRoom, footprintBounds, rotationHandleGeometry } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
 import type { LayoutGhost, TemplateFeature } from "./venue-templates";
@@ -276,7 +276,7 @@ const featureLabelSize = computed(() => {
 const rulerScale = computed(() => 12 / featureLabelSize.value);
 /**
  * 单选尺寸显示物品本身的宽和深，席位只用于确定标注留白。
- * 文本保持水平，优先放在旋转手柄的另一侧。视口边缘空间不足时尝试换边。
+ * 参照原型优先放在选框上方，避开旋转手柄命中区；视口边缘空间不足时换边。
  */
 const selectionDimensions = computed(() => {
   if (props.inactive || props.selectedIds?.length !== 1 || props.removing || tableGhost.value
@@ -285,14 +285,15 @@ const selectionDimensions = computed(() => {
   if (!entity) return undefined;
   const bounds = footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY);
   const view = viewport.view.value;
-  const topHandle = Math.cos(entity.rotationY) >= 0;
   const scale = rulerScale.value;
-  const above = bounds.minZ - (rotationEntity.value && topHandle ? 46 : 13) / scale;
-  const below = bounds.maxZ + (rotationEntity.value && !topHandle ? 46 : 13) / scale;
+  const handle = rotationEntity.value && rotationPose.value
+    ? rotationHandleGeometry(rotationPose.value, rotationEntity.value.depth, scale) : undefined;
+  const top = handle ? Math.min(bounds.minZ, handle.edgeZ, handle.z - handle.hitRadius) : bounds.minZ;
+  const bottom = handle ? Math.max(bounds.maxZ, handle.edgeZ, handle.z + handle.hitRadius) : bounds.maxZ;
   const margin = 7 / scale;
-  const positions = topHandle ? [below, above] : [above, below];
+  const positions = [top - 13 / scale, bottom + 13 / scale];
   const z = positions.find(value => value >= view.z + margin && value <= view.z + view.depth - margin);
-  return z === undefined ? undefined : { x:entity.x, z, width:entity.width, depth:entity.depth };
+  return z === undefined ? undefined : { x:(bounds.minX + bounds.maxX) / 2, z, width:entity.width, depth:entity.depth };
 });
 
 /**

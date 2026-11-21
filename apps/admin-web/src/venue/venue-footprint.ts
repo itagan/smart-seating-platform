@@ -5,6 +5,22 @@ const EPSILON = 1e-9;
 export type RoomPoint = { x: number; z: number };
 export type RoomBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 
+/**
+ * 手柄外伸及命中半径使用屏幕像素。画布标注与手柄字形共享投影，
+ * 缩放或旋转时仍给整个命中区留出空间。
+ */
+export function rotationHandleGeometry(pose: Pick<ObjectPose, "x" | "z" | "rotationY">, depth: number, pixelsPerWorld: number) {
+  const scale = Number.isFinite(pixelsPerWorld) && pixelsPerWorld > 0 ? pixelsPerWorld : 1;
+  const edge = -depth / 2;
+  const tip = edge - 24 / scale;
+  const sin = Math.sin(pose.rotationY), cos = Math.cos(pose.rotationY);
+  return {
+    edgeX: pose.x + sin * edge, edgeZ: pose.z + cos * edge,
+    x: pose.x + sin * tip, z: pose.z + cos * tip,
+    hitRadius: 12 / scale, knobRadius: 8 / scale,
+  };
+}
+
 /** Rotated body plus each seat's conservative 0.5 m square, shared by box selection and local validation. */
 export function footprintBounds(body: { width: number; depth: number },
   seats: readonly Pick<PresetSlot, "x" | "z">[], x: number, z: number, yaw: number): RoomBounds {

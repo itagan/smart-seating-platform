@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { rotationHandleGeometry } from './venue-footprint';
 
 /**
  * 纯旋转手柄：业务中心/深度为米，外伸24px、可见半径8px、点击半径12px。
@@ -11,21 +12,9 @@ const props = defineProps<{ x: number; z: number; depth: number; rotationY: numb
  */
 const emit = defineEmits<{ begin: [event: PointerEvent]; step: [degrees: number] }>();
 /**
- * 非法比例只回退装饰尺寸，实际画布的投影比例来自SVG尺寸与viewBox。
+ * 与尺寸标注使用同一组旋转几何及命中半径。
  */
-const scale = computed(() => Number.isFinite(props.pixelsPerWorld) && props.pixelsPerWorld > 0 ? props.pixelsPerWorld : 1);
-/**
- * 主体上边与手柄使用同一Y轴旋转，保持与物品图形一致。
- */
-const geometry = computed(() => {
-  /*
-   * 局部-Z方向是物品上边，外伸量先反算米，再变换到房间坐标。
-   */
-  const edge = -props.depth / 2, tip = edge - 24 / scale.value;
-  const sin = Math.sin(props.rotationY), cos = Math.cos(props.rotationY);
-  return { edgeX: props.x + sin * edge, edgeZ: props.z + cos * edge,
-    x: props.x + sin * tip, z: props.z + cos * tip };
-});
+const geometry = computed(() => rotationHandleGeometry(props, props.depth, props.pixelsPerWorld));
 /**
  * 无指针能力时可用Enter/空格执行一次+15度；长按只消费按键，不重复提交。
  */
@@ -41,9 +30,9 @@ function activate(event: KeyboardEvent) {
     @pointerdown.stop="emit('begin', $event)" @keydown="activate" @click.stop.prevent>
     <title>拖动旋转；Shift按15°吸附；Enter或空格旋转+15°，可撤销</title>
     <line :x1="geometry.edgeX" :y1="geometry.edgeZ" :x2="geometry.x" :y2="geometry.z" vector-effect="non-scaling-stroke" />
-    <circle class="hit" :cx="geometry.x" :cy="geometry.z" :r="12 / scale" />
-    <circle class="knob" :cx="geometry.x" :cy="geometry.z" :r="8 / scale" vector-effect="non-scaling-stroke" />
-    <circle class="focus-ring" :cx="geometry.x" :cy="geometry.z" :r="12 / scale" vector-effect="non-scaling-stroke" aria-hidden="true" />
+    <circle class="hit" :cx="geometry.x" :cy="geometry.z" :r="geometry.hitRadius" />
+    <circle class="knob" :cx="geometry.x" :cy="geometry.z" :r="geometry.knobRadius" vector-effect="non-scaling-stroke" />
+    <circle class="focus-ring" :cx="geometry.x" :cy="geometry.z" :r="geometry.hitRadius" vector-effect="non-scaling-stroke" aria-hidden="true" />
   </g>
 </template>
 

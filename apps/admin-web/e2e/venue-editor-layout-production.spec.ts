@@ -162,7 +162,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect.poll(() => canvas.evaluate(element => {
       const label = element.querySelector('[data-selection-dimensions]')!.getBoundingClientRect();
       const handle = element.querySelector('[data-rotation-handle]')!.getBoundingClientRect();
-      return label.top - handle.bottom;
+      return handle.top - label.bottom;
     })).toBeGreaterThan(0);
     await page.screenshot({ path: info.outputPath('production-selected.png'), animations:'disabled' });
 

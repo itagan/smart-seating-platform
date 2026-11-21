@@ -44,6 +44,34 @@ test('rotation only previews until release, keeps identities and undoes as one e
   await expect(shape(page)).toHaveAttribute('transform', before!);
 });
 
+test('size annotation moves below the object when panning clips the preferred upper edge', async ({ page }, info) => {
+  await scene(page);
+  const label = canvas(page).locator('[data-selection-dimensions]');
+  const svg = canvas(page).locator(':scope > svg');
+  const currentView = await svg.getAttribute('viewBox');
+  const labelZ = Number(await label.getAttribute('y'));
+  const moveUp = await svg.evaluate((node, z) => {
+    const surface = node as SVGSVGElement;
+    return (z - surface.viewBox.baseVal.y) * surface.getScreenCTM()!.d + 4;
+  }, labelZ);
+  const start = (await svg.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height * 0.75);
+  await page.mouse.down({ button:'middle' });
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height * 0.75 - moveUp, { steps:6 });
+  await page.mouse.up({ button:'middle' });
+  await expect(svg).not.toHaveAttribute('viewBox', currentView!);
+  expect(Number(await label.getAttribute('y'))).toBeGreaterThan(6.25);
+  const visible = await label.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const surface = element.closest('svg')!.getBoundingClientRect();
+    return bounds.top >= surface.top && bounds.bottom <= surface.bottom
+      && bounds.left >= surface.left && bounds.right <= surface.right;
+  });
+  expect(visible).toBe(true);
+  await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('production-dimensions-edge.png'), animations:'disabled' });
+});
+
 test('Shift quantizes the absolute target and keyboard activation consumes repeat without space pan', async ({ page }) => {
   await scene(page); await page.keyboard.down('Shift'); await rotate(page, 10, 4.25);
   await expect(canvas(page).locator('g.preview')).toHaveAttribute('transform', /rotate\(29\.999|rotate\(30/);
