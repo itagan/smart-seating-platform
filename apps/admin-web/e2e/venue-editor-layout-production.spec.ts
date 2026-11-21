@@ -18,7 +18,7 @@ async function room(page: Page) {
   await expect(page.getByText('已确认 · 修订 1', { exact: true })).toBeVisible();
 }
 
-for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
+for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
   test(`same-state visual comparison and navigation preserve the draft at ${width}`, async ({ page, context }, info) => {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -95,16 +95,26 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
     await canvasHelp.press('Escape');
     await expect(helpDetails).not.toHaveAttribute('open');
     await expect(canvasHelp).toBeFocused();
+    const primaryTools = width === 1200 ? '.view-command-tools' : '.view-toolbar';
     const toolRows = async () => ({
-      view: (await page.locator('.view-toolbar').boundingBox())!,
+      view: (await page.locator(primaryTools).boundingBox())!,
       actions: (await page.locator('.editor-action-row').boundingBox())!,
     });
     const initialTools = await toolRows();
     if (width === 1920) expect(initialTools.actions.y).toBeLessThan(initialTools.view.y + initialTools.view.height);
     else expect(initialTools.actions.y).toBeGreaterThanOrEqual(initialTools.view.y + initialTools.view.height);
+    if (width === 1200) {
+      const modes = (await page.getByRole('group', { name: '会场视图切换' }).boundingBox())!;
+      expect(modes.y).toBeGreaterThanOrEqual(initialTools.view.y + initialTools.view.height);
+      expect(Math.abs(modes.y + modes.height / 2 - initialTools.actions.y - initialTools.actions.height / 2)).toBeLessThan(2);
+    }
     const stats = (await page.locator('.confirmed-inventory').boundingBox())!;
     expect(stats.x + stats.width / 2).toBeLessThan(bounds!.x + bounds!.width * .75);
-    await expect(page.getByText('空间检查：尚未检查', { exact:true })).toBeVisible();
+    const checkStatus = page.getByText('空间检查：尚未检查', { exact:true });
+    await expect(checkStatus).toBeVisible();
+    if (width === 1200) expect(await checkStatus.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(
+      await checkStatus.evaluate(element => element.clientWidth),
+    );
     await page.screenshot({ path: info.outputPath('production-empty.png'), animations:'disabled' });
     await openVenueManagement(page);
     await expect(button(page, '评审版本')).toBeVisible();
@@ -234,7 +244,8 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
     await expect(canvas.locator('[data-venue-entity]')).toHaveCount(0);
     await expect(canvas.locator('[data-label-kind="name"]')).toHaveAttribute('x', '5.5');
     const compactHeight = (await overlay.boundingBox())!.height;
-    expect(compactHeight).toBeLessThanOrEqual(60);
+    // 1200 CSS 像素允许候选明细入口折行，确认操作仍须处于同一浮层内。
+    expect(compactHeight).toBeLessThanOrEqual(width === 1200 ? 80 : 60);
     await overlay.getByText('变更明细', { exact:true }).click();
     expect((await overlay.boundingBox())!.height).toBeGreaterThan(compactHeight);
     await expect(overlay.getByText(/X 5 → 5.5 米/)).toBeVisible();

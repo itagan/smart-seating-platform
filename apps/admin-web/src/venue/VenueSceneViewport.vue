@@ -104,12 +104,14 @@ defineExpose({ show2d });
   <section class="venue-viewport" aria-label="会场视图">
     <div class="viewport-chrome">
     <div class="view-toolbar" :class="{ 'is-three': mode === '3d' }">
-      <slot name="observation" :mode="mode" />
-      <VenueThreeToolbar v-if="mode === '3d'" part="camera" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
-        :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
-        @view="locate" />
-      <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
-      <slot name="commands" :mode="mode" />
+      <div class="view-command-tools">
+        <slot name="observation" :mode="mode" />
+        <VenueThreeToolbar v-if="mode === '3d'" part="camera" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
+          :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
+          @view="locate" />
+        <div v-if="$slots.display" class="display-tools"><slot name="display" :mode="mode" /></div>
+        <slot name="commands" :mode="mode" />
+      </div>
       <div class="view-modes" role="group" aria-label="会场视图切换">
         <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d"><IconMap :size="16" aria-hidden="true" />2D</ElButton>
         <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d"><IconCube :size="16" aria-hidden="true" />3D</ElButton>
@@ -147,6 +149,7 @@ defineExpose({ show2d });
 .venue-viewport { display:grid; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:360px; min-width:0; }
 .viewport-chrome { min-width:0; }
 .view-toolbar { display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:4px; min-height:42px; min-width:0; z-index:3; }
+.view-command-tools { display:contents; }
 .view-modes { display:flex; flex-shrink:0; gap:0; margin-left:auto; }
 .view-modes :deep(.el-button) { padding:0 8px; border-radius:0; }
 .view-modes :deep(.el-button:first-child) { border-radius:6px 0 0 6px; }

@@ -1677,7 +1677,22 @@ watch(featureForm, () => {
 }
 .confirmed-inventory { margin-inline-start:auto; display:flex; align-items:center; gap:8px; flex-shrink:0; }
 .workspace-check-status { display:none; white-space:nowrap; font-size:11px; color:#52617b; }
-@container venue-workspace (min-width: 740px) {
+/*
+ * 双栏窄视口按原型把 2D/3D 切换和面板、历史置于同一条次行。
+ * 两行高度只随工作区宽度改变，选择、输入和候选保持同一画布边界。
+ */
+@container venue-workspace (660px <= width < 740px) {
+  .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three))) {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:4px;
+  }
+  .workspace-heading { grid-column:1 / -1; }
+  .workspace :deep(.view-toolbar:not(.is-three)) { display:contents; }
+  .workspace :deep(.view-toolbar:not(.is-three) > .view-command-tools) {
+    grid-column:1 / -1; display:flex; align-items:center; flex-wrap:wrap; gap:4px; min-height:42px;
+  }
+  .workspace :deep(.view-toolbar:not(.is-three) > .view-modes) { justify-self:end; }
+}
+@container venue-workspace (min-width: 660px) {
   .confirmed-inventory { margin-inline:auto; }
   .workspace-check-status { display:inline-flex; flex:0 0 122px; min-width:0; min-height:26px; height:26px; padding:0 6px; margin:0; }
   .workspace-check-status :deep(span) { overflow:hidden; text-overflow:ellipsis; display:block; }
