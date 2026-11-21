@@ -12,7 +12,7 @@ export const spaceFeatureKinds: {
   { kind: "CHANNEL", label: "主通道", blocked: false },
 ];
 
-export function featureBounds(feature: SpaceFeature) {
+export function featureBounds(feature: Pick<SpaceFeature, "x" | "z" | "width" | "depth">) {
   return {
     minX: feature.x - feature.width / 2,
     maxX: feature.x + feature.width / 2,

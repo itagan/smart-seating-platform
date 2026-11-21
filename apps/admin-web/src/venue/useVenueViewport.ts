@@ -50,13 +50,16 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     change(next);
     return true;
   }
-  function locate() {
-    const bounds = options.selectedBounds();
+  /**
+   * 按给定确认范围定位，允许分区筛选在保留对象选择的情况下共享视口定位。
+   */
+  function locateBounds(bounds?: RoomBounds) {
     if (!bounds || !options.enabled() || options.blocked()) return;
     cancel();
     change(focusViewport(options.fit(), bounds));
     focus();
   }
+  function locate() { locateBounds(options.selectedBounds()); }
   function togglePan() {
     if (!options.enabled() || options.blocked()) return;
     cancel(); options.beforeChange(); panTool.value = !panTool.value; focus();
@@ -135,6 +138,6 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
     document.removeEventListener('visibilitychange', cancel); document.removeEventListener('focusin', focusChanged, true);
   });
-  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, fitCandidate, togglePan, wheel,
+  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, locateBounds, fitCandidate, togglePan, wheel,
     down, move, end, interrupt, cancel, consumeClick, focus };
 }

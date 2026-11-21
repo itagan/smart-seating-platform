@@ -390,7 +390,7 @@ function toggleRulers() {
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
-defineExpose({ locateSelection: viewport.locate, fitCandidate, focusRotationHandle, clipboardAnchor,
+defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBounds, fitCandidate, focusRotationHandle, clipboardAnchor,
   focusPlacement: () => { if (!props.inactive && props.locating) viewport.focus(); } });
 </script>
 

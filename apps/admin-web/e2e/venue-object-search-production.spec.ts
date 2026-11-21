@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { pickOption } from './helpers';
+import { addObject, createRoom, library, pickOption, selectObject } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires local Java/MySQL fixture');
-test('inventory search preserves selection, facts, dirty input and canvas geometry', async ({ page }, info) => {
+test('inventory search preserves selection, facts, dirty input and canvas geometry', async ({ page, context }, info) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('/venue');
   await page.getByLabel('服务账户', { exact: true }).fill('editor');
@@ -53,4 +53,55 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   expect(await canvas.boundingBox()).toEqual(before); expect(writes).toEqual([]);
   await expect(page.getByText('已确认 · 修订 4', { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('search.png') });
+
+  await button('还原并退出').click();
+  await button('空间要素').click();
+  await button('新增空间要素').click();
+  await pickOption(page, '空间要素类型', '分区');
+  const zoneFields = [
+    ['空间要素名称', '东侧分区'], ['要素中心X', '11'], ['要素中心Z', '6.25'],
+    ['要素宽X', '0.5'], ['要素深Z', '1'],
+  ] as const;
+  for (const [label, value] of zoneFields) await page.getByLabel(label, { exact: true }).fill(value);
+  await page.getByLabel('要素来源说明', { exact: true }).fill('合成验收');
+  await button('预览新增要素').click();
+  await button('确认保存').click();
+  await expect(page.getByText('已确认 · 修订 5', { exact: true })).toBeVisible();
+  await expect(page.getByText('分区内 0 件物品 · 0 席', { exact: true }).first()).toBeVisible();
+  await button('场景对象').click();
+  await list.getByRole('button').filter({ hasText: 'VIP Table' }).click();
+  await pickOption(page, '对象分区筛选', '东侧分区（1 件）');
+  await expect(list.getByRole('button')).toHaveCount(1);
+  await expect(list.getByRole('button')).toContainText('大屏');
+  await expect(resources.getByRole('status').filter({ hasText: '1 件在筛选外' })).toBeVisible();
+  await search.fill('VIP');
+  await expect(selectResults).toBeDisabled();
+  await search.fill('');
+  const fullView = await canvas.locator(':scope > svg').getAttribute('viewBox');
+  await button('3D').click();
+  await button('定位所选分区').click();
+  await expect(canvas).toBeFocused();
+  await expect(canvas.locator(':scope > svg')).not.toHaveAttribute('viewBox', fullView!);
+  await expect(resources.getByRole('status').filter({ hasText: '1 件在筛选外' })).toBeVisible();
+  await expect(page.getByText('已确认 · 修订 5', { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('zone-filter.png') });
+
+  const prototype = await context.newPage();
+  const control = (name: string) => prototype.getByRole('button', { name, exact: true });
+  await createRoom(prototype);
+  await addObject(prototype, '圆桌', 9, 6.25);
+  await addObject(prototype, '大屏', 9, 6.25);
+  await control('空间要素').click();
+  await pickOption(prototype, '空间要素类型', '分区');
+  for (const [label, value] of zoneFields) await prototype.getByLabel(label, { exact: true }).fill(value);
+  await control('预览新增要素').click();
+  await control('确认空间要素操作').click();
+  await library(prototype);
+  await control('场景对象').click();
+  await selectObject(prototype);
+  await pickOption(prototype, '对象分区筛选', /^东侧分区（1 个对象）$/);
+  await expect(prototype.locator('.filter-note')).toContainText('1 个已选物品在当前筛选外');
+  await control('定位所选分区').click();
+  await prototype.screenshot({ path: info.outputPath('prototype-zone-filter.png') });
+  await prototype.close();
 });

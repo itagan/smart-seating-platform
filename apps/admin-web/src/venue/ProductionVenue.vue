@@ -32,13 +32,14 @@ import VenueReviewVersionsDialog from './VenueReviewVersionsDialog.vue';
 import VenueReviewScene from './VenueReviewScene.vue';
 import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
+import { featureBounds, intersects } from "../space-feature-rules";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import { newBatchForm, type BatchForm } from "./venue-batch";
 import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
-import { angleLabel, stepYaw } from "./venue-footprint";
+import { angleLabel, stepYaw, footprintBounds } from "./venue-footprint";
 import { canConfigureTable, tableInputs } from "./venue-table-form";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
@@ -366,13 +367,45 @@ const entities = computed(() => creatingRoom.value ? [] : state.value?.document.
  */
 const objectSearch = ref('');
 /**
- * 保持原顺序和对象身份，仅忽略名称大小写及查询首尾空白。
+ * 分区检索按原型的占地相交规则。只读取当前确认文档，允许跨区对象同时匹配多个分区。
+ * 中心点归属另用于分区摘要，筛选不改归属、显隐和已选身份。
  */
+const objectZoneId = ref('');
+const objectZones = computed(() => (state.value?.document.features ?? []).filter(feature => feature.kind === 'ZONE'));
+const objectFootprints = computed(() => entities.value.map(entity => ({
+  entityId: entity.entityId,
+  bounds: footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY),
+})));
+const objectZoneMatches = computed(() => new Map(objectZones.value.map(zone => {
+  const bounds = featureBounds(zone);
+  return [zone.featureId, new Set(objectFootprints.value.filter(item => intersects(bounds, item.bounds)).map(item => item.entityId))] as const;
+})));
+const objectZone = computed(() => objectZones.value.find(zone => zone.featureId === objectZoneId.value));
 const listedEntities = computed(() => {
   const query = objectSearch.value.trim().toLocaleLowerCase();
-  return entities.value.filter(entity => entity.name.toLocaleLowerCase().includes(query));
+  const zoneMatches = objectZoneMatches.value.get(objectZoneId.value);
+  return entities.value.filter(entity => (!zoneMatches || zoneMatches.has(entity.entityId))
+    && entity.name.toLocaleLowerCase().includes(query));
 });
-watch(() => state.value?.draftId, () => { objectSearch.value = ''; });
+const filteredSelectionCount = computed(() => {
+  const listedIds = new Set(listedEntities.value.map(entity => entity.entityId));
+  return selectedIds.value.filter(id => !listedIds.has(id)).length;
+});
+watch(() => state.value?.draftId, () => { objectSearch.value = ''; objectZoneId.value = ''; });
+watch(objectZones, zones => {
+  if (objectZoneId.value && !zones.some(zone => zone.featureId === objectZoneId.value)) objectZoneId.value = '';
+});
+/**
+ * 定位只改变 2D 视口和分区可见性。使用当前分区身份，保留对象选择以及左栏筛选。
+ */
+async function locateObjectZone() {
+  if (!objectZone.value || !canSelectObject.value) return;
+  const zone = objectZone.value;
+  toggleFeatureLayer('ZONE', true);
+  if (inspectorMode.value === '3d') sceneViewport.value?.show2d();
+  await nextTick();
+  if (canSelectObject.value && objectZone.value === zone) roomCanvas.value?.locateBounds(featureBounds(zone));
+}
 /**
  * 统计从完整确认文档派生；候选、检索及图层隐藏不改变这些业务事实。
  */
@@ -919,14 +952,24 @@ watch(featureForm, () => {
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
         <template v-else-if="showObjects && room">
           <h2>已放置物品</h2>
-          <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件</p>
+          <div v-if="objectZones.length" class="resource-search">
+            <label for="venue-object-zone">分区筛选</label>
+            <ElSelect id="venue-object-zone" v-model="objectZoneId" aria-label="对象分区筛选">
+              <ElOption value="" label="全部分区" />
+              <ElOption v-for="zone in objectZones" :key="zone.featureId" :value="zone.featureId"
+                        :label="`${zone.name}（${objectZoneMatches.get(zone.featureId)?.size ?? 0} 件）`" />
+            </ElSelect>
+            <ElButton size="small" :disabled="!objectZone || !canSelectObject" @click="locateObjectZone">定位所选分区</ElButton>
+            <p v-if="objectZone" class="hint">按已确认占地相交筛选。</p>
+          </div>
+          <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件<span v-if="objectZone && filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</span></p>
           <div class="placed-selection-tools">
             <ElButton size="small" :disabled="!canSelectObject || !listedEntities.length"
                       @click="selectMany(listedEntities.map(entity => entity.entityId))">全选搜索结果</ElButton>
             <ElButton size="small" :disabled="!canSelectObject || !selectedIds.length" @click="selectObject()">清空选择</ElButton>
           </div>
           <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
-          <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品，清空搜索可查看全部。</p>
+          <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品{{ objectZone ? '，可调整名称或分区筛选。' : '，清空搜索可查看全部。' }}</p>
           <ul v-else class="placed-options">
             <li v-for="entity in listedEntities" :key="entity.entityId">
               <ElButton class="placed-option" :class="{ 'primary-object': primarySelection?.entityId === entity.entityId }"
