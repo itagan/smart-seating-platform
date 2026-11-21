@@ -1143,7 +1143,8 @@ watch(featureForm, () => {
           <section ref="candidatePanel" :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
                    :aria-label="floatingCandidate ? '画布候选确认' : undefined">
           <div :class="[floatingCandidate ? 'candidate-content' : 'inline-candidate',
-                        { 'compact-object-candidate': floatingCandidate && (transformCandidate || placementCandidate) && !busy && phase !== 'unknown' && !error }]">
+                        { 'compact-object-candidate': floatingCandidate && (transformCandidate || placementCandidate) && !busy && phase !== 'unknown' && !error,
+                          'compact-transform-candidate': floatingCandidate && transformCandidate && !busy && phase !== 'unknown' && !error }]">
             <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
             <template v-if="featurePreview">
               <p>{{ featurePreview.type === 'DeleteSpaceFeature' ? '删除' : featurePreview.type === 'CreateSpaceFeature' ? '新增' : '修改' }}{{ featureKinds[featurePreview.feature.kind] }} · {{ featurePreview.feature.name }}</p>
@@ -1187,7 +1188,7 @@ watch(featureForm, () => {
             </template>
             <template v-else-if="transformCandidate">
               <!-- 属性候选只修改现有物品；席位随物品投影，确认前后都保留原身份。 -->
-              <p><strong>{{ transformCandidate.name }} · 修改 1 件物品 · 席位增减 0</strong></p>
+              <p class="candidate-pose-summary"><strong><span class="candidate-object-name" :title="transformCandidate.name">{{ transformCandidate.name }}</span><span> · 修改 1 件物品 · 席位增减 0</span></strong></p>
               <details class="candidate-object-details">
                 <summary>变更明细</summary>
                 <p class="hint">X {{ selectedEntity?.x }} → {{ transformCandidate.x }} 米<br>Z {{ selectedEntity?.z }} → {{ transformCandidate.z }} 米<br>
@@ -1590,6 +1591,19 @@ watch(featureForm, () => {
 .compact-object-candidate h2 { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .floating-candidate:has(.compact-object-candidate h2:focus-visible) { outline:2px solid #2766dc; outline-offset:2px; }
 .compact-object-candidate .candidate-object-details[open] { flex-basis:100%; }
+/*
+ * 折叠的位姿明细与影响摘要共用一行。只收缩名称，件数和席位影响保持可读；
+ * 完整名称可通过标题和展开内容读取。展开及异常恢复沿用可滚动布局。
+ */
+.compact-transform-candidate:has(.candidate-object-details:not([open])) {
+  display:grid; grid-template-columns:minmax(0,1fr) max-content;
+}
+.compact-transform-candidate:has(.candidate-object-details:not([open])) .candidate-pose-summary strong {
+  display:flex; white-space:pre;
+}
+.compact-transform-candidate:has(.candidate-object-details:not([open])) .candidate-object-name {
+  overflow:hidden; text-overflow:ellipsis;
+}
 .candidate-object-details summary { cursor:pointer; width:fit-content; max-width:100%; overflow-wrap:anywhere; }
 .workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }

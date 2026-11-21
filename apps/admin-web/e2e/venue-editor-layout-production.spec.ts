@@ -244,8 +244,12 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(canvas.locator('[data-venue-entity]')).toHaveCount(0);
     await expect(canvas.locator('[data-label-kind="name"]')).toHaveAttribute('x', '5.5');
     const compactHeight = (await overlay.boundingBox())!.height;
-    // 1200 CSS 像素允许候选明细入口折行，确认操作仍须处于同一浮层内。
-    expect(compactHeight).toBeLessThanOrEqual(width === 1200 ? 80 : 60);
+    expect(compactHeight).toBeLessThanOrEqual(60);
+    if (width === 1200) {
+      const summary = (await overlay.locator('.candidate-pose-summary').boundingBox())!;
+      const details = (await overlay.getByText('变更明细', { exact:true }).boundingBox())!;
+      expect(Math.abs(summary.y + summary.height / 2 - details.y - details.height / 2)).toBeLessThan(3);
+    }
     await overlay.getByText('变更明细', { exact:true }).click();
     expect((await overlay.boundingBox())!.height).toBeGreaterThan(compactHeight);
     await expect(overlay.getByText(/X 5 → 5.5 米/)).toBeVisible();
@@ -347,6 +351,24 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await viewer.close();
     expect(errors).toEqual([]);
 
+    if (width === 1200) {
+      const longName = '长名称候选验收'.repeat(9);
+      await page.getByLabel('物品名称', { exact:true }).fill(longName);
+      await button(page, '预览修改').click();
+      const candidateName = overlay.locator('.candidate-object-name');
+      await expect(candidateName).toHaveAttribute('title', longName);
+      expect(await candidateName.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+      await expect(overlay.getByText('· 修改 1 件物品 · 席位增减 0', { exact:true })).toBeInViewport({ ratio:1 });
+      await overlay.getByText('变更明细', { exact:true }).click();
+      await expect(candidateName).toHaveText(longName);
+      await expect(candidateName).toHaveCSS('overflow', 'visible');
+      await expect(overlay.getByRole('button', { name:'确认保存' })).toBeInViewport({ ratio:1 });
+      expect(await canvas.boundingBox()).toEqual(bounds);
+      await page.screenshot({ path:info.outputPath('production-long-candidate.png'), animations:'disabled' });
+      await overlay.getByRole('button', { name:'取消预览' }).click();
+      await expect(page.getByLabel('物品名称', { exact:true })).toHaveValue(longName);
+      await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+    }
     if (width === 1280) {
       await page.route('**/scene-drafts/*/commands', async route => {
         const committed = await route.fetch();
