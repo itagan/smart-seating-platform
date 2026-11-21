@@ -68,6 +68,7 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
     const library = page.getByRole('region', { name: '物品库预设', exact: true });
     await expect(library.getByRole('button')).toHaveCount(8);
     await expect(button(page, '调整房间')).toBeEnabled();
+    await expect(button(page, '撤销上次场景操作')).toBeDisabled();
     await expect(page.getByRole('heading', { name: '会场草稿', exact: true })).toBeHidden();
     await expect(page.locator('.scene-management')).not.toHaveAttribute('open');
     const canvas = page.getByRole('region', { name: '会场平面', exact: true });

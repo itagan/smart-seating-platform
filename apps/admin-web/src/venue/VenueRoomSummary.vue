@@ -10,7 +10,7 @@ import type { VenueRoom } from "./venue-draft-api";
  * - 房间事实与权限全部由父级持有，本组件不保存任何业务状态副本；
  * - 不调用 API、不生成身份、不持久化；全场物品清单也不在此重复，
  *   统一由父级左侧“场景对象”承载，避免出现第二份事实；
- * - 唯一出口是 configure 事件（无载荷），打开房间表单等后续流程由父级负责。
+ * - 调整和撤销只向父级发送操作意图，父级执行房间编辑与历史命令。
  */
 const props = defineProps<{
   /**
@@ -32,6 +32,10 @@ const props = defineProps<{
    * 存在命令等待确认等忙碌状态时为 true：禁用“调整房间”按钮。
    */
   busy: boolean;
+  /**
+   * 仅活动编辑成员显示撤销。父级按当前确认修订及会话保护决定是否可用。
+   */
+  canUndo: boolean;
 }>();
 
 /**
@@ -42,6 +46,7 @@ const emit = defineEmits<{
    * 请求打开房间调整流程；父级负责打开表单、生成候选与命令。
    */
   configure: [];
+  undo: [];
 }>();
 
 /**
@@ -68,7 +73,8 @@ function requestConfigure() {
     <p class="room-hint">从左侧添加，或在画布 / 场景对象中选择物品查看属性。</p>
     <!-- canConfigure=false 且 readonly=true 才显示只读说明；其余组合不造动作。 -->
     <ElButton v-if="canConfigure" class="room-configure" native-type="button" :disabled="busy" @click="requestConfigure">调整房间</ElButton>
-    <p v-else-if="readonly" class="room-hint">可查看已确认草稿，无法提交修改。</p>
+    <ElButton v-if="!readonly" class="room-undo" native-type="button" :disabled="busy || !canUndo" @click="emit('undo')">撤销上次场景操作</ElButton>
+    <p v-if="readonly" class="room-hint">可查看已确认草稿，无法提交修改。</p>
   </section>
 </template>
 
@@ -114,11 +120,12 @@ function requestConfigure() {
 }
 
 /* 全宽次级按钮；键盘 Tab 聚焦给 2px 可见焦点环，Enter / 空格沿用按钮原生行为。 */
-.room-configure {
+.room-configure,.room-undo {
   width: 100%;
+  margin: 0;
 }
 
-.room-configure:focus-visible {
+.room-configure:focus-visible,.room-undo:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }

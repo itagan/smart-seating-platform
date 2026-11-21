@@ -1364,8 +1364,8 @@ watch(featureForm, () => {
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">
-          <VenueRoomSummary :room="room" :can-configure="canEditRoom" :readonly="!event?.canEdit" :busy="busy"
-            @configure="start('configure')" />
+          <VenueRoomSummary :room="room" :can-configure="canEditRoom" :readonly="!event?.canEdit" :busy="lockedNavigation"
+            :can-undo="!!state?.history?.undo && !pointerCopy" @configure="start('configure')" @undo="runHistory(true)" />
         </template>
         <template v-else>
           <h2>房间属性</h2>

@@ -105,3 +105,18 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   });
 }
+
+test('room summary undoes the confirmed action through scene history', async ({ page }) => {
+  await scene(page);
+  const undo = button(page, '撤销上次场景操作');
+  await expect(undo).toBeDisabled();
+  await button(page, '调整房间').click();
+  await page.getByLabel('房间宽度', { exact: true }).fill('19');
+  await button(page, '预览房间').click();
+  await button(page, '确认保存').click();
+  await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+  await undo.click();
+  await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();
+  await expect(undo).toBeDisabled();
+  await expect(button(page, '重做：调整房间')).toBeEnabled();
+});
