@@ -460,8 +460,13 @@ export function useVenueDraft() {
     }
   }
 
+  /**
+   * 框选和清单全选共用确认文档中的稳定身份。替换对象选择时退出空间要素选择，
+   * 避免右栏保留旧要素的编辑上下文；选择本身不生成业务修订。
+   */
   function selectMany(ids: readonly string[]) {
     if (lockedNavigation.value) return;
+    features.selectedId.value = undefined;
     const requested = new Set(ids);
     selectedIds.value = state.value?.document.entities.filter(entity => requested.has(entity.entityId)).map(entity => entity.entityId) ?? [];
   }

@@ -920,13 +920,18 @@ watch(featureForm, () => {
         <template v-else-if="showObjects && room">
           <h2>已放置物品</h2>
           <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件</p>
+          <div class="placed-selection-tools">
+            <ElButton size="small" :disabled="!canSelectObject || !listedEntities.length"
+                      @click="selectMany(listedEntities.map(entity => entity.entityId))">全选搜索结果</ElButton>
+            <ElButton size="small" :disabled="!canSelectObject || !selectedIds.length" @click="selectObject()">清空选择</ElButton>
+          </div>
           <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
           <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品，清空搜索可查看全部。</p>
           <ul v-else class="placed-options">
             <li v-for="entity in listedEntities" :key="entity.entityId">
               <ElButton class="placed-option" :class="{ 'primary-object': primarySelection?.entityId === entity.entityId }"
                         :aria-pressed="selectedIds.includes(entity.entityId)" :aria-description="rowSelection(entity.entityId)"
-                        :disabled="lockedNavigation" @click="selectObject(entity.entityId, true)">
+                        :disabled="!canSelectObject" @click="selectObject(entity.entityId, true)">
                 <span class="placed-check" aria-hidden="true">{{ selectedIds.includes(entity.entityId) ? '✓' : '' }}</span>
                 <span class="draft-entry">
                   <span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span>
@@ -935,7 +940,6 @@ watch(featureForm, () => {
               </ElButton>
             </li>
           </ul>
-          <ElButton v-if="selectedIds.length" :disabled="lockedNavigation" @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="showLibrary && room && event?.canEdit">
           <div class="library-placement-controls">
@@ -1457,6 +1461,8 @@ watch(featureForm, () => {
 .inspector dl dd { margin:0; }
 .draft-list ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; }
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.placed-selection-tools { display:flex; flex-wrap:wrap; gap:6px; }
+.placed-selection-tools :deep(.el-button + .el-button) { margin-left:0; }
 /*
  * 选中标记只反映按钮状态，整行仍是单一点击/键盘目标。
  * 主选强调边缘，次选保持淡底，文字同时表明两者角色。
