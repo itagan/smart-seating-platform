@@ -140,6 +140,10 @@ for (const [width, height] of [[1280, 720], [1366, 768], [1440, 900], [1920, 108
     await expect(page.getByRole('status').filter({ hasText:'物品或座位超出房间' })).toBeVisible();
     await expect(button(page, '预览修改')).toBeDisabled();
     await expect(objectX).toHaveAttribute('aria-invalid', 'true');
+    await expect(objectX).toHaveAttribute('aria-describedby', 'venue-transform-issue');
+    const fieldIssue = page.locator('#venue-transform-issue');
+    await expect(fieldIssue).toBeVisible();
+    expect((await fieldIssue.boundingBox())!.y).toBeGreaterThan((await objectX.boundingBox())!.y);
     await expect(page.getByLabel('Z 坐标（米）', { exact:true })).not.toHaveAttribute('aria-invalid', 'true');
     await expect(objectX).toHaveAccessibleDescription(/物品或座位超出房间/);
     await expect(page.getByRole('alert')).toContainText('物品或座位超出房间');

@@ -1316,13 +1316,12 @@ watch(featureForm, () => {
           </div>
           <p v-if="inspectorPose || inspectorTable" class="object-edit-state">{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</p>
           <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue" id="venue-transform-issue"
-             :class="{ 'transform-error-text': !!visibleTransformProblem }" class="hint" role="status">{{ previewIssue }}</p>
+          <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue && !visibleTransformProblem" class="hint" role="status">{{ previewIssue }}</p>
           <VenueObjectForm v-if="inspectorPose" :key="selectedId" :model-value="inspectorPose"
                            :disabled="busy || phase !== 'ready' || editMode === 'table' || !selectedEntity || selectedEntity.locked"
                            :frozen="editMode === 'table'"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
-                           :dirty="editMode === 'transform'" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
+                           :dirty="editMode === 'transform'" :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
                            @preview="preview" @cancel="cancelEdit">
             <template v-if="selectedEntity" #dimensions>
               <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
@@ -1535,7 +1534,6 @@ watch(featureForm, () => {
 .floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 10px; border:1px solid #b8cdf1; border-radius:6px; background:#edf4ff; box-shadow:0 4px 14px #17325818; }
 .transform-error { justify-content:space-between; background:#fff2f3; border-color:#dba2ab; color:#7b2634; }
 .transform-error-actions { width:100%; justify-content:space-between; }
-.transform-error-text.hint { color:#7b2634; }
 .pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
 .candidate-content p { margin:0; overflow-wrap:anywhere; }

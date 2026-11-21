@@ -7,6 +7,10 @@ import { angleLabel } from "./venue-footprint";
 const pose = defineModel<ObjectPose>({ required: true });
 const props = defineProps<{
   disabled: boolean; canPreview: boolean; dirty: boolean; frozen?: boolean;
+  /**
+   * 只接收位姿字段校验错误，候选和席位配置的错误由各自上下文呈现。
+   */
+  fieldIssue?: string;
   invalidFields?: readonly (keyof ObjectPose)[];
 }>();
 
@@ -14,7 +18,7 @@ const props = defineProps<{
  * 只给受校验影响的输入关联同一条错误说明。
  */
 function fieldError(field: keyof ObjectPose) {
-  return props.invalidFields?.includes(field) ? {
+  return props.fieldIssue && props.invalidFields?.includes(field) ? {
     'aria-invalid':true, 'aria-describedby':'venue-transform-issue', class:'invalid-field',
   } : {};
 }
@@ -57,6 +61,7 @@ const name = computed({
     </div>
     <label for="venue-object-yaw">朝向（°）</label>
     <ElInput id="venue-object-yaw" v-bind="fieldError('rotationY')" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
+    <p v-if="fieldIssue" id="venue-transform-issue" class="field-issue" role="status">{{ fieldIssue }}</p>
     <div v-if="!frozen" class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览修改</ElButton>
       <ElButton :disabled="!dirty" @click="emit('cancel')">还原并退出</ElButton>
@@ -69,5 +74,6 @@ const name = computed({
 .coordinates { display:grid; gap:6px; }
 .object-form.object-form label { margin:0; color:#485770; font-size:13px; }
 .invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
+.field-issue { margin:0; color:#7b2634; font-size:13px; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
 </style>
