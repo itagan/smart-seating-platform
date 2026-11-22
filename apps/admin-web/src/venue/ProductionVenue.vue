@@ -1459,7 +1459,7 @@ watch(featureForm, () => {
         <template v-else-if="selectedEntity || inspectorPose || inspectorTable">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
-          <VenueSelectionSummary v-if="selectedEntity && inspectorPose" :inventory="selectedInventory" :protection="selectedProtection" />
+          <VenueSelectionSummary v-if="selectedEntity" :inventory="selectedInventory" :protection="selectedProtection" />
           <p v-if="inspectorPose || inspectorTable" class="object-edit-state">{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</p>
           <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue && !visibleTransformProblem" class="hint" role="status">{{ previewIssue }}</p>
@@ -1486,7 +1486,6 @@ watch(featureForm, () => {
             <dl v-if="!inspectorPose || selectedSeat">
               <div v-if="!inspectorPose"><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
               <div v-if="!inspectorPose"><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
-              <div v-if="!inspectorPose"><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} 席</dd></div>
               <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>

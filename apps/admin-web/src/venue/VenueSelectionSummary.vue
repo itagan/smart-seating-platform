@@ -43,6 +43,7 @@ const common = computed(() => {
     <p v-if="common">X {{ common.x }} · Z {{ common.z }} · 朝向 {{ common.yaw }}</p>
     <p v-if="protection" class="selection-protection">{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位</p>
     <p v-else-if="locked">选择包含已锁定物品</p>
+    <p v-if="protection && inventory.seats" class="selection-protection">分配上下文未加载</p>
   </div>
 </template>
 

@@ -306,6 +306,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(confirmedSelection).toContainText('1 桌组 · 0 设备 · 10 席');
     await expect(confirmedSelection.getByText('主选', { exact:true })).toBeVisible();
     await expect(confirmedSelection).toContainText('0 件锁定物品 · 0 个锁定席位');
+    await expect(confirmedSelection).toContainText('分配上下文未加载');
     const poseComparison = inspector.locator('dl[aria-label="位姿变更对照"]');
     await expect(poseComparison.getByText('X 5 · Z 4 米', { exact:true })).toBeVisible();
     await expect(poseComparison.getByText('X 5.5 · Z 4 米', { exact:true })).toBeVisible();
@@ -386,6 +387,9 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(selectedGlyph).toBeFocused();
     await expect(selectedGlyph).toHaveCSS('outline-style', 'none');
     await expect(viewer.getByText('当前活动只读。', { exact:true })).toBeVisible();
+    const viewerSummary = viewer.getByRole('group', { name:'当前选择摘要', exact:true });
+    await expect(viewerSummary).toContainText('1 桌组 · 0 设备 · 10 席');
+    await expect(viewerSummary).toContainText('分配上下文未加载');
     await expect(viewer.getByLabel('物品名称', { exact:true })).toHaveCount(0);
     await expect(viewer.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
     await viewer.screenshot({ path:info.outputPath('production-readonly.png'), animations:'disabled' });
