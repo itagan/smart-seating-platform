@@ -11,6 +11,7 @@ const props = defineProps<{
   inventory: { tables: number; equipment: number; seats: number };
   primaryName?: string;
   locked?: boolean;
+  protection?: { objects: number; seats: number };
   accessibleName?: string;
   objects?: readonly VenueEntity[];
 }>();
@@ -40,11 +41,13 @@ const common = computed(() => {
     <p>{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.seats }} 席</p>
     <p v-if="common">类型 {{ common.type }} · 尺寸 {{ common.dimensions }}</p>
     <p v-if="common">X {{ common.x }} · Z {{ common.z }} · 朝向 {{ common.yaw }}</p>
-    <p v-if="locked">选择包含已锁定物品</p>
+    <p v-if="protection" class="selection-protection">{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位</p>
+    <p v-else-if="locked">选择包含已锁定物品</p>
   </div>
 </template>
 
 <style scoped>
 .object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
 .object-selection-summary p { margin:0; }
+.selection-protection { color:#52617b; }
 </style>

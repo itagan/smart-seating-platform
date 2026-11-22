@@ -469,8 +469,12 @@ function rowSelection(entityId: string) {
 /**
  * 画布快捷条与右键入口共用已确认选择的锁定判定。
  */
-const selectedHasLocks = computed(() => selectedObjects.value.some(entity => entity.locked));
-const batchDeleteIssue = computed(() => selectedObjects.value.some(entity => entity.locked || entity.anchors.some(seat => seat.locked))
+const selectedProtection = computed(() => ({
+  objects: selectedObjects.value.filter(entity => entity.locked).length,
+  seats: selectedObjects.value.reduce((total, entity) => total + entity.anchors.filter(seat => seat.locked).length, 0),
+}));
+const selectedHasLocks = computed(() => selectedProtection.value.objects > 0);
+const batchDeleteIssue = computed(() => selectedHasLocks.value || selectedProtection.value.seats > 0
   ? '选择中包含锁定物品或席位' : '');
 const selectedInventory = computed(() => inventoryCounts(selectedObjects.value, 0));
 
@@ -1312,8 +1316,8 @@ watch(featureForm, () => {
           <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
           <VenueSelectionSummary v-if="selectedObjects.length > 1 || (selectedObjects.length && inspectorMode === '3d')" :inventory="selectedInventory"
                                  :objects="inspectorMode === '2d' ? selectedObjects : undefined"
-                                 :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
-          <VenueSelectionSummary v-else-if="selectedEntity && transformCandidate" :inventory="selectedInventory" />
+                                 :primary-name="primarySelection?.name" :protection="selectedProtection" />
+          <VenueSelectionSummary v-else-if="selectedEntity && transformCandidate" :inventory="selectedInventory" :protection="selectedProtection" />
           <div v-if="inspectorMode === '3d'" class="three-inspector-note">
             <p class="hint">{{ candidateWriteStatus ?? '3D 观察 · 候选待确认' }}</p>
             <ElButton @click="returnToObjectEditor">返回 2D</ElButton>
@@ -1375,7 +1379,7 @@ watch(featureForm, () => {
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
           <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory" :objects="selectedObjects"
-                                 :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
+                                 :primary-name="primarySelection?.name" :protection="selectedProtection" />
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
@@ -1441,7 +1445,7 @@ watch(featureForm, () => {
         <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose || tableForm)">
           <h2>{{ selectedEntity?.name ?? (selectedObjects.length > 1 ? `已选 ${selectedObjects.length} 件物品` : '物品属性') }}</h2>
           <VenueSelectionSummary :inventory="selectedInventory"
-                                 :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
+                                 :primary-name="primarySelection?.name" :protection="selectedProtection" />
           <div class="three-inspector-note">
             <p class="hint">3D 观察 · 属性只读</p>
             <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
@@ -1455,7 +1459,7 @@ watch(featureForm, () => {
         <template v-else-if="selectedEntity || inspectorPose || inspectorTable">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
-          <VenueSelectionSummary v-if="selectedEntity && inspectorPose" :inventory="selectedInventory" />
+          <VenueSelectionSummary v-if="selectedEntity && inspectorPose" :inventory="selectedInventory" :protection="selectedProtection" />
           <p v-if="inspectorPose || inspectorTable" class="object-edit-state">{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</p>
           <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue && !visibleTransformProblem" class="hint" role="status">{{ previewIssue }}</p>
@@ -1503,7 +1507,7 @@ watch(featureForm, () => {
           <p v-if="selectionHidden" class="hint">部分所选分类已隐藏，先显示再批量编辑。</p>
           <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
           <VenueSelectionSummary :inventory="selectedInventory" :objects="selectedObjects"
-                                 :primary-name="primarySelection?.name" :locked="selectedHasLocks" />
+                                 :primary-name="primarySelection?.name" :protection="selectedProtection" />
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">

@@ -202,6 +202,12 @@ test('cut blocked by a locked seat keeps the snapshot and explains why no deleti
   });
   await openVenueManagement(page); await button(page, '草稿').click(); await button(page, `${name} 修订 2`).click();
   await shapes(page).click();
+  const protection = page.getByRole('group', { name:'当前选择摘要', exact:true });
+  await expect(protection).toContainText('0 件锁定物品 · 1 个锁定席位');
+  await button(page, '3D').click();
+  await expect(protection).toContainText('0 件锁定物品 · 1 个锁定席位');
+  await button(page, '2D').click();
+  await page.getByRole('region', { name:'会场平面', exact:true }).focus();
   const writes: string[] = [];
   page.on('request', request => { if (request.method() === 'POST') writes.push(request.url()); });
   await page.keyboard.press('Control+x');

@@ -173,7 +173,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const objectX = page.getByLabel('X 坐标（米）', { exact: true });
     await expect(objectX).toHaveValue('5');
     const inspector = page.getByRole('complementary', { name:'房间属性' });
-    await expect(inspector.getByRole('group', { name:'当前选择摘要' })).toHaveText('1 桌组 · 0 设备 · 10 席');
+    await expect(inspector.getByRole('group', { name:'当前选择摘要' })).toContainText('1 桌组 · 0 设备 · 10 席');
     await expect(inspector.getByText('属性已确认', { exact:true })).toBeVisible();
     const objectZ = inspector.getByLabel('Z 坐标（米）', { exact:true });
     const xField = (await objectX.boundingBox())!;
@@ -305,6 +305,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const confirmedSelection = inspector.getByRole('group', { name:'当前选择摘要' });
     await expect(confirmedSelection).toContainText('1 桌组 · 0 设备 · 10 席');
     await expect(confirmedSelection.getByText('主选', { exact:true })).toBeVisible();
+    await expect(confirmedSelection).toContainText('0 件锁定物品 · 0 个锁定席位');
     const poseComparison = inspector.locator('dl[aria-label="位姿变更对照"]');
     await expect(poseComparison.getByText('X 5 · Z 4 米', { exact:true })).toBeVisible();
     await expect(poseComparison.getByText('X 5.5 · Z 4 米', { exact:true })).toBeVisible();
