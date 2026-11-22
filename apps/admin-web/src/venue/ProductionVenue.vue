@@ -767,6 +767,15 @@ async function returnToObjectEditor() {
   target?.focus({ preventScroll:editMode.value !== 'table' || !!floatingCandidate.value });
 }
 /**
+ * 数值放置由会话持有。返回平面后定位实际挂载的 X 输入，
+ * 无论资源栏展开还是折叠都使用同一字段。
+ */
+async function resumeNumericPlacement() {
+  sceneViewport.value?.show2d();
+  await nextTick();
+  document.getElementById('venue-placement-x')?.focus();
+}
+/**
  * 多选默认表单从确认选择派生。首个变更才建立批量会话，
  * 使初始属性可见与画布框选、拖动和快捷键并存。
  */
@@ -1420,8 +1429,13 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="editMode === 'place' && placement">
           <h2>放置{{ placement.preset.name }}</h2>
-          <p class="hint">{{ placement.preset.slots.length }} 席 · 2D画布单击创建；坐标输入后预览确认</p>
-          <Teleport to="#venue-library-placement" :disabled="!placementInLibrary">
+          <div v-if="inspectorMode === '3d'" class="three-inspector-note">
+            <p class="hint">放置已暂停，坐标输入已保留。</p>
+            <ElButton @click="resumeNumericPlacement">返回 2D 继续放置</ElButton>
+            <ElButton v-if="!placementInLibrary || !continuousPlacement" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
+          </div>
+          <p v-else class="hint">{{ placement.preset.slots.length }} 席 · 2D画布单击创建；坐标输入后预览确认</p>
+          <Teleport v-if="inspectorMode === '2d'" to="#venue-library-placement" :disabled="!placementInLibrary">
             <div class="numeric-placement" aria-label="数值放置" role="group">
               <h3 v-if="placementInLibrary">按坐标放置{{ placement.preset.name }}</h3>
               <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>

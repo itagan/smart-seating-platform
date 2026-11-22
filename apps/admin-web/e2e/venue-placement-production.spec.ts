@@ -46,12 +46,15 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await expect(library.getByRole('button', { name:'大屏 0 席', exact:true })).toBeDisabled();
   await expect(library.getByRole('button', { name:'圆桌 10 席', exact:true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('textbox', { name:'搜索物品', exact:true })).toBeEnabled();
+  await expect(x(page)).toHaveCount(0);
+  await expect(button(page, '预览放置')).toHaveCount(0);
   await page.screenshot({ path:info.outputPath('paused-preset-library.png'), animations:'disabled' });
   await expect(three).toHaveAttribute('data-object-count', '0');
   await expect(three).toHaveAttribute('data-seat-count', '0');
   await expect(page.getByText('候选待确认', { exact: true })).toHaveCount(0);
   await revision(page, 1);
-  await button(page, '2D').click();
+  await button(page, '返回 2D 继续放置').click();
+  await expect(x(page)).toBeFocused();
   await expect(x(page)).toHaveValue('5'); await expect(z(page)).toHaveValue('4');
   await button(page, '预览放置').click(); await button(page, '3D').click();
   await expect(three).toHaveAttribute('data-object-count', '1');
