@@ -34,6 +34,7 @@ import VenueReviewVersionsDialog from './VenueReviewVersionsDialog.vue';
 import VenueReviewScene from './VenueReviewScene.vue';
 import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
+import type { Viewport } from "../venue-viewport";
 import { featureBounds, intersects } from "../space-feature-rules";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
@@ -142,12 +143,12 @@ async function inputForReport(kind: FeatureKind) {
 const floatingCandidate = computed(() => {
   const pending = candidate.value;
   return !!pending && ('transform' in pending || 'placement' in pending || 'table' in pending
-    || 'batch' in pending || 'remove' in pending || 'spaceFeature' in pending);
+    || 'batch' in pending || 'remove' in pending || 'spaceFeature' in pending || 'meeting' in pending);
 });
 const candidatePanel = ref<HTMLElement>();
 const canFitCandidate = computed(() => floatingCandidate.value && !!(
   transformCandidate.value || tableCandidate.value || placementCandidate.value || featurePreview.value
-  || deleting.value || batchCandidate.value?.ghosts.length || batchCandidate.value?.removedIds.length
+  || deleting.value || meetingCandidate.value?.objects.length || batchCandidate.value?.ghosts.length || batchCandidate.value?.removedIds.length
 ));
 const candidateHeading = ref<HTMLHeadingElement>();
 const workspaceHeading = ref<HTMLHeadingElement>();
@@ -255,13 +256,29 @@ async function refreshHistoryBaseline() {
 
 
 /**
- * 确认区替换表单时显式回焦。取消后还在输入会话就回字段；
- * 完成后回物品标题，避免把会场复制等快捷键交给文本输入框。
+ * 会议预览自动取景仅改变相机。关闭时核对草稿身份，再恢复预览前的视口。
+ */
+let beforeMeetingViewport: { draftId: string; view: Viewport } | undefined;
+/**
+ * 确认区替换表单时显式回焦，完成后回当前上下文。
  */
 watch(candidate, async (next, previous) => {
+  if (next && 'meeting' in next) {
+    const view = roomCanvas.value?.snapshotViewport();
+    if (view) beforeMeetingViewport = { draftId:next.draftId, view };
+  } else if (previous && 'meeting' in previous) {
+    if (beforeMeetingViewport && beforeMeetingViewport.draftId === state.value?.draftId) {
+      roomCanvas.value?.restoreViewport(beforeMeetingViewport.view);
+    }
+    beforeMeetingViewport = undefined;
+  }
   if (!next && !previous) return;
   await nextTick();
-  if (next) candidateHeading.value?.focus();
+  if (next) {
+    if (candidate.value !== next) return;
+    candidateHeading.value?.focus({ preventScroll:'meeting' in next });
+    if ('meeting' in next) await fitObjectCandidate(false);
+  }
   else if (previous && "reconciliation" in previous) {
     showDifferences.value = false;
     if (!editMode.value) sourceButton.value?.ref?.focus();
@@ -296,13 +313,13 @@ watch([busy, phase], async ([working, current]) => {
  * 确认区在两种视图间保持挂载。切回 2D 后重新测量浮层并核对原候选，
  * 避免下一帧的观察请求作用到另一个命令。
  */
-async function fitObjectCandidate() {
+async function fitObjectCandidate(announce = true) {
   const pending = candidate.value;
   if (!pending || !canFitCandidate.value || busy.value || phase.value !== 'ready') return;
   if (inspectorMode.value === '3d') sceneViewport.value?.show2d();
   await nextTick();
   if (candidate.value !== pending || busy.value || !candidatePanel.value) return;
-  if (roomCanvas.value?.fitCandidate(candidatePanel.value.getBoundingClientRect().top)) {
+  if (roomCanvas.value?.fitCandidate(candidatePanel.value.getBoundingClientRect().top) && announce) {
     message.value = '已在 2D 适应候选范围，候选仍未确认。';
   }
 }
@@ -1158,7 +1175,7 @@ watch(featureForm, () => {
           <section ref="candidatePanel" :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
                    :aria-label="floatingCandidate ? '画布候选确认' : undefined">
           <div :class="[floatingCandidate ? 'candidate-content' : 'inline-candidate',
-                        { 'compact-object-candidate': floatingCandidate && (transformCandidate || placementCandidate) && !busy && phase !== 'unknown' && !error,
+                        { 'compact-object-candidate': floatingCandidate && (transformCandidate || placementCandidate || meetingCandidate) && !busy && phase !== 'unknown' && !error,
                           'compact-transform-candidate': floatingCandidate && transformCandidate && !busy && phase !== 'unknown' && !error }]">
             <h2 ref="candidateHeading" tabindex="-1">{{ busy ? '正在保存…' : phase === 'unknown' ? '保存结果待确认' : featurePreview ? '确认空间要素' : instancePreview ? '确认模板变更' : templateRoomCandidate ? '确认从模板创建草稿' : meetingCandidate ? '确认会议布局' : batchCandidate ? '确认批量操作' : deleting ? '确认删除物品' : tableCandidate ? '确认席位配置' : transformCandidate ? '确认物品修改' : placementCandidate ? '确认物品预览' : '确认房间预览' }}</h2>
             <template v-if="featurePreview">
@@ -1176,10 +1193,13 @@ watch(featureForm, () => {
               <ElButton ref="differencesButton" :disabled="busy" @click="showDifferences = true">查看变更明细</ElButton>
             </template>
             <template v-else-if="meetingCandidate">
-              <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
-              <p class="hint">新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席<br>
-                原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
-              <p class="hint">尚未执行现场空间检查。</p>
+              <p><strong>会议布局 · 新增 {{ meetingCandidate.objects.length }} 件 · {{ meetingCandidate.seatCount }} 席</strong></p>
+              <details class="candidate-object-details">
+                <summary>方案明细</summary>
+                <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
+                <p class="hint">原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
+                <p class="hint">尚未执行现场空间检查。</p>
+              </details>
             </template>
             <VenueBatchImpact v-else-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
                               :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
@@ -1236,7 +1256,7 @@ watch(featureForm, () => {
               <ElButton :disabled="busy" @click="submit">使用原命令重试</ElButton>
             </template>
             <template v-else>
-              <ElButton v-if="canFitCandidate" @click="fitObjectCandidate">适应候选范围</ElButton>
+              <ElButton v-if="canFitCandidate" @click="fitObjectCandidate()">适应候选范围</ElButton>
               <ElButton v-if="floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
               <ElButton :type="deleting ? 'danger' : 'primary'" :disabled="busy" @click="submit">{{ deleting ? '确认删除' : '确认保存' }}</ElButton>
               <ElButton v-if="!floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
@@ -1254,6 +1274,10 @@ watch(featureForm, () => {
             <ElButton @click="returnToObjectEditor">返回 2D</ElButton>
           </div>
           <p v-else class="hint">{{ candidateWriteStatus ?? '候选待确认 · 属性暂不可修改' }}</p>
+          <dl v-if="meetingCandidate && room">
+            <div><dt>房间尺寸</dt><dd>{{ room.width }} × {{ room.depth }} × {{ room.height }} 米</dd></div>
+            <div><dt>来源</dt><dd>{{ room.source.detail }}</dd></div>
+          </dl>
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :dirty="false" :can-preview="false">
             <template v-if="selectedEntity" #dimensions>

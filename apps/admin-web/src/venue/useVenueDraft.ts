@@ -802,15 +802,23 @@ export function useVenueDraft() {
      * 确认必须属于仍在等待的同一候选和修订；其他命令回执不启动连续放置。
      * 普通200物品保护仍生效，达到上限后正常结束，不预建第201件。
      */
+    const acceptedNextRevision = acknowledged && candidate.value === acknowledged
+      && state.value?.revision === acknowledged.baseRevision && acknowledged.eventId === event.value?.eventId
+      && acknowledged.draftId === state.value?.draftId && next.draftId === acknowledged.draftId
+      && typeof acknowledged.baseRevision === 'number' && next.revision === acknowledged.baseRevision + 1;
     const nextPlacement = continuousPlacement.value && acknowledged && 'placement' in acknowledged
-      && candidate.value === acknowledged && state.value?.revision === acknowledged.baseRevision
-      && acknowledged.eventId === event.value?.eventId && acknowledged.draftId === state.value?.draftId
-      && next.draftId === acknowledged.draftId && typeof acknowledged.baseRevision === 'number'
-      && next.revision === acknowledged.baseRevision + 1
-      && next.document.entities.length < 200 ? acknowledged.placement : undefined;
+      && acceptedNextRevision && next.document.entities.length < 200 ? acknowledged.placement : undefined;
+    /**
+     * 会议布局确认后选中新生成的物品，供立即批量调整。
+     * 只从当前命令的相邻修订识别服务端新增 ID，复用设备及其他写入不会被选入。
+     */
+    const meetingBeforeIds = acknowledged && 'meeting' in acknowledged && acceptedNextRevision
+      ? new Set(state.value?.document.entities.map(entity => entity.entityId)) : undefined;
     features.accept(next);
     state.value = next;
-    selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
+    selectedIds.value = meetingBeforeIds
+      ? next.document.entities.filter(entity => !meetingBeforeIds.has(entity.entityId)).map(entity => entity.entityId)
+      : selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
     const summary = { draftId: next.draftId, revision: next.revision, roomName: next.document.room.name };
     drafts.value = [...drafts.value.filter(item => item.draftId !== next.draftId), summary];
     candidate.value = undefined;

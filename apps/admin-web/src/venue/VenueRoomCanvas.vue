@@ -237,6 +237,14 @@ const batchGhosts = computed(() => {
 const candidateBounds = computed(() => {
   const bounds = batchGhosts.value.map(ghost =>
     footprintBounds(ghost.source, ghost.source.anchors, ghost.x, ghost.z, ghost.rotationY));
+  for (const object of props.meeting?.objects ?? []) {
+    bounds.push(footprintBounds(object, object.slots, object.x, object.z, object.rotationY));
+  }
+  for (const entity of props.entities ?? []) {
+    if (props.meeting?.reusedEquipmentIds.includes(entity.entityId)) {
+      bounds.push(footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY));
+    }
+  }
   const transformed = transformGhost.value;
   if (transformed) bounds.push(footprintBounds(transformed.entity, transformed.entity.anchors,
     transformed.pose.x, transformed.pose.z, transformed.pose.rotationY));
@@ -265,6 +273,13 @@ function fitCandidate(overlayTop: number) {
   const bounds = candidateBounds.value;
   return !!bounds && viewport.fitCandidate(bounds, overlayTop);
 }
+/**
+ * 会议候选和确认物品共享文字避让。候选键仅用于 SVG 标签关联，
+ * 不进入拾取、席位事实或最终提交身份。
+ */
+const labelEntities = computed(() => [...drawnEntities.value, ...(props.meeting?.objects ?? []).map(object => ({
+  ...object, entityId: `meeting:${object.key}`, anchors: object.slots.map(slot => ({ ...slot, seatId:slot.slot })),
+}))]);
 const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
 
 const featureLabelSize = computed(() => {
@@ -468,7 +483,8 @@ function closeCanvasHelp(event: KeyboardEvent) {
 /*
  * 只暴露观察定位，父层恢复隐藏分类后可显式显示并定位，不暴露业务写入口。
  */
-defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBounds, fitCandidate, focusRotationHandle, clipboardAnchor,
+defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBounds, fitCandidate,
+  snapshotViewport: () => ({ ...viewport.view.value }), restoreViewport: viewport.restoreViewport, focusRotationHandle, clipboardAnchor,
   focusPlacement: () => { if (!props.inactive && props.locating) viewport.focus(); } });
 </script>
 
@@ -533,7 +549,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <VenueObjectGlyph v-for="(ghost, index) in batchGhosts" :key="`${ghost.sourceId}-${index}`"
                           :kind="ghost.source.kind" :width="ghost.source.width" :depth="ghost.source.depth"
                           :x="ghost.x" :z="ghost.z" :rotation-y="ghost.rotationY" :slots="ghost.source.anchors" :pixels-per-world="rulerScale" preview review-candidate />
-        <VenueObjectGlyph v-for="object in meeting?.objects" :key="object.key" :kind="object.kind"
+        <VenueObjectGlyph v-for="object in meeting?.objects" :key="object.key" :kind="object.kind" data-meeting-ghost
                           :width="object.width" :depth="object.depth" :x="object.x" :z="object.z"
                           :rotation-y="object.rotationY" :slots="object.slots" :pixels-per-world="rulerScale" preview review-candidate />
         <VenueObjectGlyph v-for="object in templateObjects" :key="object.key" :kind="object.kind"
@@ -550,7 +566,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
-        <VenueCanvasLabels :entities="drawnEntities" :display="displayOptions" :pixels-per-world="rulerScale"
+        <VenueCanvasLabels :entities="labelEntities" :display="displayOptions" :pixels-per-world="rulerScale"
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
           :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
           :active="!inactive" :busy="!!drag || !!frame || !!nudgePreview || panning" />

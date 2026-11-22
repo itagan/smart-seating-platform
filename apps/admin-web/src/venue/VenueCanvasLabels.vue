@@ -7,15 +7,18 @@ import type { VenueFeature } from './venue-features';
 /**
  * 标签键只关联既有物品、席位或空间身份；不作为新领域身份写回服务。
  */
+type LabelEntity = Pick<VenueEntity, 'entityId' | 'name' | 'width' | 'x' | 'z' | 'rotationY'> & {
+  anchors: readonly Pick<VenueEntity['anchors'][number], 'seatId' | 'code' | 'x' | 'z'>[];
+};
 type DisplayLabel = { key: string; kind: 'name' | 'seat'; text: string; title: string; x: number; z: number;
-  entity?: VenueEntity; featureId?: string };
+  entity?: LabelEntity; featureId?: string };
 
 /**
- * 标签是确认几何的只读投影；视口尺寸、选择与显示偏好都不是业务修订。
+ * 标签是已确认或冻结候选几何的只读投影；视口尺寸、选择与显示偏好都不是业务修订。
  * 手势进行中保留上次避让结果，结束后再执行一次真实文字包围盒测量。
  */
 const props = defineProps<{
-  entities: readonly VenueEntity[]; display: CanvasDisplay; pixelsPerWorld: number;
+  entities: readonly LabelEntity[]; display: CanvasDisplay; pixelsPerWorld: number;
   selectedId?: string; selectedIds?: readonly string[]; hoveredId?: string;
   features?: readonly VenueFeature[]; selectedFeatureId?: string;
   viewKey: string; active: boolean; busy: boolean;

@@ -60,6 +60,11 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     focus();
   }
   function locate() { locateBounds(options.selectedBounds()); }
+  /**
+   * 会议预览退出时还原预览前的相机。2D 在 3D 观察期间仍挂载，
+   * 可先恢复其观察位置，下一次返回 2D 时直接使用。
+   */
+  function restoreViewport(previous: Viewport) { cancel(); change(previous); }
   function togglePan() {
     if (!options.enabled() || options.blocked()) return;
     cancel(); options.beforeChange(); panTool.value = !panTool.value; focus();
@@ -138,6 +143,6 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
     document.removeEventListener('visibilitychange', cancel); document.removeEventListener('focusin', focusChanged, true);
   });
-  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, locateBounds, fitCandidate, togglePan, wheel,
+  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, locateBounds, fitCandidate, restoreViewport, togglePan, wheel,
     down, move, end, interrupt, cancel, consumeClick, focus };
 }
