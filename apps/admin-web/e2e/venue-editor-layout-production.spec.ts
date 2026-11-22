@@ -274,7 +274,11 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     if (width === 1200) {
       const summary = (await overlay.locator('.candidate-pose-summary').boundingBox())!;
       const details = (await overlay.getByText('变更明细', { exact:true }).boundingBox())!;
+      const fitBox = (await overlay.getByRole('button', { name:'适应候选范围' }).boundingBox())!;
       expect(Math.abs(summary.y + summary.height / 2 - details.y - details.height / 2)).toBeLessThan(3);
+      expect(fitBox.x - (summary.x + summary.width)).toBeLessThanOrEqual(12);
+      expect(fitBox.x).toBeGreaterThan(summary.x);
+      expect(details.x).toBeGreaterThan(fitBox.x);
     }
     await overlay.getByText('变更明细', { exact:true }).click();
     expect((await overlay.boundingBox())!.height).toBeGreaterThan(compactHeight);
