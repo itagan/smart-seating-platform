@@ -1000,13 +1000,17 @@ watch(featureForm, () => {
             </ElSelect>
             <ElButton size="small" :disabled="!objectZone || !canSelectObject" @click="locateObjectZone">定位所选分区</ElButton>
           </div>
-          <p v-if="objectZone" class="hint">按已确认占地相交筛选。</p>
-          <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件<span v-if="objectZone && filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</span></p>
+          <p class="hint placed-filter-status" role="status">
+            <span>显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件<template v-if="filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</template></span>
+            <span v-if="objectZone">按已确认占地相交筛选。</span>
+          </p>
           <div class="placed-selection-tools">
             <ElButton size="small" :disabled="!canSelectObject || !listedEntities.length"
                       @click="selectMany(listedEntities.map(entity => entity.entityId))">全选搜索结果</ElButton>
             <ElButton size="small" :disabled="!canSelectObject || !selectedIds.length" @click="selectObject()">清空选择</ElButton>
           </div>
+          <VenueSelectionSummary v-if="selectedObjects.length" accessible-name="场景对象选择摘要"
+                                 :inventory="selectedInventory" :primary-name="primarySelection?.name" :locked="selectedHasLocks" />
           <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
           <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品{{ objectZone ? '，可调整名称或分区筛选。' : '，清空搜索可查看全部。' }}</p>
           <ul v-else class="placed-options">
@@ -1559,6 +1563,7 @@ watch(featureForm, () => {
 .inspector dl dd { margin:0; }
 .draft-list ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; }
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.placed-filter-status { display:grid; gap:4px; margin:0; }
 .placed-selection-tools { display:flex; flex-wrap:wrap; gap:6px; }
 .placed-selection-tools :deep(.el-button + .el-button) { margin-left:0; }
 /*

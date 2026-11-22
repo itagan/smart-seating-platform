@@ -35,12 +35,15 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await expect(zoneFilter).toBeDisabled();
   await expect(locateZone).toBeDisabled();
   const selectResults = resources.getByRole('button', { name: '全选搜索结果', exact: true });
+  const selectionSummary = resources.getByRole('group', { name:'场景对象选择摘要', exact:true });
   const clearSelection = resources.getByRole('button', { name: '清空选择', exact: true });
   await selectResults.click();
   await expect(list.locator('button[aria-pressed="true"]')).toHaveCount(2);
+  await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
   await page.screenshot({ path: info.outputPath('search-results-selected.png'), animations: 'disabled' });
   await clearSelection.click();
   await expect(list.locator('button[aria-pressed="true"]')).toHaveCount(0);
+  await expect(selectionSummary).toHaveCount(0);
   await search.fill('不存在');
   await expect(selectResults).toBeDisabled();
   await search.fill('  vIp  '); await expect(list.getByRole('button')).toHaveCount(1);
@@ -51,7 +54,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await expect(selectResults).toBeDisabled();
   await expect(clearSelection).toBeDisabled();
   await search.fill('不存在'); await expect(list).toHaveCount(0);
-  await expect(page.getByText('显示 0 / 2 件 · 已选 1 件', { exact: true })).toBeVisible();
+  await expect(page.getByText('显示 0 / 2 件 · 已选 1 件 · 1 件在筛选外', { exact: true })).toBeVisible();
   await expect(page.getByLabel('物品名称', { exact: true })).toHaveValue('尚未保存');
   await search.press('Escape'); await expect(search).toBeFocused(); await expect(search).toHaveValue('');
   await expect(list.getByRole('button')).toHaveCount(2);
@@ -82,6 +85,8 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await pickOption(page, '对象分区筛选', '东侧分区（1 件）');
   await expect(list.getByRole('button')).toHaveCount(1);
   await expect(list.getByRole('button')).toContainText('大屏');
+  await expect(selectionSummary).toContainText('主选 VIP Table');
+  await expect(selectionSummary).toContainText('1 桌组 · 0 设备 · 10 席');
   await expect(resources.getByRole('status').filter({ hasText: '1 件在筛选外' })).toBeVisible();
   await search.fill('VIP');
   await expect(selectResults).toBeDisabled();

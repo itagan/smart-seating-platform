@@ -11,6 +11,7 @@ const props = defineProps<{
   inventory: { tables: number; equipment: number; seats: number };
   primaryName?: string;
   locked?: boolean;
+  accessibleName?: string;
   objects?: readonly VenueEntity[];
 }>();
 
@@ -34,7 +35,7 @@ const common = computed(() => {
 </script>
 
 <template>
-  <div class="object-selection-summary" role="group" aria-label="当前选择摘要">
+  <div class="object-selection-summary" role="group" :aria-label="accessibleName ?? '当前选择摘要'">
     <p v-if="primaryName"><strong>主选</strong> {{ primaryName }}</p>
     <p>{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.seats }} 席</p>
     <p v-if="common">类型 {{ common.type }} · 尺寸 {{ common.dimensions }}</p>
