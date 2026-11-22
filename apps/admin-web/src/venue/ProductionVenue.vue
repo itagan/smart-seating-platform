@@ -788,6 +788,15 @@ async function resumeNumericPlacement() {
   }
 }
 /**
+ * 结束暂停会话后画布操作条卸载。保留当前视图用于观察，回焦始终可见的视图入口。
+ */
+async function finishPausedPlacement() {
+  if (!placementPaused.value) return;
+  cancelEdit();
+  await nextTick();
+  if (inspectorMode.value === '3d' && !editMode.value) sceneViewport.value?.focusThreeTool();
+}
+/**
  * 多选默认表单从确认选择派生。首个变更才建立批量会话，
  * 使初始属性可见与画布框选、拖动和快捷键并存。
  */
@@ -1247,7 +1256,7 @@ watch(featureForm, () => {
             <p class="candidate-content">放置已暂停，坐标输入已保留。</p>
             <div class="candidate-actions">
               <ElButton size="small" @click="resumeNumericPlacement">返回 2D 继续放置</ElButton>
-              <ElButton size="small" @click="cancelEdit">结束放置</ElButton>
+              <ElButton size="small" @click="finishPausedPlacement">结束放置</ElButton>
             </div>
           </section>
           <div v-if="pointerCopy" class="floating-candidate pointer-copy-bar">

@@ -81,7 +81,14 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await button(page, '取消预览').click();
   await expect(three).toHaveAttribute('data-object-count', '0');
   await expect(three).toHaveAttribute('data-seat-count', '0');
+  await button(page, '专注画布').click();
+  const finish = pause.getByRole('button', { name:'结束放置' });
+  await finish.press('Enter');
+  await expect(pause).toHaveCount(0);
+  await expect(button(page, '3D')).toBeFocused();
+  await expect(three).toHaveAttribute('data-object-count', '0');
   await revision(page, 1);
+  await page.screenshot({ path:info.outputPath('paused-placement-ended-focus.png'), animations:'disabled' });
 });
 
 test('continuous placements have independent persisted identities and one-step undo', async ({ page, context }) => {

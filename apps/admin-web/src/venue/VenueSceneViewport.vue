@@ -71,6 +71,10 @@ function fail(message: string) {
   void nextTick(() => hostButton.value?.ref?.focus());
 }
 const hostButton = ref<InstanceType<typeof ElButton>>();
+/** 观察浮层关闭后，将键盘焦点交还仍在屏幕上的 3D 入口。 */
+function focusThreeTool() {
+  hostButton.value?.ref?.focus({ preventScroll:true });
+}
 async function show3d() {
   if (!props.view) return;
   release(); failure.value = ''; notice.value = ''; status.value = 'loading';
@@ -109,7 +113,7 @@ watch(() => props.contextKey, () => {
 watch(() => props.view, value => { if (!value && mode.value === '3d') show2d(); });
 onBeforeUnmount(() => release(false));
 // 报告定位属于2D现有旅程；父层可显式返回2D，再把焦点交还报告标记。
-defineExpose({ show2d });
+defineExpose({ show2d, focusThreeTool });
 </script>
 
 <template>
