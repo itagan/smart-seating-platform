@@ -866,6 +866,8 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   const selectionSummary = page.getByRole('group', { name:'当前选择摘要' });
   await expect(selectionSummary).toContainText(/主选 舞台/);
   await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
+  await expect(selectionSummary).toContainText('类型 混合 · 尺寸 不同值');
+  await expect(selectionSummary).toContainText('X 不同值 · Z 不同值 · 朝向 0°');
   await expect(page.getByRole('heading', { name:'批量移动与排布' })).toBeVisible();
   const moveX = page.getByLabel('水平偏移 dX（米）', { exact:true });
   await expect(moveX).toHaveValue('0');
@@ -907,6 +909,7 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await button(page, '取消').click();
   await shortcuts.getByRole('button', { name:'旋转 +15°', exact:true }).click();
   await expect(page.getByRole('region', { name:'画布候选确认' })).toBeVisible();
+  await expect(selectionSummary).toContainText('X 不同值 · Z 不同值 · 朝向 0°');
   await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await button(page, '取消预览').click();
   await button(page, '取消').click();

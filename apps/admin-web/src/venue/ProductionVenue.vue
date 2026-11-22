@@ -1280,7 +1280,8 @@ watch(featureForm, () => {
         </Teleport>
         <template v-if="floatingCandidate">
           <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
-          <VenueSelectionSummary v-if="selectedObjects.length && inspectorMode === '3d'" :inventory="selectedInventory"
+          <VenueSelectionSummary v-if="selectedObjects.length > 1 || (selectedObjects.length && inspectorMode === '3d')" :inventory="selectedInventory"
+                                 :objects="inspectorMode === '2d' ? selectedObjects : undefined"
                                  :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
           <VenueSelectionSummary v-else-if="selectedEntity && transformCandidate" :inventory="selectedInventory" />
           <div v-if="inspectorMode === '3d'" class="three-inspector-note">
@@ -1329,7 +1330,7 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
-          <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory"
+          <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory" :objects="selectedObjects"
                                  :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -1457,7 +1458,8 @@ watch(featureForm, () => {
           <h2 class="object-title" tabindex="-1">已选 {{ selectedObjects.length }} 件物品</h2>
           <p v-if="selectionHidden" class="hint">部分所选分类已隐藏，先显示再批量编辑。</p>
           <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
-          <p class="hint">{{ selectedObjects.reduce((count, item) => count + item.anchors.length, 0) }} 席 · {{ selectedObjects.filter(item => item.locked).length }} 件已锁定</p>
+          <VenueSelectionSummary :inventory="selectedInventory" :objects="selectedObjects"
+                                 :primary-name="primarySelection?.name" :locked="selectedHasLocks" />
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">

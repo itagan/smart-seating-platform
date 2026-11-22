@@ -25,7 +25,7 @@ export type VenueView = {
   room: ViewRoom; objects: readonly ViewObject[]; features: readonly ViewFeature[];
   objectCount: number; seatCount: number; featureCount: number; preview: boolean;
 };
-const labels: Record<EntityKind, RenderEntity['kind']> = {
+export const venueKindLabels: Readonly<Record<EntityKind, RenderEntity['kind']>> = {
   ROUND_TABLE: '圆桌', LONG_TABLE: '长桌', U_SHAPE: 'U 型', CLASSROOM: '课桌式', THEATER: '剧院式',
   STAGE: '舞台', SCREEN: '大屏', PODIUM: '讲台',
 };
@@ -41,7 +41,7 @@ function object(key: string, shape: Shape, source?: VenueEntity, preview = false
   });
   const bounds = footprintBounds(shape, seats, shape.x, shape.z, shape.rotationY);
   return { entityId: key, ...bounds, topY: Math.max(shape.height, seats.length ? .9 : 0),
-    entity: { kind: labels[shape.kind], name: shape.name, x: shape.x, z: shape.z, rotationY: shape.rotationY,
+    entity: { kind: venueKindLabels[shape.kind], name: shape.name, x: shape.x, z: shape.z, rotationY: shape.rotationY,
       width: shape.width, depth: shape.depth, height: shape.height, templateVersionId: shape.templateVersionId,
       locked: source?.locked ?? false, seats },
     businessId: preview ? undefined : source?.entityId, sourceEntityId: source?.entityId,
