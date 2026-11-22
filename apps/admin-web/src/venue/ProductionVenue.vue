@@ -973,6 +973,7 @@ watch(featureForm, () => {
       </div>
       <span class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
+        <span v-if="event && !event.canEdit" class="readonly-badge">当前活动只读</span>
         <span class="local-badge">本地联调</span>
         <a href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
@@ -995,7 +996,6 @@ watch(featureForm, () => {
     <div v-else class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">
       <aside id="production-resources" v-show="resourcesVisible" class="draft-list" aria-label="活动与会场草稿">
 
-        <p v-if="event && !event.canEdit" class="hint">当前活动只读</p>
         <nav v-if="room" class="library-nav" aria-label="会场资源">
           <ElButton v-if="event?.canEdit" size="small" :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
           <ElButton size="small" :aria-pressed="showObjects" :disabled="lockedNavigation"
@@ -1540,7 +1540,10 @@ watch(featureForm, () => {
           <p class="hint">选择草稿后查看尺寸和来源。</p>
         </template>
       </aside>
-        <footer class="editor-status" role="status"><span :title="editorStatus">{{ editorStatus }}</span></footer>
+        <footer class="editor-status" role="status">
+          <span v-if="focused && event && !event.canEdit" class="focused-readonly">当前活动只读</span>
+          <span :title="editorStatus">{{ editorStatus }}</span>
+        </footer>
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
                           :conflict="phase === 'conflict'" :zones="zones"
@@ -1613,6 +1616,7 @@ watch(featureForm, () => {
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
 .product-header strong svg { color:#4f5ecd; }
 .product-header a { color:#3a50aa; text-underline-offset:3px; }
+.readonly-badge { flex:none; padding:4px 8px; border-radius:4px; background:#fff3df; color:#704d16; font-size:12px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:4px; padding:4px 8px; font-size:12px; }
 /*
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
@@ -1667,6 +1671,7 @@ watch(featureForm, () => {
  */
 .editor-action-row > .history-menu { flex-shrink:0; }
 .editor-status { grid-column:1 / -1; grid-row:2; min-width:0; display:flex; align-items:center; padding:0 12px; border-top:1px solid #dbe2ee; background:#fff; color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.editor-status .focused-readonly { flex:none; margin-right:10px; font-weight:600; }
 .editor-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .preview-badge { flex-shrink:0; color:#755515; font-size:12px; }
 .history-actions { display:flex; flex-shrink:0; gap:6px; }
