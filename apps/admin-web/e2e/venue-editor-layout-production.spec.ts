@@ -26,6 +26,10 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await createRoom(page);
     await page.screenshot({ path: info.outputPath('prototype-empty.png'), animations:'disabled' });
     if (width === 1280) {
+      await button(page, '场景说明').click();
+      await expect(page.getByRole('dialog', { name:'场景说明与演示控制' })).toBeVisible();
+      await page.screenshot({ path:info.outputPath('prototype-scene-info.png'), animations:'disabled' });
+      await button(page, '关闭场景说明').click();
       const prototypeHelp = page.locator('.venue-plan-help summary');
       await prototypeHelp.click();
       await page.screenshot({ path:info.outputPath('prototype-help.png'), animations:'disabled' });
@@ -100,6 +104,28 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
       view: (await page.locator(primaryTools).boundingBox())!,
       actions: (await page.locator('.editor-action-row').boundingBox())!,
     });
+    if (width === 1280) {
+      const tools = page.getByRole('group', { name:'编辑器布局工具', exact:true });
+      await expect(tools.getByRole('button')).toHaveCount(5);
+      const infoButton = tools.getByRole('button', { name:'场景说明', exact:true });
+      const helpButton = tools.getByRole('button', { name:'快捷键', exact:true });
+      const focusButton = tools.getByRole('button', { name:'专注画布', exact:true });
+      expect((await infoButton.boundingBox())!.x).toBeGreaterThan((await helpButton.boundingBox())!.x);
+      expect((await focusButton.boundingBox())!.x).toBeGreaterThan((await infoButton.boundingBox())!.x);
+      await infoButton.click();
+      const sceneInfo = page.getByRole('dialog', { name:'场景说明', exact:true });
+      await expect(sceneInfo).toContainText('18 × 12.5 × 4.5 米');
+      await expect(sceneInfo).toContainText('已确认修订 1');
+      await expect.poll(async () => {
+        const dialogBox = (await sceneInfo.locator('.el-dialog').boundingBox())!;
+        return Math.abs(dialogBox.y + dialogBox.height / 2 - height / 2);
+      }).toBeLessThan(2);
+      await page.screenshot({ path:info.outputPath('production-scene-info.png'), animations:'disabled' });
+      await page.keyboard.press('Escape');
+      await expect(sceneInfo).toHaveCount(0);
+      await expect(infoButton).toBeFocused();
+      expect(await canvas.boundingBox()).toEqual(bounds);
+    }
     const initialTools = await toolRows();
     if (width === 1920) expect(initialTools.actions.y).toBeLessThan(initialTools.view.y + initialTools.view.height);
     else expect(initialTools.actions.y).toBeGreaterThanOrEqual(initialTools.view.y + initialTools.view.height);

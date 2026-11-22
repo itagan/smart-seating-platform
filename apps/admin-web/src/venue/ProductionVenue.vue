@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
-import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconKeyboard } from '@tabler/icons-vue';
+import { ElDialog } from "element-plus";
+import "element-plus/es/components/dialog/style/css";
+import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconInfoCircle, IconKeyboard } from '@tabler/icons-vue';
 import VenueSelectionSummary from "./VenueSelectionSummary.vue";
 import VenueObjectContextMenu from "./VenueObjectContextMenu.vue";
 import VenueSelectionShortcuts from "./VenueSelectionShortcuts.vue";
@@ -86,6 +88,18 @@ async function closeShortcuts() {
   shortcutHelpOpen.value = false;
   await nextTick();
   shortcutButton.value?.ref?.focus();
+}
+/**
+ * 场景说明只读取已确认的来源与修订。帮助弹窗打开期间暂停画布手势和工作台快捷键，
+ * 关闭后将焦点交还原来的工具入口。
+ */
+const sceneInfoOpen = ref(false);
+const sceneInfoButton = ref<InstanceType<typeof ElButton>>();
+const toolbarModalOpen = computed(() => shortcutHelpOpen.value || sceneInfoOpen.value);
+async function closeSceneInfo() {
+  sceneInfoOpen.value = false;
+  await nextTick();
+  sceneInfoButton.value?.ref?.focus();
 }
 const reportView = ref(false);
 let reportTrigger: HTMLElement | undefined;
@@ -648,7 +662,7 @@ async function startPointerCopy() {
  * 工作台快捷键不接管文本输入或候选；隐藏所选与隐藏剪贴板来源都必须先恢复显示。
  */
 function workspaceKey(event: KeyboardEvent) {
-  if (shortcutHelpOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
+  if (toolbarModalOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
   if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1) {
     event.preventDefault();
@@ -1068,8 +1082,12 @@ watch(featureForm, () => {
         <template #secondary>
           <div class="editor-action-row">
           <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
-            @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused" />
-          <ElButton ref="shortcutButton" class="shortcut-button" size="small" aria-label="快捷键" title="快捷键" @click="shortcutHelpOpen = true"><IconKeyboard :size="17" aria-hidden="true" /></ElButton>
+            @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused">
+            <ElButton ref="shortcutButton" size="small" aria-label="快捷键" title="快捷键" aria-haspopup="dialog"
+                      @click="shortcutHelpOpen = true"><IconKeyboard :size="17" aria-hidden="true" /></ElButton>
+            <ElButton ref="sceneInfoButton" size="small" aria-label="场景说明" title="场景说明" aria-haspopup="dialog"
+                      :disabled="!room || creatingRoom" @click="sceneInfoOpen = true"><IconInfoCircle :size="17" aria-hidden="true" /></ElButton>
+          </VenuePanelTools>
           <div v-if="state?.history && event?.canEdit && !creatingRoom" class="history-actions" aria-label="场景历史">
             <ElButton size="small" :aria-label="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :title="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
               <IconArrowBackUp :size="17" aria-hidden="true" />
@@ -1112,16 +1130,16 @@ watch(featureForm, () => {
         <template #default="{ active }">
         <VenueRoomCanvas toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"
-                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !shortcutHelpOpen"
-                         :editable="active && canTransform && !shortcutHelpOpen" :transform="transformCandidate" :unpreviewed-pose="unpreviewedPose" :table="tableCandidate" :removing="deleting?.entityId"
+                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !toolbarModalOpen"
+                         :editable="active && canTransform && !toolbarModalOpen" :transform="transformCandidate" :unpreviewed-pose="unpreviewedPose" :table="tableCandidate" :removing="deleting?.entityId"
                          :batch="batchCandidate" :meeting="meetingCandidate"
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :template-features="templateRoomCandidate?.features"
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
                          :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
-                         :reviewable="active && !!state && !lockedNavigation && !reportView && !shortcutHelpOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
-                         :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !shortcutHelpOpen"
+                         :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
+                         :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
           <template v-if="(selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
@@ -1501,6 +1519,14 @@ watch(featureForm, () => {
                                @back="templates.back" @close="closeTemplates" @reload="templates.reload" />
     </div>
     <VenueShortcutDialog v-if="shortcutHelpOpen" :can-edit="!!event?.canEdit" @close="closeShortcuts" />
+    <ElDialog v-if="sceneInfoOpen && room" :model-value="true" title="场景说明" width="min(560px, calc(100vw - 32px))"
+              append-to-body align-center :lock-scroll="false" :close-on-click-modal="false" @close="closeSceneInfo">
+      <p><strong>{{ room.name }}</strong> · 已确认修订 {{ state?.revision }}</p>
+      <p>房间尺寸 {{ room.width }} × {{ room.depth }} × {{ room.height }} 米</p>
+      <p>尺寸来源 {{ room.source.detail }}</p>
+      <p>2D 与 3D 使用同一会场数据。空间检查状态 {{ spatialSummary }}。</p>
+      <template #footer><ElButton @click="closeSceneInfo">关闭场景说明</ElButton></template>
+    </ElDialog>
     <VenueReviewVersionsDialog v-if="reviews.view.value" v-model:name="reviews.name.value"
       :items="reviews.items.value" :detail="reviews.detail.value" :current-revision="reviews.currentRevision.value"
       :can-edit="!!event?.canEdit" :busy="reviews.busy.value" :phase="reviews.phase.value" :error="reviews.error.value"
@@ -1730,7 +1756,7 @@ watch(featureForm, () => {
 .empty-selection-note { display:grid; gap:4px; width:228px; max-width:100%; padding:6px 8px; background:#f8fbff; color:#52617b; font-size:11px; line-height:1.5; }
 .empty-selection-note strong { color:#17233d; }
 .history-actions { gap:4px; }
-.history-actions :deep(.el-button),.editor-action-row > .shortcut-button { width:30px; height:30px; min-height:30px; padding:0; }
+.history-actions :deep(.el-button) { width:30px; height:30px; min-height:30px; padding:0; }
 .editor-action-row :deep(.panel-tools .el-button) { min-height:30px; }
 .editor-action-row { gap:4px; }
 /*

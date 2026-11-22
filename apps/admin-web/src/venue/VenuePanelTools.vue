@@ -22,6 +22,7 @@ const emit = defineEmits<{ resources: []; inspector: []; focus: [] }>();
     <ElButton native-type="button" :aria-label="inspector ? '收起属性' : '展开属性'"
       :title="inspector ? '收起属性' : '展开属性'" :aria-expanded="inspector" aria-controls="production-inspector"
       @click="emit('inspector')"><component :is="inspector ? IconLayoutSidebarRightCollapse : IconLayoutSidebarRightExpand" :size="17" /></ElButton>
+    <slot />
     <ElButton native-type="button" :aria-label="focused ? '退出专注' : '专注画布'"
       :title="focused ? '退出专注' : '专注画布'" :aria-pressed="focused" @click="emit('focus')">
       <component :is="focused ? IconMinimize : IconMaximize" :size="17" /></ElButton>
