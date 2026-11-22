@@ -46,6 +46,22 @@ test('labels use real 11px screen bounds and observation preferences never write
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
 });
 
+test('automatic seat codes fit the chair glyph at overview and close-up', async ({ page }, info) => {
+  await page.setViewportSize({ width:1280, height:720 });
+  await scene(page);
+  const seatLabels = canvas(page).locator('[data-label-kind="seat"]');
+  await expect(seatLabels).toHaveCount(10);
+  const visible = seatLabels.filter({ visible:true });
+  await expect(visible).toHaveCount(0);
+  await page.screenshot({ path:info.outputPath('auto-seat-overview.png'), animations:'disabled' });
+  await button(page, '定位所选').click();
+  await expect.poll(() => visible.count()).toBeGreaterThan(0);
+  await page.screenshot({ path:info.outputPath('auto-seat-close-up.png'), animations:'disabled' });
+  await button(page, '适应全场').click();
+  await expect(visible).toHaveCount(0);
+  await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
+});
+
 test('automatic names leave room for complete seat codes in the mixed display mode', async ({ page }, info) => {
   await page.setViewportSize({ width:1280, height:720 });
   await scene(page);

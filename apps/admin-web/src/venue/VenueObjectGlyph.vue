@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import type { EntityKind, PresetSlot } from "./venue-draft-api";
 
 /**
@@ -121,7 +122,7 @@ const outlineBox = computed(() => {
     <!-- 剧院式无桌面，淡色占地仅帮助辨认排布边界，不参与选中、碰撞或席位命中。 -->
     <rect v-if="kind === 'THEATER' && !preview" class="theater-footprint" :x="-width / 2" :y="-depth / 2"
           :width="width" :height="depth" aria-hidden="true" vector-effect="non-scaling-stroke" />
-    <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" r=".21" vector-effect="non-scaling-stroke" />
+    <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" :r="SEAT_GLYPH_RADIUS" vector-effect="non-scaling-stroke" />
     <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" data-selection-outline
       class="selection-outline" aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-if="reviewCandidate && !removing" v-bind="outlineBox" class="candidate-outline"

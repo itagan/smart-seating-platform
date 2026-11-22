@@ -2,6 +2,11 @@ import type { ObjectPose, PresetSlot, VenueRoom } from "./venue-draft-api";
 
 const EPSILON = 1e-9;
 
+/**
+ * 2D 席位圆圈的渲染半径，席号用同一尺寸判断文字是否放得下。
+ */
+export const SEAT_GLYPH_RADIUS = .21;
+
 export type RoomPoint = { x: number; z: number };
 export type RoomBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 

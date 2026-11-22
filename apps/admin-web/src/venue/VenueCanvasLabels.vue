@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { compactObjectName, DISPLAY_POLICY, shortLabel, visibleLabelKeys, type CanvasDisplay, type LabelBox } from '../venue-display';
 import type { VenueEntity } from './venue-draft-api';
+import { SEAT_GLYPH_RADIUS } from './venue-footprint';
 import type { VenueFeature } from './venue-features';
 
 /**
@@ -86,6 +87,12 @@ function layout() {
      * 标签不旋转，屏幕坐标由CTM投影其真实bbox的两个对角点。
      */
     const box = text.getBBox();
+    /*
+     * 自动模式仅在完整席号能放进椅圈时显示。给白色描边留出 3 CSS px。
+     * 全显模式保留完整文字供压力对照，业务席位与标签身份保持原值。
+     */
+    if (label.kind === 'seat' && mode === 'auto' &&
+      Math.hypot(box.width, box.height) + 3 / props.pixelsPerWorld > 2 * SEAT_GLYPH_RADIUS) continue;
     const left = new DOMPoint(box.x, box.y).matrixTransform(matrix);
     const right = new DOMPoint(box.x + box.width, box.y + box.height).matrixTransform(matrix);
     boxes.push({ key: label.key, x: left.x, y: left.y, width: right.x - left.x, height: right.y - left.y,
