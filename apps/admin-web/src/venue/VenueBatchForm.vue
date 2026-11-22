@@ -172,11 +172,14 @@ function submitForm() {
 .batch-modes { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; }
 .batch-modes :deep(.el-button) { margin:0; min-height:30px; padding-inline:4px; }
 .batch-modes :deep([aria-pressed="true"]) { background:#edf3ff; border-color:#9cb6ed; color:#204fa5; }
-.batch-form label { color: #485770; font-size: 13px; }
+/* 标签与字段共用组件内间距，覆盖原型的全局表单外边距。 */
+.batch-form label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; color:#485770; font-size:12px; line-height:1.4; }
+.batch-form :deep(.el-input__wrapper), .batch-form :deep(.el-select__wrapper) { min-height:32px; }
+.batch-form :deep(.el-input__inner) { height:30px; min-height:0; }
 .field { display: grid; gap: 6px; min-width: 0; }
-.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .fields > div { display: grid; gap: 6px; min-width: 0; }
 .summary, .hint { margin: 0; color: var(--muted, #586a84); font-size: 12px; }
 .delete-note { white-space: pre-line; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 </style>
