@@ -43,14 +43,14 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await expect(page.locator('.placement-note')).toHaveText('返回 2D 继续放置，或结束本次放置。');
   await expect(three).toHaveAttribute('data-object-count', '0');
   await expect(three).toHaveAttribute('data-seat-count', '0');
-  await expect(page.getByText('候选未保存', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('候选待确认', { exact: true })).toHaveCount(0);
   await revision(page, 1);
   await button(page, '2D').click();
   await expect(x(page)).toHaveValue('5'); await expect(z(page)).toHaveValue('4');
   await button(page, '预览放置').click(); await button(page, '3D').click();
   await expect(three).toHaveAttribute('data-object-count', '1');
   await expect(three).toHaveAttribute('data-seat-count', '10');
-  await expect(page.getByText('候选未保存', { exact: true })).toBeVisible();
+  await expect(page.getByText('候选待确认', { exact: true })).toBeVisible();
   await button(page, '取消预览').click();
   await expect(three).toHaveAttribute('data-object-count', '0');
   await expect(three).toHaveAttribute('data-seat-count', '0');

@@ -72,7 +72,7 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-preview-count', '1');
   await expect(gpu).toHaveAttribute('data-object-count', '1');
-  await expect(page.getByText('候选未保存', { exact: true })).toBeVisible();
+  await expect(page.getByText('候选待确认', { exact: true })).toBeVisible();
   expect((await gpu.boundingBox())?.height).toBe(viewport?.height);
   // DOM事件模拟覆盖故障恢复状态机，不冒充真实驱动/GPU故障资格证据。
   await gpu.dispatchEvent('webglcontextlost', { cancelable: true });
@@ -506,7 +506,7 @@ test("meeting options compare side by side, preview without saving and undo as o
   await button(page, "预览均衡方案").click();
   await expect(page.getByRole("heading", { name: "确认会议布局" })).toBeFocused();
   await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
-  await expect(page.getByText("预览 · 尚未保存", { exact: true })).toBeVisible();
+  await expect(page.getByText("候选待确认", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: /^剧院布局-/ })).toBeVisible();
   await button(page, "取消预览").click();
   await expect(dialog).toBeVisible();

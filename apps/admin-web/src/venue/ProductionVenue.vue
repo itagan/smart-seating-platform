@@ -1078,7 +1078,7 @@ watch(featureForm, () => {
       </aside>
 
       <main class="workspace">
-        <VenueSceneViewport ref="sceneViewport" compact-observation :floating-candidate="floatingCandidate" :candidate-writing="busy || phase === 'unknown'" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
+        <VenueSceneViewport ref="sceneViewport" compact-observation :floating-candidate="floatingCandidate" :candidate-write-status="candidateWriteStatus" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
@@ -1116,8 +1116,8 @@ watch(featureForm, () => {
         <template #summary="{ mode }">
           <div class="workspace-heading">
           <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
-          <span v-if="candidate" class="preview-badge">{{ candidateWriteStatus ?? '预览 · 尚未保存' }}</span>
-          <span v-else-if="editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
+          <span v-if="candidate && (!floatingCandidate || candidateWriteStatus)" class="preview-badge">{{ candidateWriteStatus ?? '预览 · 尚未保存' }}</span>
+          <span v-else-if="!candidate && editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <div v-if="state && !creatingRoom" class="confirmed-inventory">
             <span class="revision confirmed-totals">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>

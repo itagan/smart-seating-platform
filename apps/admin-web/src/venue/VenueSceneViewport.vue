@@ -18,8 +18,8 @@ const props = defineProps<{
    * 画布确认的冻结候选。房间等独立确认入口在 2D 不使用该标记。
    */
   floatingCandidate?: boolean;
-  /** 在途或结果未知时由确认区呈现状态，避免把可能已写入的结果提示为未保存。 */
-  candidateWriting?: boolean;
+  /** 在途和结果未知时接收确认区的同一描述，避免误报未写入。 */
+  candidateWriteStatus?: string;
 }>();
 const emit = defineEmits<{
   select: [value: { entityId: string; seatId?: string } | { featureId: string }];
@@ -148,8 +148,10 @@ defineExpose({ show2d });
           :seat-count="view.seatCount" :feature-count="view.featureCount" :source-label="sourceLabel" :failure="failure"
           @back="show2d" @retry="show3d" />
       </div>
-      <p v-else-if="compactObservation && !candidateWriting && (mode === '2d' ? floatingCandidate : view?.preview)"
-         class="canvas-candidate-status" role="status">候选未保存</p>
+      <div v-else-if="compactObservation && (floatingCandidate || (mode === '3d' && view?.preview))"
+           class="canvas-candidate-status" role="status" aria-label="画布候选状态">
+        <strong>{{ candidateWriteStatus ?? '候选待确认' }}</strong>
+      </div>
       <slot v-if="mode === '3d' && status === 'ready' && hasSelection && !view?.preview"
             name="selection-shortcut" :locate="locate" />
       <slot name="overlay" />
@@ -188,7 +190,7 @@ defineExpose({ show2d });
  * 双视图共享一个轻量候选标记，不占布局，也不遮挡画布鼠标命中。
  * 加载和失败由上方状态区优先呈现，以便读屏和恢复操作。
  */
-.canvas-candidate-status { position:absolute; top:12px; right:12px; margin:0; padding:4px 8px; min-width:128px; border:1px solid #b8cdf1; border-radius:5px; background:#edf4ff; color:#254e89; font-size:11px; font-weight:600; pointer-events:none; }
+.canvas-candidate-status { position:absolute; top:12px; right:12px; padding:5px 7px; min-width:132px; max-width:calc(100% - 24px); border:1px solid #b7cdf1; border-radius:6px; background:#eff5ff; box-shadow:0 4px 12px #1732580b; color:#17457f; font-size:11px; line-height:1.35; pointer-events:none; }
 .view-status :deep([data-mode=failed]) { pointer-events:auto; }
 .view-notice { position:absolute; left:8px; right:8px; bottom:8px; margin:0; padding:6px 10px; color:#725313; background:#fff8e8; font-size:13px; }
 </style>

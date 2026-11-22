@@ -97,7 +97,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768
     await page.getByLabel('X 坐标（米）', { exact: true }).fill('9.5');
     expect(await canvas.boundingBox()).toEqual(dimensions);
     await button(page, '预览修改').click();
-    await expect(page.getByText('预览 · 尚未保存', { exact: true })).toBeVisible();
+    await expect(page.getByText('候选待确认', { exact: true })).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(dimensions);
     await button(page, '取消预览').click();
     await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('9.5');

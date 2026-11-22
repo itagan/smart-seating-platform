@@ -255,9 +255,10 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const overlay = page.getByRole('region', { name:'画布候选确认' });
     await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();
     await expect(idleHint).toHaveCount(0);
-    const candidateStatus = page.getByRole('status').filter({ hasText:'候选未保存' });
+    const candidateStatus = page.getByRole('status', { name:'画布候选状态', exact:true });
     await expect(candidateStatus).toHaveCount(1);
     await expect(candidateStatus).toHaveCSS('pointer-events', 'none');
+    await expect(candidateStatus).toHaveText('候选待确认');
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
     const frozenSeats = inspector.getByRole('region', { name:'桌型与席位编号' }).getByLabel('圆桌席数', { exact:true });
@@ -411,6 +412,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     }
     if (width === 1280) {
       await page.route('**/scene-drafts/*/commands', async route => {
+        await expect(candidateStatus).toHaveText('等待服务端返回结果');
         const committed = await route.fetch();
         expect(committed.ok()).toBe(true);
         await route.abort();
@@ -418,7 +420,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
       await button(page, '预览修改').click();
       await overlay.getByRole('button', { name:'确认保存' }).click();
       await expect(overlay.getByRole('heading', { name:'保存结果待确认' })).toBeVisible();
-      await expect(candidateStatus).toHaveCount(0);
+      await expect(candidateStatus).toHaveText('保存结果待查回');
       await expect(overlay.getByRole('button', { name:'使用原命令重试' })).toBeVisible();
       await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
       expect(await canvas.boundingBox()).toEqual(bounds);
