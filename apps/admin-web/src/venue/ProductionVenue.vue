@@ -1331,7 +1331,7 @@ watch(featureForm, () => {
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
           <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory"
                                  :primary-name="primarySelection?.name" :locked="selectedObjects.some(item => item.locked)" />
-          <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量布局与编辑</h3>
+          <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueBatchForm v-model="batchInspectorInput" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"

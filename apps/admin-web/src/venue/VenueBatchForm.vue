@@ -82,6 +82,11 @@ const columns = numeric("columns");
 const spacingX = numeric("spacingX");
 const spacingZ = numeric("spacingZ");
 
+/**
+ * 多选移动省略重复的数量和模式提示。字段在进入编辑会话后继续使用相同的排列。
+ */
+const inlineMove = computed(() => model.value.mode === "move" && props.selectedCount > 1);
+
 /** 数值输入只更新模型，表单提交后才请求参数预览。 */
 function submitForm() {
   if (props.disabled || !props.canPreview) return;
@@ -91,13 +96,9 @@ function submitForm() {
 
 <template>
   <form class="batch-form" :class="{ pristine }" novalidate @submit.prevent="submitForm">
-    <p v-if="!pristine" class="summary">已选 {{ selectedCount }} 个对象</p>
+    <p v-if="!pristine && !inlineMove" class="summary">已选 {{ selectedCount }} 个对象</p>
     <p v-if="copyOnly" class="summary">批量模式 · 复制剪贴板快照</p>
-    <div v-else class="batch-modes" role="group" aria-label="批量模式">
-      <ElButton v-for="option in modeOptions" :key="option.value" native-type="button" size="small"
-                :aria-pressed="mode === option.value" :disabled="disabled" @click="mode = option.value">{{ option.label }}</ElButton>
-    </div>
-    <p class="hint">{{ modeHints[model.mode] ?? "" }}</p>
+    <p v-if="!pristine && !inlineMove" class="hint">{{ modeHints[model.mode] ?? "" }}</p>
 
     <div v-if="model.mode === 'move'" class="fields">
       <div>
@@ -163,9 +164,13 @@ function submitForm() {
     </div>
 
     <div class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">预览批量操作</ElButton>
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">{{ pristine ? "预览整体移动" : "预览批量操作" }}</ElButton>
       <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
-      <ElButton native-type="button" :disabled="pristine" @click="emit('cancel')">取消</ElButton>
+      <ElButton v-if="!pristine" native-type="button" @click="emit('cancel')">取消</ElButton>
+    </div>
+    <div v-if="!copyOnly && !pristine" class="batch-modes" role="group" aria-label="批量模式">
+      <ElButton v-for="option in modeOptions" :key="option.value" native-type="button" size="small"
+                :aria-pressed="mode === option.value" :disabled="disabled" @click="mode = option.value">{{ option.label }}</ElButton>
     </div>
   </form>
 </template>
@@ -174,7 +179,8 @@ function submitForm() {
 /* 与 VenueTableForm 相同的紧凑两栏结构与配色,适配 272px 检查栏。 */
 .batch-form { display: grid; gap: 8px; min-width: 0; }
 /* 默认移动参数和预览入口相邻，额外排列操作列在其后。 */
-.pristine .actions { grid-row: 4; }
+.pristine .actions { grid-row:2; margin:0; }
+.pristine .actions :deep(.el-button) { width:100%; }
 .batch-modes { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; }
 .direction-options { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .batch-modes :deep(.el-button) { margin:0; min-height:30px; padding-inline:4px; }

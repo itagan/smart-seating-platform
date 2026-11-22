@@ -866,11 +866,11 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   const selectionSummary = page.getByRole('group', { name:'当前选择摘要' });
   await expect(selectionSummary).toContainText(/主选 舞台/);
   await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
-  await expect(page.getByRole('heading', { name:'批量布局与编辑' })).toBeVisible();
+  await expect(page.getByRole('heading', { name:'批量移动与排布' })).toBeVisible();
   const moveX = page.getByLabel('水平偏移 dX（米）', { exact:true });
   await expect(moveX).toHaveValue('0');
-  await expect(page.getByRole('group', { name:'批量模式' }).getByRole('button', { name:'移动', exact:true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(page, '预览批量操作')).toBeDisabled();
+  await expect(page.getByRole('group', { name:'批量模式' })).toHaveCount(0);
+  await expect(button(page, '预览整体移动')).toBeDisabled();
   await expect(shortcuts.getByRole('button', { name:'整体移动' })).toBeEnabled();
   const selectionGlyphs = page.locator('[data-venue-entity].selected');
   await expect(selectionGlyphs).toHaveCount(2);
@@ -1048,8 +1048,7 @@ test("desktop arrangement, array and batch removal share the same preview and hi
   await button(page, "确认保存").click();
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();
   await stage.click();
-  await page.getByRole("group", { name: "批量模式" }).getByRole("button", { name: "删除", exact: true }).click();
-  await button(page, "预览批量操作").click();
+  await button(page, "批量删除预览").click();
   await expect(page.getByText("批量删除", { exact: true })).toBeVisible();
   await button(page, "取消预览").click();
   await expect(page.getByText("已确认 · 修订 7", { exact: true })).toBeVisible();

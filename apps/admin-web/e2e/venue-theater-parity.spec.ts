@@ -121,7 +121,7 @@ for (const [width, height] of [[1280,720], [1366,768], [1440,900], [1920,1080]] 
     expect(xBounds.y).toEqual(zBounds.y);
     await expect(batch.getByText('水平偏移 dX（米）', { exact:true })).toHaveCSS('margin-top', '0px');
     expect(xBounds.height).toBeLessThanOrEqual(32);
-    await expect(batch.getByRole('button', { name:'预览批量操作' })).toBeInViewport({ ratio:1 });
+    await expect(batch.getByRole('button', { name:'预览整体移动' })).toBeInViewport({ ratio:1 });
     const productionPoses = await poses(glyphs);
     await info.attach('confirmed-geometry', { body:JSON.stringify({ prototypePoses, productionPoses }, null, 2), contentType:'application/json' });
     expect(productionPoses).toEqual(prototypePoses);
