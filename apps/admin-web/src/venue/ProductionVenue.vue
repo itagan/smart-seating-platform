@@ -354,7 +354,6 @@ const candidateWriteStatus = computed(() => {
   if (busy.value) return '等待服务端返回结果';
   if (phase.value === 'unknown') return '保存结果待查回';
 });
-const editorStatus = computed(() => candidateWriteStatus.value ?? message.value);
 
 /**
  * 连续放置提示与实际可用动作一致。先处理在途写入、旧修订和候选，
@@ -367,6 +366,13 @@ const continuousPlacementGuidance = computed(() => {
   if (candidate.value) return '先确认或取消当前候选，再继续放置。';
   if (inspectorMode.value === '3d') return '返回 2D 继续放置，或结束本次放置。';
 });
+/**
+ * 底栏跟随观察状态，回执提示始终优先于暂停提示。回到 2D 后恢复会话原提示。
+ */
+const editorStatus = computed(() => candidateWriteStatus.value ?? (
+  editMode.value === 'place' && inspectorMode.value === '3d' ? continuousPlacementGuidance.value : undefined
+) ?? message.value);
+
 
 const room = computed(() => state.value?.document.room);
 const zones = computed(() => meetingZones(state.value?.document.features ?? []));

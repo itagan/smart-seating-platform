@@ -42,6 +42,7 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   const three = page.locator('canvas[aria-label="会场3D观察画布"]');
   await expect(page.getByText('放置已暂停 · 返回2D继续', { exact: true })).toBeVisible();
   await expect(page.locator('.placement-note')).toHaveText('返回 2D 继续放置，或结束本次放置。');
+  await expect(page.locator('.editor-status')).toHaveText('返回 2D 继续放置，或结束本次放置。');
   const library = page.getByRole('region', { name:'物品库预设', exact:true });
   await expect(library.getByRole('button', { name:'大屏 0 席', exact:true })).toBeDisabled();
   await expect(library.getByRole('button', { name:'圆桌 10 席', exact:true })).toHaveAttribute('aria-pressed', 'true');
@@ -55,6 +56,7 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await revision(page, 1);
   await button(page, '返回 2D 继续放置').click();
   await expect(x(page)).toBeFocused();
+  await expect(page.locator('.editor-status')).toContainText('单击画布创建');
   await expect(x(page)).toHaveValue('5'); await expect(z(page)).toHaveValue('4');
   await button(page, '预览放置').click(); await button(page, '3D').click();
   await expect(three).toHaveAttribute('data-object-count', '1');
