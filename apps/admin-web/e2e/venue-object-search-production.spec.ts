@@ -33,6 +33,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   const locateZone = resources.getByRole('button', { name:'定位所选分区', exact:true });
   await expect(resources.getByRole('heading', { name:'场景对象 · 2', exact:true })).toBeVisible();
   await expect(zoneFilter).toBeDisabled();
+  await expect(resources.getByText("全部分区", { exact:true })).toBeVisible();
   await expect(locateZone).toBeDisabled();
   const selectResults = resources.getByRole('button', { name: '全选搜索结果', exact: true });
   const selectionSummary = resources.getByRole('group', { name:'场景对象选择摘要', exact:true });
@@ -80,6 +81,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await button('场景对象').click();
   await list.getByRole('button').filter({ hasText: 'VIP Table' }).click();
   await expect(zoneFilter).toBeEnabled();
+  await expect(resources.getByText("全部分区", { exact:true })).toBeVisible();
   expect((await zoneFilter.boundingBox())!.y).toBeLessThan((await locateZone.boundingBox())!.y);
   expect((await locateZone.boundingBox())!.y).toBeLessThan((await selectResults.boundingBox())!.y);
   await pickOption(page, '对象分区筛选', '东侧分区（1 件）');

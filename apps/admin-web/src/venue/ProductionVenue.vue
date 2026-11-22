@@ -1034,7 +1034,7 @@ watch(featureForm, () => {
           <h2>场景对象 · {{ entities.length }}</h2>
           <div class="resource-search object-zone-filter">
             <label for="venue-object-zone">分区筛选</label>
-            <ElSelect id="venue-object-zone" v-model="objectZoneId" aria-label="对象分区筛选" :disabled="!objectZones.length">
+            <ElSelect id="venue-object-zone" v-model="objectZoneId" aria-label="对象分区筛选" placeholder="全部分区" :disabled="!objectZones.length">
               <ElOption value="" label="全部分区" />
               <ElOption v-for="zone in objectZones" :key="zone.featureId" :value="zone.featureId"
                         :label="`${zone.name}（${objectZoneMatches.get(zone.featureId)?.size ?? 0} 件）`" />
