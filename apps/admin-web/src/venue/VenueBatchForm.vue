@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
-import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
+import { ElButton, ElInput } from "../ep";
 import type { BatchForm } from "./venue-batch";
 
 /**
@@ -145,17 +145,17 @@ function submitForm() {
     </div>
 
     <div v-else-if="model.mode === 'align'" class="field">
-      <label :for="fieldId('edge')">对齐目标</label>
-      <ElSelect :id="fieldId('edge')" v-model="edge" aria-label="对齐目标" :disabled="disabled">
-        <ElOption v-for="option in edgeOptions" :key="option.value" :value="option.value" :label="option.label" />
-      </ElSelect>
+      <div class="batch-modes direction-options" role="group" aria-label="对齐目标">
+        <ElButton v-for="option in edgeOptions" :key="option.value" size="small" native-type="button"
+                  :aria-pressed="edge === option.value" :disabled="disabled" @click="edge = option.value">{{ option.label }}</ElButton>
+      </div>
     </div>
 
     <div v-else-if="model.mode === 'distribute'" class="field">
-      <label :for="fieldId('axis')">分布轴</label>
-      <ElSelect :id="fieldId('axis')" v-model="axis" aria-label="分布轴" :disabled="disabled">
-        <ElOption v-for="option in axisOptions" :key="option.value" :value="option.value" :label="option.label" />
-      </ElSelect>
+      <div class="batch-modes direction-options" role="group" aria-label="分布轴">
+        <ElButton v-for="option in axisOptions" :key="option.value" size="small" native-type="button"
+                  :aria-pressed="axis === option.value" :disabled="disabled" @click="axis = option.value">{{ option.label }}</ElButton>
+      </div>
     </div>
 
     <div class="actions">
@@ -170,6 +170,7 @@ function submitForm() {
 /* 与 VenueTableForm 相同的紧凑两栏结构与配色,适配 272px 检查栏。 */
 .batch-form { display: grid; gap: 8px; min-width: 0; }
 .batch-modes { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; }
+.direction-options { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .batch-modes :deep(.el-button) { margin:0; min-height:30px; padding-inline:4px; }
 .batch-modes :deep([aria-pressed="true"]) { background:#edf3ff; border-color:#9cb6ed; color:#204fa5; }
 /* 标签与字段共用组件内间距，覆盖原型的全局表单外边距。 */

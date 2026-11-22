@@ -1008,7 +1008,7 @@ test("canvas box selection and group drag preserve one revision and recover a st
   await expect(button(page, "确认保存")).toHaveCount(0);
 });
 
-test("desktop arrangement, array and batch removal share the same preview and history", async ({ page }) => {
+test("desktop arrangement, array and batch removal share the same preview and history", async ({ page }, info) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await connect(page);
   await button(page, "新建房间").click();
@@ -1028,7 +1028,12 @@ test("desktop arrangement, array and batch removal share the same preview and hi
   const round = library.getByRole("button", { name: /^圆桌 .+ 10 席$/ });
   await round.click(); await podium.click(); await stage.click();
   await page.getByRole("group", { name: "批量模式" }).getByRole("button", { name: "对齐", exact: true }).click();
-  await pickOption(page, "对齐目标", "前缘");
+  const directions = page.getByRole("group", { name: "对齐目标", exact: true });
+  const front = directions.getByRole("button", { name: "前缘", exact: true });
+  await front.click();
+  await expect(front).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("已确认 · 修订 4", { exact: true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath("arrangement-directions.png"), animations:"disabled" });
   await button(page, "预览批量操作").click();
   await expect(page.getByText("对齐物品", { exact: true })).toBeVisible();
   await button(page, "确认保存").click();
