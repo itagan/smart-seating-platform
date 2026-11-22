@@ -31,6 +31,10 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await expect(gpu).toHaveAttribute('data-object-count', '1');
   await expect(gpu).toHaveAttribute('data-seat-count', '10');
   await expect(gpu).toHaveAttribute('data-selected-entity-id', id!);
+  const observation = page.getByRole('group', { name:'3D观察工具', exact:true }).getByText(/观察只读 · 拖动移动相机/);
+  await expect(observation).toContainText('圆桌');
+  const software = await gpu.getAttribute('data-backend-kind') === 'software';
+  if (software) await expect(observation).toContainText('软件后端，建议低配');
   const viewport = await gpu.boundingBox();
   const overviewLabels = Number(await gpu.getAttribute('data-label-count'));
   await button(page, '所选对象').click();
@@ -39,6 +43,7 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await button(page, '切换低配').click();
   await expect(button(page, '切换标准')).toBeFocused();
   await expect(gpu).toHaveAttribute('data-quality', 'low');
+  await expect(observation).not.toContainText('建议低配');
   await expect(gpu).toHaveAttribute('data-pixel-ratio', '1');
   await expect(gpu).toHaveAttribute('data-label-count', '0');
   await button(page, '隐藏近侧墙').click();

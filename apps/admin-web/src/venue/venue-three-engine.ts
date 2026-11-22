@@ -11,7 +11,9 @@ export type ThreePreferences = { quality: 'standard' | 'low'; hideNearWall: bool
 export type ThreeSelection = { entityId?: string; entityIds: readonly string[]; seatId?: string; featureId?: string; enabled: boolean };
 type Callbacks = {
   select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
-  failed: (message: string) => void; mode: (view: ThreeView) => void; backend: (label: string) => void;
+  failed: (message: string) => void; mode: (view: ThreeView) => void;
+  /** 只回报浏览器观察值与已识别的软件后端，不推断设备资格。 */
+  backend: (label: string, software: boolean) => void;
 };
 
 /** 可销毁的只读 GPU 投影。它只回传稳定引用，既无业务命令也不持有可写草稿。 */
@@ -210,8 +212,8 @@ export class VenueThreeEngine {
       const name = extension ? String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)) : '';
       const software = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
       this.renderer.domElement.dataset.backendKind = !name ? 'unknown' : software ? 'software' : 'reported';
-      this.callbacks.backend(!name ? '后端未知，未推定原生GPU' : `${software ? '软件后端，建议低配' : '浏览器报告后端'}：${name}`);
-    } catch { this.callbacks.backend('后端信息不可读，未推定原生GPU'); }
+      this.callbacks.backend(!name ? '后端未知，未推定原生GPU' : `${software ? '软件后端，建议低配' : '浏览器报告后端'}：${name}`, software);
+    } catch { this.callbacks.backend('后端信息不可读，未推定原生GPU', false); }
   }
   dispose() {
     if (this.dead) return; this.dead = true;

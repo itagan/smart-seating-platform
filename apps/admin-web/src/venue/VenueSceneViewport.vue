@@ -36,12 +36,23 @@ const cameraMode = ref<ThreeView>('room');
  */
 const preferences = ref<ThreePreferences>({ quality: 'standard', hideNearWall: !props.compactObservation, hideSeatLabels: false });
 const backend = ref('正在读取图形后端');
+const softwareBackend = ref(false);
 const failure = ref('');
 const notice = ref('');
 let ticket = 0;
 let savedCamera: { key: string; value: SavedThreeCamera } | undefined;
 const geometryKey = computed(() => `${props.contextKey}:${props.view?.room.width}:${props.view?.room.depth}:${props.view?.room.height}`);
-const hasSelection = computed(() => !!props.view && visibleSelectionObjects(props.view, props.selection.entityIds).length > 0);
+/**
+ * 观察提示和机位按钮共用当前 3D 可见选择。隐藏或移除的对象不提供定位，
+ * 选择本身仍由编辑器持有，切换显示偏好不会清空稳定 ID。
+ */
+const observationObjects = computed(() => props.view ? visibleSelectionObjects(props.view, props.selection.entityIds) : []);
+const hasSelection = computed(() => observationObjects.value.length > 0);
+const observationSelection = computed(() => {
+  const objects = observationObjects.value;
+  if (objects.length > 1) return `已选 ${objects.length} 件可见物品`;
+  return objects[0]?.entity?.name ?? (props.selection.entityIds.length ? '所选物品不可见' : '未选中物品');
+});
 const hasStage = computed(() => !!props.view?.objects.some(item => !item.muted && !item.removing && item.entity?.kind === '舞台'));
 const hasEntrance = computed(() => !!props.view?.features.some(item => !item.muted && !item.removing && item.kind === 'ENTRANCE'));
 
@@ -63,6 +74,7 @@ const hostButton = ref<InstanceType<typeof ElButton>>();
 async function show3d() {
   if (!props.view) return;
   release(); failure.value = ''; notice.value = ''; status.value = 'loading';
+  backend.value = '正在读取图形后端'; softwareBackend.value = false;
   mode.value = '3d'; emit('mode', '3d');
   const pending = ticket;
   try {
@@ -71,7 +83,7 @@ async function show3d() {
     if (ticket !== pending || mode.value !== '3d' || !host.value || !props.view) return;
     const instance = new module.VenueThreeEngine(host.value, {
       select: value => emit('select', value), failed: fail,
-      mode: value => { cameraMode.value = value; }, backend: value => { backend.value = value; },
+      mode: value => { cameraMode.value = value; }, backend: (label, software) => { backend.value = label; softwareBackend.value = software; },
     }, preferences.value);
     engine.value = instance;
     instance.sync(props.view, props.selection, preferences.value, props.visibleKinds);
@@ -120,7 +132,8 @@ defineExpose({ show2d });
     </div>
     <slot name="secondary" :mode="mode" />
     <slot name="summary" :mode="mode" />
-      <VenueThreeToolbar v-if="mode === '3d'" part="preferences" :quality-toggle="compactObservation" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
+      <VenueThreeToolbar v-if="mode === '3d'" part="preferences" :quality-toggle="compactObservation"
+        :selection-label="compactObservation ? observationSelection : undefined" :software-backend="compactObservation && softwareBackend" v-bind="preferences" :view="cameraMode" :has-stage="hasStage"
         :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
         @quality="preferences = { ...preferences, quality: $event }"
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"

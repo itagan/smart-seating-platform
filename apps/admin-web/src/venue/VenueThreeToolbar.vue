@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ElButton, ElOption, ElSelect } from "../ep";
 
 /**
@@ -19,7 +19,7 @@ type ViewRequest = Exclude<ToolbarView, "free">;
 type ToolbarQuality = "standard" | "low";
 
 // 仅回显、不持有：以下 props 全部由父组件拥有，本组件不写本地副本。
-defineProps<{
+const props = defineProps<{
   /** 机位与观察偏好分行展示；父层继续持有同一份相机和显示状态。 */
   part: "camera" | "preferences";
   /** 当前画质档位：仅回显；切换通过 quality 事件交由父组件落状态。 */
@@ -42,7 +42,19 @@ defineProps<{
   disabled: boolean;
   /** 浏览器报告的渲染后端原文：仅在说明中展示，不据此做设备资格或性能宣称。 */
   backend: string;
+  /** 当前可见观察对象与浏览器报告的后端提示，仅工作台显示。 */
+  selectionLabel?: string;
+  softwareBackend?: boolean;
 }>();
+
+/**
+ * 观察摘要保留在固定工具行；只在标准画质且识别到软件后端时提示低配入口。
+ */
+const observationHint = computed(() => [
+  "观察只读 · 拖动移动相机",
+  props.softwareBackend && props.quality === "standard" ? "软件后端，建议低配" : "",
+  props.selectionLabel,
+].filter(Boolean).join(" · "));
 
 const emit = defineEmits<{
   /** 请求切换观察定位；不携带 free，自由视角只能来自相机拖动。 */
@@ -101,7 +113,7 @@ function closeDetails() {
               @click="emit('labels')">
       {{ hideSeatLabels ? '显示席号' : '隐藏席号' }}
     </ElButton>
-    <span class="observe-hint">观察只读 · 拖动移动相机</span>
+    <span class="observe-hint" :title="observationHint">{{ observationHint }}</span>
     <!-- 只读说明：默认折叠，展开为浮层；内容不承载任何动作或资格/性能宣称。
          disabled 只禁用动作，帮助说明始终可读。 -->
     <details ref="observeDetails" class="three-notes" @keydown.esc.stop.prevent="closeDetails">
@@ -149,7 +161,7 @@ function closeDetails() {
 /* 相邻按钮间距统一交给外层 gap，关闭 Element Plus 的默认兄弟外边距。 */
 .venue-three-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
 .quality-select { width: 84px; flex-shrink: 0; }
-.observe-hint { color:#52617b; white-space:nowrap; }
+.observe-hint { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#52617b; white-space:nowrap; }
 .three-notes { position:relative; flex-shrink:0; margin-left:auto; }
 /* 保留默认 list-item 显示以维持展开三角；inside 让标记不悬出到 flex 间隙中。 */
 .three-notes summary {
