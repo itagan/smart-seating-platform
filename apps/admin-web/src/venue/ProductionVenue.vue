@@ -627,8 +627,10 @@ function previewFeature() {
 
 /**
  * 从物品库进入放置，先显示该分类再复用原有表单及焦点旅程。
+ * 3D 观察期间保留暂停输入，返回 2D 后才允许替换预设。
  */
 async function selectPreset(preset: ObjectPreset) {
+  if (inspectorMode.value === '3d') return;
   /*
    * 放置前显示目标分类，之后候选期间冻结显隐，避免生成不可见候选。
    */
@@ -1079,7 +1081,7 @@ watch(featureForm, () => {
           </div>
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :loading="busy && !presets.length"
-            :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
+            :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
             @select="selectPreset" />
         </template>
         <template v-else>

@@ -34,13 +34,19 @@ async function place(page: Page, px: number, pz: number) {
   await expect(x(page)).toHaveValue(''); await expect(z(page)).toHaveValue('');
 }
 
-test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page }) => {
+test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page }, info) => {
+  await page.setViewportSize({ width:1280, height:720 });
   await scene(page);
   await x(page).fill('5'); await z(page).fill('4');
   await button(page, '3D').click();
   const three = page.locator('canvas[aria-label="会场3D观察画布"]');
   await expect(page.getByText('放置已暂停 · 返回2D继续', { exact: true })).toBeVisible();
   await expect(page.locator('.placement-note')).toHaveText('返回 2D 继续放置，或结束本次放置。');
+  const library = page.getByRole('region', { name:'物品库预设', exact:true });
+  await expect(library.getByRole('button', { name:'大屏 0 席', exact:true })).toBeDisabled();
+  await expect(library.getByRole('button', { name:'圆桌 10 席', exact:true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('textbox', { name:'搜索物品', exact:true })).toBeEnabled();
+  await page.screenshot({ path:info.outputPath('paused-preset-library.png'), animations:'disabled' });
   await expect(three).toHaveAttribute('data-object-count', '0');
   await expect(three).toHaveAttribute('data-seat-count', '0');
   await expect(page.getByText('候选待确认', { exact: true })).toHaveCount(0);
