@@ -72,8 +72,15 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await button(page, '3D').click();
   await button(page, '专注画布').click();
   await expect(pause.getByRole('button', { name:'结束放置' })).toBeInViewport({ ratio:1 });
+  await pause.getByRole('button', { name:'返回 2D 继续放置' }).press('Enter');
+  await expect(page.getByRole('region', { name:'会场平面', exact:true })).toBeFocused();
+  await expect(x(page)).toBeHidden();
+  await expect(pause).toHaveCount(0);
+  await revision(page, 1);
+  await page.screenshot({ path:info.outputPath('paused-placement-resumed-focus.png'), animations:'disabled' });
   await button(page, '退出专注').click();
-  await pause.getByRole('button', { name:'返回 2D 继续放置' }).click();
+  await expect(x(page)).toHaveValue('5');
+  await expect(z(page)).toHaveValue('4');
   await button(page, '预览放置').click(); await button(page, '3D').click();
   await expect(three).toHaveAttribute('data-object-count', '1');
   await expect(three).toHaveAttribute('data-seat-count', '10');
