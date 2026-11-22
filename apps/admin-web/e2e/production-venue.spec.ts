@@ -741,6 +741,13 @@ test("table configuration previews capacity and labels before saving the same ta
   await expect(page.getByRole("heading", { name: "确认席位配置" })).toBeFocused();
   await expect(page.getByText("保留 10 · 新增 2 · 移除 0", { exact: true })).toBeVisible();
   await expect(page.getByText("1 件物品 · 10 席", { exact: true })).toBeVisible();
+  await button(page, "3D").click();
+  const seatComparison = page.locator('dl[aria-label="桌型与席位变更对照"]');
+  await expect(seatComparison.getByText("1.8 × 1.8 米", { exact:true })).toBeVisible();
+  await expect(seatComparison.getByText("2.2 × 2.2 米", { exact:true })).toBeVisible();
+  await expect(seatComparison).toContainText("10 → 12 席");
+  await button(page, "返回 2D").click();
+  await expect(page.getByRole("heading", { name: "确认席位配置" })).toBeFocused();
   await page.getByText("预览席号", { exact: true }).click();
   await expect(page.getByText("A107", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");

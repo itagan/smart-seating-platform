@@ -300,7 +300,10 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const confirmedSelection = inspector.getByRole('group', { name:'当前选择摘要' });
     await expect(confirmedSelection).toContainText('1 桌组 · 0 设备 · 10 席');
     await expect(confirmedSelection.getByText('主选', { exact:true })).toBeVisible();
-    await expect(inspector.getByText('X 5.5 · Z 4 米', { exact:true })).toBeVisible();
+    const poseComparison = inspector.locator('dl[aria-label="位姿变更对照"]');
+    await expect(poseComparison.getByText('X 5 · Z 4 米', { exact:true })).toBeVisible();
+    await expect(poseComparison.getByText('X 5.5 · Z 4 米', { exact:true })).toBeVisible();
+    await expect(poseComparison.getByText('0° → 0°', { exact:true })).toBeVisible();
     const returnToEdit = inspector.getByRole('button', { name:'返回 2D', exact:true });
     expect((await returnToEdit.boundingBox())!.y).toBeLessThan((await inspector.getByText('候选中心').boundingBox())!.y);
     await expect(page.locator('.library-guidance').filter({ hasText:'返回 2D 放置物品' })).toBeVisible();

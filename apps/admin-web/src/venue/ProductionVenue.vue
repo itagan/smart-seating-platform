@@ -1326,8 +1326,22 @@ watch(featureForm, () => {
             <VenueTableForm :model-value="frozenCandidateTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             disabled frozen :busy="busy" :dirty="false" :can-preview="false" />
           </section>
-          <dl v-if="placementCandidate || featurePreview || (transformCandidate && inspectorMode === '3d')">
-            <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x ?? transformCandidate?.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z ?? transformCandidate?.z }} 米</dd></div>
+          <!-- 3D 对照只读服务的确认物品和冻结候选；返回 2D、取消或确认仍走原有路径。 -->
+          <dl v-if="inspectorMode === '3d' && selectedEntity && transformCandidate"
+              class="three-candidate-facts" aria-label="位姿变更对照">
+            <div v-if="selectedEntity.name !== transformCandidate.name"><dt>候选名称</dt><dd>{{ transformCandidate.name }}</dd></div>
+            <div><dt>确认中心</dt><dd>X {{ selectedEntity.x }} · Z {{ selectedEntity.z }} 米</dd></div>
+            <div><dt>候选中心</dt><dd>X {{ transformCandidate.x }} · Z {{ transformCandidate.z }} 米</dd></div>
+            <div><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}° → {{ angleLabel(transformCandidate.rotationY) }}°</dd></div>
+          </dl>
+          <dl v-else-if="inspectorMode === '3d' && selectedEntity && tableCandidate"
+              class="three-candidate-facts" aria-label="桌型与席位变更对照">
+            <div><dt>确认尺寸</dt><dd>{{ selectedEntity.width }} × {{ selectedEntity.depth }} 米</dd></div>
+            <div><dt>候选尺寸</dt><dd>{{ tableCandidate.width }} × {{ tableCandidate.depth }} 米</dd></div>
+            <div><dt>业务席位</dt><dd>{{ selectedEntity.anchors.length }} → {{ tableCandidate.slots.length }} 席</dd></div>
+          </dl>
+          <dl v-else-if="placementCandidate || featurePreview">
+            <div><dt>候选中心</dt><dd>X {{ placementCandidate?.x ?? featurePreview?.feature.x }} · Z {{ placementCandidate?.z ?? featurePreview?.feature.z }} 米</dd></div>
             <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
           </dl>
           <template v-if="inspectorMode === '2d'">
@@ -1648,6 +1662,9 @@ watch(featureForm, () => {
 .object-title { overflow-wrap:anywhere; }
 .three-inspector-note { display:grid; gap:6px; padding:8px; background:#f2f6fc; }
 .three-inspector-note .hint { margin:0; }
+.inspector .three-candidate-facts { margin:0; }
+.inspector .three-candidate-facts > div { margin-bottom:6px; }
+.three-candidate-facts dd { overflow-wrap:anywhere; }
 .inline-table h3 { margin:0 0 8px; font-size:13px; }
 .object-edit-state { margin:0; color:#485770; font-size:12px; font-weight:600; }
 .batch-parameter-heading { margin:0; font-size:13px; }
