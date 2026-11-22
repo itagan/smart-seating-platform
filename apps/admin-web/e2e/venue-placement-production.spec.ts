@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { pickOption } from './helpers';
+import { createRoom, library as openLibrary, pickOption } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -34,14 +34,25 @@ async function place(page: Page, px: number, pz: number) {
   await expect(x(page)).toHaveValue(''); await expect(z(page)).toHaveValue('');
 }
 
-test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page }, info) => {
+test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page, context }, info) => {
   await page.setViewportSize({ width:1280, height:720 });
+  const prototype = await context.newPage();
+  await prototype.setViewportSize({ width:1280, height:720 });
+  await createRoom(prototype);
+  await openLibrary(prototype);
+  await prototype.locator('.catalog-item').filter({ hasText:'圆桌' }).click();
+  await button(prototype, '3D').click();
+  await expect(prototype.getByRole('status').filter({ hasText:'放置已暂停' })).toBeVisible();
+  await expect(prototype.locator('.room-three canvas')).toHaveAttribute('data-render-token', /.+/);
+  await prototype.screenshot({ path:info.outputPath('prototype-paused-placement.png'), animations:'disabled' });
+  await prototype.close();
   await scene(page);
   await x(page).fill('5'); await z(page).fill('4');
   await button(page, '3D').click();
   const three = page.locator('canvas[aria-label="会场3D观察画布"]');
   await expect(page.getByText('放置已暂停 · 返回2D继续', { exact: true })).toBeVisible();
-  await expect(page.locator('.placement-note')).toHaveText('返回 2D 继续放置，或结束本次放置。');
+  const pause = page.getByRole('region', { name:'画布放置暂停', exact:true });
+  await expect(pause.getByRole('button', { name:'结束放置' })).toBeVisible();
   await expect(page.locator('.editor-status')).toHaveText('返回 2D 继续放置，或结束本次放置。');
   const library = page.getByRole('region', { name:'物品库预设', exact:true });
   await expect(library.getByRole('button', { name:'大屏 0 席', exact:true })).toBeDisabled();
@@ -58,6 +69,11 @@ test('paused 3D placement counts only confirmed facts until an explicit numeric 
   await expect(x(page)).toBeFocused();
   await expect(page.locator('.editor-status')).toContainText('单击画布创建');
   await expect(x(page)).toHaveValue('5'); await expect(z(page)).toHaveValue('4');
+  await button(page, '3D').click();
+  await button(page, '专注画布').click();
+  await expect(pause.getByRole('button', { name:'结束放置' })).toBeInViewport({ ratio:1 });
+  await button(page, '退出专注').click();
+  await pause.getByRole('button', { name:'返回 2D 继续放置' }).click();
   await button(page, '预览放置').click(); await button(page, '3D').click();
   await expect(three).toHaveAttribute('data-object-count', '1');
   await expect(three).toHaveAttribute('data-seat-count', '10');

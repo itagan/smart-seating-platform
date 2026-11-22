@@ -359,6 +359,8 @@ const candidateWriteStatus = computed(() => {
  * 连续放置提示与实际可用动作一致。先处理在途写入、旧修订和候选，
  * 再提示双视图往返或下一次画布落点。
  */
+const placementPaused = computed(() => editMode.value === 'place' && inspectorMode.value === '3d'
+  && !candidate.value && !busy.value && phase.value === 'ready');
 const continuousPlacementGuidance = computed(() => {
   if (busy.value) return '等待服务端返回结果。';
   if (phase.value === 'unknown') return '先查回结果，或使用原命令重试。';
@@ -779,7 +781,11 @@ async function returnToObjectEditor() {
 async function resumeNumericPlacement() {
   sceneViewport.value?.show2d();
   await nextTick();
-  document.getElementById('venue-placement-x')?.focus();
+  if (placementInLibrary.value || inspectorVisible.value) {
+    document.getElementById('venue-placement-x')?.focus();
+  } else {
+    roomCanvas.value?.focusPlacement();
+  }
 }
 /**
  * 多选默认表单从确认选择派生。首个变更才建立批量会话，
@@ -1089,7 +1095,7 @@ watch(featureForm, () => {
           <div class="library-placement-controls">
             <p class="library-guidance"><small>合成预设 · 非实测</small><br>{{ inspectorMode === '3d' ? '返回 2D 放置物品' : '点击物品卡，在画布落点放置' }}</p>
             <VenuePlacementMode v-if="inspectorMode === '2d' || (editMode === 'place' && continuousPlacement)"
-              :enabled="continuousPlacement" :active="editMode === 'place'" :guidance="continuousPlacementGuidance"
+              :enabled="continuousPlacement" :active="editMode === 'place' && !placementPaused" :guidance="continuousPlacementGuidance"
               :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
               @change="setContinuousPlacement" @finish="cancelEdit" />
             <div id="venue-library-placement" />
@@ -1237,6 +1243,13 @@ watch(featureForm, () => {
               <ElButton v-if="selectedEntity" size="small" :disabled="selectionHidden" @click="locateInvalidTransform">定位问题物品（1）</ElButton>
             </div>
           </div>
+          <section v-if="placementPaused" class="floating-candidate" aria-label="画布放置暂停">
+            <p class="candidate-content">放置已暂停，坐标输入已保留。</p>
+            <div class="candidate-actions">
+              <ElButton size="small" @click="resumeNumericPlacement">返回 2D 继续放置</ElButton>
+              <ElButton size="small" @click="cancelEdit">结束放置</ElButton>
+            </div>
+          </section>
           <div v-if="pointerCopy" class="floating-candidate pointer-copy-bar">
             <div class="candidate-content">
               <span role="status">放置副本 · {{ pointerCopy.source.preset.name }} · 单击创建</span>
@@ -1437,8 +1450,9 @@ watch(featureForm, () => {
           <h2>放置{{ placement.preset.name }}</h2>
           <div v-if="inspectorMode === '3d'" class="three-inspector-note">
             <p class="hint">放置已暂停，坐标输入已保留。</p>
-            <ElButton @click="resumeNumericPlacement">返回 2D 继续放置</ElButton>
-            <ElButton v-if="!placementInLibrary || !continuousPlacement" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
+            <ElButton v-if="!placementPaused" @click="resumeNumericPlacement">返回 2D 继续放置</ElButton>
+            <ElButton v-if="!placementPaused && (!placementInLibrary || !continuousPlacement)"
+                      :disabled="busy" @click="cancelEdit">结束放置</ElButton>
           </div>
           <p v-else class="hint">{{ placement.preset.slots.length }} 席 · 2D画布单击创建；坐标输入后预览确认</p>
           <Teleport v-if="inspectorMode === '2d'" to="#venue-library-placement" :disabled="!placementInLibrary">
