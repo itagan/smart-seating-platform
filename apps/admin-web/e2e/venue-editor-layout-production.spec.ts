@@ -396,6 +396,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const viewerSummary = viewer.getByRole('group', { name:'当前选择摘要', exact:true });
     await expect(viewerSummary).toContainText('1 桌组 · 0 设备 · 10 席');
     await expect(viewerSummary).toContainText('分配上下文未加载');
+    await expect(viewer.getByRole('complementary', { name:'房间属性' }).getByText('1.8 × 1.8 × 0.75 米', { exact:true })).toBeVisible();
     await expect(viewer.getByLabel('物品名称', { exact:true })).toHaveCount(0);
     await expect(viewer.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
     await viewer.screenshot({ path:info.outputPath('production-readonly.png'), animations:'disabled' });

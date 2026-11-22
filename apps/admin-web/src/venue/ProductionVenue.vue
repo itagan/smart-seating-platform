@@ -476,6 +476,13 @@ const selectedProtection = computed(() => ({
 const selectedHasLocks = computed(() => selectedProtection.value.objects > 0);
 const batchDeleteIssue = computed(() => selectedHasLocks.value || selectedProtection.value.seats > 0
   ? '选择中包含锁定物品或席位' : '');
+/**
+ * 尺寸取确认物品，与权限、属性草稿及当前投影无关。
+ */
+const selectedDimensions = computed(() => {
+  const entity = selectedEntity.value;
+  return entity ? `${entity.width} × ${entity.depth} × ${entity.height} 米` : undefined;
+});
 const selectedInventory = computed(() => inventoryCounts(selectedObjects.value, 0));
 
 /**
@@ -1339,7 +1346,7 @@ watch(featureForm, () => {
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :can-preview="false">
             <template v-if="selectedEntity" #dimensions>
-              <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
+              <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }}<span v-if="selectedInventory.equipment"> · 设备不产生席位</span></p>
             </template>
           </VenueObjectForm>
           <section v-if="frozenCandidateTable" class="inline-table" aria-label="桌型与席位编号">
@@ -1460,6 +1467,7 @@ watch(featureForm, () => {
             <ElButton @click="returnToObjectEditor">{{ event?.canEdit ? '返回 2D 编辑' : '返回 2D' }}</ElButton>
           </div>
           <dl v-if="selectedEntity">
+            <div><dt>物品尺寸</dt><dd>{{ selectedDimensions }}</dd></div>
             <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
             <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
@@ -1483,7 +1491,7 @@ watch(featureForm, () => {
                            :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
                            @preview="preview">
             <template v-if="selectedEntity" #dimensions>
-              <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
+              <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }}<span v-if="selectedInventory.equipment"> · 设备不产生席位</span></p>
             </template>
           </VenueObjectForm>
           <section v-if="inspectorTable" class="inline-table" aria-label="桌型与席位编号">
@@ -1497,6 +1505,7 @@ watch(featureForm, () => {
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
             <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
             <dl v-if="!inspectorPose || selectedSeat">
+              <div v-if="!inspectorPose"><dt>物品尺寸</dt><dd>{{ selectedDimensions }}</dd></div>
               <div v-if="!inspectorPose"><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
               <div v-if="!inspectorPose"><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
               <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
