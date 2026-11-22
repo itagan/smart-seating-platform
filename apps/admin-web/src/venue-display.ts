@@ -5,16 +5,17 @@ export type CanvasDisplay={names:LabelMode;seats:LabelMode;grid:boolean;scale:bo
 export const DEFAULT_CANVAS_DISPLAY:CanvasDisplay={names:'auto',seats:'auto',grid:true,scale:false};
 export const DISPLAY_POLICY=canvasDisplayBudget;
 export type LabelBox={key:string;x:number;y:number;width:number;height:number;priority:number;full?:boolean};
-export function visibleLabelKeys(boxes:LabelBox[],viewport:{x:number;y:number;width:number;height:number},limit=DISPLAY_POLICY.automaticLabelLimit){
+export function visibleLabelKeys(boxes:LabelBox[],viewport:{x:number;y:number;width:number;height:number},limit=DISPLAY_POLICY.automaticLabelLimit,fullOccupiesSpace=false){
  const result=new Set<string>(),cells=new Map<string,LabelBox[]>();let count=0;
  const keys=(b:LabelBox)=>{const keys:string[]=[];for(let x=Math.floor(b.x/64);x<=Math.floor((b.x+b.width)/64);x++)for(let y=Math.floor(b.y/64);y<=Math.floor((b.y+b.height)/64);y++)keys.push(`${x},${y}`);return keys;};
- for(const b of [...boxes].sort((a,b)=>a.priority-b.priority||a.key.localeCompare(b.key))){
+ // 正式视图可先登记强制显示的文字，让自动标签避开它们；全显标签之间仍保留压力对照行为。
+ for(const b of [...boxes].sort((a,b)=>(fullOccupiesSpace ? Number(!!b.full)-Number(!!a.full) : 0)||a.priority-b.priority||a.key.localeCompare(b.key))){
   if(b.x<viewport.x||b.y<viewport.y||b.x+b.width>viewport.x+viewport.width||b.y+b.height>viewport.y+viewport.height)continue;
-  if(b.full){result.add(b.key);continue;}
-  if(count>=limit)continue;
+  if(b.full&&!fullOccupiesSpace){result.add(b.key);continue;}
+  if(!b.full&&count>=limit)continue;
   const padded={...b,x:b.x-2,y:b.y-2,width:b.width+4,height:b.height+4},tiles=keys(padded);
-  if(tiles.some(k=>(cells.get(k)||[]).some(o=>padded.x<o.x+o.width&&padded.x+padded.width>o.x&&padded.y<o.y+o.height&&padded.y+padded.height>o.y)))continue;
-  result.add(b.key);count++;for(const k of tiles){const group=cells.get(k)||[];group.push(padded);cells.set(k,group);}
+  if(!b.full&&tiles.some(k=>(cells.get(k)||[]).some(o=>padded.x<o.x+o.width&&padded.x+padded.width>o.x&&padded.y<o.y+o.height&&padded.y+padded.height>o.y)))continue;
+  result.add(b.key);if(!b.full)count++;for(const k of tiles){const group=cells.get(k)||[];group.push(padded);cells.set(k,group);}
  }
  return result;
 }

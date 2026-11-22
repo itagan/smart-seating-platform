@@ -46,6 +46,27 @@ test('labels use real 11px screen bounds and observation preferences never write
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
 });
 
+test('automatic names leave room for complete seat codes in the mixed display mode', async ({ page }, info) => {
+  await page.setViewportSize({ width:1280, height:720 });
+  await scene(page);
+  const name = '会场主席台前第一排礼宾接待工作人员圆桌';
+  await page.getByLabel('物品名称', { exact:true }).fill(name);
+  await button(page, '预览修改').click();
+  await button(page, '确认保存').click();
+  const tableName = canvas(page).locator('[data-label-kind="name"]');
+  await expect(tableName).toHaveAttribute('data-label-visible', 'true');
+  await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
+
+  await menu(page).focus();
+  await menu(page).press('Enter');
+  await pickOption(page, '2D席号显示', '全席号压力对照');
+  await page.keyboard.press('Escape');
+  await expect(canvas(page).locator('[data-label-kind="seat"][data-label-visible="true"]')).toHaveCount(10);
+  await expect(tableName).toHaveAttribute('data-label-visible', 'false');
+  await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('full-seats-auto-name.png'), animations:'disabled' });
+});
+
 test('hidden selection stays factual, cannot edit, and explicit reveal restores the stable object', async ({ page }) => {
   await scene(page);
   const shape = canvas(page).locator('[data-venue-entity]'), id = await shape.getAttribute('data-venue-entity');

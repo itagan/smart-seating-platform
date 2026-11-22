@@ -98,7 +98,7 @@ function layout() {
    */
   const area = svg.getBoundingClientRect();
   visible.value = visibleLabelKeys(boxes, { x: area.x + 2, y: area.y + 2,
-    width: Math.max(0, area.width - 4), height: Math.max(0, area.height - 4) });
+    width: Math.max(0, area.width - 4), height: Math.max(0, area.height - 4) }, DISPLAY_POLICY.automaticLabelLimit, true);
 }
 
 /**

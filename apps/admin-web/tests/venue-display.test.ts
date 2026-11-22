@@ -10,3 +10,10 @@ test('full label pressure bypasses automatic culling budget without redefining g
  const b={key:'a',x:10,y:10,width:30,height:11,priority:0,full:true};expect(visibleLabelKeys([b,{...b,key:'b'}],viewport,0).size).toBe(2);
  expect(gridStep(.01)).toBe(.5);expect(gridStep(.1)).toBe(5);expect(compactObjectName('圆桌 a1b2c3 R1C2')).toBe('圆桌 R1C2');expect(compactObjectName('礼宾圆桌')).toBe('礼宾圆桌');
 });
+
+test('forced labels reserve space for automatic labels without consuming their budget', () => {
+ const occupied = {key:'seat',x:10,y:10,width:30,height:11,priority:4,full:true};
+ const overlapping = {key:'name',x:11,y:10,width:30,height:11,priority:0};
+ const clear = {key:'clear',x:60,y:10,width:30,height:11,priority:3};
+ expect([...visibleLabelKeys([overlapping, occupied, clear], viewport, 1, true)]).toEqual(['seat','clear']);
+});
