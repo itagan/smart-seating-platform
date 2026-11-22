@@ -395,6 +395,9 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(viewer.getByText('当前活动只读。', { exact:true })).toBeVisible();
     const viewerBadge = viewer.locator('.product-header').getByText('当前活动只读', { exact:true });
     await expect(viewerBadge).toBeVisible();
+    const viewerTools = viewer.getByRole('group', { name:'选中快捷操作', exact:true });
+    await expect(viewerTools.getByText('只读', { exact:true })).toBeVisible();
+    await expect(viewerTools.getByRole('button', { name:'快捷定位所选', exact:true })).toBeEnabled();
     const viewerSummary = viewer.getByRole('group', { name:'当前选择摘要', exact:true });
     await expect(viewerSummary).toContainText('1 桌组 · 0 设备 · 10 席');
     await expect(viewerSummary).toContainText('分配上下文未加载');
@@ -404,6 +407,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await viewer.screenshot({ path:info.outputPath('production-readonly.png'), animations:'disabled' });
     await button(viewer, '专注画布').click();
     await expect(viewerBadge).toBeHidden();
+    await expect(viewerTools.getByText('只读', { exact:true })).toBeVisible();
     await expect(viewer.locator('.editor-status')).toContainText('当前活动只读');
     await button(viewer, '退出专注').click();
     await expect(viewerBadge).toBeVisible();

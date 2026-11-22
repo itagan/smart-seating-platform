@@ -81,6 +81,8 @@ function onMenuFocusOut(event: FocusEvent) {
         <small v-if="editable">{{ pendingInput ? '请先预览或还原输入。' : deleteIssue || '确认前不会删除物品。' }}</small>
       </div>
     </details>
+    <span v-if="!editable" class="selection-access">只读</span>
+    <span v-else-if="locked" class="selection-access">布局锁定</span>
   </div>
 </template>
 
@@ -88,6 +90,7 @@ function onMenuFocusOut(event: FocusEvent) {
 .selection-shortcuts { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:3px; min-width:0; font-size:12px; }
 .selection-shortcuts strong { min-width:0; max-width:145px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline:5px; }
 .selection-shortcuts :deep(.el-button) { height:30px; min-height:30px; padding-inline:6px; margin:0; }
+.selection-access { padding:3px 5px; border-radius:4px; background:#edf1f8; color:#415372; white-space:nowrap; }
 .pending-input { padding:3px 5px; border-radius:4px; background:#fff1d8; color:#824e16; white-space:nowrap; }
 .selection-shortcuts details { position:relative; }
 .selection-shortcuts summary { padding:5px 6px; cursor:pointer; }
