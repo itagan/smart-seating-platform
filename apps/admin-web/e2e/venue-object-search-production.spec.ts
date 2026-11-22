@@ -3,6 +3,7 @@ import { addObject, createRoom, library, pickOption, selectObject } from './help
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires local Java/MySQL fixture');
 test('inventory search preserves selection, facts, dirty input and canvas geometry', async ({ page, context }, info) => {
+  await page.setViewportSize({ width:1280, height:720 });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.goto('/venue');
   await page.getByLabel('服务账户', { exact: true }).fill('editor');
@@ -28,6 +29,11 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   const resourceAction = page.getByRole('button', { name:'房间尺寸', exact:true });
   expect((await search.boundingBox())!.y).toBeLessThan((await resourceAction.boundingBox())!.y);
   const resources = page.getByRole('complementary', { name: '活动与会场草稿' });
+  const zoneFilter = resources.getByRole('combobox', { name:'对象分区筛选', exact:true });
+  const locateZone = resources.getByRole('button', { name:'定位所选分区', exact:true });
+  await expect(resources.getByRole('heading', { name:'场景对象 · 2', exact:true })).toBeVisible();
+  await expect(zoneFilter).toBeDisabled();
+  await expect(locateZone).toBeDisabled();
   const selectResults = resources.getByRole('button', { name: '全选搜索结果', exact: true });
   const clearSelection = resources.getByRole('button', { name: '清空选择', exact: true });
   await selectResults.click();
@@ -70,6 +76,9 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await expect(page.getByText('分区内 0 件物品 · 0 席', { exact: true }).first()).toBeVisible();
   await button('场景对象').click();
   await list.getByRole('button').filter({ hasText: 'VIP Table' }).click();
+  await expect(zoneFilter).toBeEnabled();
+  expect((await zoneFilter.boundingBox())!.y).toBeLessThan((await locateZone.boundingBox())!.y);
+  expect((await locateZone.boundingBox())!.y).toBeLessThan((await selectResults.boundingBox())!.y);
   await pickOption(page, '对象分区筛选', '东侧分区（1 件）');
   await expect(list.getByRole('button')).toHaveCount(1);
   await expect(list.getByRole('button')).toContainText('大屏');
@@ -87,6 +96,7 @@ test('inventory search preserves selection, facts, dirty input and canvas geomet
   await page.screenshot({ path: info.outputPath('zone-filter.png') });
 
   const prototype = await context.newPage();
+  await prototype.setViewportSize({ width:1280, height:720 });
   const control = (name: string) => prototype.getByRole('button', { name, exact: true });
   await createRoom(prototype);
   await addObject(prototype, '圆桌', 9, 6.25);

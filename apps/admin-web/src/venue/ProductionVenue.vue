@@ -990,17 +990,17 @@ watch(featureForm, () => {
                           :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :disabled="lockedNavigation"
                           :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
         <template v-else-if="showObjects && room">
-          <h2>已放置物品</h2>
-          <div v-if="objectZones.length" class="resource-search">
+          <h2>场景对象 · {{ entities.length }}</h2>
+          <div class="resource-search object-zone-filter">
             <label for="venue-object-zone">分区筛选</label>
-            <ElSelect id="venue-object-zone" v-model="objectZoneId" aria-label="对象分区筛选">
+            <ElSelect id="venue-object-zone" v-model="objectZoneId" aria-label="对象分区筛选" :disabled="!objectZones.length">
               <ElOption value="" label="全部分区" />
               <ElOption v-for="zone in objectZones" :key="zone.featureId" :value="zone.featureId"
                         :label="`${zone.name}（${objectZoneMatches.get(zone.featureId)?.size ?? 0} 件）`" />
             </ElSelect>
             <ElButton size="small" :disabled="!objectZone || !canSelectObject" @click="locateObjectZone">定位所选分区</ElButton>
-            <p v-if="objectZone" class="hint">按已确认占地相交筛选。</p>
           </div>
+          <p v-if="objectZone" class="hint">按已确认占地相交筛选。</p>
           <p class="hint" role="status">显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件<span v-if="objectZone && filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</span></p>
           <div class="placed-selection-tools">
             <ElButton size="small" :disabled="!canSelectObject || !listedEntities.length"
@@ -1708,6 +1708,7 @@ watch(featureForm, () => {
 .library-guidance { margin:0; color:#52617b; font-size:12px; line-height:1.5; }
 .library-guidance small { font-size:10px; }
 .resource-search { display:grid; gap:6px; }
+.object-zone-filter :deep(.el-select), .object-zone-filter :deep(.el-button) { width:100%; }
 /*
  * 全局旧原型label使用三个:not选择器及12px外边距；显式限定工作台层级，避免其撑高搜索区。
  * 同时覆盖旧button的36px最小高度，紧凑工具声明的高度才能实际生效。
