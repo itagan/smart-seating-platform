@@ -10,7 +10,7 @@ import type { BatchForm } from "./venue-batch";
  */
 const model = defineModel<BatchForm>({ required: true });
 const props = defineProps<{ copyOnly?: boolean; pristine?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
-const emit = defineEmits<{ preview: []; cancel: [] }>();
+const emit = defineEmits<{ preview: []; cancel: []; align: [BatchForm["edge"]]; distribute: [BatchForm["axis"]] }>();
 
 // useId 保证同页多份检查器实例的控件 id 不冲突,label 依赖它关联输入。
 const formId = useId();
@@ -82,7 +82,7 @@ const columns = numeric("columns");
 const spacingX = numeric("spacingX");
 const spacingZ = numeric("spacingZ");
 
-// 输入过程不 emit 任何命令;只有点击“预览批量操作”(或等效提交键)才发出 preview。
+/** 数值输入只更新模型，表单提交后才请求参数预览。 */
 function submitForm() {
   if (props.disabled || !props.canPreview) return;
   emit("preview");
@@ -90,7 +90,7 @@ function submitForm() {
 </script>
 
 <template>
-  <form class="batch-form" novalidate @submit.prevent="submitForm">
+  <form class="batch-form" :class="{ pristine }" novalidate @submit.prevent="submitForm">
     <p v-if="!pristine" class="summary">已选 {{ selectedCount }} 个对象</p>
     <p v-if="copyOnly" class="summary">批量模式 · 复制剪贴板快照</p>
     <div v-else class="batch-modes" role="group" aria-label="批量模式">
@@ -144,17 +144,21 @@ function submitForm() {
       </div>
     </div>
 
-    <div v-else-if="model.mode === 'align'" class="field">
+    <div v-if="pristine || model.mode === 'align'" class="field">
+      <span v-if="pristine" class="summary">对齐物品</span>
       <div class="batch-modes direction-options" role="group" aria-label="对齐目标">
         <ElButton v-for="option in edgeOptions" :key="option.value" size="small" native-type="button"
-                  :aria-pressed="edge === option.value" :disabled="disabled" @click="edge = option.value">{{ option.label }}</ElButton>
+                  :aria-pressed="pristine ? undefined : edge === option.value" :disabled="disabled"
+                  @click="pristine ? emit('align', option.value) : edge = option.value">{{ option.label }}</ElButton>
       </div>
     </div>
 
-    <div v-else-if="model.mode === 'distribute'" class="field">
+    <div v-if="(pristine && selectedCount >= 3) || model.mode === 'distribute'" class="field">
+      <span v-if="pristine" class="summary">等距分布</span>
       <div class="batch-modes direction-options" role="group" aria-label="分布轴">
         <ElButton v-for="option in axisOptions" :key="option.value" size="small" native-type="button"
-                  :aria-pressed="axis === option.value" :disabled="disabled" @click="axis = option.value">{{ option.label }}</ElButton>
+                  :aria-pressed="pristine ? undefined : axis === option.value" :disabled="disabled"
+                  @click="pristine ? emit('distribute', option.value) : axis = option.value">{{ option.label }}</ElButton>
       </div>
     </div>
 
@@ -169,6 +173,8 @@ function submitForm() {
 <style scoped>
 /* 与 VenueTableForm 相同的紧凑两栏结构与配色,适配 272px 检查栏。 */
 .batch-form { display: grid; gap: 8px; min-width: 0; }
+/* 默认移动参数和预览入口相邻，额外排列操作列在其后。 */
+.pristine .actions { grid-row: 4; }
 .batch-modes { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; }
 .direction-options { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .batch-modes :deep(.el-button) { margin:0; min-height:30px; padding-inline:4px; }

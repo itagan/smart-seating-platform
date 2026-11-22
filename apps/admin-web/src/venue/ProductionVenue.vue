@@ -754,6 +754,20 @@ const batchInspectorInput = computed<BatchForm | undefined>({
   },
 });
 /**
+ * 默认多选属性上的排列按钮直接生成候选；已有编辑会话时保留当前输入。
+ * 目标 ID、修订与失败恢复沿用批量命令，候选仍需显式保存。
+ */
+function previewArrangement(
+  direction: { mode: "align"; edge: BatchForm["edge"] } | { mode: "distribute"; axis: BatchForm["axis"] },
+) {
+  if (editMode.value || !canTransform.value || inspectorMode.value !== '2d'
+    || selectedObjects.value.length < (direction.mode === 'align' ? 2 : 3)) return;
+  startBatch(direction.mode);
+  if (!batchForm.value) return;
+  batchForm.value = { ...batchForm.value, ...direction };
+  preview();
+}
+/**
  * 字段错误只在无候选的 2D 编辑态浮现，服务拒绝仍沿用现有恢复入口。
  */
 const visibleTransformProblem = computed(() => !candidate.value && !error.value && inspectorMode.value === '2d'
@@ -1323,7 +1337,9 @@ watch(featureForm, () => {
           <VenueBatchForm v-model="batchInspectorInput" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"
                           :disabled="busy || phase === 'conflict'" :pristine="editMode !== 'batch'"
                           :copy-only="batchSourceRevision !== undefined" :can-preview="editMode === 'batch' && canPreview"
-                          @preview="preview" @cancel="cancelEdit" />
+                          @preview="preview" @cancel="cancelEdit"
+                          @align="previewArrangement({ mode: 'align', edge: $event })"
+                          @distribute="previewArrangement({ mode: 'distribute', axis: $event })" />
           <ElButton v-if="editMode !== 'batch'" @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="editMode === 'delete' || editMode === 'history'">
