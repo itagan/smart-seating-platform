@@ -832,6 +832,15 @@ function locateInvalidTransform() {
   roomCanvas.value?.locateSelection();
 }
 
+/**
+ * 还原后状态按钮会停用，焦点回到当前物品标题以保留键盘上下文。
+ */
+async function restoreObjectInput() {
+  cancelEdit();
+  await nextTick();
+  inspector.value?.querySelector<HTMLElement>('.object-title')?.focus({ preventScroll:true });
+}
+
 const canEditSelectedPose = computed(() => inspectorMode.value === '2d' && canTransform.value
   && !!selectedEntity.value && !selectedEntity.value.locked);
 const inspectorPose = computed<ObjectPose | undefined>({
@@ -1328,7 +1337,7 @@ watch(featureForm, () => {
             <div><dt>来源</dt><dd>{{ room.source.detail }}</dd></div>
           </dl>
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
-                           disabled frozen :dirty="false" :can-preview="false">
+                           disabled frozen :can-preview="false">
             <template v-if="selectedEntity" #dimensions>
               <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
             </template>
@@ -1460,15 +1469,19 @@ watch(featureForm, () => {
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
           <VenueSelectionSummary v-if="selectedEntity" :inventory="selectedInventory" :protection="selectedProtection" />
-          <p v-if="inspectorPose || inspectorTable" class="object-edit-state">{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</p>
+          <div v-if="inspectorPose || inspectorTable" class="object-edit-state">
+            <span>{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</span>
+            <ElButton v-if="inspectorPose && editMode !== 'table'" size="small"
+                      :disabled="busy || editMode !== 'transform'" @click="restoreObjectInput">还原并退出</ElButton>
+          </div>
           <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue && !visibleTransformProblem" class="hint" role="status">{{ previewIssue }}</p>
           <VenueObjectForm v-if="inspectorPose" :key="selectedId" :model-value="inspectorPose"
                            :disabled="busy || phase !== 'ready' || editMode === 'table' || !selectedEntity || selectedEntity.locked"
                            :frozen="editMode === 'table'"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
-                           :dirty="editMode === 'transform'" :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
-                           @preview="preview" @cancel="cancelEdit">
+                           :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
+                           @preview="preview">
             <template v-if="selectedEntity" #dimensions>
               <p class="object-dimensions">尺寸 {{ selectedEntity.width }} × {{ selectedEntity.depth }} × {{ selectedEntity.height }} 米 · {{ selectedEntity.anchors.length }} 席</p>
             </template>
@@ -1677,7 +1690,7 @@ watch(featureForm, () => {
 .inspector .three-candidate-facts > div { margin-bottom:6px; }
 .three-candidate-facts dd { overflow-wrap:anywhere; }
 .inline-table h3 { margin:0 0 8px; font-size:13px; }
-.object-edit-state { margin:0; color:#485770; font-size:12px; font-weight:600; }
+.object-edit-state { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0; color:#485770; font-size:12px; font-weight:600; }
 .batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
 .seat-codes li { background:#edf1f8; border-radius:4px; padding:3px 6px; overflow-wrap:anywhere; max-width:100%; }

@@ -251,6 +251,12 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(page.locator('.object-title')).toBeFocused();
     await openVenueManagement(page); await page.locator('.scene-management summary').press('Escape');
     await expect(page.getByLabel('X 坐标（米）', { exact: true })).toHaveValue('5.5');
+    const previewAction = button(page, '预览修改');
+    const restoreAction = button(page, '还原并退出');
+    const fieldBox = (await objectX.boundingBox())!;
+    const previewBox = (await previewAction.boundingBox())!;
+    expect(previewBox.width).toBeGreaterThanOrEqual(fieldBox.width);
+    expect((await restoreAction.boundingBox())!.y).toBeLessThan(fieldBox.y);
     await button(page, '预览修改').click();
     const overlay = page.getByRole('region', { name:'画布候选确认' });
     await expect(overlay.getByRole('heading', { name:'确认物品修改' })).toBeFocused();

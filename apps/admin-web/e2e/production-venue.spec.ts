@@ -87,6 +87,7 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await button(page, '返回 2D 编辑').click();
   await expect(objectX).toHaveValue('5');
   await button(page, '还原并退出').click();
+  await expect(page.locator('.inspector .object-title')).toBeFocused();
   await expect(flat.locator(`[data-venue-entity="${id}"]`)).toHaveCount(1);
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);

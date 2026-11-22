@@ -6,7 +6,7 @@ import { angleLabel } from "./venue-footprint";
 
 const pose = defineModel<ObjectPose>({ required: true });
 const props = defineProps<{
-  disabled: boolean; canPreview: boolean; dirty: boolean; frozen?: boolean;
+  disabled: boolean; canPreview: boolean; frozen?: boolean;
   /**
    * 只接收位姿字段校验错误，候选和席位配置的错误由各自上下文呈现。
    */
@@ -22,7 +22,7 @@ function fieldError(field: keyof ObjectPose) {
     'aria-invalid':true, 'aria-describedby':'venue-transform-issue', class:'invalid-field',
   } : {};
 }
-const emit = defineEmits<{ preview: []; cancel: [] }>();
+const emit = defineEmits<{ preview: [] }>();
 
 /**
  * 角度仅在表单显示时换算，编辑其他字段时保留确认态的弧度精度。
@@ -62,10 +62,8 @@ const name = computed({
     <label for="venue-object-yaw">朝向（°）</label>
     <ElInput id="venue-object-yaw" v-bind="fieldError('rotationY')" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
     <p v-if="fieldIssue" id="venue-transform-issue" class="field-issue" role="status">{{ fieldIssue }}</p>
-    <div v-if="!frozen" class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览修改</ElButton>
-      <ElButton :disabled="!dirty" @click="emit('cancel')">还原并退出</ElButton>
-    </div>
+    <ElButton v-if="!frozen" class="preview-action" native-type="submit" type="primary"
+              :disabled="!canPreview">预览修改</ElButton>
   </form>
 </template>
 
@@ -75,5 +73,5 @@ const name = computed({
 .object-form.object-form label { margin:0; color:#485770; font-size:13px; }
 .invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
 .field-issue { margin:0; color:#7b2634; font-size:13px; }
-.actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+.preview-action { width:100%; margin-top:4px; }
 </style>
