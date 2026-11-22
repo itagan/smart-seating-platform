@@ -73,6 +73,8 @@ for (const [width, height] of [[1280,720], [1366,768], [1440,900], [1920,1080]] 
     await expect(svg).not.toHaveAttribute('viewBox', beforeCandidate!);
     const ghost = scene.locator('[data-meeting-ghost]');
     await expect(ghost).toHaveCount(6);
+    await expect(ghost.first()).toHaveCSS('opacity', '0.65');
+    await expect(ghost.locator('.candidate-outline')).toHaveCount(6);
     await expect(ghost.locator('circle')).toHaveCount(48);
     await expect(scene.locator('[data-label-key^="meeting:"][data-label-visible="true"]').first()).toBeVisible();
     const panelTop = (await candidate.boundingBox())!.y;

@@ -683,6 +683,11 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-help-body p + p { margin-top:6px; }
 .canvas-idle-hint { margin:0; padding:4px 8px; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbfff2; color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
 .object-context { position:absolute; z-index:12; width:176px; max-width:calc(100% - 8px); max-height:calc(100% - 8px); overflow:auto; padding:5px; border:1px solid #dbe3ef; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17233d12; }
+/*
+ * 整场会议的拟新增物品沿用原型较淡的候选层级，保留虚线边界。
+ * 原位复用设备仍以确认字形绘制，单件候选和手势反馈沿用各自样式。
+ */
+.room-canvas :deep([data-meeting-ghost].reviewCandidate) { fill:#eef2f7; opacity:.65; }
 .room-caption { position:absolute; bottom:8px; left:12px; right:12px; margin:0; text-align:center; pointer-events:none; }
 .room-coordinates { fill:#52617b; }
 .candidate { stroke:#4f5ecd; stroke-dasharray:6 4; }
