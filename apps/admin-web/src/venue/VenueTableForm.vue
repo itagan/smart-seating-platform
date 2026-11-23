@@ -12,7 +12,9 @@ function field(key: NumberField) {
   return computed({
     get: () => Number.isFinite(model.value[key]) ? model.value[key] : "",
     set: (value: number | "") => {
-      // Keep an empty field invalid. The round table has one diameter and one ring.
+      /*
+       * 空白字段保留无效状态，交给预览前校验。圆桌的两个尺寸始终共享同一直径。
+       */
       const numeric = typeof value === "number" ? value : NaN;
       model.value = { ...model.value, [key]: numeric, ...(props.round && key === "width" ? { depth: numeric } : {}) };
     },
@@ -60,7 +62,7 @@ const prefix = computed({
 
 <style scoped>
 .table-form,.fields > div { display:grid; gap:6px; }
-.fields { display:grid; gap:6px; }
-.table-form.table-form label { margin:0; color:#485770; font-size:13px; }
+.fields { display:grid; gap:12px; }
+.table-form.table-form label { margin:0; color:#485770; font-size:12px; text-align:center; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 </style>

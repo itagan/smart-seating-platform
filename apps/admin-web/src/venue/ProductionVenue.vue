@@ -1394,11 +1394,11 @@ watch(featureForm, () => {
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
-          <section v-if="frozenCandidateTable" class="inline-table" aria-label="桌型与席位编号">
-            <h3>桌型、席位与编号</h3>
+          <details v-if="frozenCandidateTable" class="inline-table" open>
+            <summary>桌型、席位与编号</summary>
             <VenueTableForm :model-value="frozenCandidateTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             disabled frozen :busy="busy" :dirty="false" :can-preview="false" />
-          </section>
+          </details>
           <!-- 3D 对照只读服务的确认物品和冻结候选；返回 2D、取消或确认仍走原有路径。 -->
           <dl v-if="inspectorMode === '3d' && selectedEntity && transformCandidate"
               class="three-candidate-facts" aria-label="位姿变更对照">
@@ -1546,13 +1546,13 @@ watch(featureForm, () => {
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
-          <section v-if="inspectorTable" class="inline-table" aria-label="桌型与席位编号">
-            <h3>桌型、席位与编号</h3>
+          <details v-if="inspectorTable" :key="selectedId" class="inline-table" open>
+            <summary>桌型、席位与编号</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             :busy="busy" :disabled="busy || phase !== 'ready' || !selectedEntity || selectedEntity.locked"
                             :dirty="editMode === 'table'" :can-preview="editMode === 'table' && canPreview"
                             @update:model-value="inspectorTable = $event" @preview="preview" @cancel="cancelEdit" />
-          </section>
+          </details>
           <template v-if="selectedEntity && !editMode">
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
             <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
@@ -1755,7 +1755,12 @@ watch(featureForm, () => {
 .inspector .three-candidate-facts { margin:0; }
 .inspector .three-candidate-facts > div { margin-bottom:6px; }
 .three-candidate-facts dd { overflow-wrap:anywhere; }
-.inline-table h3 { margin:0 0 8px; font-size:13px; }
+/*
+ * 使用原生明细承载席位配置。折叠只隐藏控件，表单仍读取同一个父层输入；
+ * 候选、取消和回焦路径仍由原编辑会话负责。
+ */
+.inline-table summary { font-size:13px; font-weight:600; cursor:pointer; }
+.inline-table[open] summary { margin-bottom:10px; }
 .object-edit-state { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0; color:#485770; font-size:12px; font-weight:600; }
 .batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }

@@ -707,7 +707,7 @@ test("single object movement commits on release, while numeric edits require con
   await expect(viewer.getByLabel("物品名称", { exact: true })).toHaveCount(0);
 });
 
-test("table configuration previews capacity and labels before saving the same table", async ({ page }) => {
+test("table configuration previews capacity and labels before saving the same table", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);
   const draft = `席位验收-${crypto.randomUUID().slice(0, 8)}`;
@@ -729,6 +729,14 @@ test("table configuration previews capacity and labels before saving the same ta
   await expect(count).toBeFocused();
   await expect(button(page, "预览席位配置")).toBeDisabled();
   await count.fill("12");
+  const tableDetails = page.getByText("桌型、席位与编号", { exact:true });
+  await tableDetails.press("Enter");
+  await expect(tableDetails).toBeFocused();
+  await expect(count).toBeHidden();
+  await page.screenshot({ path:info.outputPath("production-table-input-collapsed.png"), animations:"disabled" });
+  await expect(page.getByText("已确认 · 修订 2", { exact:true })).toBeVisible();
+  await tableDetails.press("Enter");
+  await expect(count).toHaveValue("12");
   await button(page, "3D").click();
   await expect(count).toHaveCount(0);
   await button(page, "返回 2D 编辑").click();

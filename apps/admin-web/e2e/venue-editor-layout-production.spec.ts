@@ -275,7 +275,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(candidateStatus).toHaveText('候选待确认');
     await expect(objectX).toHaveValue('5.5');
     await expect(objectX).toBeDisabled();
-    const frozenSeats = inspector.getByRole('region', { name:'桌型与席位编号' }).getByLabel('圆桌席数', { exact:true });
+    const frozenSeats = inspector.locator('details.inline-table').getByLabel('圆桌席数', { exact:true });
     await expect(frozenSeats).toHaveValue('10');
     await expect(frozenSeats).toBeDisabled();
     await expect(overlay.getByText(/物品 \+0 \/ 席位 \+0/)).toBeVisible();
