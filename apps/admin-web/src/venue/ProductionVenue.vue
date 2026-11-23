@@ -1853,7 +1853,7 @@ watch(featureForm, () => {
 .resource-search :deep(.el-input__wrapper) { min-height:32px; }
 .resource-search :deep(.el-input__inner) { height:30px; }
 /* 单选快捷条给房间顶部尺寸文字留一行，浮层仍不参与画布布局。 */
-.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { top:24px; }
+.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { top:24px; padding:5px 8px; border-color:#dbe5f2; border-radius:8px; box-shadow:0 4px 12px #1732580b; }
 /* 与候选标记共用画布右上空间，由视口控制两者的显示条件。 */
 .three-selection-shortcut { position:absolute; top:12px; right:12px; max-width:calc(100% - 24px); display:flex; align-items:center; gap:6px; padding:4px 6px; border:1px solid #dbe6f5; border-radius:6px; background:#fff; font-size:12px; }
 .three-selection-shortcut strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
