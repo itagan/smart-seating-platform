@@ -49,7 +49,7 @@ const name = computed({
 </script>
 
 <template>
-  <form class="object-form" novalidate @submit.prevent="canPreview && emit('preview')">
+  <form class="object-form" :class="{ grouped: $slots.dimensions }" novalidate @submit.prevent="canPreview && emit('preview')">
     <strong v-if="$slots.dimensions">基础信息</strong>
     <label for="venue-object-name">物品名称</label>
     <ElInput id="venue-object-name" v-bind="fieldError('name')" v-model="name" maxlength="80" :disabled="disabled" />
@@ -71,6 +71,16 @@ const name = computed({
 .object-form,.coordinates > div { display:grid; gap:6px; }
 .coordinates { display:grid; gap:6px; }
 .object-form.object-form label { margin:0; color:#485770; font-size:13px; }
+/*
+ * 单选与位姿候选共享属性分组及字段节奏，保留相同的控件关联和错误位置。
+ * 输入框使用整栏宽度，组间距用于区分基本信息与几何参数。
+ */
+.grouped { gap:9px; }
+.grouped strong { margin:10px 0 2px; }
+.grouped .coordinates { gap:12px; }
+.grouped .coordinates > div { gap:8px; }
+.object-form.grouped label { text-align:center; font-size:12px; }
+.grouped :deep(.el-input__wrapper) { min-height:34px; }
 .invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
 .field-issue { margin:0; color:#7b2634; font-size:13px; }
 .preview-action { width:100%; margin-top:4px; }

@@ -1373,7 +1373,7 @@ watch(featureForm, () => {
           <VenueSelectionSummary v-if="selectedObjects.length > 1 || (selectedObjects.length && inspectorMode === '3d')" :inventory="selectedInventory"
                                  :objects="inspectorMode === '2d' ? selectedObjects : undefined"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />
-          <VenueSelectionSummary v-else-if="selectedEntity && transformCandidate" :inventory="selectedInventory" :protection="selectedProtection" />
+          <VenueSelectionSummary v-else-if="selectedEntity && transformCandidate" single :inventory="selectedInventory" :protection="selectedProtection" />
           <div v-if="inspectorMode === '3d'" class="three-inspector-note">
             <p class="hint">{{ candidateWriteStatus ?? '3D 观察 · 候选待确认' }}</p>
             <ElButton @click="returnToObjectEditor">返回 2D</ElButton>
@@ -1386,7 +1386,7 @@ watch(featureForm, () => {
           <VenueObjectForm v-if="transformCandidate && inspectorMode === '2d'" :model-value="transformCandidate"
                            disabled frozen :can-preview="false">
             <template v-if="selectedEntity" #dimensions>
-              <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }}<span v-if="selectedInventory.equipment"> · 设备不产生席位</span></p>
+              <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
           <section v-if="frozenCandidateTable" class="inline-table" aria-label="桌型与席位编号">
@@ -1523,7 +1523,7 @@ watch(featureForm, () => {
         <template v-else-if="selectedEntity || inspectorPose || inspectorTable">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
-          <VenueSelectionSummary v-if="selectedEntity" :inventory="selectedInventory" :protection="selectedProtection" />
+          <VenueSelectionSummary v-if="selectedEntity" single :inventory="selectedInventory" :protection="selectedProtection" />
           <div v-if="inspectorPose || inspectorTable" class="object-edit-state">
             <span>{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</span>
             <ElButton v-if="inspectorPose && editMode !== 'table'" size="small"
@@ -1538,7 +1538,7 @@ watch(featureForm, () => {
                            :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
                            @preview="preview">
             <template v-if="selectedEntity" #dimensions>
-              <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }}<span v-if="selectedInventory.equipment"> · 设备不产生席位</span></p>
+              <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
           <section v-if="inspectorTable" class="inline-table" aria-label="桌型与席位编号">

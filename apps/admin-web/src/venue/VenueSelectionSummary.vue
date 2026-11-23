@@ -13,6 +13,7 @@ const props = defineProps<{
   locked?: boolean;
   protection?: { objects: number; seats: number };
   accessibleName?: string;
+  single?: boolean;
   objects?: readonly VenueEntity[];
 }>();
 
@@ -36,19 +37,24 @@ const common = computed(() => {
 </script>
 
 <template>
-  <div class="object-selection-summary" role="group" :aria-label="accessibleName ?? '当前选择摘要'">
+  <div class="object-selection-summary" :class="{ single }" role="group" :aria-label="accessibleName ?? '当前选择摘要'">
     <p v-if="primaryName"><strong>主选</strong> {{ primaryName }}</p>
-    <p>{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.seats }} 席</p>
+    <p class="selection-inventory">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.seats }} 席</p>
     <p v-if="common">类型 {{ common.type }} · 尺寸 {{ common.dimensions }}</p>
     <p v-if="common">X {{ common.x }} · Z {{ common.z }} · 朝向 {{ common.yaw }}</p>
-    <p v-if="protection" class="selection-protection">{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位</p>
+    <div v-if="protection" class="selection-protection">
+      <p>{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位</p>
+      <p v-if="inventory.seats">分配上下文未加载</p>
+    </div>
     <p v-else-if="locked">选择包含已锁定物品</p>
-    <p v-if="protection && inventory.seats" class="selection-protection">分配上下文未加载</p>
   </div>
 </template>
 
 <style scoped>
 .object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
 .object-selection-summary p { margin:0; }
-.selection-protection { color:#52617b; }
+.selection-protection { display:grid; gap:4px; color:#52617b; }
+.single { gap:8px; padding:0; background:transparent; }
+.single .selection-inventory { padding:9px; border:1px solid #dbe5f2; border-radius:5px; background:#f6f9fd; }
+.single .selection-protection { padding:8px; background:#edf3fc; }
 </style>
