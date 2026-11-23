@@ -361,7 +361,10 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(canvas).toBeVisible();
     await expect(svg).not.toHaveAttribute('viewBox', beforeFit!);
     await expect(fit).toBeFocused();
-    await expect(svg.locator('g.preview .candidate-outline')).toHaveAttribute('aria-hidden', 'true');
+    const candidateOutline = svg.locator('g.preview .candidate-outline');
+    await expect(candidateOutline).toHaveAttribute('aria-hidden', 'true');
+    await expect(candidateOutline).toHaveAttribute('width', '2.5');
+    await expect(candidateOutline).toHaveCSS('pointer-events', 'none');
     const projected = (await svg.locator('g.preview').boundingBox())!;
     const currentOverlay = (await overlay.boundingBox())!;
     expect(projected.y + projected.height).toBeLessThan(currentOverlay.y);

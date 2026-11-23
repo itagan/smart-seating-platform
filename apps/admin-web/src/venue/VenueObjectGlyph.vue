@@ -88,10 +88,10 @@ function activateByKey(event: KeyboardEvent) {
   if (!event.repeat) emit("activate", id, event.ctrlKey || event.metaKey);
 }
 /**
- * 用主体与席位的局部并集承载候选框、选中框及焦点框，外扩量换算自 4 CSS 像素。
+ * 焦点框覆盖主体与所有席位，外扩量换算自 4 CSS 像素。
  * 这些边框均为装饰，既不参与命中，也不产生稳定身份或席位。
  */
-const outlineBox = computed(() => {
+const focusBox = computed(() => {
   /*
    * 投影缺失时使用安全比例；该回退只影响装饰尺寸。
    */
@@ -103,11 +103,24 @@ const outlineBox = computed(() => {
   /*
    * 主体与席位的四边并集，不读取DOM布局，也不改变业务占地。
    */
-  const minX = Math.min(-props.width / 2, ...props.slots.map(seat => seat.x - .21)) - padding;
-  const maxX = Math.max(props.width / 2, ...props.slots.map(seat => seat.x + .21)) + padding;
-  const minZ = Math.min(-props.depth / 2, ...props.slots.map(seat => seat.z - .21)) - padding;
-  const maxZ = Math.max(props.depth / 2, ...props.slots.map(seat => seat.z + .21)) + padding;
+  const minX = Math.min(-props.width / 2, ...props.slots.map(seat => seat.x - SEAT_GLYPH_RADIUS)) - padding;
+  const maxX = Math.max(props.width / 2, ...props.slots.map(seat => seat.x + SEAT_GLYPH_RADIUS)) + padding;
+  const minZ = Math.min(-props.depth / 2, ...props.slots.map(seat => seat.z - SEAT_GLYPH_RADIUS)) - padding;
+  const maxZ = Math.max(props.depth / 2, ...props.slots.map(seat => seat.z + SEAT_GLYPH_RADIUS)) + padding;
   return { x: minX, y: minZ, width: maxX - minX, height: maxZ - minZ };
+});
+/**
+ * 选中与确认候选沿用原型框：以主体尺寸加固定外沿标示编辑对象。
+ * 剧院式没有桌面，沿用完整排面轮廓。键盘焦点单独覆盖所有席位。
+ * 视觉框不参与候选取景、房间校验或指针命中。
+ */
+const outlineBox = computed(() => {
+  if (props.kind === "THEATER") return focusBox.value;
+  const margin = .35;
+  return {
+    x: -props.width / 2 - margin, y: -props.depth / 2 - margin,
+    width: props.width + margin * 2, height: props.depth + margin * 2,
+  };
 });
 </script>
 
@@ -127,7 +140,7 @@ const outlineBox = computed(() => {
       class="selection-outline" aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-if="reviewCandidate && !removing" v-bind="outlineBox" class="candidate-outline"
       aria-hidden="true" vector-effect="non-scaling-stroke" />
-    <rect v-if="interactiveId" v-bind="outlineBox" data-focus-ring class="focus-ring" aria-hidden="true"
+    <rect v-if="interactiveId" v-bind="focusBox" data-focus-ring class="focus-ring" aria-hidden="true"
       vector-effect="non-scaling-stroke" />
   </g>
 </template>
@@ -148,13 +161,13 @@ g:not(.selected,.preview,.removing) > circle { stroke:#7c91ac; stroke-width:1; }
 /* 只调整等待确认的投影色，失败和临时手势仍保留原有反馈。 */
 g.reviewCandidate:not(.removing) { fill:#c4dcff; stroke:#71849e; stroke-width:1.15; stroke-dasharray:none; }
 g.reviewCandidate:not(.removing) > circle { stroke:#7c91ac; stroke-width:1; }
-.candidate-outline { fill:none; stroke:#709ee8; stroke-width:1; stroke-dasharray:3 2; pointer-events:none; }
+.candidate-outline { fill:none; stroke:#5b96ff; stroke-width:1.2; stroke-dasharray:3 2; pointer-events:none; }
 /*
  * Chromium 对 SVG 鼠标焦点也可能绘制原生 outline，且会按世界坐标放大。
  * 确认物品统一屏蔽原生描边，键盘仍用非缩放装饰框提示。
  */
 g[data-venue-entity]:focus { outline:none; }
-.selection-outline { fill:none; stroke:#4167b7; stroke-width:1; stroke-dasharray:3 2; pointer-events:none; }
+.selection-outline { fill:none; stroke:#1769ed; stroke-width:1.5; stroke-dasharray:3 2; pointer-events:none; }
 g.secondary > .selection-outline { stroke:#97accb; stroke-dasharray:2 2; }
 .focus-ring { display:none; fill:none; stroke:#17233d; stroke-width:2; pointer-events:none; }
 g:focus-visible > .focus-ring { display:block; }
