@@ -68,7 +68,7 @@ function onMenuFocusOut(event: FocusEvent) {
       <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
       <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
       <ElButton size="small" :disabled="pendingInput || hidden || locked" aria-label="在画布放置副本" title="在画布放置副本" @click="emit('copy')">复制</ElButton>
-      <ElButton size="small" :disabled="pendingInput || hidden" @click="emit('array')">阵列</ElButton>
+      <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('array')">阵列</ElButton>
     </template>
     <ElButton v-if="multiple" size="small" @click="emit('inspect')">批量属性</ElButton>
     <details v-else ref="menu" @keydown.esc="onMenuEscape"

@@ -607,7 +607,7 @@ async function inspectSelection() {
  * 所有候选均由现有批量命令确认；折叠不丢输入或候选。
  */
 async function openShortcutBatch(mode: 'array' | 'move' | 'align' | 'delete', rotation?: number) {
-  if (!canTransform.value) return;
+  if (!canTransform.value || selectedHasLocks.value) return;
   startBatch(mode);
   if (editMode.value !== 'batch' || !batchForm.value) return;
   if (rotation !== undefined) batchForm.value = { ...batchForm.value, yawDegrees:rotation };
@@ -692,7 +692,7 @@ async function startPointerCopy() {
 function workspaceKey(event: KeyboardEvent) {
   if (toolbarModalOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
-  if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1) {
+  if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {
     event.preventDefault();
     startBatch("delete");
   } else if (event.key === "Delete" && canTransform.value && selectedEntity.value && !deleteIssue.value) {
@@ -798,18 +798,19 @@ async function finishPausedPlacement() {
 }
 /**
  * 多选默认表单从确认选择派生。首个变更才建立批量会话，
- * 使初始属性可见与画布框选、拖动和快捷键并存。
+ * 使初始属性可见与画布框选、拖动和快捷键并存。布局锁定时保留选择摘要，
+ * 参数区只在显式进入复制时出现，复制沿用服务端候选与修订检查。
  */
 const initialBatchInput = newBatchForm();
 const batchInspectorInput = computed<BatchForm | undefined>({
   get() {
     if (editMode.value === 'batch') return batchForm.value;
-    if (inspectorMode.value === '2d' && selectedObjects.value.length > 1 && canTransform.value) return initialBatchInput;
+    if (inspectorMode.value === '2d' && selectedObjects.value.length > 1 && canTransform.value && !selectedHasLocks.value) return initialBatchInput;
   },
   set(input) {
     if (!input || busy.value || candidate.value || phase.value !== 'ready') return;
     if (editMode.value !== 'batch') {
-      if (!canTransform.value || inspectorMode.value !== '2d' || selectedObjects.value.length < 2) return;
+      if (!canTransform.value || selectedHasLocks.value || inspectorMode.value !== '2d' || selectedObjects.value.length < 2) return;
       if (input.mode === initialBatchInput.mode && input.dx === initialBatchInput.dx && input.dz === initialBatchInput.dz
           && input.yawDegrees === initialBatchInput.yawDegrees) return;
       startBatch(input.mode);
@@ -824,7 +825,7 @@ const batchInspectorInput = computed<BatchForm | undefined>({
 function previewArrangement(
   direction: { mode: "align"; edge: BatchForm["edge"] } | { mode: "distribute"; axis: BatchForm["axis"] },
 ) {
-  if (editMode.value || !canTransform.value || inspectorMode.value !== '2d'
+  if (editMode.value || !canTransform.value || selectedHasLocks.value || inspectorMode.value !== '2d'
     || selectedObjects.value.length < (direction.mode === 'align' ? 2 : 3)) return;
   startBatch(direction.mode);
   if (!batchForm.value) return;
@@ -1440,7 +1441,8 @@ watch(featureForm, () => {
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
           <VenueBatchForm v-model="batchInspectorInput" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"
                           :disabled="busy || phase === 'conflict'" :pristine="editMode !== 'batch'"
-                          :copy-only="batchSourceRevision !== undefined" :can-preview="editMode === 'batch' && canPreview"
+                          :copy-only="batchSourceRevision !== undefined || selectedHasLocks" :snapshot-copy="batchSourceRevision !== undefined"
+                          :can-preview="editMode === 'batch' && canPreview"
                           @preview="preview" @cancel="cancelEdit"
                           @align="previewArrangement({ mode: 'align', edge: $event })"
                           @distribute="previewArrangement({ mode: 'distribute', axis: $event })" />
@@ -1560,7 +1562,7 @@ watch(featureForm, () => {
             <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
                       :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
-            <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch('array')">复制与阵列</ElButton>
+            <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>
               <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>

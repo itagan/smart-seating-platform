@@ -252,3 +252,51 @@ for (const recovery of ['lookup', 'retry'] as const) {
     if (recovery === 'retry') expect(requests[1]).toEqual(requests[0]);
   });
 }
+
+test('locked single selection disables array while keeping offset copy available', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await scene(page);
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await page.getByLabel('复制偏移 dX（米）').fill('4');
+  await button(page, '预览批量操作').click();
+  await button(page, '确认保存').click();
+  await expect(shapes(page)).toHaveCount(2);
+  const name = await page.getByRole('heading', { level: 1 }).innerText();
+  /*
+   * 在读取响应中注入锁定标志，仅验证工作台按确认快照呈现入口。
+   * 此夹具不模拟数据库锁定，也不提交复制。
+   */
+  await page.route(/\/scene-drafts\/[^/?]+$/, async route => {
+    if (route.request().method() !== 'GET') { await route.continue(); return; }
+    const response = await route.fetch();
+    const state = await response.json() as DraftState;
+    await route.fulfill({ response, json: { ...state, document: { ...state.document,
+      entities: state.document.entities.map((entity, index) => ({ ...entity, locked: index === 0 })) } } });
+  });
+  await openVenueManagement(page);
+  await button(page, '草稿').click();
+  await button(page, `${name} 修订 3`).click();
+  await shapes(page).first().click();
+
+  await expect(canvas(page).getByText('布局锁定', { exact: true })).toBeVisible();
+  await expect(button(page, '阵列')).toBeDisabled();
+  await page.screenshot({ path: info.outputPath('locked-selection.png'), animations: 'disabled' });
+  await button(page, '按偏移复制').click();
+  await expect(page.getByText('布局锁定 · 按偏移复制', { exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: '批量模式', exact: true })).toHaveCount(0);
+  await button(page, '预览批量操作').click();
+  await expect(canvas(page).locator('g.preview')).toHaveCount(1);
+  await expect(shapes(page)).toHaveCount(2);
+  await button(page, '取消预览').click();
+  await button(page, '取消').click();
+  await expect(button(page, '阵列')).toBeDisabled();
+  await expect(shapes(page)).toHaveCount(2);
+  await shapes(page).nth(1).click({ modifiers: ['Control'] });
+  await expect(button(page, '排列')).toBeDisabled();
+  await expect(page.getByRole('heading', { name: '批量移动与排布' })).toHaveCount(0);
+  await canvas(page).focus();
+  await page.keyboard.press('Delete');
+  await expect(button(page, '预览批量操作')).toHaveCount(0);
+  await expect(page.getByText('已确认 · 修订 3', { exact: true })).toBeVisible();
+});

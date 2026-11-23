@@ -9,7 +9,7 @@ import type { BatchForm } from "./venue-batch";
  * 是否允许预览(disabled/canPreview)及命令解释全部归父级。
  */
 const model = defineModel<BatchForm>({ required: true });
-const props = defineProps<{ copyOnly?: boolean; pristine?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
+const props = defineProps<{ copyOnly?: boolean; snapshotCopy?: boolean; pristine?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: []; align: [BatchForm["edge"]]; distribute: [BatchForm["axis"]] }>();
 
 // useId 保证同页多份检查器实例的控件 id 不冲突,label 依赖它关联输入。
@@ -97,7 +97,7 @@ function submitForm() {
 <template>
   <form class="batch-form" :class="{ pristine }" novalidate @submit.prevent="submitForm">
     <p v-if="!pristine && !inlineMove" class="summary">已选 {{ selectedCount }} 个对象</p>
-    <p v-if="copyOnly" class="summary">批量模式 · 复制剪贴板快照</p>
+    <p v-if="copyOnly" class="summary">{{ snapshotCopy ? '批量模式 · 复制剪贴板快照' : '布局锁定 · 按偏移复制' }}</p>
     <p v-if="!pristine && !inlineMove" class="hint">{{ modeHints[model.mode] ?? "" }}</p>
 
     <div v-if="model.mode === 'move'" class="fields">
