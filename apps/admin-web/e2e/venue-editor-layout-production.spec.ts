@@ -161,9 +161,9 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const placement = page.getByRole('region', { name:'画布候选确认' });
     await expect(placement.getByText('圆桌 · 新增 1 件物品 · 10 席', { exact:true })).toBeVisible();
     expect((await placement.boundingBox())!.height).toBeLessThanOrEqual(60);
-    await placement.getByText('放置明细', { exact:true }).click();
+    await placement.locator('.candidate-object-details summary').click();
     await expect(placement.getByText('X 5 米 · Z 4 米', { exact:true })).toBeVisible();
-    await placement.getByText('放置明细', { exact:true }).click();
+    await placement.locator('.candidate-object-details summary').click();
     expect(await canvas.boundingBox()).toEqual(bounds);
     await page.screenshot({ path:info.outputPath('production-placement.png'), animations:'disabled' });
     await button(page, '确认保存').click();
@@ -275,7 +275,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     const frozenSeats = inspector.getByRole('region', { name:'桌型与席位编号' }).getByLabel('圆桌席数', { exact:true });
     await expect(frozenSeats).toHaveValue('10');
     await expect(frozenSeats).toBeDisabled();
-    await expect(overlay.getByText(/修改 1 件物品 · 席位增减 0/)).toBeVisible();
+    await expect(overlay.getByText(/物品 \+0 \/ 席位 \+0/)).toBeVisible();
     await expect(inputGhost).toHaveCount(0);
     const candidateGlyph = canvas.locator('g.preview');
     await expect(candidateGlyph).toHaveAttribute('transform', /^translate\(5\.5 4\)/);
@@ -285,17 +285,25 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     expect(compactHeight).toBeLessThanOrEqual(60);
     if (width === 1200) {
       const summary = (await overlay.locator('.candidate-pose-summary').boundingBox())!;
-      const details = (await overlay.getByText('变更明细', { exact:true }).boundingBox())!;
+      const details = (await overlay.locator('.candidate-object-details summary').boundingBox())!;
       const fitBox = (await overlay.getByRole('button', { name:'适应候选范围' }).boundingBox())!;
       expect(Math.abs(summary.y + summary.height / 2 - details.y - details.height / 2)).toBeLessThan(3);
       expect(fitBox.x - (summary.x + summary.width)).toBeLessThanOrEqual(12);
       expect(fitBox.x).toBeGreaterThan(summary.x);
       expect(details.x).toBeGreaterThan(fitBox.x);
     }
-    await overlay.getByText('变更明细', { exact:true }).click();
-    expect((await overlay.boundingBox())!.height).toBeGreaterThan(compactHeight);
+    const detailsControl = overlay.locator('.candidate-object-details summary');
+    await expect(detailsControl.getByText('展开明细', { exact:true })).toBeVisible();
+    await detailsControl.press('Enter');
+    await expect(detailsControl).toBeFocused();
+    await expect(overlay.getByText('收起明细', { exact:true })).toBeVisible();
+    const expanded = (await overlay.boundingBox())!;
+    expect(expanded.height).toBeGreaterThan(compactHeight);
+    const confirmBox = (await overlay.getByRole('button', { name:'确认保存' }).boundingBox())!;
+    expect(confirmBox.y - expanded.y).toBeLessThanOrEqual(12);
     await expect(overlay.getByText(/X 5 → 5.5 米/)).toBeVisible();
-    await overlay.getByText('变更明细', { exact:true }).click();
+    await page.screenshot({ path:info.outputPath('production-candidate-expanded.png'), animations:'disabled' });
+    await detailsControl.press('Enter');
     const overlayBounds = (await overlay.boundingBox())!;
     expect(overlayBounds.y + overlayBounds.height).toBeLessThanOrEqual(bounds!.y + bounds!.height);
     expect(overlayBounds.y).toBeGreaterThan(bounds!.y + bounds!.height / 2);
@@ -427,8 +435,8 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
       const candidateName = overlay.locator('.candidate-object-name');
       await expect(candidateName).toHaveAttribute('title', longName);
       expect(await candidateName.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
-      await expect(overlay.getByText('· 修改 1 件物品 · 席位增减 0', { exact:true })).toBeInViewport({ ratio:1 });
-      await overlay.getByText('变更明细', { exact:true }).click();
+      await expect(overlay.getByText('· 物品 +0 / 席位 +0', { exact:true })).toBeInViewport({ ratio:1 });
+      await overlay.locator('.candidate-object-details summary').click();
       await expect(candidateName).toHaveText(longName);
       await expect(candidateName).toHaveCSS('overflow', 'visible');
       await expect(overlay.getByRole('button', { name:'确认保存' })).toBeInViewport({ ratio:1 });
@@ -555,7 +563,7 @@ test('narrow desktop keeps error, candidate and focus actions in view', async ({
   await expect(cancel).toBeInViewport({ ratio:1 });
   await expect(fit).toBeInViewport({ ratio:1 });
   const overlay = page.getByRole('region', { name:'画布候选确认' });
-  await overlay.getByText('变更明细', { exact:true }).click();
+  await overlay.locator('.candidate-object-details summary').click();
   await fit.click();
   await expect(canvas).toBeVisible();
   await expect(fit).toBeFocused();
@@ -563,7 +571,7 @@ test('narrow desktop keeps error, candidate and focus actions in view', async ({
   const bar = (await overlay.boundingBox())!;
   expect(glyph.y + glyph.height).toBeLessThan(bar.y);
   await page.screenshot({ path:info.outputPath('production-narrow-expanded-fit.png'), animations:'disabled' });
-  await overlay.getByText('变更明细', { exact:true }).click();
+  await overlay.locator('.candidate-object-details summary').click();
   await button(page, '专注画布').click();
   await expect(confirm).toBeInViewport({ ratio:1 });
   await expect(button(page, '退出专注')).toBeInViewport({ ratio:1 });

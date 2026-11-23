@@ -1320,7 +1320,7 @@ watch(featureForm, () => {
             </template>
             <template v-else-if="transformCandidate">
               <!-- 属性候选只修改现有物品；席位随物品投影，确认前后都保留原身份。 -->
-              <p class="candidate-pose-summary"><strong><span class="candidate-object-name" :title="transformCandidate.name">{{ transformCandidate.name }}</span><span> · 修改 1 件物品 · 席位增减 0</span></strong></p>
+              <p class="candidate-pose-summary"><strong><span>修改物品 · </span><span class="candidate-object-name" :title="transformCandidate.name">{{ transformCandidate.name }}</span><span> · 物品 +0 / 席位 +0</span></strong></p>
             </template>
             <template v-else-if="placementCandidate">
               <p><strong>{{ placementCandidate.preset.name }} · 新增 1 件物品 · {{ placementCandidate.preset.slots.length }} 席</strong></p>
@@ -1336,9 +1336,13 @@ watch(featureForm, () => {
             </template>
             <ElButton v-if="compactCandidate && canFitCandidate" class="candidate-fit" size="small" @click="fitObjectCandidate()">适应候选范围</ElButton>
             <details v-if="meetingCandidate || transformCandidate || placementCandidate" :key="candidate.commandId" class="candidate-object-details">
-              <summary v-if="meetingCandidate">方案明细</summary>
-              <summary v-else-if="transformCandidate">变更明细</summary>
-              <summary v-else>{{ placementCandidate?.template ? `固定来源 · 桌型模板 v${placementCandidate.template.version}` : '放置明细' }}</summary>
+              <summary>
+                <template v-if="placementCandidate?.template">固定来源 · 桌型模板 v{{ placementCandidate.template.version }}</template>
+                <template v-else>
+                  <span class="candidate-expand">展开明细</span>
+                  <span class="candidate-collapse">收起明细</span>
+                </template>
+              </summary>
               <template v-if="meetingCandidate">
                 <p>{{ meetingKinds[meetingForm.kind] }} · {{ meetingDensities[meetingCandidate.density] }}</p>
                 <p class="hint">原位保留设备 {{ meetingCandidate.reusedEquipmentIds.length }} 件 · 前方 {{ meetingDirections[meetingCandidate.direction] }}</p>
@@ -1775,6 +1779,12 @@ watch(featureForm, () => {
  * 正常单选候选沿用原型的一行影响摘要。保留标题作为程序化焦点，
  * 将焦点环画在浮层上。展开及失败恢复继续按原内容高度布局。
  */
+/*
+ * 正常确认条的查看动作采用原型的小按钮尺寸。明细展开时，确认和取消
+ * 继续靠上对齐，错误与未知写入沿用原有恢复区。
+ */
+.floating-candidate:has(.compact-object-candidate) { padding-block:10px; }
+.floating-candidate:has(.compact-object-candidate .candidate-object-details[open]) .candidate-actions { align-self:flex-start; }
 .compact-object-candidate { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
 .compact-object-candidate h2 { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .floating-candidate:has(.compact-object-candidate h2:focus-visible) { outline:2px solid #2766dc; outline-offset:2px; }
@@ -1793,9 +1803,13 @@ watch(featureForm, () => {
   overflow:hidden; text-overflow:ellipsis;
 }
 .candidate-fit { flex-shrink:0; }
-.compact-object-candidate .candidate-fit { min-height:28px; }
+.compact-object-candidate .candidate-fit { height:26px; min-height:26px; font-size:11px; }
 .candidate-object-details summary { cursor:pointer; width:fit-content; max-width:100%; overflow-wrap:anywhere; }
-.compact-object-candidate .candidate-object-details summary { padding:3px 6px; border:1px solid #cbdcf4; border-radius:4px; background:#fff; }
+.candidate-object-details .candidate-collapse,
+.candidate-object-details[open] .candidate-expand { display:none; }
+.candidate-object-details[open] .candidate-collapse { display:inline; }
+.compact-object-candidate .candidate-object-details summary { list-style:none; padding:4px 8px; min-height:26px; border:1px solid #cbdcf4; border-radius:4px; background:#fff; font-size:11px; }
+.compact-object-candidate .candidate-object-details summary::-webkit-details-marker { display:none; }
 .workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
 .access-form { display:grid; gap:8px; }
