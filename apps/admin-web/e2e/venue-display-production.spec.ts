@@ -15,18 +15,19 @@ async function scene(page: Page) {
   await canvas(page).locator('[data-venue-entity]').click();
 }
 
-test('labels use real 11px screen bounds and observation preferences never write a revision', async ({ page }) => {
+test('labels use real screen bounds and observation preferences never write a revision', async ({ page }) => {
   await scene(page);
   const labels = canvas(page).locator('[data-label-visible="true"]');
   await expect.poll(() => labels.count()).toBeGreaterThan(0);
   expect(await labels.count()).toBeLessThanOrEqual(11);
   const bounds = await labels.evaluateAll(nodes => nodes.map(node => {
-    const box = node.getBoundingClientRect(), scale = (node as SVGTextElement).getScreenCTM()!;
+    const glyph = node.querySelector('tspan[visibility="visible"]')!;
+    const box = glyph.getBoundingClientRect(), scale = (node as SVGTextElement).getScreenCTM()!;
     return { x: box.x, y: box.y, width: box.width, height: box.height,
-      font: parseFloat(getComputedStyle(node).fontSize) * Math.hypot(scale.a, scale.b) };
+      font: parseFloat(getComputedStyle(glyph).fontSize) * Math.hypot(scale.a, scale.b) };
   }));
   for (const [index, box] of bounds.entries()) {
-    expect(box.font).toBeCloseTo(11, 1);
+    expect([8, 11]).toContain(Math.round(box.font));
     for (const other of bounds.slice(index + 1)) expect(box.x < other.x + other.width && box.x + box.width > other.x &&
       box.y < other.y + other.height && box.y + box.height > other.y).toBe(false);
   }
@@ -46,19 +47,27 @@ test('labels use real 11px screen bounds and observation preferences never write
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
 });
 
-test('automatic seat codes fit the chair glyph at overview and close-up', async ({ page }, info) => {
+test('automatic seat codes use compact labels at overview and full codes close up', async ({ page }, info) => {
   await page.setViewportSize({ width:1280, height:720 });
   await scene(page);
   const seatLabels = canvas(page).locator('[data-label-kind="seat"]');
   await expect(seatLabels).toHaveCount(10);
-  const visible = seatLabels.filter({ visible:true });
-  await expect(visible).toHaveCount(0);
+  const compact = seatLabels.locator('tspan[data-compact-seat][visibility="visible"]');
+  const full = seatLabels.locator('tspan:not([data-compact-seat])[visibility="visible"]');
+  await expect.poll(() => compact.count()).toBeGreaterThan(0);
+  await expect(full).toHaveCount(0);
+  const firstCompact = compact.first();
+  await expect(firstCompact).toHaveText(/^\d{2,4}$/);
+  await expect(firstCompact).toHaveCSS('stroke', 'none');
+  const originalCode = await firstCompact.locator('xpath=..').locator('title').textContent();
+  expect(originalCode).toBe(`R2-${await firstCompact.textContent()}`);
   await page.screenshot({ path:info.outputPath('auto-seat-overview.png'), animations:'disabled' });
   await button(page, '定位所选').click();
-  await expect.poll(() => visible.count()).toBeGreaterThan(0);
+  await expect.poll(() => full.count()).toBeGreaterThan(0);
   await page.screenshot({ path:info.outputPath('auto-seat-close-up.png'), animations:'disabled' });
   await button(page, '适应全场').click();
-  await expect(visible).toHaveCount(0);
+  await expect.poll(() => compact.count()).toBeGreaterThan(0);
+  await expect(full).toHaveCount(0);
   await expect(page.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
 });
 

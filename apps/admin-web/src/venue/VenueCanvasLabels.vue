@@ -8,11 +8,11 @@ import type { VenueFeature } from './venue-features';
 /**
  * 标签键只关联既有物品、席位或空间身份；不作为新领域身份写回服务。
  */
-type LabelEntity = Pick<VenueEntity, 'entityId' | 'name' | 'width' | 'x' | 'z' | 'rotationY'> & {
+type LabelEntity = Pick<VenueEntity, 'entityId' | 'name' | 'width' | 'x' | 'z' | 'rotationY' | 'numbering'> & {
   anchors: readonly Pick<VenueEntity['anchors'][number], 'seatId' | 'code' | 'x' | 'z'>[];
 };
 type DisplayLabel = { key: string; kind: 'name' | 'seat'; text: string; title: string; x: number; z: number;
-  entity?: LabelEntity; featureId?: string };
+  entity?: LabelEntity; featureId?: string; compact?: string };
 
 /**
  * 标签是已确认或冻结候选几何的只读投影；视口尺寸、选择与显示偏好都不是业务修订。
@@ -25,6 +25,17 @@ const props = defineProps<{
   viewKey: string; active: boolean; busy: boolean;
 }>();
 /**
+ * 只省略桌组登记的统一编号前缀，或服务在首次放置时生成的 R<修订>- 前缀。
+ * 保留完整数字尾部，其他旧编号和自定义格式仍显示原号。
+ */
+function compactSeatCode(entity: LabelEntity, code: string) {
+  const prefix = entity.numbering?.prefix ?? entity.anchors[0]?.code.match(/^R[0-9]+-/)?.[0];
+  if (!prefix || !code.startsWith(prefix)) return;
+  const suffix = code.slice(prefix.length);
+  if (/^[0-9]{2,4}$/.test(suffix)) return suffix;
+}
+
+/**
  * 所有文本在SVG根坐标绘制，席位反转物品旋转后仍保持水平可读。
  */
 const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<DisplayLabel>(entity => [
@@ -32,12 +43,14 @@ const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<Display
     title: entity.name, x: entity.x, z: entity.z, entity },
   ...entity.anchors.map(seat => ({ key: `${entity.entityId}:seat:${seat.seatId}`, kind: 'seat' as const,
     text: seat.code, title: seat.code,
+    compact: props.display.seats === 'auto' && entity.entityId === props.selectedId ? compactSeatCode(entity, seat.code) : undefined,
     x: entity.x + Math.cos(entity.rotationY) * seat.x + Math.sin(entity.rotationY) * seat.z,
     z: entity.z - Math.sin(entity.rotationY) * seat.x + Math.cos(entity.rotationY) * seat.z, entity })),
 ]), ...(props.features ?? []).map(feature => ({ key: `${feature.featureId}:name`, kind: 'name' as const,
   text: shortLabel(feature.name), title: feature.name, x: feature.x, z: feature.z, featureId: feature.featureId }))]);
 /**
- * 字号从实际屏幕比例反算，保持与原型相同的11 CSS像素下限。
+ * 完整文字保持 11 CSS 像素，主选数字短标注以 8 CSS 像素单独测量。
+ * 描边同样按比例反算，避免 SVG 子文本继承画布单位的粗描边。
  */
 const fontSize = computed(() => DISPLAY_POLICY.fontPx / Math.max(.001, props.pixelsPerWorld));
 /**
@@ -48,6 +61,8 @@ const root = ref<SVGGElement>();
  * 可见键一次替换，避免逐文本写入触发多轮Vue更新。
  */
 const visible = shallowRef<ReadonlySet<string>>(new Set());
+/** 自动席号排版选中的短标注，键仍与完整编号共用同一个席位身份。 */
+const compactKeys = shallowRef<ReadonlySet<string>>(new Set());
 /**
  * 同一帧最多测量一次；卸载后取消以免访问已销毁的SVG。
  */
@@ -73,6 +88,7 @@ function layout() {
    * 仅收集本轮可见候选；字体测量使用SVG真实bbox，不按字符数猜宽度。
    */
   const boxes: LabelBox[] = [];
+  const compact = new Set<string>();
   for (const text of Array.from(root.value.querySelectorAll<SVGTextElement>('text[data-label-key]'))) {
     /*
      * 模式与缩放阈值先剔除，再读取布局，降低小比例场景的测量工作。
@@ -86,13 +102,20 @@ function layout() {
     /*
      * 标签不旋转，屏幕坐标由CTM投影其真实bbox的两个对角点。
      */
-    const box = text.getBBox();
-    /*
-     * 自动模式仅在完整席号能放进椅圈时显示。给白色描边留出 3 CSS px。
-     * 全显模式保留完整文字供压力对照，业务席位与标签身份保持原值。
-     */
+    let box = text.querySelector('tspan')!.getBBox();
+    const diameter = 2 * SEAT_GLYPH_RADIUS * props.pixelsPerWorld;
     if (label.kind === 'seat' && mode === 'auto' &&
-      Math.hypot(box.width, box.height) + 3 / props.pixelsPerWorld > 2 * SEAT_GLYPH_RADIUS) continue;
+      Math.hypot(box.width, box.height) * props.pixelsPerWorld + 3 > diameter) {
+      /*
+       * 主选完整号放不下时按实际包围盒检查数字短标注，
+       * 短标注仍参与同一轮避让，全显档始终使用完整号。
+       */
+      const short = text.querySelector<SVGTSpanElement>('[data-compact-seat]');
+      if (!short) continue;
+      box = short.getBBox();
+      if (Math.hypot(box.width, box.height) * props.pixelsPerWorld > diameter) continue;
+      compact.add(label.key);
+    }
     const left = new DOMPoint(box.x, box.y).matrixTransform(matrix);
     const right = new DOMPoint(box.x + box.width, box.y + box.height).matrixTransform(matrix);
     boxes.push({ key: label.key, x: left.x, y: left.y, width: right.x - left.x, height: right.y - left.y,
@@ -104,6 +127,7 @@ function layout() {
    * 避让仅改变装饰文本可见键，不移除物品、不影响席位及空间检查事实。
    */
   const area = svg.getBoundingClientRect();
+  compactKeys.value = compact;
   visible.value = visibleLabelKeys(boxes, { x: area.x + 2, y: area.y + 2,
     width: Math.max(0, area.width - 4), height: Math.max(0, area.height - 4) }, DISPLAY_POLICY.automaticLabelLimit, true);
 }
@@ -122,14 +146,17 @@ onBeforeUnmount(() => cancelAnimationFrame(pendingFrame));
 </script>
 
 <template>
-  <g ref="root" class="canvas-labels" aria-hidden="true" :font-size="fontSize" :data-visible-labels="visible.size">
+  <g ref="root" class="canvas-labels" aria-hidden="true" :font-size="fontSize" :stroke-width="3 / pixelsPerWorld" :data-visible-labels="visible.size">
     <text v-for="label in labels" :key="label.key" :x="label.x" :y="label.z" :data-label-key="label.key" :data-label-kind="label.kind"
       :data-label-visible="visible.has(label.key)" :style="{ visibility: visible.has(label.key) ? 'visible' : 'hidden' }"
-      text-anchor="middle" dominant-baseline="central" vector-effect="non-scaling-stroke"><title>{{ label.title }}</title>{{ label.text }}</text>
+      text-anchor="middle" dominant-baseline="central"><title>{{ label.title }}</title><tspan
+        :visibility="visible.has(label.key) && !compactKeys.has(label.key) ? 'visible' : 'hidden'">{{ label.text }}</tspan><tspan
+        v-if="label.compact" data-compact-seat :x="label.x" :visibility="visible.has(label.key) && compactKeys.has(label.key) ? 'visible' : 'hidden'"
+        :font-size="fontSize * 8 / 11" stroke="none">{{ label.compact }}</tspan></text>
   </g>
 </template>
 
 <style scoped lang="less">
 .canvas-labels { pointer-events:none; fill:#17233d; }
-text { paint-order:stroke; stroke:#fff; stroke-width:3px; }
+text { paint-order:stroke; stroke:#fff; }
 </style>
