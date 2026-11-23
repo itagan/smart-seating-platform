@@ -170,6 +170,9 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
     await canvas.locator('[data-venue-entity]').click();
     await button(page, '2D').click();
+    const objectPreset = page.getByRole('region', { name:'物品库预设' }).getByRole('button', { name:'圆桌 10 席', exact:true });
+    await expect(objectPreset).toHaveAttribute('aria-description', '当前所选物品的目录来源');
+    await expect(objectPreset).toHaveAttribute('aria-pressed', 'false');
     const objectX = page.getByLabel('X 坐标（米）', { exact: true });
     await expect(objectX).toHaveValue('5');
     const inspector = page.getByRole('complementary', { name:'房间属性' });

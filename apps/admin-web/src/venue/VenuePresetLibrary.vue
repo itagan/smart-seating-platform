@@ -23,6 +23,10 @@ const props = defineProps<{
    */
   selectedId?: string;
   /**
+   * 当前确认物品对应的目录版本，仅用于识别来源。主动放置优先展示。
+   */
+  contextId?: string;
+  /**
    * 存在候选 / 命令等待确认等状态时为 true：卡片整体禁用且不派发 select。
    */
   disabled: boolean;
@@ -100,6 +104,8 @@ function choose(preset: ObjectPreset) {
         <ElButton
           v-for="preset in group.items" :key="preset.templateVersionId" class="preset-card" native-type="button"
           :aria-pressed="preset.templateVersionId === selectedId"
+          :class="{ 'context-preset': !selectedId && preset.templateVersionId === contextId }"
+          :aria-description="!selectedId && preset.templateVersionId === contextId ? '当前所选物品的目录来源' : undefined"
           :aria-label="`${preset.name} ${preset.slots.length} 席`" :disabled="disabled" @click="choose(preset)">
           <!--
             俯视几何缩略图（物品预览，不是 UI 图标）：按 kind 取形，未列举的合法
@@ -137,7 +143,7 @@ function choose(preset: ObjectPreset) {
 
 /* 分组标题沿用原型“桌椅 / 舞台设备”文案与层级。 */
 .preset-library h3 {
-  margin: 12px 0 8px;
+  margin: 16px 0 8px;
   font-size: 13px;
   color: #17233d;
 }
@@ -146,7 +152,7 @@ function choose(preset: ObjectPreset) {
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 14px 8px;
 }
 
 /*
@@ -168,7 +174,8 @@ function choose(preset: ObjectPreset) {
 }
 
 /* 选中态：蓝边 + 淡蓝底，名称随按钮文字变蓝（原型同款视觉）。 */
-.preset-card[aria-pressed="true"] {
+.preset-card[aria-pressed="true"],
+.preset-card.context-preset {
   border-color: var(--blue);
   background: #f1f6ff;
   color: var(--blue);
@@ -192,7 +199,7 @@ function choose(preset: ObjectPreset) {
 /* 俯视几何缩略图：细线稿填充，随卡宽伸缩；固定高度保证下方文字行起点一致。 */
 .preset-card svg {
   width: 100%;
-  height: 36px;
+  height: 38px;
   fill: #edf2f8;
   stroke: #4d6386;
   stroke-width: 1.5;

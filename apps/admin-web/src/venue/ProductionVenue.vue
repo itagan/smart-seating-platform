@@ -1111,6 +1111,7 @@ watch(featureForm, () => {
             <div id="venue-library-placement" />
           </div>
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
+            :context-id="selectedEntity?.templateVersionId"
             :loading="busy && !presets.length"
             :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
             @select="selectPreset" />
