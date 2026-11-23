@@ -190,6 +190,11 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
       const handle = element.querySelector('[data-rotation-handle]')!.getBoundingClientRect();
       return handle.top - label.bottom;
     })).toBeGreaterThan(0);
+    const roomWidthLabel = (await canvas.locator('[data-room-width-label]').boundingBox())!;
+    const selectionBar = (await canvas.getByRole('group', { name:'选中快捷操作' }).boundingBox())!;
+    if (roomWidthLabel.x + roomWidthLabel.width > selectionBar.x) {
+      expect(roomWidthLabel.y + roomWidthLabel.height).toBeLessThanOrEqual(selectionBar.y);
+    }
     await page.screenshot({ path: info.outputPath('production-selected.png'), animations:'disabled' });
 
     await objectX.fill('100');

@@ -1819,7 +1819,12 @@ watch(featureForm, () => {
  */
 .product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:10px; color:#52617b; }
 .activity-switch :deep(.el-select__wrapper) { min-height:30px; }
-.workspace { padding:10px 12px; }
+/*
+ * 统计行与绘图区留出和原型相同的分隔。画布上下边界只随工作区宽度和视图改变，
+ * 位姿候选、确认浮层和输入错误沿用同一绘图区，不参与高度计算。
+ */
+.workspace { padding:10px 12px 8px; }
+.workspace-heading { min-height:40px; margin-bottom:8px; }
 .draft-list { padding:12px; }
 .draft-list nav.library-nav { display:flex; gap:0; border-bottom:1px solid #dbe2ee; }
 .draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:38px; padding:0 6px; font-size:13px; border:0; border-radius:0; background:transparent; }
@@ -1852,8 +1857,8 @@ watch(featureForm, () => {
 .venue-product .draft-list .resource-search label { margin:0; padding:0; min-height:0; color:#52617b; font-size:12px; }
 .resource-search :deep(.el-input__wrapper) { min-height:32px; }
 .resource-search :deep(.el-input__inner) { height:30px; }
-/* 单选快捷条给房间顶部尺寸文字留一行，浮层仍不参与画布布局。 */
-.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { top:24px; padding:5px 8px; border-color:#dbe5f2; border-radius:8px; box-shadow:0 4px 12px #1732580b; }
+/* 快捷条与候选标记共享画布局部右上角，浮层不参与画布布局。 */
+.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { padding:5px 8px; border-color:#dbe5f2; border-radius:8px; box-shadow:0 4px 12px #1732580b; }
 /* 与候选标记共用画布右上空间，由视口控制两者的显示条件。 */
 .three-selection-shortcut { position:absolute; top:12px; right:12px; max-width:calc(100% - 24px); display:flex; align-items:center; gap:6px; padding:4px 6px; border:1px solid #dbe6f5; border-radius:6px; background:#fff; font-size:12px; }
 .three-selection-shortcut strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1877,6 +1882,7 @@ watch(featureForm, () => {
   .workspace :deep(.viewport-chrome > .venue-three-toolbar) { grid-column:1 / -1; }
 }
 @container venue-workspace (min-width: 1040px) {
+  .workspace-heading { min-height:36px; }
   .workspace :deep(.viewport-chrome) {
     display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
   }

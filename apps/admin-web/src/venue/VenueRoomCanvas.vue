@@ -290,6 +290,22 @@ const featureLabelSize = computed(() => {
 });
 const rulerScale = computed(() => 12 / featureLabelSize.value);
 /**
+ * 全场视图的窄工作区中，右上快捷条可越过画布中线。
+ * 扣除 SVG 等比居中的上下留白，将标注基线约束在快捷条顶边上方。
+ * 手动平移缩放时，标注随房间上边界移动。
+ */
+const roomWidthLabelY = computed(() => {
+  const naturalY = -featureLabelSize.value * .7;
+  const { width, height } = svgSize.value;
+  const view = viewport.view.value;
+  const all = fit.value;
+  if (!primaryEntityId.value || !width || width >= 1040 ||
+      view.x !== all.x || view.z !== all.z || view.width !== all.width || view.depth !== all.depth) return naturalY;
+  const scale = rulerScale.value;
+  const inset = (height - all.depth * scale) / 2;
+  return Math.min(naturalY, all.z + (10 - inset) / scale);
+});
+/**
  * 单选尺寸显示物品本身的宽和深，席位只用于确定标注留白。
  * 参照原型优先放在选框上方，避开旋转手柄命中区；视口边缘空间不足时换边。
  */
@@ -520,7 +536,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <g v-if="toolbarTarget" class="room-coordinates" :font-size="featureLabelSize * .85" pointer-events="none">
           <path :d="`M0 ${featureLabelSize * 2} V0 H${featureLabelSize * 2}`" fill="none" stroke="#4f5ecd" stroke-width="2" vector-effect="non-scaling-stroke" />
           <text :x="featureLabelSize * .5" :y="featureLabelSize * 1.3">原点</text>
-          <text :x="shown.width / 2" :y="-featureLabelSize * .7" text-anchor="middle">X · {{ shown.width }} 米</text>
+          <text :x="shown.width / 2" :y="roomWidthLabelY" data-room-width-label text-anchor="middle">X · {{ shown.width }} 米</text>
           <text :x="shown.width - featureLabelSize * .5" :y="shown.depth - featureLabelSize * .6" text-anchor="end">Z · {{ shown.depth }} 米</text>
         </g>
         <circle v-else cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
