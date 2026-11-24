@@ -36,6 +36,16 @@ function compactSeatCode(entity: LabelEntity, code: string) {
 }
 
 /**
+ * 主选与悬停优先，其余物品须达到既有屏幕尺寸门槛。
+ * 在生成短标注节点前应用同一条件，避免远景为每个席位额外生成节点。
+ */
+function fitsLabelWidth(entity: LabelEntity, kind: DisplayLabel['kind']) {
+  const minimum = kind === 'seat' ? DISPLAY_POLICY.seatMinWidthPx : DISPLAY_POLICY.nameMinWidthPx;
+  return entity.entityId === props.selectedId || entity.entityId === props.hoveredId ||
+    entity.width * props.pixelsPerWorld >= minimum;
+}
+
+/**
  * 所有文本在SVG根坐标绘制，席位反转物品旋转后仍保持水平可读。
  */
 const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<DisplayLabel>(entity => [
@@ -43,13 +53,13 @@ const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<Display
     title: entity.name, x: entity.x, z: entity.z, entity },
   ...entity.anchors.map(seat => ({ key: `${entity.entityId}:seat:${seat.seatId}`, kind: 'seat' as const,
     text: seat.code, title: seat.code,
-    compact: props.display.seats === 'auto' && entity.entityId === props.selectedId ? compactSeatCode(entity, seat.code) : undefined,
+    compact: props.display.seats === 'auto' && fitsLabelWidth(entity, 'seat') ? compactSeatCode(entity, seat.code) : undefined,
     x: entity.x + Math.cos(entity.rotationY) * seat.x + Math.sin(entity.rotationY) * seat.z,
     z: entity.z - Math.sin(entity.rotationY) * seat.x + Math.cos(entity.rotationY) * seat.z, entity })),
 ]), ...(props.features ?? []).map(feature => ({ key: `${feature.featureId}:name`, kind: 'name' as const,
   text: shortLabel(feature.name), title: feature.name, x: feature.x, z: feature.z, featureId: feature.featureId }))]);
 /**
- * 完整文字保持 11 CSS 像素，主选数字短标注以 8 CSS 像素单独测量。
+ * 完整文字保持 11 CSS 像素，数字短标注以 8 CSS 像素单独测量。
  * 描边同样按比例反算，避免 SVG 子文本继承画布单位的粗描边。
  */
 const fontSize = computed(() => DISPLAY_POLICY.fontPx / Math.max(.001, props.pixelsPerWorld));
@@ -96,9 +106,7 @@ function layout() {
     const label = records.get(text.dataset.labelKey!);
     if (!label) continue;
     const mode = label.kind === 'seat' ? props.display.seats : props.display.names;
-    const preferred = !!label.entity && (label.entity.entityId === props.selectedId || label.entity.entityId === props.hoveredId);
-    if (mode === 'hidden' || (mode === 'auto' && label.entity && !preferred && label.entity.width * props.pixelsPerWorld <
-      (label.kind === 'seat' ? DISPLAY_POLICY.seatMinWidthPx : DISPLAY_POLICY.nameMinWidthPx))) continue;
+    if (mode === 'hidden' || (mode === 'auto' && label.entity && !fitsLabelWidth(label.entity, label.kind))) continue;
     /*
      * 标签不旋转，屏幕坐标由CTM投影其真实bbox的两个对角点。
      */
@@ -107,7 +115,7 @@ function layout() {
     if (label.kind === 'seat' && mode === 'auto' &&
       Math.hypot(box.width, box.height) * props.pixelsPerWorld + 3 > diameter) {
       /*
-       * 主选完整号放不下时按实际包围盒检查数字短标注，
+       * 完整号放不下时按实际包围盒检查数字短标注，
        * 短标注仍参与同一轮避让，全显档始终使用完整号。
        */
       const short = text.querySelector<SVGTSpanElement>('[data-compact-seat]');

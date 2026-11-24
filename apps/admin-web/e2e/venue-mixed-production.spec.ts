@@ -66,6 +66,12 @@ for (const [width, height] of [[1280,720],[1366,768],[1440,900],[1920,1080]] as 
     await expect(page.getByText('8 件物品 · 44 席', { exact:true })).toBeVisible();
     await glyphs.last().press('Enter');
     await expect(page.getByRole('heading', { name:/^讲台 / })).toBeVisible();
+    const longTableId = await page.getByRole('button', { name:/^画布物品：长桌/ }).getAttribute('data-venue-entity');
+    const longTableCodes = page.getByRole('region', { name:'会场平面' })
+      .locator(`[data-label-kind="seat"][data-label-key^="${longTableId}:seat:"]`);
+    await expect(longTableCodes).toHaveCount(8);
+    await expect.poll(() => longTableCodes.locator('[data-compact-seat][visibility="visible"]').count()).toBeGreaterThan(0);
+    await expect(longTableCodes.first().locator('title')).toHaveText(/^R\d+-\d+$/);
     await page.locator('.draft-list').evaluate(element => element.scrollTo(0, 0));
     await page.screenshot({ path:info.outputPath('production-mixed-2d.png'), animations:'disabled' });
     await button(page, '3D').click();
