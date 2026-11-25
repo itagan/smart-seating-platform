@@ -874,10 +874,24 @@ const unpreviewedPose = computed(() => {
   return input;
 });
 
+/**
+ * 错误条的修正入口只滚动属性栏。空间足够时同时露出待修字段和预览按钮，
+ * 空间不足时优先显示待修字段，保持画布的取景和页面滚动位置。
+ */
 async function focusInvalidTransform() {
   if (!inspectorVisible.value) togglePanel('inspector');
   await nextTick();
-  inspector.value?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus();
+  const panel = inspector.value;
+  const input = panel?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+  if (!panel || !input) return;
+  const field = input.closest('.el-input') ?? input;
+  const preview = input.closest('form')?.querySelector('.preview-action');
+  const panelTop = panel.getBoundingClientRect().top + panel.clientTop;
+  const fieldTop = field.getBoundingClientRect().top;
+  const actionBottom = (preview ?? field).getBoundingClientRect().bottom;
+  const revealAction = actionBottom - panelTop - panel.clientHeight + 12;
+  panel.scrollTop += Math.min(fieldTop - panelTop - 12, Math.max(0, revealAction));
+  input.focus({ preventScroll:true });
 }
 
 /**

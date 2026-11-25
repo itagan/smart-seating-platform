@@ -559,10 +559,17 @@ test('narrow desktop keeps error, candidate and focus actions in view', async ({
   const fix = button(page, '修改相关字段');
   await expect(fix).toBeInViewport({ ratio:1 });
   await fits();
+  const canvasBounds = await canvas.boundingBox();
   await fix.click();
   await expect(x).toBeFocused();
+  await expect(x).toBeInViewport({ ratio:1 });
+  const preview = button(page, '预览修改');
+  await expect(preview).toBeInViewport({ ratio:1 });
+  await expect(preview).toBeDisabled();
+  expect(await canvas.boundingBox()).toEqual(canvasBounds);
+  await page.screenshot({ path:info.outputPath('production-narrow-error-field.png'), animations:'disabled' });
   await x.fill('5.5');
-  await button(page, '预览修改').click();
+  await preview.click();
   await button(page, '3D').click();
   await expect(page.locator('.three-surface canvas')).toBeVisible();
   const workbench = (await page.getByRole('region', { name:'会场视图' }).boundingBox())!;
