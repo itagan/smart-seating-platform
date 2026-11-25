@@ -875,8 +875,8 @@ const unpreviewedPose = computed(() => {
 });
 
 /**
- * 错误条的修正入口只滚动属性栏。空间足够时同时露出待修字段和预览按钮，
- * 空间不足时优先显示待修字段，保持画布的取景和页面滚动位置。
+ * 错误条的修正入口只滚动属性栏。将待修字段放在栏内上方，留出同屏空间给
+ * 后续输入、预览及桌型分组。短视口优先显示待修字段，保持画布取景。
  */
 async function focusInvalidTransform() {
   if (!inspectorVisible.value) togglePanel('inspector');
@@ -890,7 +890,8 @@ async function focusInvalidTransform() {
   const fieldTop = field.getBoundingClientRect().top;
   const actionBottom = (preview ?? field).getBoundingClientRect().bottom;
   const revealAction = actionBottom - panelTop - panel.clientHeight + 12;
-  panel.scrollTop += Math.min(fieldTop - panelTop - 12, Math.max(0, revealAction));
+  const revealContext = fieldTop - panelTop - panel.clientHeight / 5;
+  panel.scrollTop += Math.min(fieldTop - panelTop - 12, Math.max(revealContext, revealAction));
   input.focus({ preventScroll:true });
 }
 
@@ -953,16 +954,17 @@ async function rotateFromHandle(degrees: number) {
 /**
  * 从确认物品投影桌型字段。只有实际编辑才开启既有席位配置会话，
  * 让展开属性与画布选择、拖动并存，并由该会话负责修订及失败恢复。
+ * 位姿输入期间保留确认桌型供核对，冻结输入以保护已经开启的位姿会话。
  */
 const inspectorTable = computed({
   get() {
     if (inspectorMode.value !== '2d') return undefined;
     if (editMode.value === 'table') return tableForm.value;
     const entity = selectedEntity.value;
-    if (canEditSelectedPose.value && entity && canConfigureTable(entity)) return tableInputs(entity);
+    if ((canEditSelectedPose.value || editMode.value === 'transform') && entity && canConfigureTable(entity)) return tableInputs(entity);
   },
   set(input) {
-    if (!input || inspectorMode.value !== '2d' || busy.value || candidate.value || phase.value !== 'ready') return;
+    if (!input || inspectorMode.value !== '2d' || editMode.value === 'transform' || busy.value || candidate.value || phase.value !== 'ready') return;
     if (editMode.value !== 'table') {
       const confirmed = inspectorTable.value;
       if (!confirmed || Object.keys(confirmed).every(key => {
@@ -1581,7 +1583,7 @@ watch(featureForm, () => {
           <details v-if="inspectorTable" :key="selectedId" class="inline-table" open>
             <summary>桌型、席位与编号</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
-                            :busy="busy" :disabled="busy || phase !== 'ready' || !selectedEntity || selectedEntity.locked"
+                            :busy="busy" :disabled="busy || phase !== 'ready' || editMode === 'transform' || !selectedEntity || selectedEntity.locked"
                             :dirty="editMode === 'table'" :can-preview="editMode === 'table' && canPreview"
                             @update:model-value="inspectorTable = $event" @preview="preview" @cancel="cancelEdit" />
           </details>

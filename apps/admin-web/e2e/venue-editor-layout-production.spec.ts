@@ -239,7 +239,14 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await button(page, '修改相关字段').click();
     await expect(objectX).toBeFocused();
     await expect(objectX).toHaveValue('100');
+    const repairPanel = (await inspector.boundingBox())!;
+    const repairField = (await objectX.boundingBox())!;
+    expect(repairField.y - repairPanel.y).toBeLessThan(repairPanel.height / 3);
     await objectX.fill('5.5');
+    if (width === 1280) {
+      await expect(inspector.getByText('桌型、席位与编号', { exact:true })).toBeInViewport({ ratio:1 });
+      await expect(inspector.locator('.inline-table input').first()).toBeDisabled();
+    }
     await expect(inspector.getByText('属性输入未预览', { exact:true })).toBeVisible();
     await expect(objectX).toBeFocused();
     const protectedTools = page.getByRole('group', { name:'选中快捷操作' });
