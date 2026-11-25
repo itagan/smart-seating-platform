@@ -137,16 +137,34 @@ export class VenueThreeEngine {
       ys: [-y - .5, item.topY - y + .5],
       zs: [item.minZ - z - .8, item.maxZ - z + .8],
     })) ?? [{ xs: [-width / 2, width / 2], ys: [-height / 2, height / 2], zs: [-depth / 2, depth / 2] }];
-    let requiredDistance = 0;
+    /*
+     * 对角多选的世界坐标中心不一定是画面中心。将四边的取景约束分开求解，
+     * 再在垂直于视线的平面内移动目标，使投影留白均衡。单件及全场沿用原取景。
+     */
+    const centerGroup = (items?.length ?? 0) > 1;
+    let left = -Infinity, rightEdge = -Infinity, bottom = -Infinity, top = -Infinity;
     for (const { xs, ys, zs } of boxes) {
       for (const a of xs) for (const b of ys) for (const c of zs) {
         const point = new T.Vector3(a, b, c);
-        requiredDistance = Math.max(requiredDistance, point.dot(direction) +
-          Math.max(Math.abs(point.dot(right)) / tanX, Math.abs(point.dot(up)) / tanY));
+        const towardCamera = point.dot(direction);
+        const horizontal = point.dot(right) / tanX;
+        const vertical = point.dot(up) / tanY;
+        left = Math.max(left, towardCamera - horizontal);
+        rightEdge = Math.max(rightEdge, towardCamera + horizontal);
+        bottom = Math.max(bottom, towardCamera - vertical);
+        top = Math.max(top, towardCamera + vertical);
       }
     }
+    const requiredDistance = centerGroup
+      ? Math.max((left + rightEdge) / 2, (bottom + top) / 2)
+      : Math.max(left, rightEdge, bottom, top);
     const distance = requiredDistance * 1.12;
-    this.controls.target.set(x, y, z); this.camera.position.copy(this.controls.target).add(direction.multiplyScalar(distance));
+    this.controls.target.set(x, y, z);
+    if (centerGroup) {
+      this.controls.target.addScaledVector(right, (rightEdge - left) * tanX / 2);
+      this.controls.target.addScaledVector(up, (top - bottom) * tanY / 2);
+    }
+    this.camera.position.copy(this.controls.target).addScaledVector(direction, distance);
     this.camera.near = .01; this.camera.far = distance + Math.hypot(width, height, depth) * 2;
     this.camera.updateProjectionMatrix(); this.controls.update();
   }
