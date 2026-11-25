@@ -110,7 +110,7 @@ export class VenueThreeEngine {
   }
   /**
    * 框住选中集合的占地和席位并集。留白沿用原型的单件取景，
-   * 再用透视投影校验整个包围盒，避免折叠或恢复侧栏时裁掉边缘物品。
+   * 分别投影每件物品的包围盒，避免对角布置时将组内空白当成占地。
    */
   private fitObjects(items: readonly ViewObject[]) {
     const minX = Math.min(...items.map(item => item.minX));
@@ -119,20 +119,33 @@ export class VenueThreeEngine {
     const maxZ = Math.max(...items.map(item => item.maxZ));
     const topY = Math.max(...items.map(item => item.topY));
     this.fit((minX + maxX) / 2, topY / 2, (minZ + maxZ) / 2,
-      maxX - minX + 1.6, topY + 1, maxZ - minZ + 1.6);
+      maxX - minX + 1.6, topY + 1, maxZ - minZ + 1.6, items);
   }
-  private fit(x: number, y: number, z: number, width: number, height: number, depth: number) {
+  private fit(x: number, y: number, z: number, width: number, height: number, depth: number, items?: readonly ViewObject[]) {
     // 将房间八角投影到相机的水平/垂直基向量，按限制更紧的视角求距；
     // 不用单一宽度估算，避免笔记本窄画布裁掉房间边缘。
     const direction = new T.Vector3(1, .9, 1.2).normalize();
     const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), direction).normalize();
     const up = new T.Vector3().crossVectors(direction, right);
     const tanY = Math.tan(this.camera.fov * Math.PI / 360), tanX = tanY * this.camera.aspect;
-    const distances = [-1, 1].flatMap(a => [-1, 1].flatMap(b => [-1, 1].map(c => {
-      const point = new T.Vector3(a * width / 2, b * height / 2, c * depth / 2);
-      return point.dot(direction) + Math.max(Math.abs(point.dot(right)) / tanX, Math.abs(point.dot(up)) / tanY);
-    })));
-    const distance = Math.max(...distances) * 1.12;
+    /*
+     * 保留每件的水平及垂直留白。房间和舞台机位仍按各自整体尺寸取景。
+     * 所有角点均以同一相机目标为原点，计算同时满足水平和垂直可见的距离。
+     */
+    const boxes = items?.map(item => ({
+      xs: [item.minX - x - .8, item.maxX - x + .8],
+      ys: [-y - .5, item.topY - y + .5],
+      zs: [item.minZ - z - .8, item.maxZ - z + .8],
+    })) ?? [{ xs: [-width / 2, width / 2], ys: [-height / 2, height / 2], zs: [-depth / 2, depth / 2] }];
+    let requiredDistance = 0;
+    for (const { xs, ys, zs } of boxes) {
+      for (const a of xs) for (const b of ys) for (const c of zs) {
+        const point = new T.Vector3(a, b, c);
+        requiredDistance = Math.max(requiredDistance, point.dot(direction) +
+          Math.max(Math.abs(point.dot(right)) / tanX, Math.abs(point.dot(up)) / tanY));
+      }
+    }
+    const distance = requiredDistance * 1.12;
     this.controls.target.set(x, y, z); this.camera.position.copy(this.controls.target).add(direction.multiplyScalar(distance));
     this.camera.near = .01; this.camera.far = distance + Math.hypot(width, height, depth) * 2;
     this.camera.updateProjectionMatrix(); this.controls.update();
