@@ -1862,13 +1862,14 @@ watch(featureForm, () => {
 .resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; font-size:12px; }
 /*
  * 会场管理以按需浮层承载低频入口，不挤占缩略卡；原按钮DOM与引用保持，弹窗关闭后可回焦。
- * 菜单没有自动提交/关闭副作用，候选与忙碌时仍沿用每个动作原有的禁用守卫。
+ * 菜单与资源栏右沿对齐，宽度受两列资源控件约束，避免被滚动容器裁掉。
+ * 候选与忙碌时仍沿用各动作原有的禁用守卫。
  */
 .scene-management { position:relative; min-width:0; }
 .scene-management summary { display:flex; align-items:center; justify-content:center; height:30px; border:1px solid #dbe2ee; border-radius:4px; color:#415372; font-size:12px; cursor:pointer; list-style:none; }
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
-.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; display:grid; gap:4px; width:174px; max-width:calc(100vw - 24px); padding:6px; border:1px solid #dbe2ee; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17325814; }
+.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); right:0; display:grid; gap:4px; width:174px; max-width:calc(200% + 4px); padding:6px; border:1px solid #dbe2ee; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17325814; }
 /*
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。

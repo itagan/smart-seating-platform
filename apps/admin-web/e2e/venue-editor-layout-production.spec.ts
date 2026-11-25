@@ -143,6 +143,14 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     );
     await page.screenshot({ path: info.outputPath('production-empty.png'), animations:'disabled' });
     await openVenueManagement(page);
+    const resources = (await page.locator('#production-resources').boundingBox())!;
+    const management = (await page.locator('.management-menu').boundingBox())!;
+    expect(management.x).toBeGreaterThanOrEqual(resources.x);
+    expect(management.x + management.width).toBeLessThanOrEqual(resources.x + resources.width);
+    if (width === 1280) {
+      await page.screenshot({ path:info.outputPath('production-management-menu.png'), animations:'disabled' });
+    }
+
     await expect(button(page, '评审版本')).toBeVisible();
     await page.locator('.scene-management summary').press('Escape');
     await expect(page.locator('.scene-management summary')).toBeFocused();
