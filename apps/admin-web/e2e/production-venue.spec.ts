@@ -927,6 +927,9 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(selectionGlyphs).toHaveCount(2);
   await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
   await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
+  await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
+  await expect(page.getByText('批量参数待预览', { exact:true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('production-batch-context.png'), animations:'disabled' });
   await button(page, '取消').click();
   await shortcuts.getByRole('button', { name:'旋转 +15°', exact:true }).click();
   await expect(page.getByRole('region', { name:'画布候选确认' })).toBeVisible();

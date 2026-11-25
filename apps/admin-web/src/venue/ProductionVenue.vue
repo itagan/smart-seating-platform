@@ -819,6 +819,14 @@ const batchInspectorInput = computed<BatchForm | undefined>({
   },
 });
 /**
+ * 仅在冻结目标与当前多选一致时沿用选择摘要。剪贴板快照可能引用旧修订，
+ * 不能用当前物品与席位统计解释历史复制来源。
+ */
+const showBatchSelection = computed(() => selectedObjects.value.length > 1 &&
+  (editMode.value !== 'batch' || (batchSourceRevision.value === undefined &&
+    batchTargets.value.length === selectedObjects.value.length &&
+    selectedObjects.value.every(entity => batchTargets.value.includes(entity.entityId)))));
+/**
  * 默认多选属性上的排列按钮直接生成候选；已有编辑会话时保留当前输入。
  * 目标 ID、修订与失败恢复沿用批量命令，候选仍需显式保存。
  */
@@ -1439,8 +1447,9 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
-          <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory" :objects="selectedObjects"
+          <VenueSelectionSummary v-if="showBatchSelection" :inventory="selectedInventory" :objects="selectedObjects"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />
+          <p v-if="showBatchSelection" class="object-edit-state">{{ editMode === 'batch' ? '批量参数待预览' : '属性已确认' }}</p>
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
