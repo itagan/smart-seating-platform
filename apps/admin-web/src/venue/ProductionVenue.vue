@@ -1050,7 +1050,7 @@ watch(featureForm, () => {
 </script>
 
 <template>
-  <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
+  <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused, 'readonly-workspace': signedIn && event && !event.canEdit }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
     <header class="product-header">
       <div class="header-context">
         <strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong>
@@ -1065,12 +1065,15 @@ watch(featureForm, () => {
       </div>
       <span class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
-        <span v-if="event && !event.canEdit" class="readonly-badge">当前活动只读</span>
         <span class="local-badge">本地联调</span>
         <a href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
       </div>
     </header>
+    <!-- 权限来自服务返回的活动成员身份。专注模式在状态栏保留同一提示。 -->
+    <div v-if="signedIn && event && !event.canEdit && !focused" class="workspace-readonly-notice" role="note">
+      <strong>当前活动只读</strong><span>可选择和查看场景，无法修改草稿。</span>
+    </div>
 
     <main v-if="!signedIn" class="access">
       <h1>打开会场工作台</h1>
@@ -1707,7 +1710,11 @@ watch(featureForm, () => {
 
 <style scoped>
 .venue-product { --product-header-height:54px; min-height:100dvh; background:#f6f8fc; color:#1c2840; font-size:14px; }
-/* 专注仅收起产品导航，工作台工具仍提供退出与候选操作。 */
+/*
+ * 只读权限条与产品导航共用顶部占位，三栏和底部状态共享剩余高度。
+ * 专注模式收起整个顶部区域，工作台仍提供退出与只读提示。
+ */
+.venue-product.readonly-workspace { --readonly-notice-height:36px; --product-header-height:calc(54px + var(--readonly-notice-height)); }
 .venue-product.canvas-focused { --product-header-height:0px; }
 .canvas-focused > .product-header { display:none; }
 /*
@@ -1728,7 +1735,7 @@ watch(featureForm, () => {
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
 .product-header strong svg { color:#4f5ecd; }
 .product-header a { color:#3a50aa; text-underline-offset:3px; }
-.readonly-badge { flex:none; padding:4px 8px; border-radius:4px; background:#fff3df; color:#704d16; font-size:12px; }
+.workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:4px; padding:4px 8px; font-size:12px; }
 /*
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
