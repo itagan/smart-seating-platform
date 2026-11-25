@@ -14,7 +14,7 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-test("3D shares identities and candidates, keeps view preferences outside history and recovers to 2D", async ({ page }) => {
+test("3D shares identities and candidates, keeps view preferences outside history and recovers to 2D", async ({ page }, info) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);
@@ -67,7 +67,11 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await expect(button(page, '复制与阵列')).toHaveCount(0);
   await button(page, '返回 2D 编辑').click();
   await expect(objectX).toHaveValue('5');
-  await expect(page.getByLabel('物品名称', { exact:true })).toBeFocused();
+  await expect(objectX).toBeFocused();
+  await expect(objectX).toBeInViewport({ ratio:1 });
+  await expect(button(page, '预览修改')).toBeInViewport({ ratio:1 });
+  await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('production-resumed-pose-1280.png'), animations:'disabled' });
   await button(page, '预览修改').click();
   await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-preview-count', '1');

@@ -771,11 +771,31 @@ function workspaceKey(event: KeyboardEvent) {
  */
 const inspectorMode = ref<'2d' | '3d'>('2d');
 /**
- * 观察入口只切换视图。返回后定位首个可编辑字段；候选或只读场景回到可见标题。
+ * 观察入口只切换视图。返回位姿会话时优先定位错误字段，其次定位已改字段。
+ * 候选与只读场景沿用对应标题回焦，席位配置继续使用其首个字段。
  */
 async function returnToObjectEditor() {
   sceneViewport.value?.show2d();
   await nextTick();
+  const panel = inspector.value;
+  const pose = transformForm.value;
+  const confirmed = selectedEntity.value;
+  if (!candidate.value && editMode.value === 'transform' && panel && pose && confirmed) {
+    const editedFields = [
+      { id: 'venue-object-name', changed: pose.name !== confirmed.name },
+      { id: 'venue-object-x', changed: pose.x !== confirmed.x },
+      { id: 'venue-object-z', changed: pose.z !== confirmed.z },
+      { id: 'venue-object-yaw', changed: pose.rotationY !== confirmed.rotationY },
+    ];
+    const edited = editedFields.find(field => field.changed);
+    const invalid = panel.querySelector<HTMLInputElement>('input[aria-invalid="true"]:not([disabled])');
+    const changed = edited && panel.querySelector<HTMLInputElement>(`input#${edited.id}:not([disabled])`);
+    const input = invalid || changed;
+    if (input) {
+      revealTransformInput(panel, input);
+      return;
+    }
+  }
   const target = (floatingCandidate.value ? candidateHeading.value : undefined)
     ?? inspector.value?.querySelector<HTMLElement>(editMode.value === 'table'
       ? '.inline-table input:not([disabled])' : 'input:not([disabled])')
@@ -875,15 +895,21 @@ const unpreviewedPose = computed(() => {
 });
 
 /**
- * 错误条的修正入口只滚动属性栏。将待修字段放在栏内上方，留出同屏空间给
- * 后续输入、预览及桌型分组。短视口优先显示待修字段，保持画布取景。
+ * 从画布错误条恢复属性栏，然后定位实际无效字段。
  */
 async function focusInvalidTransform() {
   if (!inspectorVisible.value) togglePanel('inspector');
   await nextTick();
   const panel = inspector.value;
   const input = panel?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
-  if (!panel || !input) return;
+  if (panel && input) revealTransformInput(panel, input);
+}
+
+/**
+ * 只滚动属性栏。将当前字段放在栏内上方，给后续输入和预览留出空间。
+ * 短视口优先保证字段和焦点可见，避免滚动页面改变画布位置。
+ */
+function revealTransformInput(panel: HTMLElement, input: HTMLInputElement) {
   const field = input.closest('.el-input') ?? input;
   const preview = input.closest('form')?.querySelector('.preview-action');
   const panelTop = panel.getBoundingClientRect().top + panel.clientTop;
