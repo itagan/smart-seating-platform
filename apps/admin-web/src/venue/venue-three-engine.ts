@@ -109,7 +109,8 @@ export class VenueThreeEngine {
     this.cameraMode = value.mode; this.callbacks.mode(value.mode); this.schedule();
   }
   /**
-   * 框住选中集合的占地和席位并集，完全复用单件定位的视角与留白。
+   * 框住选中集合的占地和席位并集。留白沿用原型的单件取景，
+   * 再用透视投影校验整个包围盒，避免折叠或恢复侧栏时裁掉边缘物品。
    */
   private fitObjects(items: readonly ViewObject[]) {
     const minX = Math.min(...items.map(item => item.minX));
@@ -118,7 +119,7 @@ export class VenueThreeEngine {
     const maxZ = Math.max(...items.map(item => item.maxZ));
     const topY = Math.max(...items.map(item => item.topY));
     this.fit((minX + maxX) / 2, topY / 2, (minZ + maxZ) / 2,
-      Math.max(3, maxX - minX + 2), topY + 2, Math.max(3, maxZ - minZ + 2));
+      maxX - minX + 1.6, topY + 1, maxZ - minZ + 1.6);
   }
   private fit(x: number, y: number, z: number, width: number, height: number, depth: number) {
     // 将房间八角投影到相机的水平/垂直基向量，按限制更紧的视角求距；
