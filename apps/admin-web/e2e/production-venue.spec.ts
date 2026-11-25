@@ -316,7 +316,9 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "预览创建草稿").click();
   await button(page, "确认保存").click();
   await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
-  await openVenueManagement(page); await button(page, "草稿").click();
+  await openVenueManagement(page); await button(page, "草稿").press("Enter");
+  await expect(page.locator(".scene-management summary")).toBeFocused();
+  await expect(page.locator(".management-menu")).toBeHidden();
   await page.getByRole("button", { name: `${origin} 修订 1`, exact: true }).click();
   await button(page, "物品库").click();
   await button(page, "舞台 0 席").click();

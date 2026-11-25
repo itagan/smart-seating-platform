@@ -198,6 +198,15 @@ function closeSceneManagement() {
   sceneManagement.value.querySelector('summary')?.focus();
 }
 /**
+ * 切到草稿列表时收起浮层，将焦点还给菜单入口，方便继续用键盘浏览列表。
+ */
+function showDraftList() {
+  showLibrary.value = false;
+  showObjects.value = false;
+  showSpaces.value = false;
+  closeSceneManagement();
+}
+/**
  * 只在切换草稿且服务空闲后建立默认资源上下文；普通选择/保存不重置当前页签。
  * 先登记上下文再读目录，防止请求的 busy 变化触发循环重试；失败保留显式物品库入口。
  * 只读会话直接展示场景对象，不为无编辑权限的用户拉取放置目录。
@@ -1060,7 +1069,7 @@ watch(featureForm, () => {
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="management-menu">
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
-                    @click="showLibrary = showObjects = showSpaces = false">草稿</ElButton>
+                    @click="showDraftList">草稿</ElButton>
           <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
                     @click="startTemplateInstance">模板来源</ElButton>
         <ElButton v-if="room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
