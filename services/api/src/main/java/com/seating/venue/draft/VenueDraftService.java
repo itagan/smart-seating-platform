@@ -336,7 +336,7 @@ class VenueDraftService {
 
     private Edit placeTableTemplate(String eventId, VenueSceneDocument before, PlaceTableTemplate request, long revision) {
         if (before.entities().size() >= VenueBatchLayout.MAX_OBJECTS) {
-            throw failure(422, "OBJECT_LIMIT_REACHED", "草稿已达到当前 200 件物品上限", revision);
+            throw failure(422, "OBJECT_LIMIT_REACHED", "草稿已达到当前 " + VenueBatchLayout.MAX_OBJECTS + " 件物品上限", revision);
         }
         VenueTemplateSnapshot snapshot = templates.snapshot(eventId, request.templateId(), request.version(),
                 VenueTemplateSnapshot.Kind.TABLE);
@@ -655,7 +655,7 @@ class VenueDraftService {
     /** Validate the immutable preset and position before minting any persisted identities. */
     private VenueSceneDocument place(VenueSceneDocument before, PlaceObject command, long currentRevision, long nextRevision) {
         if (before.entities().size() >= VenueBatchLayout.MAX_OBJECTS) {
-            throw failure(422, "OBJECT_LIMIT", "此草稿已达到 200 件物品", currentRevision);
+            throw failure(422, "OBJECT_LIMIT", "此草稿已达到 " + VenueBatchLayout.MAX_OBJECTS + " 件物品", currentRevision);
         }
         Preset preset = VenuePlacementCatalog.find(command.templateVersionId())
                 .orElseThrow(() -> failure(422, "PRESET_NOT_FOUND", "所选物品预设已不可用", currentRevision));

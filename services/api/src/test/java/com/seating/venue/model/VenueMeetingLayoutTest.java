@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class VenueMeetingLayoutTest {
     private static final Source SOURCE = new Source(SourceKind.SYNTHETIC, "合成尺寸");
@@ -40,6 +41,23 @@ class VenueMeetingLayoutTest {
             return proposal.seatCount();
         }).toList();
         assertThat(seats).containsExactly(17, 8, 30, 48, 50, 24, 24);
+    }
+
+    @Test
+    void generatesTenThousandSeatsInALargeRoomAndRejectsHigherAttendance() {
+        VenueSceneDocument arena = VenueSceneDocument.empty("arena",
+                new Room("room", "体育馆", 400, 400, 60, SOURCE));
+        VenueSceneValidator.validate(arena);
+        for (int target : List.of(2001, 10000)) {
+            assertThat(VenueMeetingLayout.proposals(arena, input(Kind.THEATER, target, true, null, null)))
+                    .hasSize(3).allSatisfy(proposal -> {
+                        assertThat(proposal.risks()).isEmpty();
+                        assertThat(proposal.seatCount()).isBetween(target, target + 11);
+                        assertThat(proposal.objects()).hasSizeLessThanOrEqualTo(2000);
+                    });
+        }
+        assertThatThrownBy(() -> VenueMeetingLayout.proposals(arena, input(Kind.THEATER, 10001, true, null, null)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("2–10000");
     }
 
     @Test

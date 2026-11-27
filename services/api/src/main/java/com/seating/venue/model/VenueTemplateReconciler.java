@@ -177,7 +177,7 @@ public final class VenueTemplateReconciler {
     private static void verifyLayout(VenueSceneDocument current, Room room, Map<String, Entity> entities,
                                      Map<String, SpaceFeature> features) {
         if (entities.size() > VenueBatchLayout.MAX_OBJECTS) {
-            throw rejected("OBJECT_LIMIT_REACHED", "变更后的草稿超过 200 件物品");
+            throw rejected("OBJECT_LIMIT_REACHED", "变更后的草稿超过 " + VenueBatchLayout.MAX_OBJECTS + " 件物品");
         }
         for (Entity original : current.entities()) {
             Entity next = entities.get(original.entityId());

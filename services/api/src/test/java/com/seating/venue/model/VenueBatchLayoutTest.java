@@ -9,6 +9,8 @@ import com.seating.venue.model.VenueSceneDocument.EntityKind;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,7 +20,7 @@ import static org.assertj.core.api.Assertions.within;
 class VenueBatchLayoutTest {
     @Test
     void snapshotCopyUsesCurrentCapacityAndRoomWhileKeepingOldSourcesImmutable() {
-        VenueSceneDocument snapshot = scene(java.util.stream.IntStream.range(0, 200)
+        VenueSceneDocument snapshot = scene(java.util.stream.IntStream.range(0, 2000)
                 .mapToObj(index -> podium("old-" + index, 4, 4, 0)).toList());
         VenueSceneDocument empty = scene(List.of());
         Input copy = new Input(Mode.COPY, List.of("old-0"), 2.0, 0.0, null, null, null, null, null, null, null);
@@ -28,7 +30,7 @@ class VenueBatchLayoutTest {
         AtomicInteger id = new AtomicInteger();
         VenueSceneDocument pasted = plan.apply(empty, () -> "new-" + id.incrementAndGet());
         assertThat(pasted.entities().get(0).entityId()).startsWith("new-");
-        assertThat(snapshot.entities()).hasSize(200);
+        assertThat(snapshot.entities()).hasSize(2000);
         assertThat(empty.entities()).isEmpty();
         assertThatThrownBy(() -> VenueBatchLayout.copySnapshot(snapshot, snapshot, copy))
                 .isInstanceOf(VenueBatchLayout.Rejected.class);
@@ -67,6 +69,46 @@ class VenueBatchLayoutTest {
                 new Input(Mode.ARRAY, List.of("source"), null, null, null, 2, 3, 10.0, 3.0, null, null)))
                 .isInstanceOf(VenueBatchLayout.Rejected.class).hasMessageContaining("超出房间");
         assertThat(scene.entities()).hasSize(1);
+    }
+
+    @Test
+    void largeArrayAndFullSelectionRespectTheSameObjectLimit() {
+        VenueSceneDocument arena = new VenueSceneDocument(2, "arena", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
+                VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "体育馆",
+                400, 400, 60, new VenueSceneDocument.Source(VenueSceneDocument.SourceKind.SYNTHETIC, "测试")),
+                List.of(podium("source", 4, 4, 0)), List.of());
+        Input array = new Input(Mode.ARRAY, List.of("source"), null, null, null, 40, 50, 2.0, 2.0, null, null);
+        VenueBatchLayout.Plan plan = VenueBatchLayout.plan(arena, array);
+        assertThat(plan.items()).hasSize(1999);
+        AtomicInteger id = new AtomicInteger();
+        VenueSceneDocument filled = plan.apply(arena, () -> "copy-" + id.incrementAndGet());
+        assertThat(filled.entities()).hasSize(2000);
+        var selected = filled.entities().stream().map(Entity::entityId).toList();
+        Input move = new Input(Mode.MOVE, selected, 1.0, 1.0, 0.0, null, null, null, null, null, null);
+        assertThat(VenueBatchLayout.plan(filled, move).items()).hasSize(2000);
+
+        Input oversized = new Input(Mode.ARRAY, List.of("source"), null, null, null, 40, 51, 2.0, 2.0, null, null);
+        assertThatThrownBy(() -> VenueBatchLayout.plan(arena, oversized))
+                .isInstanceOf(VenueBatchLayout.Rejected.class).hasMessageContaining("2000");
+        assertThat(arena.entities()).hasSize(1);
+    }
+
+    @Test
+    void roomTemplateReconciliationKeepsAllTwoThousandObjectIdentities() {
+        VenueSceneDocument current = scene(java.util.stream.IntStream.range(0, 2000)
+                .mapToObj(index -> podium("object-" + index, 4, 4, 0)).toList());
+        AtomicInteger id = new AtomicInteger();
+        var captured = VenueTemplateSnapshot.capture(current, VenueTemplateSnapshot.Kind.ROOM, null,
+                VenueTemplateSnapshot.SourceKeys.empty(), () -> "key-" + id.incrementAndGet());
+        var binding = new VenueTemplateBinding("template", 1, null, null, null, captured.sourceKeys(),
+                Map.of(), Map.of(), Set.of());
+        var bound = new VenueSceneDocument(current.schemaVersion(), current.sceneId(), current.coordinateSystem(),
+                current.origin(), current.room(), current.entities(), current.features(), List.of(binding));
+
+        var result = VenueTemplateReconciler.plan(bound, binding, captured.snapshot(), captured.snapshot(), 2, false,
+                VenueTemplateSnapshot.SourceKeys.empty(), List.of(), () -> "new-" + id.incrementAndGet());
+        assertThat(result.document().entities()).containsExactlyElementsOf(current.entities());
+        assertThat(result.binding().keys().entities()).isEqualTo(captured.sourceKeys().entities());
     }
 
     private static VenueSceneDocument scene(List<Entity> entities) {

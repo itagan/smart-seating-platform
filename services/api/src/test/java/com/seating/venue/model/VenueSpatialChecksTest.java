@@ -16,6 +16,7 @@ class VenueSpatialChecksTest {
     @Test
     void missingDataAndUnsupportedChecksStayUnknown() {
         VenueSpaceReport report = run(List.of());
+        assertThat(report.gridResolutionMeters()).isEqualTo(0.25);
         assertThat(report.issues()).filteredOn(i -> i.checkId().equals("SP01")).allMatch(i -> i.status() == Status.PASS);
         assertThat(report.issues()).filteredOn(i -> !i.checkId().equals("SP01")).allMatch(i -> i.status() == Status.UNKNOWN);
     }
@@ -29,6 +30,24 @@ class VenueSpatialChecksTest {
         assertThat(run(List.of(entrance, zone, feature("wall", FeatureKind.NO_PLACEMENT, 5, 4, 1, 8))).issues())
                 .filteredOn(i -> i.checkId().equals("SP04")).allMatch(i -> i.status() == Status.PASS);
     }
+    @Test
+    void largeRoomUsesCoarserGridAndReportsReachabilityAndSamplingGaps() {
+        var arena = new VenueSceneDocument.Room("arena", "体育馆", 400, 400, 60, SOURCE);
+        SpaceFeature entrance = feature("entry", FeatureKind.ENTRANCE, 0.5, 200, 1, 2);
+        SpaceFeature zone = feature("zone", FeatureKind.ZONE, 399, 200, 2, 2);
+        SpaceFeature thin = feature("thin", FeatureKind.ZONE, 399.5, 200, 0.2, 2);
+        for (double wallDepth : List.of(398.0, 400.0)) {
+            SpaceFeature wall = feature("wall", FeatureKind.NO_PLACEMENT, 200, wallDepth / 2, 1, wallDepth);
+            VenueSceneDocument scene = new VenueSceneDocument(2, "scene", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
+                    VenueSceneDocument.Origin.NORTHWEST_FLOOR, arena, List.of(), List.of(entrance, zone, thin, wall));
+            VenueSpaceReport report = VenueSpatialChecks.run(scene, 3, "report", "hash", "time");
+            assertThat(report.gridResolutionMeters()).isEqualTo(0.5);
+            assertThat(report.issues()).filteredOn(issue -> issue.checkId().equals("SP04")).hasSize(2)
+                    .extracting(VenueSpaceReport.Issue::status)
+                    .containsExactly(wallDepth == 400 ? Status.FAIL : Status.PASS, Status.UNKNOWN);
+        }
+    }
+
     @Test
     void unsampledThinZoneAndMissingChannelThresholdAreUnknownInsteadOfFalsePass() {
         SpaceFeature entry = feature("entry", FeatureKind.ENTRANCE, 0.5, 5, 1, 2);

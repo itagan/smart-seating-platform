@@ -66,7 +66,7 @@ class VenueSceneDocumentTest {
         assertThatThrownBy(() -> codec.read(textWidth.toString())).isInstanceOf(JsonProcessingException.class);
 
         ObjectNode outOfRange = golden();
-        ((ObjectNode) outOfRange.get("room")).put("width", 201);
+        ((ObjectNode) outOfRange.get("room")).put("width", 401);
         assertThatThrownBy(() -> codec.read(outOfRange.toString())).hasMessage("invalid room width");
     }
 

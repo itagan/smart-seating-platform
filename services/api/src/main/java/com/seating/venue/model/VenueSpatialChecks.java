@@ -30,7 +30,8 @@ public final class VenueSpatialChecks {
         checkBounds(scene, objects, features, issues);
         checkObstacles(objects, blockers, issues);
         checkChannels(objects, blockers, channels, issues);
-        checkReachability(scene, objects, blockers, entrances, zones, issues);
+        double gridResolution = VenueReachability.resolutionMeters(scene.room());
+        checkReachability(scene, objects, blockers, entrances, zones, gridResolution, issues);
         issues.add(unknown("SP05", "unsupported", "可达性席位", "缺少人员需求、合格席位和辅助路径政策。", "此版本未实现。"));
         issues.add(unknown("SP06", "unsupported", "视线/次要拥挤", "缺少观察点、遮挡代理和次要通道政策。", "此版本未实现。"));
         issues.add(unknown("SP07", "external", "外部资质", "平台不认证建筑、消防、施工或场地许可。", "需实际场务材料及外部审核。"));
@@ -39,7 +40,7 @@ public final class VenueSpatialChecks {
         features.forEach(f -> targets.add(new Target(f.featureId(), "FEATURE", f.kind().name(), f.name(), f.x(), f.z(), f.source())));
         VenueSpaceReport.Sources sources = new VenueSpaceReport.Sources(scene.room().source(), count(features, SourceKind.SYNTHETIC),
                 count(features, SourceKind.USER_UNVERIFIED), count(features, SourceKind.SURVEYED));
-        return new VenueSpaceReport(reportId, revision, hash, generatedAt, VERSION, PROXY, VenueReachability.STEP, sources, targets, issues);
+        return new VenueSpaceReport(reportId, revision, hash, generatedAt, VERSION, PROXY, gridResolution, sources, targets, issues);
     }
 
     /** SP01 只使用确认输入的边界与高度代理。 */
@@ -98,13 +99,14 @@ public final class VenueSpatialChecks {
 
     /** SP04 任一入口可达策略；采样资料不足时保守 UNKNOWN。 */
     private static void checkReachability(VenueSceneDocument scene, List<Proxy> objects, List<SpaceFeature> blockers,
-                                          List<SpaceFeature> entrances, List<SpaceFeature> zones, List<Issue> issues) {
+                                          List<SpaceFeature> entrances, List<SpaceFeature> zones,
+                                          double gridResolution, List<Issue> issues) {
         if (entrances.isEmpty() || zones.isEmpty()) {
             issues.add(unknown("SP04", "missing", "入口到分区可达", "入口 " + entrances.size() + " 个、分区 " + zones.size() + " 个，输入不足。", "补录入口和目标分区。"));
         } else {
             List<Bounds> obstacles = new ArrayList<>(objects.stream().map(Proxy::bounds).toList());
             blockers.forEach(f -> obstacles.add(bounds(f)));
-            VenueReachability.Analysis analysis = VenueReachability.analyze(scene.room(), obstacles, entrances, zones);
+            VenueReachability.Analysis analysis = VenueReachability.analyze(scene.room(), gridResolution, obstacles, entrances, zones);
             for (VenueReachability.Result result : analysis.zones()) {
                 SpaceFeature zone = result.zone();
                 boolean sampled = result.sampled() && (result.reachable() || analysis.entrancesSampled());
@@ -113,7 +115,8 @@ public final class VenueSpatialChecks {
                 issues.add(issue("SP04", zone.featureId(), !sampled ? Status.UNKNOWN : result.reachable() ? Status.PASS : Status.FAIL,
                         "入口到分区：" + zone.name(), !sampled ? "入口或目标没有覆盖网格中心，当前分辨率无法判断。"
                                 : result.reachable() ? "从至少一个已采样入口找到至本分区的四邻接通路。" : "未找到入口至本分区的四邻接通路。",
-                        List.of(), featureIds, zone.x(), zone.z(), result.reachable() ? "网格连通" : "未找到网格通路", "0.25 米网格，任一入口可达",
+                        List.of(), featureIds, zone.x(), zone.z(), result.reachable() ? "网格连通" : "未找到网格通路",
+                        gridResolution + " 米网格，任一入口可达",
                         "核对入口、分区及障碍；本检查不覆盖席位接入点、连续净宽或通行需求。"));
             }
         }

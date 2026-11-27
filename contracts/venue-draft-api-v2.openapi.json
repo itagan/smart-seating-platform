@@ -1378,17 +1378,17 @@
           "width": {
             "type": "number",
             "minimum": 1,
-            "maximum": 200
+            "maximum": 400
           },
           "depth": {
             "type": "number",
             "minimum": 1,
-            "maximum": 200
+            "maximum": 400
           },
           "height": {
             "type": "number",
             "minimum": 1,
-            "maximum": 30
+            "maximum": 60
           },
           "source": {
             "type": "object",
@@ -1902,7 +1902,7 @@
                   "$ref": "#/components/schemas/Id"
                 },
                 "minItems": 1,
-                "maxItems": 200,
+                "maxItems": 2000,
                 "uniqueItems": true
               },
               "dx": {
@@ -1956,9 +1956,12 @@
                 ]
               },
               "rows": {
+                "description": "Only used for ARRAY. Rows times columns must fit the 2000-object draft limit, including the source.",
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
                   },
                   {
                     "type": "null"
@@ -1966,9 +1969,12 @@
                 ]
               },
               "columns": {
+                "description": "Only used for ARRAY. Rows times columns must fit the 2000-object draft limit, including the source.",
                 "anyOf": [
                   {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
                   },
                   {
                     "type": "null"
@@ -2175,7 +2181,7 @@
           "targetAttendance": {
             "type": "integer",
             "minimum": 2,
-            "maximum": 2000
+            "maximum": 10000
           },
           "includeStage": {
             "type": "boolean"
@@ -2734,6 +2740,7 @@
           },
           "objects": {
             "type": "array",
+            "maxItems": 2000,
             "items": {
               "$ref": "#/components/schemas/VenueTemplateObject"
             }
@@ -3816,7 +3823,7 @@
             "const": "venue-footprint-v1"
           },
           "gridResolutionMeters": {
-            "const": 0.25
+            "enum": [0.25, 0.5]
           },
           "sources": {
             "type": "object",

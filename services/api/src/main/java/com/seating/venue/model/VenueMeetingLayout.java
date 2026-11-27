@@ -100,8 +100,8 @@ public final class VenueMeetingLayout {
     private static void validate(Input input) {
         if (input == null || !VERSION.equals(input.version()) || input.kind() == null || input.direction() == null
                 || input.includeStage() == null || input.targetAttendance() == null
-                || input.targetAttendance() < 2 || input.targetAttendance() > 2000) {
-            throw new IllegalArgumentException("请选择会议形式、方向和 2–2000 人的目标人数");
+                || input.targetAttendance() < 2 || input.targetAttendance() > 10000) {
+            throw new IllegalArgumentException("请选择会议形式、方向和 2–10000 人的目标人数");
         }
         if ((input.kind() == Kind.BANQUET || input.kind() == Kind.WORKSHOP)
                 && (input.unitSeatCount() == null || !SEAT_OPTIONS.contains(input.unitSeatCount()))) {
@@ -206,7 +206,7 @@ public final class VenueMeetingLayout {
         int seats = objects.stream().mapToInt(object -> object.slots().size()).sum();
         int count = objects.size() + env.fixed().size();
         if (seats < input.targetAttendance()) risks.add("当前方案 " + seats + " 席，未满足目标 " + input.targetAttendance() + " 人");
-        if (count > VenueBatchLayout.MAX_OBJECTS) risks.add("物品数超过当前 200 件上限");
+        if (count > VenueBatchLayout.MAX_OBJECTS) risks.add("物品数超过当前 " + VenueBatchLayout.MAX_OBJECTS + " 件上限");
         for (ObjectSpec object : objects) {
             Bounds bounds = object.bounds();
             if (!VenueFootprint.fits(env.room(), object.width(), object.depth(), object.height(), object.points(),

@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 
 /** Plans one all-or-nothing batch without allocating any persisted identities. */
 public final class VenueBatchLayout {
-    public static final int MAX_OBJECTS = 200;
+    public static final int MAX_OBJECTS = 2000;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
     private static final double EPSILON = 1e-9;
 
@@ -96,9 +96,11 @@ public final class VenueBatchLayout {
      * 将可信来源集合与当前目标几何分离，所有模式仍复用同一完整校验与应用步骤。
      */
     private static Plan plan(VenueSceneDocument document, Input input, List<Entity> sources) {
-        if (input == null || input.mode() == null || input.entityIds() == null || input.entityIds().isEmpty()
-                || input.entityIds().size() > MAX_OBJECTS) {
+        if (input == null || input.mode() == null || input.entityIds() == null || input.entityIds().isEmpty()) {
             throw invalid("请选择要操作的物品");
+        }
+        if (input.entityIds().size() > MAX_OBJECTS) {
+            throw invalid("批量操作最多选择 " + MAX_OBJECTS + " 件物品");
         }
         Map<String, Entity> byId = new HashMap<>();
         sources.forEach(entity -> byId.put(entity.entityId(), entity));
@@ -137,11 +139,14 @@ public final class VenueBatchLayout {
                 break;
             case ARRAY:
                 if (selected.size() != 1 || !gridCount(input.rows()) || !gridCount(input.columns())) {
-                    throw invalid("阵列需选择一个来源，行列各 1–10");
+                    throw invalid("阵列需选择一个来源，行列各 1–" + MAX_OBJECTS + "，总格数不超过 " + MAX_OBJECTS);
                 }
                 double sx = finite(input.spacingX());
                 double sz = finite(input.spacingZ());
                 if (sx < .2 || sz < .2) throw invalid("阵列间距不能小于 0.2 米");
+                /*
+                 * 来源占一个格且已计入草稿容量，生成候选前只校验新增格数。
+                 */
                 capacity(document, input.rows() * input.columns() - 1);
                 Entity source = selected.get(0);
                 for (int row = 0; row < input.rows(); row++) {
@@ -267,12 +272,12 @@ public final class VenueBatchLayout {
     }
 
     private static boolean gridCount(Integer value) {
-        return value != null && value >= 1 && value <= 10;
+        return value != null && value >= 1 && value <= MAX_OBJECTS;
     }
 
     private static void capacity(VenueSceneDocument document, int added) {
         if (document.entities().size() + added > MAX_OBJECTS) {
-            throw new Rejected("OBJECT_LIMIT", "操作后会超过当前 200 件物品上限");
+            throw new Rejected("OBJECT_LIMIT", "操作后会超过当前 " + MAX_OBJECTS + " 件物品上限");
         }
     }
 

@@ -134,7 +134,7 @@ class VenueDraftIntegrationTest {
 
     @Test
     void invalidRoomAndForgedSurveyNeverCreateADraft() {
-        assertThat(post("editor", EVENT_A, "bad", create("invalid-room", "bad", 201.0))
+        assertThat(post("editor", EVENT_A, "bad", create("invalid-room", "bad", 401.0))
                 .getBody().path("code").asText()).isEqualTo("INVALID_ROOM");
         CreateDraft forged = new CreateDraft("invalid-room", "survey", new RoomInput("宣称实测", 18.0, 12.0, 4.0,
                 new Source(SourceKind.SURVEYED, "伪造来源")));
@@ -436,6 +436,40 @@ class VenueDraftIntegrationTest {
         assertThat(post("editor", commands, "copy", copy).getBody()).isEqualTo(copied);
         assertThat(post("editor", commands, "undo", new HistoryAction("UndoDraft", "undo", 4L, "copy"))
                 .getBody().at("/state/document")).isEqualTo(baseline.path("document"));
+    }
+
+    @Test
+    void largeArrayAndFullSelectionRoundTripThroughHttpAndMysql() {
+        String id = "batch-capacity";
+        String path = EVENT_A + "/" + id;
+        String commands = path + "/commands";
+        CreateDraft seed = new CreateDraft(id, "seed", new RoomInput("大型会场", 400.0, 400.0, 60.0,
+                new Source(SourceKind.SYNTHETIC, "容量工程测试")));
+        assertThat(post("editor", EVENT_A, "seed", seed).getStatusCode().value()).isEqualTo(201);
+        JsonNode placed = post("editor", commands, "place",
+                new PlaceObject("PlaceObject", "place", 1L, "round-v1", 5.0, 5.0)).getBody();
+        String sourceId = placed.at("/state/document/entities/0/entityId").asText();
+        BatchObjects array = new BatchObjects("BatchObjects", "array", 2L, new VenueBatchLayout.Input(
+                Mode.ARRAY, List.of(sourceId), null, null, null, 40, 50, 5.0, 5.0, null, null));
+        assertThat(post("editor", path + "/batch-preview", "array", array).getBody().path("ghosts").size()).isEqualTo(1999);
+        assertThat(get("editor", path).getBody()).isEqualTo(placed.path("state"));
+        JsonNode expanded = post("editor", commands, "array", array).getBody();
+        List<String> ids = expanded.at("/state/document/entities").findValuesAsText("entityId");
+        assertThat(ids).hasSize(2000).doesNotHaveDuplicates();
+        assertThat(expanded.at("/state/revision").asLong()).isEqualTo(3);
+        assertThat(expanded.at("/state/document/entities").findValuesAsText("seatId")).hasSize(20000).doesNotHaveDuplicates();
+        assertThat(post("editor", commands, "array", array).getBody()).isEqualTo(expanded);
+
+        BatchObjects move = batch("move", 3, Mode.MOVE, ids, 1.0, 1.0);
+        assertThat(post("editor", path + "/batch-preview", "move", move).getBody().path("ghosts").size()).isEqualTo(2000);
+        JsonNode moved = post("editor", commands, "move", move).getBody().path("state");
+        assertThat(moved.path("revision").asLong()).isEqualTo(4);
+        assertThat(moved.at("/document/entities").findValuesAsText("entityId")).containsExactlyElementsOf(ids);
+        BatchObjects overCapacity = batch("one-too-many", 4, Mode.COPY, List.of(sourceId), 1, 1);
+        assertThat(post("editor", commands, "one-too-many", overCapacity).getBody().path("code").asText())
+                .isEqualTo("OBJECT_LIMIT");
+        assertThat(get("editor", path).getBody()).isEqualTo(moved);
+        assertThat(count("scene_audit", id)).isEqualTo(4);
     }
 
     @Test

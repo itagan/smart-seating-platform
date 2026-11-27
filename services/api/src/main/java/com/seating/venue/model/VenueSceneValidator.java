@@ -18,6 +18,7 @@ public final class VenueSceneValidator {
                 && document.origin() == VenueSceneDocument.Origin.NORTHWEST_FLOOR, "unsupported coordinates");
         validateRoom(document.room());
 
+        require(document.entities().size() <= VenueBatchLayout.MAX_OBJECTS, "too many entities");
         Set<String> entityIds = new HashSet<>();
         Set<String> seatIds = new HashSet<>();
         Set<String> anchorIds = new HashSet<>();
@@ -61,9 +62,9 @@ public final class VenueSceneValidator {
         require(room != null, "room is required");
         id(room.roomId(), "roomId");
         text(room.name(), 80, "room name");
-        range(room.width(), 1, 200, "room width");
-        range(room.depth(), 1, 200, "room depth");
-        range(room.height(), 1, 30, "room height");
+        range(room.width(), 1, 400, "room width");
+        range(room.depth(), 1, 400, "room depth");
+        range(room.height(), 1, 60, "room height");
         source(room.source());
     }
 
