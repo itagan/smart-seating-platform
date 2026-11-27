@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · 独立 H5 查座与轻量调座全栈切片
+
+- 新增同级独立前端工程 `apps/h5-web`（端口 `5174`），基于 PixiJS v8（带 Canvas 2D 回退）与移动优先交互，实现 `查看发布态 | 轻量调座` 双模式、分区定位、人员搜索与同名消歧、入口路径引导、空座指派、原子换座预览、锁定/禁用及 `409` / 丢响应命令恢复。
+- 新增接口契约 [seating-h5-api-v2.openapi.json](contracts/seating-h5-api-v2.openapi.json) 与后端模块 `com.seating.venue.seating`、迁移脚本 `V11__seating_plans_and_releases.sql` 及本地合成示例 `V12__seating_local_fixture.sql`，严格区分不可变发布快照（`seating_release`）与可变排座方案（`seating_plan`），`viewer` 账号无法越权写库。
+- **实测与限制**：`services/api` 在隔离 MySQL 8.4 执行 `verify-mysql.sh`（**90/90** 通过）；`apps/h5-web` 执行 `npm run check`、`npm test`（1 文件 3 测试通过）与 `npm run build` 通过；`apps/admin-web` 执行 `npm run check` 与 `npm test`（49 文件 360 测试通过）通过；真实后端联调下完成 Chrome `390×844` 移动端视口验收（零横向溢出、`0` JS 报错、`0` HTTP `>=400` 异常）。当前仅接入本地合成样例，尚未覆盖真实大型多厅数据导入及生产级身份体系。
+
 ### 2026-11-27 · 正式会场大规模布场扩容与导航增强
 
 - 将正式 `/venue` 草稿及 `contracts/` + `services/api` 容量扩展为单房 1–400 米（高度 1–60 米）、2000 件物品、标准会议目标人数 2–10000 人；放宽 `venue-viewport.ts` 与视口工具条自适应最大缩放倍率至 8×–48×。
