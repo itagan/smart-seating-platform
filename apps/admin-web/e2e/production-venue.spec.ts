@@ -528,9 +528,9 @@ test("desktop venue persists create, recovers a dropped reply and fences a stale
   const name = `联调会场-${crypto.randomUUID().slice(0, 8)}`;
   await page.getByLabel("房间名称", { exact: true }).fill(name);
   const width = page.getByLabel("房间宽度", { exact: true });
-  await width.fill("201");
+  await width.fill("401");
   await expect(button(page, "预览房间")).toBeDisabled();
-  await expect(page.getByText("房间宽度须为 1–200 米。", { exact: true })).toBeVisible();
+  await expect(page.getByText("房间宽度须为 1–400 米。", { exact: true })).toBeVisible();
   await width.fill("18.5");
   await expect(width).toHaveValue("18.5");
   await button(page, "预览房间").click();

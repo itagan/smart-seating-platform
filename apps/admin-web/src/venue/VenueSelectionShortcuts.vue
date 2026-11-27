@@ -87,21 +87,22 @@ function onMenuFocusOut(event: FocusEvent) {
 </template>
 
 <style scoped>
-.selection-shortcuts { display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:4px; min-width:0; font-size:12px; }
+.selection-shortcuts { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; min-width:0; font-size:12px; }
 .selection-shortcuts strong { min-width:0; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /*
  * 快捷动作沿用原型的轻量按钮。展开菜单继续使用自身样式，
  * 悬停和键盘焦点通过底色与轮廓反馈，禁用状态沿用组件颜色。
  */
-.selection-shortcuts :deep(> .el-button) { height:30px; min-height:30px; padding-inline:7px; margin:0; border:0; background:transparent; }
+.selection-shortcuts :deep(> .el-button) { height:30px; min-height:30px; padding-inline:7px; margin:0; border:0; border-radius:8px; background:transparent; }
 .selection-shortcuts :deep(> .el-button:not(:disabled):hover),
 .selection-shortcuts summary:hover { background:#edf3ff; }
 .selection-shortcuts :deep(> .el-button:focus-visible),
 .selection-shortcuts summary:focus-visible { outline:2px solid #3c75d9; outline-offset:-2px; }
-.selection-access { padding:3px 5px; border-radius:4px; background:#edf1f8; color:#415372; white-space:nowrap; }
-.pending-input { padding:3px 5px; border-radius:4px; background:#fff1d8; color:#824e16; white-space:nowrap; }
+.selection-access { padding:3px 6px; border-radius:6px; background:#edf1f8; color:#415372; white-space:nowrap; }
+.pending-input { padding:3px 6px; border-radius:6px; background:#fff1d8; color:#824e16; white-space:nowrap; }
 .selection-shortcuts details { position:relative; }
-.selection-shortcuts summary { padding:6px 7px; border-radius:4px; cursor:pointer; }
-.selection-menu { position:absolute; top:calc(100% + 6px); right:0; width:176px; display:grid; gap:5px; padding:6px; border:1px solid #dbe2ee; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17325814; }
+.selection-shortcuts summary { padding:6px 7px; border-radius:8px; cursor:pointer; }
+/* 快捷条沉底居中悬浮，菜单向上展开以免被画布底边裁切。 */
+.selection-menu { position:absolute; bottom:calc(100% + 6px); top:auto; right:0; width:176px; display:grid; gap:5px; padding:7px; border:1px solid #dbe2ee; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 .selection-menu small { color:#52617b; overflow-wrap:anywhere; }
 </style>

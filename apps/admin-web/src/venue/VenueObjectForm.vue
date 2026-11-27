@@ -51,16 +51,20 @@ const name = computed({
 <template>
   <form class="object-form" :class="{ grouped: $slots.dimensions }" novalidate @submit.prevent="canPreview && emit('preview')">
     <strong v-if="$slots.dimensions">基础信息</strong>
-    <label for="venue-object-name">物品名称</label>
-    <ElInput id="venue-object-name" v-bind="fieldError('name')" v-model="name" maxlength="80" :disabled="disabled" />
+    <div class="field-row">
+      <label for="venue-object-name">物品名称</label>
+      <ElInput id="venue-object-name" v-bind="fieldError('name')" v-model="name" maxlength="80" :disabled="disabled" />
+    </div>
     <slot name="dimensions" />
     <strong v-if="$slots.dimensions">位置与朝向</strong>
     <div class="coordinates">
-      <div><label for="venue-object-x">X 坐标（米）</label><ElInput id="venue-object-x" v-bind="fieldError('x')" v-model.number="x" type="number" :disabled="disabled" /></div>
-      <div><label for="venue-object-z">Z 坐标（米）</label><ElInput id="venue-object-z" v-bind="fieldError('z')" v-model.number="z" type="number" :disabled="disabled" /></div>
+      <div class="field-row"><label for="venue-object-x">X 坐标（米）</label><ElInput id="venue-object-x" v-bind="fieldError('x')" v-model.number="x" type="number" :disabled="disabled" /></div>
+      <div class="field-row"><label for="venue-object-z">Z 坐标（米）</label><ElInput id="venue-object-z" v-bind="fieldError('z')" v-model.number="z" type="number" :disabled="disabled" /></div>
     </div>
-    <label for="venue-object-yaw">朝向（°）</label>
-    <ElInput id="venue-object-yaw" v-bind="fieldError('rotationY')" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
+    <div class="field-row">
+      <label for="venue-object-yaw">朝向（°）</label>
+      <ElInput id="venue-object-yaw" v-bind="fieldError('rotationY')" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
+    </div>
     <p v-if="fieldIssue" id="venue-transform-issue" class="field-issue" role="status">{{ fieldIssue }}</p>
     <ElButton v-if="!frozen" class="preview-action" native-type="submit" type="primary"
               :disabled="!canPreview">预览修改</ElButton>
@@ -68,20 +72,20 @@ const name = computed({
 </template>
 
 <style scoped>
-.object-form,.coordinates > div { display:grid; gap:6px; }
-.coordinates { display:grid; gap:6px; }
-.object-form.object-form label { margin:0; color:#485770; font-size:13px; }
+.object-form,.coordinates { display:grid; gap:6px; }
+.field-row { display:grid; grid-template-columns:74px minmax(0,1fr); align-items:center; gap:6px 8px; }
+.object-form.object-form label { margin:0; color:#485770; font-size:12px; text-align:left; }
 /*
- * 单选与位姿候选共享属性分组及字段节奏，保留相同的控件关联和错误位置。
- * 输入框使用整栏宽度，组间距用于区分基本信息与几何参数。
+ * 单选与位姿候选采用横向标签-输入行，保留 X 在 Z 上方且等宽的校验布局，
+ * 同时压缩垂直占位，让预览入口与桌型折叠组在 720px 笔记本屏上无需反复滚动。
  */
-.grouped { gap:9px; }
-.grouped strong { margin:10px 0 2px; }
-.grouped .coordinates { gap:12px; }
-.grouped .coordinates > div { gap:8px; }
-.object-form.grouped label { text-align:center; font-size:12px; }
-.grouped :deep(.el-input__wrapper) { min-height:34px; }
+.grouped { gap:7px; }
+.grouped strong { margin:6px 0 0; padding-top:8px; border-top:1px solid #eef2f8; font-size:12px; font-weight:600; color:#1e293b; }
+.grouped strong:first-of-type { margin-top:0; padding-top:0; border-top:0; }
+.grouped .coordinates { gap:6px; }
+.grouped :deep(.el-input__wrapper) { min-height:30px; border-radius:8px; }
+.grouped :deep(.el-input__inner) { height:28px; }
 .invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
-.field-issue { margin:0; color:#7b2634; font-size:13px; }
-.preview-action { width:100%; margin-top:4px; }
+.field-issue { margin:0; color:#7b2634; font-size:12px; }
+.preview-action { width:100%; margin-top:4px; border-radius:8px; }
 </style>

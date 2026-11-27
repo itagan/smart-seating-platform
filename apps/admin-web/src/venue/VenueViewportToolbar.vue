@@ -29,9 +29,10 @@ defineProps<{
    * 宿主选择模式由画布判定；点击只请求退出平移或测量，不改写业务选择。
    */
   selecting?: boolean;
-  /** 当前缩放百分数：相对“适应全场”（100=恰好框住全场）的比值；父层在 25..800 内
-   *  钳制后回显，允许带小数；本组件只负责取整显示和到达边界时禁用按钮。 */
+  /** 当前缩放百分数：相对“适应全场”（100=恰好框住全场）的比值；父层钳制后回显。 */
   zoom: number;
+  /** 动态缩放上限（百分数）：随场地跨度由父层传入，默认 800。 */
+  maxZoomPercent?: number;
   /** 全局禁用：禁用一切会改变观察状态的动作；只读回显（如百分比文本）不受影响。 */
   disabled: boolean;
   /** 是否存在可定位的所选对象：无选择时“定位所选”禁用并在 title 说明原因。 */
@@ -82,10 +83,10 @@ const emit = defineEmits<{
     <!-- 只读百分比：相对适应全场的缩放比例；父层可传小数，这里四舍五入取整展示。
          定宽 + 等宽数字：25%..800% 之间变化时槽位宽度恒定，不带动工具条抖动。 -->
     <span class="zoom-value" title="相对适应全场的缩放比例">{{ Math.round(zoom) }}%</span>
-    <!-- 到达上界 800% 即禁用放大。 -->
+    <!-- 到达动态上界即禁用放大，支撑百米以上体育馆按真实尺寸缩放。 -->
     <ElButton class="icon-btn" native-type="button" aria-label="放大画布"
-              title="放大画布（最高800%）"
-              :disabled="disabled || zoom >= ZOOM_MAX_PERCENT"
+              :title="`放大画布（最高${maxZoomPercent ?? ZOOM_MAX_PERCENT}%）`"
+              :disabled="disabled || zoom >= (maxZoomPercent ?? ZOOM_MAX_PERCENT)"
               @click="emit('zoom', ZOOM_IN_FACTOR)">
       <IconZoomIn :size="16" aria-hidden="true" />
     </ElButton>

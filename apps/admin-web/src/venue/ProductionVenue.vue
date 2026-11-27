@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
@@ -41,6 +41,7 @@ import { featureBounds, intersects } from "../space-feature-rules";
 import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import { newBatchForm, type BatchForm } from "./venue-batch";
+import { VENUE_MAX_OBJECTS } from "./venue-scale";
 import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
@@ -192,11 +193,25 @@ const sceneManagement = ref<HTMLDetailsElement>();
 /**
  * 关闭管理菜单并返回其可见入口；事件在模板中停止传播，不触发外层取消编辑。
  */
-function closeSceneManagement() {
-  if (!sceneManagement.value) return;
+function closeSceneManagement(restoreFocus = true) {
+  if (!sceneManagement.value?.open) return;
   sceneManagement.value.open = false;
-  sceneManagement.value.querySelector('summary')?.focus();
+  if (restoreFocus) sceneManagement.value.querySelector('summary')?.focus();
 }
+/**
+ * 点击浮层外区域时收起“会场管理”，与画布显示及历史菜单保持一致的外部关闭语义。
+ * 评审版本或空间检查弹窗开启期间忽略外部点击，保证关闭弹窗后焦点能回到对应菜单入口。
+ * 不监听 focusout，避免异步保存完成回焦画布时意外关闭刚打开的管理菜单。
+ */
+function onOutsideSceneManagement(event: PointerEvent) {
+  if (toolbarModalOpen.value || reportView.value || reviews.view.value) return;
+  if (event.target instanceof Element && event.target.closest('.el-overlay')) return;
+  if (sceneManagement.value?.open && !sceneManagement.value.contains(event.target as Node)) {
+    closeSceneManagement(false);
+  }
+}
+onMounted(() => window.addEventListener('pointerdown', onOutsideSceneManagement));
+onBeforeUnmount(() => window.removeEventListener('pointerdown', onOutsideSceneManagement));
 /**
  * 只在切换草稿且服务空闲后建立默认资源上下文；普通选择/保存不重置当前页签。
  * 先登记上下文再读目录，防止请求的 busy 变化触发循环重试；失败保留显式物品库入口。
@@ -676,7 +691,7 @@ async function startPointerCopy() {
   const draft = state.value;
   if (!entity || !draft || entity.locked || !canTransform.value || inspectorMode.value !== '2d'
       || phase.value !== 'ready') return;
-  if (entities.value.length >= 200) { error.value = '此草稿已达到 200 件物品。'; return; }
+  if (entities.value.length >= VENUE_MAX_OBJECTS) { error.value = `此草稿已达到 ${VENUE_MAX_OBJECTS} 件物品。`; return; }
   error.value = '';
   const { entityId, x, z, rotationY, templateVersionId, kind, name, width, depth, height, anchors } = entity;
   pointerCopy.value = { entityId, draftId:draft.draftId, revision:draft.revision,
@@ -1015,13 +1030,14 @@ watch(featureForm, () => {
 
     <main v-if="!signedIn" class="access">
       <h1>打开会场工作台</h1>
-      <p>用本地联调账号连接 Java / MySQL，草稿保存在服务端。</p>
+      <p class="access-intro">使用本地联调账号连接 Java / MySQL，草稿数据保存在服务端。</p>
       <form class="access-form" @submit.prevent="connect">
         <label for="venue-account">服务账户</label>
         <ElInput id="venue-account" v-model="account" autocomplete="username" required :disabled="busy" />
         <label for="venue-password">服务密码</label>
         <ElInput id="venue-password" v-model="password" type="password" autocomplete="current-password" required :disabled="busy" />
         <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-if="!account.trim() || !password" class="hint access-hint">请输入服务账户与密码后连接。</p>
         <ElButton native-type="submit" type="primary" :disabled="busy || !account.trim() || !password">{{ busy ? '连接中…' : '连接会场服务' }}</ElButton>
       </form>
     </main>
@@ -1048,7 +1064,7 @@ watch(featureForm, () => {
           <ElButton v-if="room" size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
                     @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
           <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
-        <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement">
+        <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="management-menu">
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
@@ -1113,7 +1129,7 @@ watch(featureForm, () => {
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :context-id="selectedEntity?.templateVersionId"
             :loading="busy && !presets.length"
-            :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= 200"
+            :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= VENUE_MAX_OBJECTS"
             @select="selectPreset" />
         </template>
         <template v-else>
@@ -1199,7 +1215,7 @@ watch(featureForm, () => {
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
                          :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
                          :visible-feature-kinds="featureLayers" @select-feature="features.select"
-                         :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
+                         :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :hide-help="floatingCandidate || !!visibleTransformProblem || !!pointerCopy || placementPaused" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
@@ -1654,7 +1670,7 @@ watch(featureForm, () => {
  * 活动上下文和联调动作分居两侧，当前页面保持在整页中线。
  * 较窄时让活动选择器收缩，避免长活动名称挤动页面标记或退出入口。
  */
-.product-header { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:12px; height:54px; padding:0 16px; border-bottom:1px solid #dbe2ee; background:#fff; }
+.product-header { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:12px; height:54px; padding:0 16px; border-bottom:1px solid #dce5f2; background:rgba(255,255,255,0.96); }
 .header-context,.header-actions { display:flex; align-items:center; gap:12px; min-width:0; }
 .header-context strong,.header-actions { white-space:nowrap; }
 .header-actions { justify-self:end; }
@@ -1667,21 +1683,21 @@ watch(featureForm, () => {
 }
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
 .product-header strong svg { color:#4f5ecd; }
-.product-header a { color:#3a50aa; text-underline-offset:3px; }
-.readonly-badge { flex:none; padding:4px 8px; border-radius:4px; background:#fff3df; color:#704d16; font-size:12px; }
-.local-badge,.revision { color:#415372; background:#edf1f8; border-radius:4px; padding:4px 8px; font-size:12px; }
+.product-header a { padding:5px 10px; border:1px solid #dce5f2; border-radius:8px; background:#fff; color:#415372; font-size:12px; text-decoration:none; }
+.product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
+.header-actions :deep(.el-button) { border-radius:8px; }
+.readonly-badge { flex:none; padding:4px 8px; border-radius:6px; background:#fff3df; color:#704d16; font-size:12px; }
+.local-badge,.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
 /*
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
  * 底栏固定占一行，输入、选择和候选变化不会挤压绘图区或覆盖操作反馈。
  */
-.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
-.draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:16px; background:#fff; height:calc(100dvh - var(--product-header-height) - 28px); overflow:auto; }
-.draft-list { border-right:1px solid #dbe2ee; }
+.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; grid-template-areas:"library canvas inspector"; column-gap:8px; row-gap:6px; padding:6px 8px 0; box-sizing:border-box; background:#f3f6fb; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
+.draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:14px; background:#ffffff; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.05); height:100%; min-height:0; box-sizing:border-box; overflow:auto; }
 .library-nav { display:flex; flex-wrap:wrap; gap:8px; }
 .draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; }
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
-.inspector { border-left:1px solid #dbe2ee; }
 .inspector h2 { font-size:16px; }
 /*
  * 上下文属性按“标签—事实”横向阅读，避免单选后每个事实各占两行。
@@ -1699,7 +1715,7 @@ watch(featureForm, () => {
  * 选中标记只反映按钮状态，整行仍是单一点击/键盘目标。
  * 主选强调边缘，次选保持淡底，文字同时表明两者角色。
  */
-.placed-options .placed-option { gap:8px; padding:6px 8px; border-inline-start:2px solid transparent; border-radius:4px; }
+.placed-options .placed-option { gap:8px; padding:5px 7px; min-height:38px; border-inline-start:2px solid transparent; border-radius:4px; }
 .placed-options .placed-option :deep(> span) { display:flex; align-items:center; gap:8px; min-width:0; }
 .placed-options .placed-option[aria-pressed="true"] { background:#eef5ff; color:#263857; }
 .placed-options .placed-option.primary-object { border-inline-start-color:var(--blue); background:#e7f0ff; }
@@ -1709,20 +1725,20 @@ watch(featureForm, () => {
 .draft-entry { display:grid; gap:3px; }
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
-.workspace { position:relative; display:flex; flex-direction:column; padding:14px; min-width:0; height:calc(100dvh - var(--product-header-height) - 28px); min-height:0; }
-.workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:32px; margin-bottom:4px; }
+.workspace { position:relative; display:flex; flex-direction:column; padding:0; min-width:0; height:100%; min-height:0; }
+.workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:26px; margin-top:2px; margin-bottom:0; padding:2px 8px; background:#f8fafd; border:1px solid #e6edf7; border-radius:8px; }
 .workspace-heading h1 { flex:0 1 auto; min-width:0; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
-.workspace .workspace-heading h1 { padding:4px 7px; border-radius:4px; background:#edf1f8; font-size:12px; font-weight:500; color:#415372; }
+.workspace .workspace-heading h1 { padding:3px 7px; border-radius:6px; background:#edf1f8; font-size:12px; font-weight:500; color:#415372; }
 .workspace-heading .revision { padding:2px 6px; background:transparent; }
 .inventory-detail { flex-shrink:0; white-space:nowrap; font-size:11px; color:#52617b; }
-.editor-action-row { display:flex; align-items:center; gap:8px; min-height:34px; }
+.editor-action-row { display:flex; align-items:center; gap:8px; min-height:28px; }
 .editor-action-row > .el-button { margin-left:0; }
 /*
  * 面板、快捷键和历史保持一个左对齐操作组，避免视线横跨整行。
  */
 .editor-action-row > .history-menu { flex-shrink:0; }
-.editor-status { grid-column:1 / -1; grid-row:2; min-width:0; display:flex; align-items:center; padding:0 12px; border-top:1px solid #dbe2ee; background:#fff; color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.editor-status { grid-column:1 / -1; grid-row:2; margin:0 -8px; min-width:0; display:flex; align-items:center; padding:0 14px; border-top:1px solid #dce5f2; background:rgba(255,255,255,0.96); color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .editor-status .focused-readonly { flex:none; margin-right:10px; font-weight:600; }
 .editor-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .preview-badge { flex-shrink:0; color:#755515; font-size:12px; }
@@ -1733,7 +1749,11 @@ watch(featureForm, () => {
 .venue-product h1 { margin:0; font-size:20px; }
 .venue-product h2 { margin:0; font-size:15px; }
 .inspector :deep(.el-button + .el-button) { margin-left:0; }
-.venue-product :focus-visible:not([data-venue-entity]):not([data-rotation-handle]) { outline:2px solid var(--blue); outline-offset:2px; }
+.venue-product :focus-visible:not([data-venue-entity]):not([data-rotation-handle]):not(.el-input__inner):not(.el-textarea__inner) { outline:2px solid var(--blue); outline-offset:2px; }
+.venue-product :deep(.el-input__wrapper:has(> .el-input__inner:focus-visible)),
+.venue-product :deep(.el-textarea__inner:focus-visible) { outline:2px solid var(--blue); outline-offset:1px; }
+.venue-product :deep(.el-button--primary.is-disabled),
+.venue-product :deep(.el-button--primary.is-disabled:hover) { --el-button-disabled-bg-color:#dce6f5; --el-button-disabled-border-color:#c5d4ea; --el-button-disabled-text-color:#415372; }
 .venue-product p { line-height:1.5; }
 .venue-product dl { display:block; margin:0; }
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }
@@ -1759,9 +1779,12 @@ watch(featureForm, () => {
  * 使用原生明细承载席位配置。折叠只隐藏控件，表单仍读取同一个父层输入；
  * 候选、取消和回焦路径仍由原编辑会话负责。
  */
-.inline-table summary { font-size:13px; font-weight:600; cursor:pointer; }
+.inline-table { padding:10px 12px; border:1px solid #e4ebf5; border-radius:12px; background:#f8fafd; }
+.inline-table summary { font-size:13px; font-weight:600; color:#1e293b; cursor:pointer; }
 .inline-table[open] summary { margin-bottom:10px; }
-.object-edit-state { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0; color:#485770; font-size:12px; font-weight:600; }
+.object-edit-state { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:0; padding:6px 10px; border-radius:10px; background:#f4f7fc; border:1px solid #e3ebf5; color:#485770; font-size:12px; font-weight:600; }
+.object-edit-state :deep(.el-button),
+.inspector :deep(> .el-button) { border-radius:8px; }
 .batch-parameter-heading { margin:0; font-size:13px; }
 .seat-codes { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0; padding:0; }
 .seat-codes li { background:#edf1f8; border-radius:4px; padding:3px 6px; overflow-wrap:anywhere; max-width:100%; }
@@ -1773,8 +1796,8 @@ watch(featureForm, () => {
  * 确认与结果恢复按钮保留在可见区域，不改变绘图区的宽高。
  */
 .inline-candidate { display:contents; }
-.floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 10px; border:1px solid #b8cdf1; border-radius:6px; background:#edf4ff; box-shadow:0 4px 14px #17325818; }
-.transform-error { justify-content:space-between; background:#fff2f3; border-color:#dba2ab; color:#7b2634; }
+.floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 12px; border:1.5px solid #96b7f0; border-radius:14px; background:rgba(237, 244, 255, 0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
+.transform-error { justify-content:space-between; background:rgba(255, 242, 243, 0.96); border-color:#dba2ab; color:#7b2634; }
 .transform-error-actions { width:100%; justify-content:space-between; }
 .pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
@@ -1789,7 +1812,7 @@ watch(featureForm, () => {
  * 正常确认条的查看动作采用原型的小按钮尺寸。明细展开时，确认和取消
  * 继续靠上对齐，错误与未知写入沿用原有恢复区。
  */
-.floating-candidate:has(.compact-object-candidate) { padding-block:10px; }
+.floating-candidate:has(.compact-object-candidate) { padding-block:8px; }
 .floating-candidate:has(.compact-object-candidate .candidate-object-details[open]) .candidate-actions { align-self:flex-start; }
 .compact-object-candidate { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
 .compact-object-candidate h2 { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
@@ -1818,6 +1841,8 @@ watch(featureForm, () => {
 .compact-object-candidate .candidate-object-details summary::-webkit-details-marker { display:none; }
 .workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
+.access-intro { text-wrap:balance; }
+.access-hint { margin:0; font-size:12px; }
 .access-form { display:grid; gap:8px; }
 @media (min-width:1600px) { .workbench { grid-template-columns:232px minmax(0,1fr) 304px; } }
 
@@ -1825,13 +1850,14 @@ watch(featureForm, () => {
  * 折叠只移除布局占位，v-show保留表单与候选状态。
  * 属性栏收起时出现的确认候选浮在画布上，继续提供确认/取消与失败恢复。
  */
-.workbench { --resource-width:208px; --inspector-width:272px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); }
-.workbench.resources-hidden { --resource-width:0px; }
-.workbench.inspector-hidden { --inspector-width:0px; }
-.draft-list { grid-column:1; grid-row:1; }
-.workspace { grid-column:2; grid-row:1; }
-.inspector { grid-column:3; grid-row:1; }
-.workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:6px; box-shadow:0 6px 18px #17325812; }
+.workbench { --resource-width:208px; --inspector-width:272px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); grid-template-areas:"library canvas inspector"; }
+.workbench.resources-hidden { grid-template-columns:minmax(0,1fr) var(--inspector-width); grid-template-areas:"canvas inspector"; }
+.workbench.inspector-hidden { grid-template-columns:var(--resource-width) minmax(0,1fr); grid-template-areas:"library canvas"; }
+.workbench.resources-hidden.inspector-hidden { grid-template-columns:minmax(0,1fr); grid-template-areas:"canvas"; }
+.draft-list { grid-area:library; }
+.workspace { grid-area:canvas; }
+.inspector { grid-area:inspector; }
+.workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:14px; box-shadow:0 10px 28px rgba(15, 23, 42, 0.12); }
 .activity-switch { display:grid; gap:2px; width:180px; min-width:0; grid-template-columns:minmax(0,1fr); }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
@@ -1843,23 +1869,23 @@ watch(featureForm, () => {
  * 统计行与绘图区留出和原型相同的分隔。画布上下边界只随工作区宽度和视图改变，
  * 位姿候选、确认浮层和输入错误沿用同一绘图区，不参与高度计算。
  */
-.workspace { padding:10px 12px 8px; }
-.workspace-heading { min-height:40px; margin-bottom:8px; }
-.draft-list { padding:12px; }
-.draft-list nav.library-nav { display:flex; gap:0; border-bottom:1px solid #dbe2ee; }
-.draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:38px; padding:0 6px; font-size:13px; border:0; border-radius:0; background:transparent; }
-.draft-list nav.library-nav :deep([aria-pressed="true"]) { color:var(--blue); border-bottom:2px solid var(--blue); }
-.resource-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
-.resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; font-size:12px; }
+.workspace { padding:0; }
+.draft-list { padding:14px; }
+.draft-list nav.library-nav { display:flex; gap:3px; padding:3px; border-bottom:0; border-radius:10px; background:#f1f5fa; }
+.draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:32px; padding:0 6px; font-size:12px; font-weight:500; border:0; border-radius:7px; background:transparent; color:#52617b; }
+.draft-list nav.library-nav :deep([aria-pressed="true"]) { background:#ffffff; color:var(--blue); font-weight:600; border-bottom:0; box-shadow:0 1px 4px rgba(15, 23, 42, 0.08); }
+.resource-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
 /*
  * 会场管理以按需浮层承载低频入口，不挤占缩略卡；原按钮DOM与引用保持，弹窗关闭后可回焦。
  * 菜单没有自动提交/关闭副作用，候选与忙碌时仍沿用每个动作原有的禁用守卫。
  */
 .scene-management { position:relative; min-width:0; }
-.scene-management summary { display:flex; align-items:center; justify-content:center; height:30px; border:1px solid #dbe2ee; border-radius:4px; color:#415372; font-size:12px; cursor:pointer; list-style:none; }
+.scene-management summary { display:flex; align-items:center; justify-content:center; height:30px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; color:#415372; font-size:12px; cursor:pointer; list-style:none; }
+.scene-management summary:hover { border-color:#9ebff0; color:var(--blue); }
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
-.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; display:grid; gap:4px; width:174px; max-width:calc(100vw - 24px); padding:6px; border:1px solid #dbe2ee; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17325814; }
+.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; display:grid; gap:4px; width:174px; max-width:calc(100vw - 24px); padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 /*
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。
@@ -1875,16 +1901,16 @@ watch(featureForm, () => {
  * 同时覆盖旧button的36px最小高度，紧凑工具声明的高度才能实际生效。
  */
 .venue-product .draft-list .resource-search label { margin:0; padding:0; min-height:0; color:#52617b; font-size:12px; }
-.resource-search :deep(.el-input__wrapper) { min-height:32px; }
+.resource-search :deep(.el-input__wrapper) { min-height:32px; border-radius:8px; }
 .resource-search :deep(.el-input__inner) { height:30px; }
-/* 快捷条与候选标记共享画布局部右上角，浮层不参与画布布局。 */
-.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { padding:5px 8px; border-color:#dbe5f2; border-radius:8px; box-shadow:0 4px 12px #1732580b; }
-/* 与候选标记共用画布右上空间，由视口控制两者的显示条件。 */
-.three-selection-shortcut { position:absolute; top:12px; right:12px; max-width:calc(100% - 24px); display:flex; align-items:center; gap:6px; padding:4px 6px; border:1px solid #dbe6f5; border-radius:6px; background:#fff; font-size:12px; }
+/* 快捷条沉底居中悬浮为玻璃胶囊，保留 2D/3D 上方空间与候选隔离。 */
+.workspace :deep(.canvas-tools:has(.selection-shortcuts)) { padding:5px 10px; border-color:#dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.1); }
+/* 3D 单选快捷提示同样沉底居中，与 2D 快捷条保持一致视线位置。 */
+.three-selection-shortcut { position:absolute; inset:auto auto 12px 50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); display:flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid #dce5f2; border-radius:14px; background:rgba(255,255,255,0.92); backdrop-filter:blur(10px); box-shadow:0 8px 24px rgba(15, 23, 42, 0.1); font-size:12px; }
 .three-selection-shortcut strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.three-selection-shortcut span { flex:none; padding:3px 5px; background:#edf1f8; color:#52617b; border-radius:4px; }
-.empty-selection-note { display:grid; gap:4px; width:228px; max-width:100%; padding:6px 8px; background:#f8fbff; color:#52617b; font-size:11px; line-height:1.5; }
-.empty-selection-note strong { color:#17233d; }
+.three-selection-shortcut span { flex:none; padding:3px 6px; background:#edf1f8; color:#52617b; border-radius:6px; }
+.empty-selection-note { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; max-width:100%; padding:2px 6px; background:transparent; color:#52617b; font-size:12px; line-height:1.45; }
+.empty-selection-note strong { color:#1e293b; white-space:nowrap; }
 .history-actions { gap:4px; }
 .history-actions :deep(.el-button) { width:30px; height:30px; min-height:30px; padding:0; }
 .editor-action-row :deep(.panel-tools .el-button) { min-height:30px; }
@@ -1902,7 +1928,7 @@ watch(featureForm, () => {
   .workspace :deep(.viewport-chrome > .venue-three-toolbar) { grid-column:1 / -1; }
 }
 @container venue-workspace (min-width: 1040px) {
-  .workspace-heading { min-height:36px; }
+  .workspace-heading { min-height:28px; }
   .workspace :deep(.viewport-chrome) {
     display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
   }

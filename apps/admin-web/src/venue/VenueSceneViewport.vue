@@ -166,27 +166,30 @@ defineExpose({ show2d, focusThreeTool });
 
 <style scoped>
 .venue-viewport { display:grid; grid-template-rows:auto minmax(0,1fr); flex:1; min-height:360px; min-width:0; }
-.viewport-chrome { min-width:0; }
-.view-toolbar { display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:4px; min-height:42px; min-width:0; z-index:3; }
+/* 顶部工具与摘要统一收纳进圆角白卡片，消除多行工具栏悬浮在底色上的割裂感。 */
+.viewport-chrome { min-width:0; padding:4px 8px; margin-bottom:4px; background:rgba(255,255,255,0.96); border:1px solid #dce5f2; border-radius:12px; box-shadow:0 4px 12px rgba(15,23,42,0.04); }
+.view-toolbar { display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:4px; min-height:30px; min-width:0; z-index:3; }
 .view-command-tools { display:contents; }
-.view-modes { display:flex; flex-shrink:0; gap:0; margin-left:auto; }
-.view-modes :deep(.el-button) { padding:0 8px; border-radius:0; }
-.view-modes :deep(.el-button:first-child) { border-radius:6px 0 0 6px; }
-.view-modes :deep(.el-button:last-child) { border-radius:0 6px 6px 0; }
+.view-toolbar :deep(.el-button),
+.view-toolbar :deep(.el-select__wrapper) { border-radius:8px; }
+.view-modes { display:flex; flex-shrink:0; gap:2px; margin-left:auto; padding:2px; background:#f1f5fa; border-radius:9px; }
+.view-modes :deep(.el-button) { padding:0 9px; border:0; border-radius:7px; background:transparent; color:#52617b; }
+.view-modes :deep(.el-button:first-child) { border-radius:7px; }
+.view-modes :deep(.el-button:last-child) { border-radius:7px; }
 .view-modes :deep(.el-button + .el-button) { margin-left:0; }
-.view-modes :deep([aria-pressed=true]) { background:#eaf0fc; color:#3157ad; border-color:#a5b6dc; }
+.view-modes :deep([aria-pressed=true]) { background:#ffffff; color:var(--blue); font-weight:600; box-shadow:0 1px 4px rgba(15,23,42,0.08); }
 .view-hint { color:#52617b; font-size:12px; }
 .display-tools { flex-shrink:0; display:flex; align-items:center; gap:6px; }
-.view-toolbar :deep(.venue-three-toolbar) { border:0; padding:0; }
+.view-toolbar :deep(.venue-three-toolbar) { border:0; padding:0; box-shadow:none; background:transparent; }
 /*
  * 3D观察选项单独成组，避免与通用工具交错；展开说明仍为浮层，不参与画布尺寸计算。
  */
-.viewport-chrome > :deep(.venue-three-toolbar) { margin:0 0 6px; }
+.viewport-chrome > :deep(.venue-three-toolbar) { margin:4px 0 0; border-radius:8px; background:#f8fafd; border-color:#e6edf7; box-shadow:none; }
 .view-body { position:relative; min-width:0; min-height:0; }
 .two-surface,.three-surface { position:absolute; inset:0; }
 .two-surface { display:flex; }
 .two-surface :deep(.room-canvas) { height:100%; min-height:0; box-sizing:border-box; }
-.three-surface { overflow:hidden; border:1px solid #dbe2ee; border-radius:8px; background:#fafcff; }
+.three-surface { overflow:hidden; box-sizing:border-box; border:1px solid #dce5f2; border-radius:14px; background:#fafcff; box-shadow:0 8px 24px rgba(15, 23, 42, 0.06); }
 .three-surface :deep(canvas) { display:block; width:100%; height:100%; touch-action:none; }
 .view-status { position:absolute; top:8px; left:8px; right:8px; pointer-events:none; }
 
@@ -194,7 +197,7 @@ defineExpose({ show2d, focusThreeTool });
  * 双视图共享一个轻量候选标记，不占布局，也不遮挡画布鼠标命中。
  * 加载和失败由上方状态区优先呈现，以便读屏和恢复操作。
  */
-.canvas-candidate-status { position:absolute; top:12px; right:12px; padding:5px 7px; min-width:132px; max-width:calc(100% - 24px); border:1px solid #b7cdf1; border-radius:6px; background:#eff5ff; box-shadow:0 4px 12px #1732580b; color:#17457f; font-size:11px; line-height:1.35; pointer-events:none; }
+.canvas-candidate-status { position:absolute; top:12px; right:12px; padding:5px 9px; min-width:132px; max-width:calc(100% - 24px); border:1px solid #b7cdf1; border-radius:10px; background:rgba(239, 245, 255, 0.94); backdrop-filter:blur(8px); box-shadow:0 6px 18px rgba(15, 23, 42, 0.08); color:#17457f; font-size:11px; line-height:1.35; pointer-events:none; }
 .view-status :deep([data-mode=failed]) { pointer-events:auto; }
 .view-notice { position:absolute; left:8px; right:8px; bottom:8px; margin:0; padding:6px 10px; color:#725313; background:#fff8e8; font-size:13px; }
 </style>

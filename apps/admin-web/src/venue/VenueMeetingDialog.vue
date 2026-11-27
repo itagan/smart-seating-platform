@@ -94,9 +94,7 @@ function update(patch: Partial<MeetingInput>) {
           <p class="seats"><strong>{{ item.seatCount }}</strong> 席</p>
           <dl>
             <div><dt>物品</dt><dd>{{ item.tableCount }} 桌组 · {{ item.equipmentCount }} 设备</dd></div>
-            <div><dt>预计占用</dt><dd>{{ item.bounds
-              ? (item.bounds.maxX - item.bounds.minX).toFixed(1) + ' × ' + (item.bounds.maxZ - item.bounds.minZ).toFixed(1) + ' 米'
-              : '—' }}</dd></div>
+            <div><dt>预计占用</dt><dd><template v-if="item.bounds"><span class="bounds-axis">{{ (item.bounds.maxX - item.bounds.minX).toFixed(1) }} × {{ (item.bounds.maxZ - item.bounds.minZ).toFixed(1) }} 米</span></template><template v-else>—</template></dd></div>
             <div><dt>前方</dt><dd>{{ meetingDirections[item.direction] }} · {{ directionSources[item.directionSource] }}</dd></div>
             <div><dt>区域</dt><dd>{{ item.targetRegionLabel }}<template v-if="item.avoidedFeatureCount"> · 避让 {{ item.avoidedFeatureCount }} 项</template></dd></div>
             <div><dt>设备复用</dt><dd>{{ item.reusedEquipmentIds.length }} 件原位保留</dd></div>
@@ -122,7 +120,8 @@ function update(patch: Partial<MeetingInput>) {
 .parameters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:end; gap:10px 14px; }
 .field { display:grid; gap:5px; min-width:0; }
 .field :deep(.el-input-number) { width:100%; }
-.compare { grid-column:4; margin-left:0; }
+.compare { grid-column:-2 / -1; margin-left:0; }
+.bounds-axis { white-space:nowrap; display:inline-block; }
 .results { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
 .proposal { min-width:0; border:1px solid #dbe3ef; border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:8px; background:#f7f9fd; }
 .proposal header { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }

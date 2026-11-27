@@ -61,8 +61,12 @@ const prefix = computed({
 </template>
 
 <style scoped>
-.table-form,.fields > div { display:grid; gap:6px; }
-.fields { display:grid; gap:12px; }
-.table-form.table-form label { margin:0; color:#485770; font-size:12px; text-align:center; }
-.actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.table-form { display:grid; gap:6px; }
+.fields { display:grid; gap:6px; }
+.fields > div { display:grid; grid-template-columns:74px minmax(0,1fr); align-items:center; gap:6px 8px; }
+.table-form.table-form label { margin:0; color:#485770; font-size:12px; text-align:left; }
+.fields :deep(.el-input__wrapper) { min-height:30px; border-radius:8px; }
+.fields :deep(.el-input__inner) { height:28px; }
+.actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.actions :deep(.el-button) { border-radius:8px; }
 </style>

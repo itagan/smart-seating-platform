@@ -138,11 +138,12 @@ function closeDetails() {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 4px 8px;
   box-sizing: border-box;
-  background: #fff;
-  border: 1px solid #dbe2ee;
-  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #dce5f2;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
   font-size: 12px;
 }
 .view-actions {
@@ -151,11 +152,12 @@ function closeDetails() {
   gap: 4px;
   flex-shrink: 0;
 }
-/* 紧凑 32px 工具：统一高度与窄内边距，禁止被压缩换行。 */
+/* 紧凑 30px 工具：统一高度与圆角，禁止被压缩换行。 */
 .venue-three-toolbar :deep(.el-button) {
   flex-shrink: 0;
-  height: 32px;
+  height: 30px;
   padding: 0 10px;
+  border-radius: 8px;
   font-size: 12px;
 }
 /* 相邻按钮间距统一交给外层 gap，关闭 Element Plus 的默认兄弟外边距。 */
@@ -165,15 +167,16 @@ function closeDetails() {
 .three-notes { position:relative; flex-shrink:0; margin-left:auto; }
 /* 保留默认 list-item 显示以维持展开三角；inside 让标记不悬出到 flex 间隙中。 */
 .three-notes summary {
-  min-height: 32px;
+  min-height: 30px;
   box-sizing: border-box;
-  padding: 6px 10px;
-  border-radius: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
   color: #415372;
   cursor: pointer;
   list-style-position: inside;
   white-space: nowrap;
 }
+.three-notes summary:hover { background: #edf3ff; }
 /* 与全局焦点样式一致：键盘聚焦说明入口时可见。 */
 .three-notes summary:focus-visible { outline: 3px solid #85b4ff; outline-offset: 2px; }
 /* 展开浮层锚定在 summary 正下方并向左伸展：summary 始终留在工具行内，
@@ -187,12 +190,13 @@ function closeDetails() {
   max-width: 360px;
   max-height: 220px;
   overflow: auto;
-  padding: 8px 10px;
+  padding: 10px 12px;
   box-sizing: border-box;
-  background: #fff;
-  border: 1px solid #dbe2ee;
-  border-radius: 6px;
-  box-shadow: 0 6px 18px #17325814;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border: 1px solid #dce5f2;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
 }
 .three-notes-body p {
   margin: 0 0 6px;

@@ -42,19 +42,19 @@ const common = computed(() => {
     <p class="selection-inventory">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.seats }} 席</p>
     <p v-if="common">类型 {{ common.type }} · 尺寸 {{ common.dimensions }}</p>
     <p v-if="common">X {{ common.x }} · Z {{ common.z }} · 朝向 {{ common.yaw }}</p>
-    <div v-if="protection" class="selection-protection">
-      <p>{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位</p>
-      <p v-if="inventory.seats">分配上下文未加载</p>
+    <div v-if="protection" class="selection-protection" :class="{ quiet: !protection.objects && !protection.seats }">
+      <p>{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位<template v-if="inventory.seats"> · 分配上下文未加载</template></p>
     </div>
     <p v-else-if="locked">选择包含已锁定物品</p>
   </div>
 </template>
 
 <style scoped>
-.object-selection-summary { display:grid; gap:4px; padding:8px; background:#f2f6fc; color:#415372; font-size:12px; overflow-wrap:anywhere; }
+.object-selection-summary { display:grid; gap:5px; padding:10px; border-radius:10px; background:#f6f9fe; border:1px solid #e4ebf5; color:#415372; font-size:12px; overflow-wrap:anywhere; }
 .object-selection-summary p { margin:0; }
 .selection-protection { display:grid; gap:4px; color:#52617b; }
-.single { gap:8px; padding:0; background:transparent; }
-.single .selection-inventory { padding:9px; border:1px solid #dbe5f2; border-radius:5px; background:#f6f9fd; }
-.single .selection-protection { padding:8px; background:#edf3fc; }
+.single { gap:6px; padding:0; background:transparent; border:0; border-radius:0; }
+.single .selection-inventory { padding:8px 10px; border:1px solid #e1e9f5; border-radius:10px; background:#f7fafe; font-weight:500; color:#1e293b; }
+.single .selection-protection { padding:7px 10px; background:#edf3fc; border-radius:10px; }
+.single .selection-protection.quiet { padding:0 2px; background:transparent; font-size:11px; color:#586a84; }
 </style>

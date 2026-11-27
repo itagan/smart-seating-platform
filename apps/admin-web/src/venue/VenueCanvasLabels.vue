@@ -47,16 +47,24 @@ function fitsLabelWidth(entity: LabelEntity, kind: DisplayLabel['kind']) {
 
 /**
  * 所有文本在SVG根坐标绘制，席位反转物品旋转后仍保持水平可读。
+ * 席位隐藏或远景未达尺寸门槛时跳过生成对应席号节点，避免万人场渲染分配上万无用节点。
  */
-const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<DisplayLabel>(entity => [
-  { key: `${entity.entityId}:name`, kind: 'name' as const, text: shortLabel(compactObjectName(entity.name)),
-    title: entity.name, x: entity.x, z: entity.z, entity },
-  ...entity.anchors.map(seat => ({ key: `${entity.entityId}:seat:${seat.seatId}`, kind: 'seat' as const,
+const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<DisplayLabel>(entity => {
+  const showSeatNodes = props.display.seats !== 'hidden' &&
+    (props.entities.length <= 80 || props.display.seats === 'full' || fitsLabelWidth(entity, 'seat'));
+  const seatLabels: DisplayLabel[] = showSeatNodes ? entity.anchors.map(seat => ({
+    key: `${entity.entityId}:seat:${seat.seatId}`, kind: 'seat' as const,
     text: seat.code, title: seat.code,
-    compact: props.display.seats === 'auto' && fitsLabelWidth(entity, 'seat') ? compactSeatCode(entity, seat.code) : undefined,
+    compact: props.display.seats === 'auto' ? compactSeatCode(entity, seat.code) : undefined,
     x: entity.x + Math.cos(entity.rotationY) * seat.x + Math.sin(entity.rotationY) * seat.z,
-    z: entity.z - Math.sin(entity.rotationY) * seat.x + Math.cos(entity.rotationY) * seat.z, entity })),
-]), ...(props.features ?? []).map(feature => ({ key: `${feature.featureId}:name`, kind: 'name' as const,
+    z: entity.z - Math.sin(entity.rotationY) * seat.x + Math.cos(entity.rotationY) * seat.z, entity,
+  })) : [];
+  return [
+    { key: `${entity.entityId}:name`, kind: 'name' as const, text: shortLabel(compactObjectName(entity.name)),
+      title: entity.name, x: entity.x, z: entity.z, entity },
+    ...seatLabels,
+  ];
+}), ...(props.features ?? []).map(feature => ({ key: `${feature.featureId}:name`, kind: 'name' as const,
   text: shortLabel(feature.name), title: feature.name, x: feature.x, z: feature.z, featureId: feature.featureId }))]);
 /**
  * 完整文字保持 11 CSS 像素，数字短标注以 8 CSS 像素单独测量。

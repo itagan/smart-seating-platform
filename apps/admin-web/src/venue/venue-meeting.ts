@@ -1,4 +1,5 @@
 import type { EntityKind, PresetSlot } from "./venue-draft-api";
+import { VENUE_MAX_ATTENDANCE } from "./venue-scale";
 
 export const meetingKinds = {
   BOARDROOM: "董事会式", U_SHAPE: "U 型", CLASSROOM: "课桌式",
@@ -44,8 +45,8 @@ export function changeMeetingKind(input: MeetingInput, kind: MeetingKind): Meeti
 }
 
 export function meetingInputIssue({ targetAttendance }: MeetingInput) {
-  return targetAttendance === undefined || !Number.isInteger(targetAttendance) || targetAttendance < 2 || targetAttendance > 2000
-    ? "目标人数须为 2–2000 的整数。" : "";
+  return targetAttendance === undefined || !Number.isInteger(targetAttendance) || targetAttendance < 2 || targetAttendance > VENUE_MAX_ATTENDANCE
+    ? `目标人数须为 2–${VENUE_MAX_ATTENDANCE} 的整数。` : "";
 }
 
 /** 场景接口已保留空间要素；等空间编辑上线后，分区会直接出现在这里。 */

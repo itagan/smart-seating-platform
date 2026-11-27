@@ -12,8 +12,10 @@ export function zoomViewport(
   fit: Viewport,
   anchor: Point,
   factor: number,
+  maxZoom = 8,
 ): Viewport {
-  const zoom = Math.max(0.25, Math.min(8, (fit.width / v.width) * factor));
+  const upper = Math.max(8, maxZoom);
+  const zoom = Math.max(0.25, Math.min(upper, (fit.width / v.width) * factor));
   const width = fit.width / zoom,
     depth = fit.depth / zoom;
   return {
@@ -31,13 +33,17 @@ export function panViewport(start: Viewport, from: Point, to: Point): Viewport {
  * 横纵比例仍与全场一致，后续缩放可继续沿用同一基准。
  */
 export function focusViewport(
-  fit: Viewport, o: { minX: number; maxX: number; minZ: number; maxZ: number }, bottomFraction = 0,
+  fit: Viewport,
+  o: { minX: number; maxX: number; minZ: number; maxZ: number },
+  bottomFraction = 0,
+  maxZoom = 8,
 ): Viewport {
   const covered = Math.min(0.8, Math.max(0, bottomFraction));
+  const upper = Math.max(8, maxZoom);
   const zoom = Math.max(
     0.25,
     Math.min(
-      8,
+      upper,
       Math.min(
         fit.width / (o.maxX - o.minX + 1.6),
         fit.depth * (1 - covered) / (o.maxZ - o.minZ + 1.6),
@@ -63,6 +69,7 @@ export function fitCandidateViewport(
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
   rect: { top: number; bottom: number; width: number; height: number },
   overlayTop: number,
+  maxZoom = 8,
 ): Viewport | undefined {
   if (!rect.width || !rect.height) return;
   const top = rect.top + 16;
@@ -70,10 +77,11 @@ export function fitCandidateViewport(
   // 明细展开时按真实留白缩小取景；假定最小高度会让占地落到确认条后面。
   const available = bottom - top;
   if (available <= 0) return;
+  const upper = Math.max(8, maxZoom);
   const scale = Math.max(
     (bounds.maxX - bounds.minX + 1.6) / Math.max(1, rect.width - 32),
     (bounds.maxZ - bounds.minZ + 1.6) / available,
-    fit.width / (rect.width * 8),
+    fit.width / (rect.width * upper),
   );
   const width = rect.width * scale;
   const depth = rect.height * scale;

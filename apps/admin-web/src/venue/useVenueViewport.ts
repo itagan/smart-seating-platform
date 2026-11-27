@@ -12,12 +12,15 @@ type PanSession = { pointerId: number; view: Viewport; from: Point; inverse: DOM
 export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref<HTMLElement | undefined>, options: {
   fit: () => Viewport; context: () => string; enabled: () => boolean;
   blocked: () => boolean; beforeChange: () => void; selectedBounds: () => RoomBounds | undefined;
+  maxZoom?: () => number;
 }) {
   const view = shallowRef<Viewport>(options.fit());
   const panTool = ref(false), space = ref(false), panning = ref(false);
   let session: PanSession | undefined;
   let suppressClick = false;
   const panMode = computed(() => panTool.value || space.value || panning.value);
+  const zoomLimit = computed(() => Math.max(8, options.maxZoom?.() ?? 8));
+  const maxZoomPercent = computed(() => Math.round(zoomLimit.value * 100));
   const zoom = computed(() => options.fit().width / view.value.width * 100);
   const viewBox = computed(() => `${view.value.x} ${view.value.z} ${view.value.width} ${view.value.depth}`);
   function focus() { stage.value?.focus({ preventScroll: true }); }
@@ -34,7 +37,7 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     const current = view.value;
     change(zoomViewport(current, options.fit(), anchor ?? {
       x: current.x + current.width / 2, z: current.z + current.depth / 2,
-    }, factor));
+    }, factor, zoomLimit.value));
   }
   function fit() { if (!options.enabled() || options.blocked()) return; cancel(); change(options.fit()); focus(); }
   /**
@@ -44,7 +47,7 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
   function fitCandidate(bounds: RoomBounds, overlayTop: number) {
     if (!options.enabled() || options.blocked()) return false;
     const rect = svg.value?.getBoundingClientRect();
-    const next = rect && fitCandidateViewport(options.fit(), bounds, rect, overlayTop);
+    const next = rect && fitCandidateViewport(options.fit(), bounds, rect, overlayTop, zoomLimit.value);
     if (!next) return false;
     cancel();
     change(next);
@@ -56,8 +59,17 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
   function locateBounds(bounds?: RoomBounds) {
     if (!bounds || !options.enabled() || options.blocked()) return;
     cancel();
-    change(focusViewport(options.fit(), bounds));
+    change(focusViewport(options.fit(), bounds, 0, zoomLimit.value));
     focus();
+  }
+  /**
+   * 保持当前缩放比例，将观察视口中心直接平移到指定世界坐标。
+   * 供大场鸟瞰小地图点击/拖拽快速跳转使用，不改写任何业务状态。
+   */
+  function panTo(x: number, z: number) {
+    if (!options.enabled() || options.blocked() || !Number.isFinite(x) || !Number.isFinite(z)) return;
+    cancel();
+    change({ ...view.value, x: x - view.value.width / 2, z: z - view.value.depth / 2 });
   }
   function locate() { locateBounds(options.selectedBounds()); }
   /**
@@ -143,6 +155,6 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
     window.removeEventListener('blur', cancel); window.removeEventListener('resize', cancel);
     document.removeEventListener('visibilitychange', cancel); document.removeEventListener('focusin', focusChanged, true);
   });
-  return { view, viewBox, zoom, panTool, panMode, panning, zoomBy, fit, locate, locateBounds, fitCandidate, restoreViewport, togglePan, wheel,
+  return { view, viewBox, zoom, zoomLimit, maxZoomPercent, panTool, panMode, panning, zoomBy, fit, locate, locateBounds, panTo, fitCandidate, restoreViewport, togglePan, wheel,
     down, move, end, interrupt, cancel, consumeClick, focus };
 }

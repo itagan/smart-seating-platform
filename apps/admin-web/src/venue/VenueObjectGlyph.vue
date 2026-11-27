@@ -11,6 +11,11 @@ const props = defineProps<{
   kind: EntityKind; width: number; depth: number; x: number; z: number;
   rotationY?: number; slots: readonly PresetSlot[]; preview?: boolean;
   /**
+   * 仅在大场远景俯瞰时显式隐藏单个席位小圆与椅背弧线以削减成千上万个 SVG 节点开销，
+   * 默认 false 保留所有候选幽灵与常规会场的完整席位绘制，放大或选中后立即恢复。
+   */
+  hideSeats?: boolean;
+  /**
    * 显式确认候选使用蓝色包围框。指针试摆、拖动和未预览输入沿用临时反馈。
    */
   reviewCandidate?: boolean;
@@ -130,15 +135,23 @@ const outlineBox = computed(() => {
      :data-venue-entity="entityId" :class="{ preview, reviewCandidate, equipment: !slots.length, selected, secondary, selectable, movable, muted, removing }"
      v-bind="access" @keydown="activateByKey">
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
+    <path v-if="kind === 'ROUND_TABLE' && width > 0.6 && depth > 0.6" class="table-inner-ring"
+          :d="`M ${width / 2 - 0.14} 0 A ${width / 2 - 0.14} ${depth / 2 - 0.14} 0 1 0 ${-(width / 2 - 0.14)} 0 A ${width / 2 - 0.14} ${depth / 2 - 0.14} 0 1 0 ${width / 2 - 0.14} 0`"
+          aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
+    <line v-if="kind === 'SCREEN'" class="screen-face-line" :x1="-width / 2 + 0.08" :y1="depth / 2 - 0.02" :x2="width / 2 - 0.08" :y2="depth / 2 - 0.02" aria-hidden="true" vector-effect="non-scaling-stroke" />
     <!-- 剧院式无桌面，淡色占地仅帮助辨认排布边界，不参与选中、碰撞或席位命中。 -->
     <rect v-if="kind === 'THEATER' && !preview" class="theater-footprint" :x="-width / 2" :y="-depth / 2"
-          :width="width" :height="depth" aria-hidden="true" vector-effect="non-scaling-stroke" />
-    <circle v-for="slot in slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" :r="SEAT_GLYPH_RADIUS" vector-effect="non-scaling-stroke" />
-    <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" data-selection-outline
+          :width="width" :height="depth" rx=".08" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <g v-if="!hideSeats && kind === 'ROUND_TABLE'" class="seat-backrests" aria-hidden="true">
+      <path v-for="slot in slots" :key="`back-${slot.slot}`" d="M 0.14 -0.17 A 0.22 0.22 0 0 1 0.14 0.17" vector-effect="non-scaling-stroke"
+            :transform="`translate(${slot.x} ${slot.z}) rotate(${Math.atan2(slot.z, slot.x) * 180 / Math.PI})`" />
+    </g>
+    <circle v-for="slot in hideSeats ? [] : slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" :r="SEAT_GLYPH_RADIUS" vector-effect="non-scaling-stroke" />
+    <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" rx=".14" data-selection-outline
       class="selection-outline" aria-hidden="true" vector-effect="non-scaling-stroke" />
-    <rect v-if="reviewCandidate && !removing" v-bind="outlineBox" class="candidate-outline"
+    <rect v-if="reviewCandidate && !removing" v-bind="outlineBox" rx=".14" class="candidate-outline"
       aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-if="interactiveId" v-bind="focusBox" data-focus-ring class="focus-ring" aria-hidden="true"
       vector-effect="non-scaling-stroke" />
@@ -158,6 +171,12 @@ g.removing { fill:#fbe6e8; stroke:#a52a3b; stroke-dasharray:4 3; }
 circle { fill:#fff; }
 g:not(.selected,.preview,.removing) > circle { stroke:#7c91ac; stroke-width:1; }
 .theater-footprint { fill:#f6f9fd; stroke:#a9bad0; stroke-width:1; stroke-dasharray:3 2; pointer-events:none; }
+.table-inner-ring { fill:none; stroke:#c8d4e5; stroke-width:.9; pointer-events:none; }
+g.selected > .table-inner-ring { stroke:#8db9f8; }
+g.secondary > .table-inner-ring { stroke:#c3d6f2; }
+.screen-face-line { fill:none; stroke:#4167a5; stroke-width:1.8; stroke-linecap:round; pointer-events:none; }
+.seat-backrests path { fill:none; stroke:#8da1bc; stroke-width:1.25; stroke-linecap:round; pointer-events:none; }
+g.selected > .seat-backrests path { stroke:#4167a5; }
 /* 只调整等待确认的投影色，失败和临时手势仍保留原有反馈。 */
 g.reviewCandidate:not(.removing) { fill:#c4dcff; stroke:#71849e; stroke-width:1.15; stroke-dasharray:none; }
 g.reviewCandidate:not(.removing) > circle { stroke:#7c91ac; stroke-width:1; }

@@ -73,7 +73,7 @@ function submitForm() {
             v-model.number="width"
             type="number"
             min="1"
-            max="200"
+            max="400"
             step="0.1"
             :disabled="disabled"
           />
@@ -88,7 +88,7 @@ function submitForm() {
             v-model.number="depth"
             type="number"
             min="1"
-            max="200"
+            max="400"
             step="0.1"
             :disabled="disabled"
           />
@@ -103,7 +103,7 @@ function submitForm() {
             v-model.number="height"
             type="number"
             min="1"
-            max="30"
+            max="60"
             step="0.1"
             :disabled="disabled"
           />

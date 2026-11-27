@@ -17,6 +17,7 @@ import { useVenueFeatures } from "./useVenueFeatures";
 import { useVenueSpatialReview } from "./useVenueSpatialReview";
 import { useVenueReviewVersions } from './useVenueReviewVersions';
 import type { GestureBase } from "./useVenuePointer";
+import { VENUE_MAX_OBJECTS, VENUE_MAX_ROOM_HEIGHT, VENUE_MAX_ROOM_METERS } from "./venue-scale";
 
 const blankRoom = (): RoomInput => ({
   name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
@@ -32,9 +33,9 @@ function authorization(user: string, password: string) {
 function roomInputIssue(room: RoomInput) {
   const validRange = (n: number, max: number) => Number.isFinite(n) && n >= 1 && n <= max;
   if (!room.name.trim() || Array.from(room.name).length > 80) return "请输入 1–80 字的房间名称。";
-  if (!validRange(room.width, 200)) return "房间宽度须为 1–200 米。";
-  if (!validRange(room.depth, 200)) return "房间进深须为 1–200 米。";
-  if (!validRange(room.height, 30)) return "房间高度须为 1–30 米。";
+  if (!validRange(room.width, VENUE_MAX_ROOM_METERS)) return `房间宽度须为 1–${VENUE_MAX_ROOM_METERS} 米。`;
+  if (!validRange(room.depth, VENUE_MAX_ROOM_METERS)) return `房间进深须为 1–${VENUE_MAX_ROOM_METERS} 米。`;
+  if (!validRange(room.height, VENUE_MAX_ROOM_HEIGHT)) return `房间高度须为 1–${VENUE_MAX_ROOM_HEIGHT} 米。`;
   if (!room.source.detail.trim() || Array.from(room.source.detail).length > 240) return "请填写 1–240 字的尺寸来源说明。";
   return "";
 }
@@ -194,7 +195,7 @@ export function useVenueDraft() {
     if (editMode.value === "transform" && transformForm.value) return transformInputProblem.value?.message ?? "";
     if (editMode.value !== "place") return roomInputIssue(form.value);
     if (!state.value || !placement.value) return "请先选择要放置的物品。";
-    if (state.value.document.entities.length >= 200) return "此草稿已达到 200 件物品。";
+    if (state.value.document.entities.length >= VENUE_MAX_OBJECTS) return `此草稿已达到 ${VENUE_MAX_OBJECTS} 件物品。`;
     return placementIssue(state.value.document.room, placement.value);
   });
   const canPreview = computed(() => !!event.value?.canEdit && !previewIssue.value &&
@@ -807,7 +808,7 @@ export function useVenueDraft() {
       && acknowledged.draftId === state.value?.draftId && next.draftId === acknowledged.draftId
       && typeof acknowledged.baseRevision === 'number' && next.revision === acknowledged.baseRevision + 1;
     const nextPlacement = continuousPlacement.value && acknowledged && 'placement' in acknowledged
-      && acceptedNextRevision && next.document.entities.length < 200 ? acknowledged.placement : undefined;
+      && acceptedNextRevision && next.document.entities.length < VENUE_MAX_OBJECTS ? acknowledged.placement : undefined;
     /**
      * 会议布局确认后选中新生成的物品，供立即批量调整。
      * 只从当前命令的相邻修订识别服务端新增 ID，复用设备及其他写入不会被选入。

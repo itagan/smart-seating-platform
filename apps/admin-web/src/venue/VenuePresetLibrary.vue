@@ -164,21 +164,28 @@ function choose(preset: ObjectPreset) {
   width: 100%;
   min-width: 0;
   height: auto;
-  min-height: 112px;
+  min-height: 116px;
   margin: 0;
   padding: 8px;
   text-align: left;
-  border: 1px solid #dde5ef;
-  border-radius: 6px;
+  border: 1px solid #dce5f2;
+  border-radius: 12px;
+  background: #ffffff;
   white-space: normal;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.preset-card:hover:not(:disabled) {
+  border-color: #9ebff0;
+  box-shadow: 0 4px 12px rgba(23, 105, 237, 0.08);
 }
 
 /* 选中态：蓝边 + 淡蓝底，名称随按钮文字变蓝（原型同款视觉）。 */
 .preset-card[aria-pressed="true"],
 .preset-card.context-preset {
   border-color: var(--blue);
-  background: #f1f6ff;
+  background: #eff5ff;
   color: var(--blue);
+  box-shadow: 0 0 0 1px rgba(23, 105, 237, 0.16);
 }
 
 /* 键盘可达性：Tab 聚焦给明确描边；Enter / 空格沿用按钮原生触发，不自定义键处理。 */
@@ -199,7 +206,11 @@ function choose(preset: ObjectPreset) {
 /* 俯视几何缩略图：细线稿填充，随卡宽伸缩；固定高度保证下方文字行起点一致。 */
 .preset-card svg {
   width: 100%;
-  height: 38px;
+  height: 42px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #f7f9fc;
+  box-sizing: border-box;
   fill: #edf2f8;
   stroke: #4d6386;
   stroke-width: 1.5;

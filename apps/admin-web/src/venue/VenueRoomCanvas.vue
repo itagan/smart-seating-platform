@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
+import VenueMinimap from "./VenueMinimap.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
-import { fitsVenueRoom, footprintBounds, rotationHandleGeometry } from "./venue-footprint";
+import { fitsVenueRoom, footprintBounds, rotationHandleGeometry, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
 import type { LayoutGhost, TemplateFeature } from "./venue-templates";
@@ -23,7 +24,8 @@ import { fitViewport } from '../venue-viewport';
 import VenueViewportToolbar from './VenueViewportToolbar.vue';
 import VenueCanvasLabels from './VenueCanvasLabels.vue';
 import VenueRotationHandle from './VenueRotationHandle.vue';
-import { DEFAULT_CANVAS_DISPLAY, gridStep, type CanvasDisplay } from '../venue-display';
+import { DEFAULT_CANVAS_DISPLAY, gridStep, viewportCull, type CanvasDisplay } from '../venue-display';
+import { isLargeVenueCanvas, maxZoomForRoom } from './venue-scale';
 
 type DisplayRoom = Pick<RoomInput, "name" | "width" | "depth" | "height">;
 const props = defineProps<{
@@ -51,7 +53,7 @@ const props = defineProps<{
   draftId?: string;
   features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
   featureSelectable?: boolean; visibleFeatureKinds?: readonly FeatureKind[];
-  reviewable?: boolean; hideReviewTools?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
+  reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
 }>();
 const emit = defineEmits<{
   display: [value: CanvasDisplay];
@@ -111,6 +113,7 @@ onBeforeUnmount(() => resize?.disconnect());
 // 候选与确认态使用同一个观察视口；尺寸/草稿改变才重新适应全场，几何修订不重置已完成的相机操作。
 const shown = computed(() => props.candidate ?? props.confirmed);
 const fit = computed(() => fitViewport(shown.value?.width ?? 18, shown.value?.depth ?? 12.5));
+const maxZoom = computed(() => shown.value ? maxZoomForRoom(shown.value.width, shown.value.depth) : 8);
 /**
  * 多选最后加入的稳定 ID 为主选。图层过滤只影响可见字形，
  * 暂时隐藏主选时保留其顺序，避免观察偏好改写选择。
@@ -133,8 +136,9 @@ const viewport = useVenueViewport(svg, stage, {
   enabled: () => !props.inactive && !!shown.value,
   blocked: () => pointer.active(),
   beforeChange: () => { keyboard.cancel(); placing.cancel(); }, selectedBounds: () => selectedBounds.value,
+  maxZoom: () => maxZoom.value,
 });
-const { viewBox, zoom, panTool, panMode, panning } = viewport;
+const { viewBox, zoom, maxZoomPercent, panTool, panMode, panning } = viewport;
 const pointer = useVenuePointer(svg, {
   draftId: () => props.draftId,
   revision: () => props.revision,
@@ -273,14 +277,60 @@ function fitCandidate(overlayTop: number) {
   const bounds = candidateBounds.value;
   return !!bounds && viewport.fitCandidate(bounds, overlayTop);
 }
+const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
+
 /**
- * 会议候选和确认物品共享文字避让。候选键仅用于 SVG 标签关联，
- * 不进入拾取、席位事实或最终提交身份。
+ * 大型会场 2D 视口剔除与席位 LOD 计算：
+ * 1. 当物体超过 80 件时按当前视口加 35% 余量剔除离屏图形，始终保留选中、悬停、删除及预览态实体；
+ * 2. 当单席屏幕半径低于 1.8 CSS 像素时（全景俯瞰大场）暂隐未选中的小圆椅位与椅背弧线，
+ *    将 SVG DOM 节点数压缩约一个数量级，放大局部或点击选中后立即恢复细节。
  */
-const labelEntities = computed(() => [...drawnEntities.value, ...(props.meeting?.objects ?? []).map(object => ({
+const keepVisibleIds = computed(() => {
+  const ids = new Set<string>(props.selectedIds ?? []);
+  if (props.selectedId) ids.add(props.selectedId);
+  if (hoveredId.value) ids.add(hoveredId.value);
+  if (props.removing) ids.add(props.removing);
+  if (transformGhost.value) ids.add(transformGhost.value.entity.entityId);
+  if (tableGhost.value) ids.add(tableGhost.value.entity.entityId);
+  for (const id of batchMoved.value) ids.add(id);
+  for (const id of draggingIds.value) ids.add(id);
+  return ids;
+});
+const visibleDrawnEntities = computed(() => {
+  const all = drawnEntities.value;
+  if (all.length <= 80) return all;
+  const kept = keepVisibleIds.value;
+  const boxes = all.map(entity => ({
+    entity,
+    ...footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY),
+  }));
+  const culled = new Set(viewportCull(boxes, viewport.view.value, 0.35).map(item => item.entity.entityId));
+  return all.filter(entity => kept.has(entity.entityId) || culled.has(entity.entityId));
+});
+const labelEntities = computed(() => [...visibleDrawnEntities.value, ...(props.meeting?.objects ?? []).map(object => ({
   ...object, entityId: `meeting:${object.key}`, anchors: object.slots.map(slot => ({ ...slot, seatId:slot.slot })),
 }))]);
-const batchMoved = computed(() => new Set((props.batch?.ghosts ?? []).filter(item => !item.copy).map(item => item.sourceId)));
+const zoneFeatures = computed(() => (props.features ?? []).filter(item =>
+  item.kind === 'ZONE' && (!props.visibleFeatureKinds || props.visibleFeatureKinds.includes('ZONE'))));
+const activeZoneJumpId = ref<string>();
+watch(() => props.draftId, () => { activeZoneJumpId.value = undefined; minimapUserOpen.value = null; });
+const minimapUserOpen = ref<boolean | null>(null);
+const minimapOpen = computed(() => minimapUserOpen.value ?? (shown.value
+  ? isLargeVenueCanvas(shown.value.width, shown.value.depth, drawnEntities.value.length) : false));
+function jumpToZone(feature?: VenueFeature) {
+  if (!feature) {
+    activeZoneJumpId.value = undefined;
+    viewport.fit();
+    return;
+  }
+  activeZoneJumpId.value = feature.featureId;
+  viewport.locateBounds({
+    minX: feature.x - feature.width / 2,
+    maxX: feature.x + feature.width / 2,
+    minZ: feature.z - feature.depth / 2,
+    maxZ: feature.z + feature.depth / 2,
+  });
+}
 
 const featureLabelSize = computed(() => {
   const room = shown.value;
@@ -289,6 +339,8 @@ const featureLabelSize = computed(() => {
   return 12 / scale;
 });
 const rulerScale = computed(() => 12 / featureLabelSize.value);
+/** 席位小圆屏幕半径低于 1.8 CSS px 时降级为桌体与分区块剪影，保持万人场全景缩放顺滑。 */
+const seatDetail = computed(() => rulerScale.value * SEAT_GLYPH_RADIUS >= 1.8);
 /**
  * 全场视图的窄工作区中，右上快捷条可越过画布中线。
  * 扣除 SVG 等比居中的上下留白，将标注基线约束在快捷条顶边上方。
@@ -322,7 +374,7 @@ const selectionDimensions = computed(() => {
   const top = handle ? Math.min(bounds.minZ, handle.edgeZ, handle.z - handle.hitRadius) : bounds.minZ;
   const bottom = handle ? Math.max(bounds.maxZ, handle.edgeZ, handle.z + handle.hitRadius) : bounds.maxZ;
   const margin = 7 / scale;
-  const positions = [top - 13 / scale, bottom + 13 / scale];
+  const positions = [top - 15 / scale, bottom + 15 / scale];
   const z = positions.find(value => value >= view.z + margin && value <= view.z + view.depth - margin);
   return z === undefined ? undefined : { x:(bounds.minX + bounds.maxX) / 2, z, width:entity.width, depth:entity.depth };
 });
@@ -513,9 +565,13 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
            @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined; placing.leave()"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
-          <pattern :id="gridId" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
-            <rect :width="gridSize" :height="gridSize" fill="#fbfdff" />
-            <path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#e4ebf4" stroke-width=".6" vector-effect="non-scaling-stroke" />
+          <pattern :id="`${gridId}-sub`" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
+            <path :d="`M ${gridSize} 0 H 0 V ${gridSize}`" fill="none" stroke="#edf2f9" stroke-width=".6" vector-effect="non-scaling-stroke" />
+          </pattern>
+          <pattern :id="gridId" :width="gridSize * 5" :height="gridSize * 5" patternUnits="userSpaceOnUse">
+            <rect :width="gridSize * 5" :height="gridSize * 5" fill="#ffffff" />
+            <rect :width="gridSize * 5" :height="gridSize * 5" :fill="`url(#${gridId}-sub)`" />
+            <path :d="`M ${gridSize * 5} 0 H 0 V ${gridSize * 5}`" fill="none" stroke="#dce5f2" stroke-width=".85" vector-effect="non-scaling-stroke" />
           </pattern>
         </defs>
         <rect :width="shown.width" :height="shown.depth" :class="{ candidate }" :fill="displayOptions.grid ? `url(#${gridId})` : '#fbfdff'" data-room-floor
@@ -540,8 +596,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           <text :x="shown.width - featureLabelSize * .5" :y="shown.depth - featureLabelSize * .6" text-anchor="end">Z · {{ shown.depth }} 米</text>
         </g>
         <circle v-else cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
-        <VenueObjectGlyph v-for="entity in drawnEntities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
+        <VenueObjectGlyph v-for="entity in visibleDrawnEntities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
+                          :hide-seats="drawnEntities.length > 80 && !seatDetail && !keepVisibleIds.has(entity.entityId)"
                           :entity-id="transformGhost?.entity.entityId === entity.entityId ? undefined : entity.entityId"
                           :preview="transformGhost?.entity.entityId === entity.entityId"
                           :review-candidate="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
@@ -615,7 +672,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
       <div class="viewport-tools">
-        <VenueViewportToolbar :compact="!!toolbarTarget" :selecting="!panTool && !measure.active.value" :zoom="zoom" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
+        <VenueViewportToolbar :compact="!!toolbarTarget" :selecting="!panTool && !measure.active.value" :zoom="zoom" :max-zoom-percent="maxZoomPercent" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
           @zoom="factor => { viewport.zoomBy(factor); viewport.focus(); }" @fit="viewport.fit" @locate="viewport.locate"
           @pan="() => { measure.cancel(); viewport.togglePan(); }"
           @select="() => { measure.cancel(); if (panTool) viewport.togglePan(); viewport.focus(); }">
@@ -637,10 +694,10 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
-      <!-- 帮助在画布上方独立展开，手势、测量、候选和输入保护期间让出反馈位置。 -->
-      <div v-if="toolbarTarget && selectable && !inactive && !locating && !panMode && !measure.active.value
+      <!-- 帮助在画布右上角横向展开；已选中物品时收起空闲提示，保留操作帮助入口。 -->
+      <div v-if="toolbarTarget && selectable && !inactive && !hideHelp && !locating && !panMode && !measure.active.value
         && !measure.result.value && !frame && !drag && !nudgePreview" class="canvas-help">
-        <p class="canvas-idle-hint">
+        <p v-if="!selectedId && !selectedIds?.length" class="canvas-idle-hint">
           {{ editable ? '单击选择 · 框选多选 · 空格拖动平移' : '只读 · 可选择与定位' }}
         </p>
         <details class="canvas-help-details" @keydown.esc="closeCanvasHelp">
@@ -651,6 +708,26 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           </div>
         </details>
       </div>
+      <!-- 存在分区要素时，左上角悬浮分区快跳胶囊，方便千人/万人大场按区一键聚焦。 -->
+      <div v-if="toolbarTarget && zoneFeatures.length && !panMode && !measure.hint.value && !measure.result.value"
+           class="zone-jump-bar" role="group" aria-label="画布分区快速定位">
+        <button type="button" :aria-pressed="!activeZoneJumpId" @click="jumpToZone()">全场</button>
+        <button v-for="zone in zoneFeatures" :key="zone.featureId" type="button"
+                :aria-pressed="activeZoneJumpId === zone.featureId"
+                :aria-label="`定位分区：${zone.name}`"
+                :title="`定位分区：${zone.name}`"
+                @click="jumpToZone(zone)">{{ zone.name }}</button>
+      </div>
+      <!-- 大场鸟瞰小地图悬浮在右下角，候选确认或手势进行时自动避让。 -->
+      <VenueMinimap v-if="toolbarTarget && shown && !inactive && !hideHelp && !measure.active.value && !frame && !drag"
+                    :class="{ 'with-bottom-tools': !!$slots.tools }"
+                    :room-width="shown.width" :room-depth="shown.depth" :viewport="viewport.view.value"
+                    :entities="drawnEntities" :features="features?.filter(f => !visibleFeatureKinds || visibleFeatureKinds.includes(f.kind))"
+                    :selected-ids="selectedIds?.length ? selectedIds : (selectedId ? [selectedId] : [])"
+                    :open="minimapOpen" :disabled="!!drag || !!frame"
+                    @toggle="minimapUserOpen = $event"
+                    @navigate="(x, z) => viewport.panTo(x, z)"
+                    @fit="viewport.fit" />
       <div v-if="objectContext" ref="objectContextRoot" class="object-context"
            :style="{ left: `${objectContext.x}px`, top: `${objectContext.y}px` }"
            @focusout="objectContextFocusout" @keydown="objectContextKey">
@@ -666,8 +743,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 </template>
 
 <style scoped>
-.room-canvas { position:relative; display:grid; grid-template-rows:minmax(0,1fr); flex:1; min-height:360px; padding:0; background:#f8f9fc; color:#485770; border:1px solid #dbe2ee; border-radius:8px; }
+.room-canvas { position:relative; display:grid; grid-template-rows:minmax(0,1fr); flex:1; min-height:360px; padding:0; background:#f3f6fb radial-gradient(#cfd9e8 1px, transparent 1px); background-size:18px 18px; color:#485770; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.06); overflow:hidden; }
 .room-canvas > svg { display:block; width:100%; height:100%; min-height:0; }
+[data-room-floor] { filter:drop-shadow(0 8px 24px rgba(15, 23, 42, 0.08)); }
 .room-canvas svg.locating { cursor:crosshair; }
 .room-canvas svg.pan-mode, .room-canvas svg.pan-mode :deep(*) { cursor:grab; }
 .room-canvas svg.panning, .room-canvas svg.panning :deep(*) { cursor:grabbing; }
@@ -675,29 +753,36 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-observation.hosted :deep(.venue-viewport-toolbar) { flex-wrap:nowrap; border:0; padding:0; }
 .canvas-observation.hosted .review-tools,.canvas-observation.hosted .viewport-tools { position:static; inset:auto; border:0; padding:0; background:transparent; max-width:none; }
 .viewport-tools { position:absolute; inset:auto auto 44px 12px; max-width:calc(100% - 24px); }
-.pan-note { position:absolute; inset:62px auto auto 12px; padding:6px 10px; background:#fff; border:1px solid #b8c8eb; border-radius:5px; pointer-events:none; font-size:12px; }
-.canvas-tools { position:absolute; inset:12px 12px auto auto; max-width:calc(100% - 24px); display:flex; gap:6px; background:#fff; padding:4px; border:1px solid #dbe2ee; border-radius:6px; }
+.pan-note { position:absolute; inset:56px auto auto 12px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; pointer-events:none; font-size:12px; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
+/* 选中快捷条沉底居中悬浮，避免遮挡右上房间标尺并贴合 Floating CAD Dock 视觉。 */
+.canvas-tools { position:absolute; z-index:8; inset:auto auto 12px 50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); display:flex; flex-wrap:wrap; justify-content:center; gap:6px; background:rgba(255,255,255,0.92); backdrop-filter:blur(10px); padding:5px 8px; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.1); }
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
-.review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:6px; }
+.review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:10px; }
 .review-tools :deep(.el-button + .el-button) { margin-left:0; }
-.measure-note { position:absolute; inset:62px auto auto 12px; width:max-content; max-width:calc(100% - 24px); padding:6px 10px; background:#fff; border:1px solid #b8c8eb; border-radius:5px; font-size:12px; pointer-events:none; }
+.measure-note { position:absolute; inset:56px auto auto 12px; width:max-content; max-width:calc(100% - 24px); padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .rulers { fill:#52617b; pointer-events:none; }.rulers path { stroke:#76849a; stroke-width:1; }
 .measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }
 .selection-frame { fill:#5568dc20; stroke:#4359bc; stroke-width:1.5; pointer-events:none; }
 .selection-frame.crossing { stroke-dasharray:5 3; }
-.gesture-note { position:absolute; inset:auto auto 88px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:5px; background:#fff; pointer-events:none; }
+.gesture-note { position:absolute; inset:auto auto 72px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
-.nudge-note { position:absolute; inset:auto 12px 88px; padding:6px 10px; background:#fff; border:1px solid #b7c2f0; border-radius:5px; font-size:12px; pointer-events:none; }
+.nudge-note { position:absolute; inset:auto 12px 72px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b7c2f0; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .selection-dimensions { fill:#196b64; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; pointer-events:none; }
 .unpreviewed-pose { opacity:.38; pointer-events:none; }
-.canvas-help { position:absolute; bottom:6px; left:12px; right:12px; display:grid; justify-items:start; gap:4px; pointer-events:none; }
-.canvas-help-details { max-width:min(420px, 100%); z-index:2; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbff; color:#52617b; font-size:11px; pointer-events:auto; }
-.canvas-help-details summary { padding:3px 6px; cursor:pointer; }
-.canvas-help-body { padding:2px 8px 8px; }
+/* 辅助说明锚定在右上角并横向排布，避开底部选中工具条并降低高度占用。 */
+.canvas-help { position:absolute; top:10px; right:12px; left:auto; display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:flex-end; gap:6px; pointer-events:none; }
+.canvas-help-details { max-width:min(420px, 100%); z-index:2; border:1px solid #d4e2f6; border-radius:10px; background:rgba(247,251,255,0.92); backdrop-filter:blur(8px); color:#52617b; font-size:11px; pointer-events:auto; box-shadow:0 4px 14px rgba(15, 23, 42, 0.06); }
+.canvas-help-details summary { padding:4px 9px; cursor:pointer; }
+.canvas-help-body { padding:2px 10px 9px; }
 .canvas-help-body p { margin:0; }
 .canvas-help-body p + p { margin-top:6px; }
-.canvas-idle-hint { margin:0; padding:4px 8px; border:1px solid #d4e2f6; border-radius:5px; background:#f7fbfff2; color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
+.canvas-idle-hint { margin:0; padding:4px 9px; border:1px solid #d4e2f6; border-radius:10px; background:rgba(247,251,255,0.92); backdrop-filter:blur(8px); color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
+.zone-jump-bar { position:absolute; z-index:7; top:10px; left:12px; max-width:min(360px, 55%); display:flex; align-items:center; gap:4px; overflow-x:auto; padding:4px; border:1px solid #dce5f2; border-radius:10px; background:rgba(255,255,255,0.92); backdrop-filter:blur(8px); box-shadow:0 4px 14px rgba(15, 23, 42, 0.06); }
+.zone-jump-bar button { flex-shrink:0; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; height:24px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:#415372; font-size:11px; font-weight:500; cursor:pointer; }
+.zone-jump-bar button:hover { background:#edf3ff; color:var(--blue, #1769ed); }
+.zone-jump-bar button[aria-pressed="true"] { background:#eef5ff; color:var(--blue, #1769ed); font-weight:600; }
+.venue-minimap.with-bottom-tools { bottom:58px; }
 .object-context { position:absolute; z-index:12; width:176px; max-width:calc(100% - 8px); max-height:calc(100% - 8px); overflow:auto; padding:5px; border:1px solid #dbe3ef; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17233d12; }
 /*
  * 整场会议的拟新增物品沿用原型较淡的候选层级，保留虚线边界。
