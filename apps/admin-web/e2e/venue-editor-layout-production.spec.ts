@@ -143,6 +143,14 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     );
     await page.screenshot({ path: info.outputPath('production-empty.png'), animations:'disabled' });
     await openVenueManagement(page);
+    const resources = (await page.locator('#production-resources').boundingBox())!;
+    const management = (await page.locator('.management-menu').boundingBox())!;
+    expect(management.x).toBeGreaterThanOrEqual(resources.x);
+    expect(management.x + management.width).toBeLessThanOrEqual(resources.x + resources.width);
+    if (width === 1280) {
+      await page.screenshot({ path:info.outputPath('production-management-menu.png'), animations:'disabled' });
+    }
+
     await expect(button(page, '评审版本')).toBeVisible();
     await page.locator('.scene-management summary').press('Escape');
     await expect(page.locator('.scene-management summary')).toBeFocused();
@@ -231,7 +239,14 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await button(page, '修改相关字段').click();
     await expect(objectX).toBeFocused();
     await expect(objectX).toHaveValue('100');
+    const repairPanel = (await inspector.boundingBox())!;
+    const repairField = (await objectX.boundingBox())!;
+    expect(repairField.y - repairPanel.y).toBeLessThan(repairPanel.height / 3);
     await objectX.fill('5.5');
+    if (width === 1280) {
+      await expect(inspector.getByText('桌型、席位与编号', { exact:true })).toBeInViewport({ ratio:1 });
+      await expect(inspector.locator('.inline-table input').first()).toBeDisabled();
+    }
     await expect(inspector.getByText('属性输入未预览', { exact:true })).toBeVisible();
     await expect(objectX).toBeFocused();
     const protectedTools = page.getByRole('group', { name:'选中快捷操作' });
@@ -412,8 +427,14 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(selectedGlyph).toBeFocused();
     await expect(selectedGlyph).toHaveCSS('outline-style', 'none');
     await expect(viewer.getByText('当前活动只读。', { exact:true })).toBeVisible();
-    const viewerBadge = viewer.locator('.product-header').getByText('当前活动只读', { exact:true });
-    await expect(viewerBadge).toBeVisible();
+    const viewerNotice = viewer.getByRole('note').filter({ hasText:'当前活动只读' });
+    await expect(viewerNotice).toBeInViewport({ ratio:1 });
+    const noticeBounds = (await viewerNotice.boundingBox())!;
+    const headerBounds = (await viewer.locator('.product-header').boundingBox())!;
+    expect(noticeBounds.y).toBe(headerBounds.y + headerBounds.height);
+    expect(noticeBounds.width).toBe(width);
+    const size = () => viewer.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+    expect(await size()).toEqual([width, height]);
     const viewerTools = viewer.getByRole('group', { name:'选中快捷操作', exact:true });
     await expect(viewerTools.getByText('只读', { exact:true })).toBeVisible();
     await expect(viewerTools.getByRole('button', { name:'快捷定位所选', exact:true })).toBeEnabled();
@@ -425,11 +446,12 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(viewer.getByText('已确认 · 修订 2', { exact:true })).toBeVisible();
     await viewer.screenshot({ path:info.outputPath('production-readonly.png'), animations:'disabled' });
     await button(viewer, '专注画布').click();
-    await expect(viewerBadge).toBeHidden();
+    await expect(viewerNotice).toBeHidden();
+    expect(await size()).toEqual([width, height]);
     await expect(viewerTools.getByText('只读', { exact:true })).toBeVisible();
     await expect(viewer.locator('.editor-status')).toContainText('当前活动只读');
     await button(viewer, '退出专注').click();
-    await expect(viewerBadge).toBeVisible();
+    await expect(viewerNotice).toBeInViewport({ ratio:1 });
     expect(viewerWrites).toEqual([]);
     await viewer.close();
     expect(errors).toEqual([]);
@@ -551,10 +573,17 @@ test('narrow desktop keeps error, candidate and focus actions in view', async ({
   const fix = button(page, '修改相关字段');
   await expect(fix).toBeInViewport({ ratio:1 });
   await fits();
+  const canvasBounds = await canvas.boundingBox();
   await fix.click();
   await expect(x).toBeFocused();
+  await expect(x).toBeInViewport({ ratio:1 });
+  const preview = button(page, '预览修改');
+  await expect(preview).toBeInViewport({ ratio:1 });
+  await expect(preview).toBeDisabled();
+  expect(await canvas.boundingBox()).toEqual(canvasBounds);
+  await page.screenshot({ path:info.outputPath('production-narrow-error-field.png'), animations:'disabled' });
   await x.fill('5.5');
-  await button(page, '预览修改').click();
+  await preview.click();
   await button(page, '3D').click();
   await expect(page.locator('.three-surface canvas')).toBeVisible();
   const workbench = (await page.getByRole('region', { name:'会场视图' }).boundingBox())!;

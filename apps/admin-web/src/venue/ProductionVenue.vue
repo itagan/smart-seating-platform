@@ -245,6 +245,16 @@ function onOutsideSceneManagement(event: PointerEvent) {
 }
 onMounted(() => window.addEventListener('pointerdown', onOutsideSceneManagement));
 onBeforeUnmount(() => window.removeEventListener('pointerdown', onOutsideSceneManagement));
+
+/**
+ * 切到草稿列表时收起浮层，将焦点还给菜单入口，方便继续用键盘浏览列表。
+ */
+function showDraftList() {
+  showLibrary.value = false;
+  showObjects.value = false;
+  showSpaces.value = false;
+  closeSceneManagement();
+}
 /**
  * 只在切换草稿且服务空闲后建立默认资源上下文；普通选择/保存不重置当前页签。
  * 先登记上下文再读目录，防止请求的 busy 变化触发循环重试；失败保留显式物品库入口。
@@ -810,11 +820,31 @@ function workspaceKey(event: KeyboardEvent) {
  */
 const inspectorMode = ref<'2d' | '3d'>('2d');
 /**
- * 观察入口只切换视图。返回后定位首个可编辑字段；候选或只读场景回到可见标题。
+ * 观察入口只切换视图。返回位姿会话时优先定位错误字段，其次定位已改字段。
+ * 候选与只读场景沿用对应标题回焦，席位配置继续使用其首个字段。
  */
 async function returnToObjectEditor() {
   sceneViewport.value?.show2d();
   await nextTick();
+  const panel = inspector.value;
+  const pose = transformForm.value;
+  const confirmed = selectedEntity.value;
+  if (!candidate.value && editMode.value === 'transform' && panel && pose && confirmed) {
+    const editedFields = [
+      { id: 'venue-object-name', changed: pose.name !== confirmed.name },
+      { id: 'venue-object-x', changed: pose.x !== confirmed.x },
+      { id: 'venue-object-z', changed: pose.z !== confirmed.z },
+      { id: 'venue-object-yaw', changed: pose.rotationY !== confirmed.rotationY },
+    ];
+    const edited = editedFields.find(field => field.changed);
+    const invalid = panel.querySelector<HTMLInputElement>('input[aria-invalid="true"]:not([disabled])');
+    const changed = edited && panel.querySelector<HTMLInputElement>(`input#${edited.id}:not([disabled])`);
+    const input = invalid || changed;
+    if (input) {
+      revealTransformInput(panel, input);
+      return;
+    }
+  }
   const target = (floatingCandidate.value ? candidateHeading.value : undefined)
     ?? inspector.value?.querySelector<HTMLElement>(editMode.value === 'table'
       ? '.inline-table input:not([disabled])' : 'input:not([disabled])')
@@ -867,6 +897,14 @@ const batchInspectorInput = computed<BatchForm | undefined>({
   },
 });
 /**
+ * 仅在冻结目标与当前多选一致时沿用选择摘要。剪贴板快照可能引用旧修订，
+ * 不能用当前物品与席位统计解释历史复制来源。
+ */
+const showBatchSelection = computed(() => selectedObjects.value.length > 1 &&
+  (editMode.value !== 'batch' || (batchSourceRevision.value === undefined &&
+    batchTargets.value.length === selectedObjects.value.length &&
+    selectedObjects.value.every(entity => batchTargets.value.includes(entity.entityId)))));
+/**
  * 默认多选属性上的排列按钮直接生成候选；已有编辑会话时保留当前输入。
  * 目标 ID、修订与失败恢复沿用批量命令，候选仍需显式保存。
  */
@@ -905,10 +943,31 @@ const unpreviewedPose = computed(() => {
   return input;
 });
 
+/**
+ * 从画布错误条恢复属性栏，然后定位实际无效字段。
+ */
 async function focusInvalidTransform() {
   if (!inspectorVisible.value) togglePanel('inspector');
   await nextTick();
-  inspector.value?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus();
+  const panel = inspector.value;
+  const input = panel?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
+  if (panel && input) revealTransformInput(panel, input);
+}
+
+/**
+ * 只滚动属性栏。将当前字段放在栏内上方，给后续输入和预览留出空间。
+ * 短视口优先保证字段和焦点可见，避免滚动页面改变画布位置。
+ */
+function revealTransformInput(panel: HTMLElement, input: HTMLInputElement) {
+  const field = input.closest('.el-input') ?? input;
+  const preview = input.closest('form')?.querySelector('.preview-action');
+  const panelTop = panel.getBoundingClientRect().top + panel.clientTop;
+  const fieldTop = field.getBoundingClientRect().top;
+  const actionBottom = (preview ?? field).getBoundingClientRect().bottom;
+  const revealAction = actionBottom - panelTop - panel.clientHeight + 12;
+  const revealContext = fieldTop - panelTop - panel.clientHeight / 5;
+  panel.scrollTop += Math.min(fieldTop - panelTop - 12, Math.max(revealContext, revealAction));
+  input.focus({ preventScroll:true });
 }
 
 /**
@@ -970,16 +1029,17 @@ async function rotateFromHandle(degrees: number) {
 /**
  * 从确认物品投影桌型字段。只有实际编辑才开启既有席位配置会话，
  * 让展开属性与画布选择、拖动并存，并由该会话负责修订及失败恢复。
+ * 位姿输入期间保留确认桌型供核对，冻结输入以保护已经开启的位姿会话。
  */
 const inspectorTable = computed({
   get() {
     if (inspectorMode.value !== '2d') return undefined;
     if (editMode.value === 'table') return tableForm.value;
     const entity = selectedEntity.value;
-    if (canEditSelectedPose.value && entity && canConfigureTable(entity)) return tableInputs(entity);
+    if ((canEditSelectedPose.value || editMode.value === 'transform') && entity && canConfigureTable(entity)) return tableInputs(entity);
   },
   set(input) {
-    if (!input || inspectorMode.value !== '2d' || busy.value || candidate.value || phase.value !== 'ready') return;
+    if (!input || inspectorMode.value !== '2d' || editMode.value === 'transform' || busy.value || candidate.value || phase.value !== 'ready') return;
     if (editMode.value !== 'table') {
       const confirmed = inspectorTable.value;
       if (!confirmed || Object.keys(confirmed).every(key => {
@@ -1039,7 +1099,7 @@ watch(featureForm, () => {
 </script>
 
 <template>
-  <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
+  <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused, 'readonly-workspace': signedIn && event && !event.canEdit }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
     <header class="product-header">
       <div class="header-context">
         <strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong>
@@ -1054,12 +1114,15 @@ watch(featureForm, () => {
       </div>
       <span class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
-        <span v-if="event && !event.canEdit" class="readonly-badge">当前活动只读</span>
         <span class="local-badge">本地联调</span>
         <a href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
       </div>
     </header>
+    <!-- 权限来自服务返回的活动成员身份。专注模式在状态栏保留同一提示。 -->
+    <div v-if="signedIn && event && !event.canEdit && !focused" class="workspace-readonly-notice" role="note">
+      <strong>当前活动只读</strong><span>可选择和查看场景，无法修改草稿。</span>
+    </div>
 
     <main v-if="!signedIn" class="access">
       <h1>打开会场工作台</h1>
@@ -1101,7 +1164,7 @@ watch(featureForm, () => {
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="management-menu">
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
-                    @click="showLibrary = showObjects = showSpaces = false">草稿</ElButton>
+                    @click="showDraftList">草稿</ElButton>
           <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
                     @click="startTemplateInstance">模板来源</ElButton>
         <ElButton v-if="room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
@@ -1491,8 +1554,9 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="batchInspectorInput">
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
-          <VenueSelectionSummary v-if="editMode !== 'batch'" :inventory="selectedInventory" :objects="selectedObjects"
+          <VenueSelectionSummary v-if="showBatchSelection" :inventory="selectedInventory" :objects="selectedObjects"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />
+          <p v-if="showBatchSelection" class="object-edit-state">{{ editMode === 'batch' ? '批量参数待预览' : '属性已确认' }}</p>
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
@@ -1601,7 +1665,7 @@ watch(featureForm, () => {
           <details v-if="inspectorTable" :key="selectedId" class="inline-table" open>
             <summary>桌型、席位与编号</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
-                            :busy="busy" :disabled="busy || phase !== 'ready' || !selectedEntity || selectedEntity.locked"
+                            :busy="busy" :disabled="busy || phase !== 'ready' || editMode === 'transform' || !selectedEntity || selectedEntity.locked"
                             :dirty="editMode === 'table'" :can-preview="editMode === 'table' && canPreview"
                             @update:model-value="inspectorTable = $event" @preview="preview" @cancel="cancelEdit" />
           </details>
@@ -1721,7 +1785,11 @@ watch(featureForm, () => {
 
 <style scoped>
 .venue-product { --product-header-height:54px; min-height:100dvh; background:#f6f8fc; color:#1c2840; font-size:14px; }
-/* 专注仅收起产品导航，工作台工具仍提供退出与候选操作。 */
+/*
+ * 只读权限条与产品导航共用顶部占位，三栏和底部状态共享剩余高度。
+ * 专注模式收起整个顶部区域，工作台仍提供退出与只读提示。
+ */
+.venue-product.readonly-workspace { --readonly-notice-height:36px; --product-header-height:calc(54px + var(--readonly-notice-height)); }
 .venue-product.canvas-focused { --product-header-height:0px; }
 .canvas-focused > .product-header { display:none; }
 /*
@@ -1744,7 +1812,7 @@ watch(featureForm, () => {
 .product-header a { padding:5px 10px; border:1px solid #dce5f2; border-radius:8px; background:#fff; color:#415372; font-size:12px; text-decoration:none; }
 .product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
 .header-actions :deep(.el-button) { border-radius:8px; }
-.readonly-badge { flex:none; padding:4px 8px; border-radius:6px; background:#fff3df; color:#704d16; font-size:12px; }
+.workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
 /*
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
@@ -1948,14 +2016,15 @@ watch(featureForm, () => {
 .resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
 /*
  * 会场管理以按需浮层承载低频入口，不挤占缩略卡；原按钮DOM与引用保持，弹窗关闭后可回焦。
- * 菜单没有自动提交/关闭副作用，候选与忙碌时仍沿用每个动作原有的禁用守卫。
+ * 菜单与资源栏右沿对齐，宽度受两列资源控件约束，避免被滚动容器裁掉。
+ * 候选与忙碌时仍沿用各动作原有的禁用守卫。
  */
 .scene-management { position:relative; min-width:0; }
 .scene-management summary { display:flex; align-items:center; justify-content:center; height:30px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; color:#415372; font-size:12px; cursor:pointer; list-style:none; }
 .scene-management summary:hover { border-color:#9ebff0; color:var(--blue); }
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
-.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; display:grid; gap:4px; width:174px; max-width:calc(100vw - 24px); padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
+.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); right:0; display:grid; gap:4px; width:174px; max-width:calc(200% + 4px); padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 /*
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。

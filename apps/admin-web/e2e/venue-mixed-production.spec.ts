@@ -72,6 +72,14 @@ for (const [width, height] of [[1280,720],[1366,768],[1440,900],[1920,1080]] as 
     await expect(longTableCodes).toHaveCount(8);
     await expect.poll(() => longTableCodes.locator('[data-compact-seat][visibility="visible"]').count()).toBeGreaterThan(0);
     await expect(longTableCodes.first().locator('title')).toHaveText(/^R\d+-\d+$/);
+    if (width === 1920) {
+      const visibleShortCode = longTableCodes.locator('[data-compact-seat][visibility="visible"]').first();
+      const pixels = await visibleShortCode.evaluate(node => {
+        const matrix = (node as SVGTSpanElement).getScreenCTM()!;
+        return parseFloat(getComputedStyle(node).fontSize) * Math.hypot(matrix.a, matrix.b);
+      });
+      expect(pixels).toBeCloseTo(11, 1);
+    }
     await page.locator('.draft-list').evaluate(element => element.scrollTo(0, 0));
     await page.screenshot({ path:info.outputPath('production-mixed-2d.png'), animations:'disabled' });
     await button(page, '3D').click();

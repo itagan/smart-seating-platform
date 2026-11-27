@@ -14,7 +14,7 @@ async function connect(page: Page, account = "editor") {
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-test("3D shares identities and candidates, keeps view preferences outside history and recovers to 2D", async ({ page }) => {
+test("3D shares identities and candidates, keeps view preferences outside history and recovers to 2D", async ({ page }, info) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 720 });
   await connect(page);
@@ -67,7 +67,11 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await expect(button(page, '复制与阵列')).toHaveCount(0);
   await button(page, '返回 2D 编辑').click();
   await expect(objectX).toHaveValue('5');
-  await expect(page.getByLabel('物品名称', { exact:true })).toBeFocused();
+  await expect(objectX).toBeFocused();
+  await expect(objectX).toBeInViewport({ ratio:1 });
+  await expect(button(page, '预览修改')).toBeInViewport({ ratio:1 });
+  await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('production-resumed-pose-1280.png'), animations:'disabled' });
   await button(page, '预览修改').click();
   await button(page, '3D').click();
   await expect(gpu).toHaveAttribute('data-preview-count', '1');
@@ -316,7 +320,9 @@ test("template instance reviews changes on canvas, upgrades and resets the fixed
   await button(page, "预览创建草稿").click();
   await button(page, "确认保存").click();
   await expect(page.getByRole("heading", { level: 1, name: clone, exact: true })).toBeVisible();
-  await openVenueManagement(page); await button(page, "草稿").click();
+  await openVenueManagement(page); await button(page, "草稿").press("Enter");
+  await expect(page.locator(".scene-management summary")).toBeFocused();
+  await expect(page.locator(".management-menu")).toBeHidden();
   await page.getByRole("button", { name: `${origin} 修订 1`, exact: true }).click();
   await button(page, "物品库").click();
   await button(page, "舞台 0 席").click();
@@ -927,6 +933,9 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(selectionGlyphs).toHaveCount(2);
   await shortcuts.getByRole('button', { name:'排列', exact:true }).click();
   await expect(page.getByRole('heading', { name:'批量操作', exact:true })).toBeFocused();
+  await expect(selectionSummary).toContainText('1 桌组 · 1 设备 · 10 席');
+  await expect(page.getByText('批量参数待预览', { exact:true })).toBeVisible();
+  await page.screenshot({ path:info.outputPath('production-batch-context.png'), animations:'disabled' });
   await button(page, '取消').click();
   await shortcuts.getByRole('button', { name:'旋转 +15°', exact:true }).click();
   await expect(page.getByRole('region', { name:'画布候选确认' })).toBeVisible();

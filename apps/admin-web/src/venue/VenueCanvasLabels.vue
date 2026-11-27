@@ -67,10 +67,13 @@ const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<Display
 }), ...(props.features ?? []).map(feature => ({ key: `${feature.featureId}:name`, kind: 'name' as const,
   text: shortLabel(feature.name), title: feature.name, x: feature.x, z: feature.z, featureId: feature.featureId }))]);
 /**
- * 完整文字保持 11 CSS 像素，数字短标注以 8 CSS 像素单独测量。
+ * 完整文字保持 11 CSS 像素。椅圈直径达到 22 CSS 像素时，
+ * 两位短标注沿用完整字号；更长的短标注与小椅圈统一用 8 CSS 像素。
  * 描边同样按比例反算，避免 SVG 子文本继承画布单位的粗描边。
  */
 const fontSize = computed(() => DISPLAY_POLICY.fontPx / Math.max(.001, props.pixelsPerWorld));
+const seatDiameterPx = computed(() => 2 * SEAT_GLYPH_RADIUS * props.pixelsPerWorld);
+const compactFontSize = computed(() => 8 / Math.max(.001, props.pixelsPerWorld));
 /**
  * 根节点只承载装饰文本，不拦截指针或提供额外焦点入口。
  */
@@ -119,7 +122,7 @@ function layout() {
      * 标签不旋转，屏幕坐标由CTM投影其真实bbox的两个对角点。
      */
     let box = text.querySelector('tspan')!.getBBox();
-    const diameter = 2 * SEAT_GLYPH_RADIUS * props.pixelsPerWorld;
+    const diameter = seatDiameterPx.value;
     if (label.kind === 'seat' && mode === 'auto' &&
       Math.hypot(box.width, box.height) * props.pixelsPerWorld + 3 > diameter) {
       /*
@@ -168,7 +171,7 @@ onBeforeUnmount(() => cancelAnimationFrame(pendingFrame));
       text-anchor="middle" dominant-baseline="central"><title>{{ label.title }}</title><tspan
         :visibility="visible.has(label.key) && !compactKeys.has(label.key) ? 'visible' : 'hidden'">{{ label.text }}</tspan><tspan
         v-if="label.compact" data-compact-seat :x="label.x" :visibility="visible.has(label.key) && compactKeys.has(label.key) ? 'visible' : 'hidden'"
-        :font-size="fontSize * 8 / 11" stroke="none">{{ label.compact }}</tspan></text>
+        :font-size="label.compact.length === 2 && seatDiameterPx >= 22 ? fontSize : compactFontSize" stroke="none">{{ label.compact }}</tspan></text>
   </g>
 </template>
 
