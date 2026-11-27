@@ -1,0 +1,301 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.seating.venue.model.VenueSceneCodec;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 通过实际 HTTP 和隔离 MySQL 验证 Flyway 种子、活动权限、事务写入和冻结读取。
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "spring.profiles.active=local")
+class SeatingIntegrationTest {
+    private static final String A = "/api/v2/events/venue-event-a";
+    private static final String B = "/api/v2/events/venue-event-b";
+    private static final String SEED_RELEASE = "rel-h5-demo-v1";
+    private static final String SEED_PLAN = "/plans/plan-h5-demo";
+
+    @Autowired
+    private TestRestTemplate http;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeAll
+    static void requireIsolatedDatabase() {
+        assertThat(System.getenv("DB_URL")).endsWith("/seating_test");
+    }
+
+    @Test
+    void fixtureAndActivityMembershipApplyToEveryRoute() throws Exception {
+        assertError(http.getForEntity(A + "/plans", JsonNode.class), 401, "UNAUTHENTICATED");
+        assertError(http.withBasicAuth("editor", "wrong").getForEntity(A + "/plans", JsonNode.class),
+                401, "UNAUTHENTICATED");
+        for (String endpoint : new String[]{"/people", "/plans", SEED_PLAN, "/releases", "/releases/active",
+                "/releases/" + SEED_RELEASE, "/staff-seat-lookup?q=H5-001"}) {
+            assertThat(get("viewer", A + endpoint).getStatusCode().value()).isEqualTo(200);
+            assertError(get("outsider", A + endpoint), 403, "FORBIDDEN");
+        }
+        assertError(get("outsider", A + SEED_PLAN + "/commands/unknown"), 403, "FORBIDDEN");
+        assertError(get("viewer", B + "/people"), 403, "FORBIDDEN");
+        for (String actor : new String[]{"viewer", "outsider"}) {
+            assertError(post(actor, A + "/plans", "c", "{}"), 403, "FORBIDDEN");
+            assertError(post(actor, A + SEED_PLAN + "/commands", "c", "{}"), 403, "FORBIDDEN");
+            assertError(post(actor, A + "/releases", "c", "{}"), 403, "FORBIDDEN");
+        }
+        assertThat(get("editor", B + "/plans").getBody()).isEmpty();
+        assertError(get("editor", B + "/releases/active"), 404, "NO_ACTIVE_RELEASE");
+        assertError(get("editor", B + "/staff-seat-lookup?q=H5-001"), 404, "NO_ACTIVE_RELEASE");
+        assertError(get("editor", B + "/releases/" + SEED_RELEASE), 404, "RELEASE_NOT_FOUND");
+        assertError(get("viewer", A + "/staff-seat-lookup"), 422, "INVALID_QUERY");
+        assertError(get("viewer", A + "/staff-seat-lookup?q=" + "a".repeat(81)), 422, "INVALID_QUERY");
+        assertError(get("viewer", A + "/people?limit=201"), 422, "INVALID_LIMIT");
+
+        JsonNode people = get("viewer", A + "/people?q=张伟&limit=1").getBody();
+        assertThat(people.path("totalCount").asInt()).isEqualTo(2);
+        assertThat(people.path("items")).hasSize(1);
+        JsonNode plans = get("viewer", A + "/plans").getBody();
+        assertThat(plans).anySatisfy(plan -> {
+            assertThat(plan.path("planId").asText()).isEqualTo("plan-h5-demo");
+            assertThat(plan.path("totalSeats").asInt()).isEqualTo(88);
+            assertThat(plan.path("assignedCount").asInt()).isEqualTo(48);
+        });
+
+        VenueSceneCodec codec = new VenueSceneCodec();
+        String draft = jdbc.queryForObject("""
+                SELECT document FROM scene_draft WHERE event_id = 'venue-event-a' AND draft_id = 'draft-h5-demo'
+                """, String.class);
+        JsonNode snapshot = get("viewer", A + "/releases/" + SEED_RELEASE).getBody();
+        assertThat(codec.read(snapshot.path("document").toString())).isEqualTo(codec.read(draft));
+        assertThat(snapshot.path("people")).hasSize(60);
+        assertThat(snapshot.path("assignments")).hasSize(48);
+        assertThat(snapshot.path("seatStates")).hasSize(6);
+        assertThat(snapshot.path("assignments")).filteredOn(row -> row.path("locked").asBoolean()).hasSize(4);
+        assertThat(snapshot.path("seatStates")).filteredOn(row -> row.path("disabled").asBoolean()).hasSize(2);
+        JsonNode lookup = get("viewer", A + "/staff-seat-lookup?q=张伟&releaseId=" + SEED_RELEASE).getBody();
+        assertThat(lookup.path("matches").findValuesAsText("department")).containsExactly("研发中心", "市场商务");
+        assertThat(lookup.path("matches")).allMatch(item -> item.path("ambiguous").asBoolean()
+                && item.path("sameNameCount").asInt() == 2);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM seating_lookup_audit
+                WHERE event_id = 'venue-event-a' AND release_id = ? AND actor = 'viewer'
+                    AND query_text = '张伟' AND match_count = 2
+                """, Integer.class, SEED_RELEASE)).isPositive();
+    }
+
+    @Test
+    void commandsPreserveUniquenessLocksRevisionsAndOriginalReceipts() {
+        String planId = "adjust-" + UUID.randomUUID();
+        String plan = create(planId);
+        String wrongEvent = B + "/plans";
+        assertError(post("editor", wrongEvent, "create",
+                Map.of("planId", planId, "commandId", "create", "draftId", "draft-h5-demo", "name", "跨活动")),
+                404, "DRAFT_NOT_FOUND");
+        assertError(post("editor", plan + "/commands", "other",
+                assign("assign-a", 1, "emp-001", "seat-005")), 422, "INVALID_IDEMPOTENCY_KEY");
+        assertError(post("editor", plan + "/commands", "assign-a",
+                assign("assign-a", 1, "emp-001", "seat-001")), 422, "SEAT_LOCKED");
+
+        Map<String, Object> first = assign("assign-a", 1, "emp-001", "seat-005");
+        JsonNode receipt = accepted(plan, "assign-a", first, 2);
+        accepted(plan, "assign-b", assign("assign-b", 2, "emp-002", "seat-006"), 3);
+        assertError(post("editor", plan + "/commands", "occupied",
+                assign("occupied", 3, "emp-003", "seat-005")), 422, "SEAT_OCCUPIED");
+
+        JsonNode swapped = accepted(plan, "swap", swap("swap", 3, "seat-005", "seat-006"), 4);
+        assertAssignment(swapped, "seat-005", "emp-002");
+        assertAssignment(swapped, "seat-006", "emp-001");
+        JsonNode moved = accepted(plan, "move", swap("move", 4, "seat-006", "seat-007"), 5);
+        assertAssignment(moved, "seat-007", "emp-001");
+        assertThat(moved.at("/state/assignments").findValuesAsText("seatId")).doesNotContain("seat-006");
+
+        accepted(plan, "lock", seatFlag("SetSeatLock", "lock", 5, "seat-007", "locked", true), 6);
+        assertError(post("editor", plan + "/commands", "reassign",
+                assign("reassign", 6, "emp-001", "seat-008")), 422, "SEAT_LOCKED");
+        assertError(post("editor", plan + "/commands", "locked-swap",
+                swap("locked-swap", 6, "seat-007", "seat-006")), 422, "SEAT_LOCKED");
+        assertError(post("editor", plan + "/commands", "disable-locked",
+                seatFlag("SetSeatDisabled", "disable-locked", 6, "seat-001", "disabled", true)),
+                422, "CANNOT_DISABLE_OCCUPIED_SEAT");
+        assertError(post("editor", plan + "/commands", "disable-occupied",
+                seatFlag("SetSeatDisabled", "disable-occupied", 6, "seat-005", "disabled", true)),
+                422, "CANNOT_DISABLE_OCCUPIED_SEAT");
+        accepted(plan, "unlock", seatFlag("SetSeatLock", "unlock", 6, "seat-007", "locked", false), 7);
+        JsonNode removed = accepted(plan, "remove",
+                Map.of("type", "UnassignSeat", "commandId", "remove", "baseRevision", 7, "seatId", "seat-007"), 8);
+        assertThat(removed.at("/state/assignments")).hasSize(1);
+        accepted(plan, "disable", seatFlag("SetSeatDisabled", "disable", 8, "seat-007", "disabled", true), 9);
+        assertError(post("editor", plan + "/commands", "disabled",
+                assign("disabled", 9, "emp-001", "seat-007")), 422, "SEAT_DISABLED");
+        assertError(post("editor", plan + "/commands", "same",
+                swap("same", 9, "seat-005", "seat-005")), 422, "SAME_SEAT");
+        assertError(post("editor", plan + "/commands", "empty",
+                swap("empty", 9, "seat-008", "seat-009")), 422, "SEATS_EMPTY");
+
+        assertThat(post("editor", plan + "/commands", "assign-a", first).getBody()).isEqualTo(receipt);
+        assertThat(get("viewer", plan + "/commands/assign-a").getBody()).isEqualTo(receipt);
+        assertError(post("editor", plan + "/commands", "assign-a",
+                assign("assign-a", 1, "emp-003", "seat-005")), 409, "IDEMPOTENCY_KEY_REUSED");
+        ResponseEntity<JsonNode> stale = post("editor", plan + "/commands", "stale",
+                assign("stale", 8, "emp-003", "seat-006"));
+        assertError(stale, 409, "REVISION_CONFLICT");
+        assertThat(stale.getBody().path("currentRevision").asInt()).isEqualTo(9);
+        assertError(get("editor", plan + "/commands/stale"), 404, "COMMAND_NOT_FOUND");
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seating_audit WHERE plan_id = ?", Integer.class, planId))
+                .isEqualTo(9);
+    }
+
+    @Test
+    void concurrentWritersWithSameBaseCannotBothCommit() throws Exception {
+        String plan = create("race-" + UUID.randomUUID());
+        var executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                start.await();
+                return post("editor", plan + "/commands", "one", assign("one", 1, "emp-001", "seat-005"));
+            });
+            var second = executor.submit(() -> {
+                start.await();
+                return post("editor", plan + "/commands", "two", assign("two", 1, "emp-002", "seat-005"));
+            });
+            start.countDown();
+            assertThat(new int[]{first.get(20, TimeUnit.SECONDS).getStatusCode().value(),
+                second.get(20, TimeUnit.SECONDS).getStatusCode().value()}).containsExactlyInAnyOrder(200, 409);
+            JsonNode state = get("editor", plan).getBody();
+            assertThat(state.path("planRevision").asInt()).isEqualTo(2);
+            assertThat(state.path("assignments")).hasSize(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void publishingFreezesPeopleAndAssignmentsAndReplayDoesNotReactivateOldVersion() {
+        String suffix = UUID.randomUUID().toString();
+        String planId = "publish-" + suffix;
+        String plan = create(planId);
+        String releaseId = "release-" + suffix;
+        String newerId = "newer-" + suffix;
+        accepted(plan, "assign", assign("assign", 1, "emp-003", "seat-012"), 2);
+        accepted(plan, "assign-other", assign("assign-other", 2, "emp-028", "seat-028"), 3);
+        Map<String, Object> publish = Map.of("releaseId", releaseId, "commandId", releaseId, "planId", planId,
+                "baseRevision", 3, "name", "发布时快照");
+        try {
+            ResponseEntity<JsonNode> first = post("editor", A + "/releases", releaseId, publish);
+            assertThat(first.getStatusCode().value()).isEqualTo(201);
+            JsonNode frozen = first.getBody();
+            assertThat(frozen.at("/summary/planRevision").asInt()).isEqualTo(3);
+            assertThat(get("viewer", A + "/releases/active").getBody()).isEqualTo(frozen);
+            accepted(plan, "move", swap("move", 3, "seat-012", "seat-013"), 4);
+            assertError(post("editor", A + "/releases", newerId, Map.of("releaseId", newerId, "commandId", newerId,
+                    "planId", planId, "baseRevision", 3, "name", "旧基线")), 409, "REVISION_CONFLICT");
+            jdbc.update("UPDATE event_person SET title = ? WHERE event_id = ? AND person_id = ?",
+                    "发布后修改的职务", "venue-event-a", "emp-003");
+            assertThat(get("viewer", A + "/releases/active").getBody()).isEqualTo(frozen);
+            assertThat(get("viewer", A + "/staff-seat-lookup?q=DEMO-003").getBody()
+                    .at("/matches/0/title").asText()).isEqualTo("嘉宾");
+            assertThat(get("viewer", A + "/staff-seat-lookup?q=DEMO-003").getBody()
+                    .at("/matches/0/seatId").asText()).isEqualTo("seat-012");
+
+            ResponseEntity<JsonNode> newer = post("editor", A + "/releases", newerId,
+                    Map.of("releaseId", newerId, "commandId", newerId, "planId", planId,
+                            "baseRevision", 4, "name", "移位后发布"));
+            assertThat(newer.getStatusCode().value()).isEqualTo(201);
+            assertThat(newer.getBody().at("/summary/versionNumber").asLong())
+                    .isEqualTo(frozen.at("/summary/versionNumber").asLong() + 1);
+            ResponseEntity<JsonNode> replay = post("editor", A + "/releases", releaseId, publish);
+            assertThat(replay.getStatusCode().value()).isEqualTo(201);
+            assertThat(replay.getBody()).isEqualTo(frozen);
+            assertThat(get("viewer", A + "/releases/" + releaseId).getBody()).isEqualTo(frozen);
+            assertThat(get("viewer", A + "/releases").getBody().path("activeReleaseId").asText()).isEqualTo(newerId);
+            assertThat(get("viewer", A + "/staff-seat-lookup?q=DEMO-003&releaseId=" + releaseId).getBody()
+                    .at("/matches/0/seatId").asText()).isEqualTo("seat-012");
+            assertThat(get("viewer", A + "/staff-seat-lookup?q=DEMO-003").getBody()
+                    .at("/matches/0/seatId").asText()).isEqualTo("seat-013");
+        } finally {
+            jdbc.update("UPDATE event_person SET title = ? WHERE event_id = ? AND person_id = ?",
+                    "嘉宾", "venue-event-a", "emp-003");
+            jdbc.update("UPDATE event_release_pointer SET active_release_id = ? WHERE event_id = 'venue-event-a'",
+                    SEED_RELEASE);
+        }
+    }
+
+    private String create(String id) {
+        Map<String, String> body = Map.of("planId", id, "commandId", "create", "draftId", "draft-h5-demo",
+                "name", "集成测试方案");
+        ResponseEntity<JsonNode> first = post("editor", A + "/plans", "create", body);
+        assertThat(first.getStatusCode().value()).isEqualTo(201);
+        assertThat(first.getBody().at("/state/draftRevision").asLong()).isEqualTo(1);
+        assertThat(first.getBody().at("/state/planRevision").asLong()).isEqualTo(1);
+        assertThat(post("editor", A + "/plans", "create", body).getBody()).isEqualTo(first.getBody());
+        return A + "/plans/" + id;
+    }
+
+    private JsonNode accepted(String plan, String key, Map<String, Object> body, int revision) {
+        ResponseEntity<JsonNode> response = post("editor", plan + "/commands", key, body);
+        assertThat(response.getStatusCode().value()).as("命令 %s: %s", key, response.getBody()).isEqualTo(200);
+        assertThat(response.getBody().at("/state/planRevision").asInt()).isEqualTo(revision);
+        return response.getBody();
+    }
+
+    private static void assertAssignment(JsonNode result, String seat, String person) {
+        assertThat(result.at("/state/assignments")).anyMatch(row -> seat.equals(row.path("seatId").asText())
+                && person.equals(row.path("personId").asText()));
+    }
+
+    private static void assertError(ResponseEntity<JsonNode> response, int status, String code) {
+        assertThat(response.getStatusCode().value()).as("响应 %s", response.getBody()).isEqualTo(status);
+        JsonNode body = response.getBody();
+        assertThat(body.size()).isEqualTo(5);
+        assertThat(body.path("code").asText()).isEqualTo(code);
+        assertThat(body.path("message").asText()).isNotBlank();
+        assertThat(body.has("currentRevision")).isTrue();
+        assertThat(body.path("retryable").isBoolean()).isTrue();
+        assertThat(body.path("traceId").asText()).isNotBlank();
+    }
+
+    private static Map<String, Object> assign(String key, int revision, String person, String seat) {
+        return Map.of("type", "AssignSeat", "commandId", key, "baseRevision", revision, "personId", person,
+                "seatId", seat);
+    }
+
+    private static Map<String, Object> swap(String key, int revision, String first, String second) {
+        return Map.of("type", "SwapSeats", "commandId", key, "baseRevision", revision, "seatA", first,
+                "seatB", second);
+    }
+
+    private static Map<String, Object> seatFlag(String type, String key, int revision, String seat,
+                                                 String property, boolean value) {
+        return Map.of("type", type, "commandId", key, "baseRevision", revision, "seatId", seat, property, value);
+    }
+
+    private ResponseEntity<JsonNode> post(String actor, String path, String key, Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", key);
+        return http.withBasicAuth(actor, actor + "-local")
+                .postForEntity(path, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> get(String actor, String path) {
+        return http.withBasicAuth(actor, actor + "-local").getForEntity(path, JsonNode.class);
+    }
+}

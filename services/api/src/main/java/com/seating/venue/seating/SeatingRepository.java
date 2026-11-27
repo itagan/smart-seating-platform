@@ -1,0 +1,230 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.seating.venue.model.VenueSceneDocument;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static com.seating.venue.seating.SeatingContracts.*;
+
+/**
+ * 排座的数据库访问层。所有业务主键均包含活动范围，写锁由用例事务持有。
+ * 发布读取独立查询冻结 JSON 与指针，避免将草稿人员或席位混入发布结果。
+ */
+@Repository
+class SeatingRepository {
+    private static final RowMapper<Person> PERSON_ROW = (row, index) -> new Person(
+            row.getString("person_id"), row.getString("external_id"), row.getString("name"),
+            row.getString("department"), row.getString("title"), row.getString("vip_level"), row.getString("status"));
+
+    private static final String PEOPLE_FILTER = """
+            FROM event_person WHERE event_id = ? AND
+            (LOCATE(LOWER(?), LOWER(name)) > 0 OR LOCATE(LOWER(?), LOWER(external_id)) > 0
+              OR LOCATE(LOWER(?), LOWER(department)) > 0)
+            """;
+
+    private static final String PLAN_COLUMNS = """
+            SELECT plan_id, name, source_draft_id, source_draft_revision, plan_revision,
+                   scene_snapshot, updated_at FROM seating_plan
+            """;
+
+    private static final RowMapper<Plan> PLAN_ROW = (row, index) -> new Plan(
+            row.getString("plan_id"), row.getString("name"), row.getString("source_draft_id"),
+            row.getLong("source_draft_revision"), row.getLong("plan_revision"),
+            SeatingJson.scene(row.getString("scene_snapshot")), row.getTimestamp("updated_at").toInstant().toString());
+
+    private final JdbcTemplate jdbc;
+
+    SeatingRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    Optional<Boolean> membership(String event, String actor, boolean write) {
+        return jdbc.query("SELECT can_edit FROM event_member WHERE event_id = ? AND actor = ?"
+                        + (write ? " FOR SHARE" : ""), (row, index) -> row.getBoolean(1), event, actor)
+                .stream().findFirst();
+    }
+
+    boolean lockEvent(String event) {
+        return !jdbc.queryForList("SELECT event_id FROM venue_event WHERE event_id = ? FOR UPDATE",
+                String.class, event).isEmpty();
+    }
+
+    PeoplePage peoplePage(String event, String query, int limit) {
+        long total = jdbc.queryForObject("SELECT COUNT(*) " + PEOPLE_FILTER, Long.class, event, query, query, query);
+        List<Person> items = jdbc.query("SELECT * " + PEOPLE_FILTER + " ORDER BY person_id LIMIT ?",
+                PERSON_ROW, event, query, query, query, limit);
+        return new PeoplePage(total, items);
+    }
+
+    List<Person> people(String event) {
+        return jdbc.query("SELECT * FROM event_person WHERE event_id = ? ORDER BY person_id", PERSON_ROW, event);
+    }
+
+    List<PlanSummary> plans(String event) {
+        return jdbc.query("""
+                SELECT p.plan_id, p.name, p.source_draft_id, p.source_draft_revision, p.plan_revision, p.updated_at,
+                    (SELECT COUNT(*) FROM seating_assignment a
+                        WHERE a.event_id = p.event_id AND a.plan_id = p.plan_id) AS assigned_count,
+                    COALESCE(JSON_LENGTH(JSON_EXTRACT(p.scene_snapshot, '$.entities[*].anchors[*]')), 0) AS seat_count
+                FROM seating_plan p WHERE p.event_id = ? ORDER BY p.plan_id
+                """, (row, index) -> new PlanSummary(row.getString("plan_id"), row.getString("name"),
+                row.getString("source_draft_id"), row.getLong("source_draft_revision"), row.getLong("plan_revision"),
+                row.getLong("assigned_count"), row.getLong("seat_count"),
+                row.getTimestamp("updated_at").toInstant().toString()), event);
+    }
+
+    Optional<Plan> plan(String event, String plan, boolean lock) {
+        return jdbc.query(PLAN_COLUMNS + " WHERE event_id = ? AND plan_id = ?" + (lock ? " FOR UPDATE" : ""),
+                PLAN_ROW, event, plan).stream().findFirst();
+    }
+
+    Optional<Draft> draft(String event, String draft) {
+        return jdbc.query("""
+                SELECT revision, document FROM scene_draft
+                WHERE event_id = ? AND draft_id = ? AND document_version = 2 FOR SHARE
+                """, (row, index) -> new Draft(row.getLong("revision"), row.getString("document")), event, draft)
+                .stream().findFirst();
+    }
+
+    void createPlan(String event, CreatePlan input, Draft draft, Instant now) {
+        jdbc.update("""
+                INSERT INTO seating_plan (event_id, plan_id, name, source_draft_id, source_draft_revision,
+                    plan_revision, scene_snapshot, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+                """, event, input.planId(), input.name(), input.draftId(), draft.revision(),
+                draft.document(), Timestamp.from(now));
+    }
+
+    void touchPlan(String event, String plan, long revision, Instant now) {
+        jdbc.update("UPDATE seating_plan SET plan_revision = ?, updated_at = ? WHERE event_id = ? AND plan_id = ?",
+                revision, Timestamp.from(now), event, plan);
+    }
+
+    List<Assignment> assignments(String event, String plan) {
+        return jdbc.query("""
+                SELECT seat_id, person_id, locked FROM seating_assignment
+                WHERE event_id = ? AND plan_id = ? ORDER BY seat_id
+                """, (row, index) -> new Assignment(row.getString(1), row.getString(2), row.getBoolean(3)), event, plan);
+    }
+
+    void removeAssignment(String event, String plan, String seat) {
+        jdbc.update("DELETE FROM seating_assignment WHERE event_id = ? AND plan_id = ? AND seat_id = ?",
+                event, plan, seat);
+    }
+
+    void addAssignment(String event, String plan, String seat, String person) {
+        jdbc.update("""
+                INSERT INTO seating_assignment (event_id, plan_id, seat_id, person_id, locked)
+                VALUES (?, ?, ?, ?, FALSE)
+                """, event, plan, seat, person);
+    }
+
+    void lockAssignment(String event, String plan, String seat, boolean locked) {
+        jdbc.update("UPDATE seating_assignment SET locked = ? WHERE event_id = ? AND plan_id = ? AND seat_id = ?",
+                locked, event, plan, seat);
+    }
+
+    List<SeatState> seatStates(String event, String plan) {
+        return jdbc.query("""
+                SELECT seat_id, locked, disabled FROM seating_seat_state
+                WHERE event_id = ? AND plan_id = ? ORDER BY seat_id
+                """, (row, index) -> new SeatState(row.getString(1), row.getBoolean(2), row.getBoolean(3)), event, plan);
+    }
+
+    void saveSeatState(String event, String plan, SeatState state) {
+        jdbc.update("""
+                INSERT INTO seating_seat_state (event_id, plan_id, seat_id, locked, disabled)
+                VALUES (?, ?, ?, ?, ?) AS incoming
+                ON DUPLICATE KEY UPDATE locked = incoming.locked, disabled = incoming.disabled
+                """, event, plan, state.seatId(), state.locked(), state.disabled());
+    }
+
+    Optional<Receipt> receipt(String event, String plan, String command) {
+        return jdbc.query("""
+                SELECT actor, request_hash, result FROM seating_command_result
+                WHERE event_id = ? AND plan_id = ? AND command_id = ?
+                """, (row, index) -> new Receipt(row.getString(1), row.getString(2), row.getString(3)),
+                event, plan, command).stream().findFirst();
+    }
+
+    void recordCommand(String event, String plan, String actor, String hash, CommandResult result, PlanState before) {
+        jdbc.update("""
+                INSERT INTO seating_command_result (event_id, plan_id, idem_key, command_id, actor, request_hash, result)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, event, plan, result.commandId(), result.commandId(), actor, hash, SeatingJson.write(result));
+        jdbc.update("""
+                INSERT INTO seating_audit (event_id, plan_id, command_id, actor, before_state, after_state)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, event, plan, result.commandId(), actor, SeatingJson.write(before), SeatingJson.write(result.state()));
+    }
+
+    String activeReleaseId(String event) {
+        return jdbc.queryForList("SELECT active_release_id FROM event_release_pointer WHERE event_id = ?",
+                String.class, event).stream().findFirst().orElse(null);
+    }
+
+    List<ReleaseSummary> releases(String event) {
+        return jdbc.query("""
+                SELECT release_id, version_number, name, plan_id, plan_revision, plan_version_id, actor, published_at,
+                       JSON_EXTRACT(snapshot, '$.summary.seatCount') AS seat_count,
+                       JSON_EXTRACT(snapshot, '$.summary.assignedCount') AS assigned_count
+                FROM seating_release WHERE event_id = ? ORDER BY version_number DESC
+                """, (row, index) -> new ReleaseSummary(row.getString("release_id"), row.getLong("version_number"),
+                row.getString("name"), row.getString("plan_id"), row.getLong("plan_revision"),
+                row.getString("plan_version_id"), row.getLong("seat_count"), row.getLong("assigned_count"),
+                row.getString("actor"), row.getTimestamp("published_at").toInstant().toString()), event);
+    }
+
+    Optional<JsonNode> release(String event, String release) {
+        return jdbc.queryForList("SELECT snapshot FROM seating_release WHERE event_id = ? AND release_id = ?",
+                String.class, event, release).stream().findFirst().map(SeatingJson::tree);
+    }
+
+    Optional<Receipt> releaseReceipt(String event, String command) {
+        return jdbc.query("""
+                SELECT actor, request_hash, snapshot FROM seating_release WHERE event_id = ? AND command_id = ?
+                """, (row, index) -> new Receipt(row.getString(1), row.getString(2), row.getString(3)),
+                event, command).stream().findFirst();
+    }
+
+    long nextReleaseVersion(String event) {
+        return jdbc.queryForObject("SELECT COALESCE(MAX(version_number), 0) + 1 FROM seating_release WHERE event_id = ?",
+                Long.class, event);
+    }
+
+    void publish(String event, String command, String hash, ReleaseDetail detail) {
+        ReleaseSummary summary = detail.summary();
+        Timestamp publishedAt = Timestamp.from(Instant.parse(summary.publishedAt()));
+        jdbc.update("""
+                INSERT INTO seating_release (event_id, release_id, version_number, name, plan_id, plan_revision,
+                    plan_version_id, command_id, actor, request_hash, published_at, snapshot)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, event, summary.releaseId(), summary.versionNumber(), summary.name(), summary.planId(),
+                summary.planRevision(), summary.planVersionId(), command, summary.publishedBy(), hash, publishedAt,
+                SeatingJson.write(detail));
+        jdbc.update("""
+                INSERT INTO event_release_pointer (event_id, active_release_id, updated_at) VALUES (?, ?, ?) AS incoming
+                ON DUPLICATE KEY UPDATE active_release_id = incoming.active_release_id, updated_at = incoming.updated_at
+                """, event, summary.releaseId(), publishedAt);
+    }
+
+    void auditLookup(String event, String release, String actor, String query, int matches) {
+        jdbc.update("""
+                INSERT INTO seating_lookup_audit (event_id, release_id, actor, query_text, match_count)
+                VALUES (?, ?, ?, ?, ?)
+                """, event, release, actor, query, matches);
+    }
+
+    record Draft(long revision, String document) { }
+
+    record Plan(String id, String name, String draftId, long draftRevision, long revision,
+                VenueSceneDocument document, String updatedAt) { }
+
+    record Receipt(String actor, String requestHash, String json) { }
+}

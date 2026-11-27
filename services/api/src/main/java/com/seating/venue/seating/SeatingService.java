@@ -1,0 +1,285 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import static com.seating.venue.seating.SeatingContracts.*;
+import static com.seating.venue.seating.SeatingFailure.invalid;
+import static com.seating.venue.seating.SeatingFailure.missing;
+import static com.seating.venue.seating.SeatingRepository.Plan;
+import static com.seating.venue.seating.SeatingRepository.Receipt;
+
+/**
+ * 排座用例协调权限、布局快照、人席变更和发布。
+ * 所有命令持方案行锁，确保修订、分配、回执和审计一起提交或一起回滚。
+ * 只读事务使用可重复读，在同一数据库快照中组装多表响应。
+ */
+@Service
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+class SeatingService {
+    private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+    private static final int MAX_PEOPLE_PAGE = 200;
+
+    private final SeatingRepository repository;
+
+    SeatingService(SeatingRepository repository) {
+        this.repository = repository;
+    }
+
+    PeoplePage people(String event, String actor, String query, String rawLimit) {
+        authorize(event, actor, false);
+        int limit = MAX_PEOPLE_PAGE;
+        if (rawLimit != null) {
+            try {
+                limit = Integer.parseInt(rawLimit);
+            } catch (NumberFormatException error) {
+                throw invalid("INVALID_LIMIT", "limit 必须是 1 到 200 的整数");
+            }
+        }
+        if (limit < 1 || limit > MAX_PEOPLE_PAGE) {
+            throw invalid("INVALID_LIMIT", "limit 必须是 1 到 200 的整数");
+        }
+        return repository.peoplePage(event, query == null ? "" : query.strip(), limit);
+    }
+
+    List<PlanSummary> plans(String event, String actor) {
+        authorize(event, actor, false);
+        return repository.plans(event);
+    }
+
+    PlanState plan(String event, String plan, String actor) {
+        authorize(event, actor, false);
+        return state(event, requirePlan(event, plan, false));
+    }
+
+    /**
+     * 创建时方案行可能尚未存在，先锁活动行串行化同活动内的创建。
+     * 草稿共享锁将几何和来源修订固定在同一次读取。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode create(String event, String actor, String key, String body) throws JsonProcessingException {
+        lockEventForWrite(event, actor);
+        CreatePlan input = SeatingJson.request(body, CreatePlan.class);
+        requireKey(key, input.commandId());
+        requireId(input.planId(), "planId");
+        requireId(input.draftId(), "draftId");
+        requireName(input.name());
+        String hash = SeatingJson.hash(input);
+        Plan existing = repository.plan(event, input.planId(), true).orElse(null);
+        if (existing != null) {
+            Receipt receipt = repository.receipt(event, existing.id(), key).orElse(null);
+            if (receipt != null) {
+                return replay(receipt, actor, hash, existing.revision());
+            }
+            throw new SeatingFailure(409, "PLAN_ALREADY_EXISTS", "方案身份已存在", existing.revision());
+        }
+        SeatingRepository.Draft draft = repository.draft(event, input.draftId())
+                .orElseThrow(() -> missing("DRAFT_NOT_FOUND", "活动内没有此 v2 草稿"));
+        repository.createPlan(event, input, draft, now());
+        Plan created = requirePlan(event, input.planId(), true);
+        for (SeatAnchor anchor : anchors(created.document())) {
+            if (anchor.locked()) {
+                repository.saveSeatState(event, created.id(), new SeatState(anchor.seatId(), true, false));
+            }
+        }
+        return record(event, created.id(), actor, key, hash, null, state(event, created));
+    }
+
+    JsonNode commandResult(String event, String plan, String command, String actor) {
+        authorize(event, actor, false);
+        requirePlan(event, plan, false);
+        return repository.receipt(event, plan, command).map(receipt -> SeatingJson.tree(receipt.json()))
+                .orElseThrow(() -> missing("COMMAND_NOT_FOUND", "尚未查到已接纳的命令"));
+    }
+
+    /**
+     * 持方案锁后先查幂等回执，再验证基线；失联重试可取回原修订的完整结果。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode execute(String event, String planId, String actor, String key, String body)
+            throws JsonProcessingException {
+        authorize(event, actor, true);
+        Command input = SeatingJson.request(body, Command.class);
+        requireKey(key, input.commandId());
+        Plan plan = requirePlan(event, planId, true);
+        String hash = SeatingJson.hash(input);
+        Receipt receipt = repository.receipt(event, planId, key).orElse(null);
+        if (receipt != null) {
+            return replay(receipt, actor, hash, plan.revision());
+        }
+        requireRevision(input.baseRevision(), plan.revision());
+        PlanState before = state(event, plan);
+        new SeatingAdjustment(repository, event, before, anchors(plan.document())).apply(input);
+        Instant updated = now();
+        long revision = plan.revision() + 1;
+        repository.touchPlan(event, planId, revision, updated);
+        PlanState after = new PlanState(planId, plan.name(), plan.draftId(), plan.draftRevision(),
+                revision, updated.toString(), before.activeReleaseId(), plan.document(),
+                before.people(), repository.assignments(event, planId), repository.seatStates(event, planId));
+        return record(event, planId, actor, key, hash, before, after);
+    }
+
+    ReleaseList releases(String event, String actor) {
+        authorize(event, actor, false);
+        return new ReleaseList(repository.activeReleaseId(event), repository.releases(event));
+    }
+
+    /**
+     * 活动锁串行化不同方案的发布序号与指针更新；其次锁方案固定发布基线。
+     * 发布记录仅追加，历史人名、布局、锁定和分配均来自写入时的一份 JSON 快照。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode publish(String event, String actor, String key, String body) throws JsonProcessingException {
+        lockEventForWrite(event, actor);
+        PublishRelease input = SeatingJson.request(body, PublishRelease.class);
+        requireKey(key, input.commandId());
+        requireId(input.releaseId(), "releaseId");
+        requireId(input.planId(), "planId");
+        requireName(input.name());
+        String hash = SeatingJson.hash(input);
+        Receipt receipt = repository.releaseReceipt(event, key).orElse(null);
+        if (receipt != null) {
+            return replay(receipt, actor, hash, null);
+        }
+        Plan plan = requirePlan(event, input.planId(), true);
+        requireRevision(input.baseRevision(), plan.revision());
+        if (repository.release(event, input.releaseId()).isPresent()) {
+            throw new SeatingFailure(409, "RELEASE_ALREADY_EXISTS", "发布身份已存在", plan.revision());
+        }
+        PlanState state = state(event, plan);
+        ReleaseSummary summary = new ReleaseSummary(input.releaseId(), repository.nextReleaseVersion(event),
+                input.name(), plan.id(), plan.revision(), "pv-" + UUID.randomUUID(),
+                anchors(state.document()).size(), state.assignments().size(), actor, now().toString());
+        ReleaseDetail detail = new ReleaseDetail(summary, state.document(), state.people(),
+                state.assignments(), state.seatStates());
+        repository.publish(event, key, hash, detail);
+        return frozenRelease(event, input.releaseId());
+    }
+
+    JsonNode release(String event, String releaseId, String actor) {
+        authorize(event, actor, false);
+        return frozenRelease(event, releaseId);
+    }
+
+    /**
+     * 查座读取一个确定的发布版本，审计也绑定该版本。查座审计允许只读成员使用，
+     * 并在同一事务内以共享成员锁保障授权持续有效。
+     */
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public LookupReply lookup(String event, String releaseId, String actor, String input) {
+        authorize(event, actor, false, true);
+        String query = input == null ? "" : input.strip();
+        if (query.isEmpty() || input.codePointCount(0, input.length()) > 80) {
+            throw invalid("INVALID_QUERY", "查座关键词须包含 1 到 80 个字符");
+        }
+        ReleaseDetail snapshot = SeatingJson.release(frozenRelease(event, releaseId));
+        LookupReply reply = SeatingLookup.find(snapshot, query);
+        repository.auditLookup(event, reply.releaseId(), actor, query, reply.totalMatches());
+        return reply;
+    }
+
+    private JsonNode frozenRelease(String event, String releaseId) {
+        if (releaseId == null) {
+            String active = repository.activeReleaseId(event);
+            if (active == null) {
+                throw missing("NO_ACTIVE_RELEASE", "活动尚无有效发布");
+            }
+            return repository.release(event, active)
+                    .orElseThrow(() -> missing("NO_ACTIVE_RELEASE", "活动尚无有效发布"));
+        }
+        return repository.release(event, releaseId)
+                .orElseThrow(() -> missing("RELEASE_NOT_FOUND", "活动内没有此发布"));
+    }
+
+    private void authorize(String event, String actor, boolean edit) {
+        authorize(event, actor, edit, edit);
+    }
+
+    private void authorize(String event, String actor, boolean edit, boolean lock) {
+        if (actor == null) {
+            throw new SeatingFailure(401, "UNAUTHENTICATED", "请提供有效服务端凭据", null);
+        }
+        if (repository.membership(event, actor, lock).filter(canEdit -> !edit || canEdit).isEmpty()) {
+            throw new SeatingFailure(403, "FORBIDDEN", "当前账户无此活动权限", null);
+        }
+    }
+
+    private void lockEventForWrite(String event, String actor) {
+        authorize(event, actor, true);
+        if (!repository.lockEvent(event)) {
+            throw missing("EVENT_NOT_FOUND", "活动不存在");
+        }
+    }
+
+    private Plan requirePlan(String event, String plan, boolean lock) {
+        return repository.plan(event, plan, lock)
+                .orElseThrow(() -> missing("PLAN_NOT_FOUND", "活动内没有此方案"));
+    }
+
+    private PlanState state(String event, Plan plan) {
+        return new PlanState(plan.id(), plan.name(), plan.draftId(), plan.draftRevision(), plan.revision(),
+                plan.updatedAt(), repository.activeReleaseId(event), plan.document(), repository.people(event),
+                repository.assignments(event, plan.id()), repository.seatStates(event, plan.id()));
+    }
+
+    private JsonNode record(String event, String plan, String actor, String key, String hash, PlanState before,
+                            PlanState after) {
+        CommandResult result = new CommandResult(key, after);
+        repository.recordCommand(event, plan, actor, hash, result, before);
+        return repository.receipt(event, plan, key).map(receipt -> SeatingJson.tree(receipt.json()))
+                .orElseThrow(() -> new IllegalStateException("命令回执写入后不可见"));
+    }
+
+    private static JsonNode replay(Receipt receipt, String actor, String hash, Long revision) {
+        if (!receipt.actor().equals(actor) || !receipt.requestHash().equals(hash)) {
+            throw new SeatingFailure(409, "IDEMPOTENCY_KEY_REUSED", "此命令身份已用于另一请求", revision);
+        }
+        return SeatingJson.tree(receipt.json());
+    }
+
+    private static void requireKey(String key, String commandId) {
+        if (key == null || !SAFE_ID.matcher(key).matches() || !key.equals(commandId)) {
+            throw invalid("INVALID_IDEMPOTENCY_KEY", "幂等键须为合法身份且与命令身份一致");
+        }
+    }
+
+    private static void requireId(String value, String field) {
+        if (value == null || !SAFE_ID.matcher(value).matches()) {
+            throw invalid("INVALID_ID", field + " 必须为合法身份");
+        }
+    }
+
+    private static void requireName(String name) {
+        if (name == null || name.isEmpty() || name.codePointCount(0, name.length()) > 120) {
+            throw invalid("INVALID_NAME", "名称须包含 1 到 120 个字符");
+        }
+    }
+
+    private static void requireRevision(long requested, long current) {
+        if (requested < 1) {
+            throw invalid("INVALID_REVISION", "baseRevision 必须大于或等于 1");
+        }
+        if (requested != current) {
+            throw new SeatingFailure(409, "REVISION_CONFLICT", "方案已变化，请重新加载", current);
+        }
+    }
+
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    private static List<SeatAnchor> anchors(VenueSceneDocument document) {
+        return document.entities().stream().flatMap(entity -> entity.anchors().stream()).toList();
+    }
+}

@@ -1,0 +1,119 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.security.Principal;
+import java.util.List;
+
+import static com.seating.venue.seating.SeatingContracts.*;
+
+/**
+ * H5 排座接口入口。身份仅来自现有认证链，活动权限与写入由同一用例事务处理。
+ */
+@RestController
+@RequestMapping(path = "/api/v2/events/{eventId}", produces = MediaType.APPLICATION_JSON_VALUE)
+class SeatingController {
+    private final SeatingService service;
+
+    SeatingController(SeatingService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/people")
+    PeoplePage people(@PathVariable String eventId, Principal actor, @RequestParam(required = false) String q,
+                      @RequestParam(required = false) String limit) {
+        return service.people(eventId, actorName(actor), q, limit);
+    }
+
+    @GetMapping("/plans")
+    List<PlanSummary> plans(@PathVariable String eventId, Principal actor) {
+        return service.plans(eventId, actorName(actor));
+    }
+
+    @PostMapping("/plans")
+    ResponseEntity<JsonNode> create(@PathVariable String eventId, Principal actor,
+                                    @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                    @RequestBody(required = false) String body) throws JsonProcessingException {
+        return ResponseEntity.status(201).body(service.create(eventId, actorName(actor), key, body));
+    }
+
+    @GetMapping("/plans/{planId}")
+    PlanState plan(@PathVariable String eventId, @PathVariable String planId, Principal actor) {
+        return service.plan(eventId, planId, actorName(actor));
+    }
+
+    @PostMapping("/plans/{planId}/commands")
+    JsonNode execute(@PathVariable String eventId, @PathVariable String planId, Principal actor,
+                     @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                     @RequestBody(required = false) String body) throws JsonProcessingException {
+        return service.execute(eventId, planId, actorName(actor), key, body);
+    }
+
+    @GetMapping("/plans/{planId}/commands/{commandId}")
+    JsonNode command(@PathVariable String eventId, @PathVariable String planId, @PathVariable String commandId,
+                     Principal actor) {
+        return service.commandResult(eventId, planId, commandId, actorName(actor));
+    }
+
+    @GetMapping("/releases")
+    ReleaseList releases(@PathVariable String eventId, Principal actor) {
+        return service.releases(eventId, actorName(actor));
+    }
+
+    @PostMapping("/releases")
+    ResponseEntity<JsonNode> publish(@PathVariable String eventId, Principal actor,
+                                     @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                     @RequestBody(required = false) String body) throws JsonProcessingException {
+        return ResponseEntity.status(201).body(service.publish(eventId, actorName(actor), key, body));
+    }
+
+    @GetMapping("/releases/active")
+    JsonNode activeRelease(@PathVariable String eventId, Principal actor) {
+        return service.release(eventId, null, actorName(actor));
+    }
+
+    @GetMapping("/releases/{releaseId}")
+    JsonNode release(@PathVariable String eventId, @PathVariable String releaseId, Principal actor) {
+        return service.release(eventId, releaseId, actorName(actor));
+    }
+
+    @GetMapping("/staff-seat-lookup")
+    LookupReply lookup(@PathVariable String eventId, Principal actor, @RequestParam(required = false) String q,
+                       @RequestParam(required = false) String releaseId) {
+        return service.lookup(eventId, releaseId, actorName(actor), q);
+    }
+
+    @ExceptionHandler(SeatingFailure.class)
+    ResponseEntity<SeatingFailure.ApiError> rejected(SeatingFailure error) {
+        return ResponseEntity.status(error.status()).body(error.error());
+    }
+
+    @ExceptionHandler(JsonProcessingException.class)
+    ResponseEntity<SeatingFailure.ApiError> invalidJson() {
+        return ResponseEntity.unprocessableEntity()
+                .body(SeatingFailure.error("INVALID_JSON", "请求字段、类型或结构不受支持", null, false));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    ResponseEntity<SeatingFailure.ApiError> unavailable() {
+        return ResponseEntity.status(503)
+                .body(SeatingFailure.error("DATABASE_UNAVAILABLE", "保存结果待确认，请先查回命令", null, true));
+    }
+
+    private static String actorName(Principal actor) {
+        return actor == null ? null : actor.getName();
+    }
+}

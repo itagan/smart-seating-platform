@@ -1,0 +1,75 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.seating.venue.model.VenueSceneDocument;
+
+import java.util.List;
+
+/**
+ * H5 接口的请求与响应契约。布局沿用场景 v2，人席状态通过稳定 ID 独立引用。
+ */
+final class SeatingContracts {
+    private SeatingContracts() {
+    }
+
+    record CreatePlan(String planId, String commandId, String draftId, String name) { }
+
+    record PublishRelease(String releaseId, String commandId, String planId, long baseRevision, String name) { }
+
+    /**
+     * 按 type 选择固定字段集合，禁止将其他命令的字段混入当前请求。
+     */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = AssignSeat.class, name = "AssignSeat"),
+        @JsonSubTypes.Type(value = UnassignSeat.class, name = "UnassignSeat"),
+        @JsonSubTypes.Type(value = SwapSeats.class, name = "SwapSeats"),
+        @JsonSubTypes.Type(value = SetSeatLock.class, name = "SetSeatLock"),
+        @JsonSubTypes.Type(value = SetSeatDisabled.class, name = "SetSeatDisabled")
+    })
+    sealed interface Command permits AssignSeat, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
+        String commandId();
+        long baseRevision();
+    }
+
+    record AssignSeat(String commandId, long baseRevision, String personId, String seatId) implements Command { }
+    record UnassignSeat(String commandId, long baseRevision, String seatId) implements Command { }
+    record SwapSeats(String commandId, long baseRevision, String seatA, String seatB) implements Command { }
+    record SetSeatLock(String commandId, long baseRevision, String seatId, boolean locked) implements Command { }
+    record SetSeatDisabled(String commandId, long baseRevision, String seatId, boolean disabled) implements Command { }
+
+    record Person(String personId, String externalId, String name, String department, String title,
+                  String vipLevel, String status) { }
+
+    record PeoplePage(long totalCount, List<Person> items) { }
+
+    record Assignment(String seatId, String personId, boolean locked) { }
+
+    record SeatState(String seatId, boolean locked, boolean disabled) { }
+
+    record PlanSummary(String planId, String name, String draftId, long draftRevision, long planRevision,
+                       long assignedCount, long totalSeats, String updatedAt) { }
+
+    record PlanState(String planId, String name, String draftId, long draftRevision, long planRevision,
+                     String updatedAt, String activeReleaseId, VenueSceneDocument document, List<Person> people,
+                     List<Assignment> assignments, List<SeatState> seatStates) { }
+
+    record CommandResult(String commandId, PlanState state) { }
+
+    record ReleaseSummary(String releaseId, long versionNumber, String name, String planId, long planRevision,
+                          String planVersionId, long seatCount, long assignedCount, String publishedBy,
+                          String publishedAt) { }
+
+    record ReleaseList(String activeReleaseId, List<ReleaseSummary> items) { }
+
+    record ReleaseDetail(ReleaseSummary summary, VenueSceneDocument document, List<Person> people,
+                         List<Assignment> assignments, List<SeatState> seatStates) { }
+
+    record LookupMatch(String personId, String externalId, String name, String department, String title,
+                       String vipLevel, boolean ambiguous, long sameNameCount, String seatId, String seatCode,
+                       String entityId, String entityName, String zoneId, String zoneName, double x, double z) { }
+
+    record LookupReply(String releaseId, String releaseName, String planVersionId, String publishedAt, String query,
+                       int totalMatches, boolean truncated, List<LookupMatch> matches) { }
+}

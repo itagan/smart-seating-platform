@@ -1,0 +1,433 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Seating plans, releases and H5 lookup API",
+    "version": "1.0.0",
+    "description": "Server-authoritative seating plan workspace, atomic seat assignment/swap/lock/disable commands, immutable release snapshots, and release-only seat lookup for H5 viewing and lightweight adjustments."
+  },
+  "security": [
+    {
+      "localBasic": []
+    }
+  ],
+  "paths": {
+    "/api/v2/events/{eventId}/people": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "q", "in": "query", "required": false, "schema": { "type": "string" } },
+        { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 200 } }
+      ],
+      "get": {
+        "operationId": "listEventPeople",
+        "responses": {
+          "200": {
+            "description": "Attendees in the authorized event",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PeoplePage" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/plans": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "listSeatingPlans",
+        "responses": {
+          "200": {
+            "description": "Seating plans for the event",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/SeatingPlanSummary" } }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSeatingPlan",
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateSeatingPlan" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Seating plan created or replayed idempotently",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingPlanCommandResult" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/plans/{planId}": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "planId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getSeatingPlan",
+        "responses": {
+          "200": {
+            "description": "Full seating plan state with bound scene snapshot, attendees, assignments, and seat states",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingPlanState" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/plans/{planId}/commands": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "planId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } }
+      ],
+      "post": {
+        "operationId": "executeSeatingPlanCommand",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingPlanCommand" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Command accepted or replayed idempotently",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingPlanCommandResult" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/plans/{planId}/commands/{commandId}": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "planId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "commandId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "lookupSeatingPlanCommand",
+        "responses": {
+          "200": {
+            "description": "Recorded command result",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingPlanCommandResult" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/releases": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "listSeatingReleases",
+        "responses": {
+          "200": {
+            "description": "Published immutable seating releases and current activeReleaseId",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingReleaseList" } } }
+          }
+        }
+      },
+      "post": {
+        "operationId": "publishSeatingRelease",
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublishSeatingRelease" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Immutable release published and activated atomically",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingReleaseDetail" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/releases/active": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getActiveSeatingRelease",
+        "responses": {
+          "200": {
+            "description": "Active published seating snapshot; returns 404 if none published without falling back to mutable plans",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingReleaseDetail" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/releases/{releaseId}": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "releaseId", "in": "path", "required": true, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getSeatingRelease",
+        "responses": {
+          "200": {
+            "description": "Immutable historical release snapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatingReleaseDetail" } } }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/staff-seat-lookup": {
+      "parameters": [
+        { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
+        { "name": "q", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 80 } },
+        { "name": "releaseId", "in": "query", "required": false, "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "staffSeatLookup",
+        "responses": {
+          "200": {
+            "description": "Staff seat lookup strictly from published snapshot",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SeatLookupReply" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "localBasic": { "type": "http", "scheme": "basic" }
+    },
+    "schemas": {
+      "PersonSummary": {
+        "type": "object",
+        "required": ["personId", "externalId", "name", "department", "title", "vipLevel", "status"],
+        "properties": {
+          "personId": { "type": "string" },
+          "externalId": { "type": "string" },
+          "name": { "type": "string" },
+          "department": { "type": "string" },
+          "title": { "type": "string" },
+          "vipLevel": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      },
+      "PeoplePage": {
+        "type": "object",
+        "required": ["totalCount", "items"],
+        "properties": {
+          "totalCount": { "type": "integer" },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/PersonSummary" } }
+        }
+      },
+      "AssignmentItem": {
+        "type": "object",
+        "required": ["seatId", "personId", "locked"],
+        "properties": {
+          "seatId": { "type": "string" },
+          "personId": { "type": "string" },
+          "locked": { "type": "boolean" }
+        }
+      },
+      "SeatStateItem": {
+        "type": "object",
+        "required": ["seatId", "locked", "disabled"],
+        "properties": {
+          "seatId": { "type": "string" },
+          "locked": { "type": "boolean" },
+          "disabled": { "type": "boolean" }
+        }
+      },
+      "SeatingPlanSummary": {
+        "type": "object",
+        "required": ["planId", "name", "draftId", "draftRevision", "planRevision", "assignedCount", "totalSeats", "updatedAt"],
+        "properties": {
+          "planId": { "type": "string" },
+          "name": { "type": "string" },
+          "draftId": { "type": "string" },
+          "draftRevision": { "type": "integer" },
+          "planRevision": { "type": "integer" },
+          "assignedCount": { "type": "integer" },
+          "totalSeats": { "type": "integer" },
+          "updatedAt": { "type": "string" }
+        }
+      },
+      "SeatingPlanState": {
+        "type": "object",
+        "required": ["planId", "name", "draftId", "draftRevision", "planRevision", "updatedAt", "activeReleaseId", "document", "people", "assignments", "seatStates"],
+        "properties": {
+          "planId": { "type": "string" },
+          "name": { "type": "string" },
+          "draftId": { "type": "string" },
+          "draftRevision": { "type": "integer" },
+          "planRevision": { "type": "integer" },
+          "updatedAt": { "type": "string" },
+          "activeReleaseId": { "type": ["string", "null"] },
+          "document": { "$ref": "./venue-scene-v2.schema.json" },
+          "people": { "type": "array", "items": { "$ref": "#/components/schemas/PersonSummary" } },
+          "assignments": { "type": "array", "items": { "$ref": "#/components/schemas/AssignmentItem" } },
+          "seatStates": { "type": "array", "items": { "$ref": "#/components/schemas/SeatStateItem" } }
+        }
+      },
+      "CreateSeatingPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["planId", "commandId", "draftId", "name"],
+        "properties": {
+          "planId": { "type": "string" },
+          "commandId": { "type": "string" },
+          "draftId": { "type": "string" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      },
+      "SeatingPlanCommand": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "commandId", "baseRevision", "personId", "seatId"],
+            "properties": {
+              "type": { "const": "AssignSeat" },
+              "commandId": { "type": "string" },
+              "baseRevision": { "type": "integer", "minimum": 1 },
+              "personId": { "type": "string" },
+              "seatId": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "commandId", "baseRevision", "seatId"],
+            "properties": {
+              "type": { "const": "UnassignSeat" },
+              "commandId": { "type": "string" },
+              "baseRevision": { "type": "integer", "minimum": 1 },
+              "seatId": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "commandId", "baseRevision", "seatA", "seatB"],
+            "properties": {
+              "type": { "const": "SwapSeats" },
+              "commandId": { "type": "string" },
+              "baseRevision": { "type": "integer", "minimum": 1 },
+              "seatA": { "type": "string" },
+              "seatB": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "commandId", "baseRevision", "seatId", "locked"],
+            "properties": {
+              "type": { "const": "SetSeatLock" },
+              "commandId": { "type": "string" },
+              "baseRevision": { "type": "integer", "minimum": 1 },
+              "seatId": { "type": "string" },
+              "locked": { "type": "boolean" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "commandId", "baseRevision", "seatId", "disabled"],
+            "properties": {
+              "type": { "const": "SetSeatDisabled" },
+              "commandId": { "type": "string" },
+              "baseRevision": { "type": "integer", "minimum": 1 },
+              "seatId": { "type": "string" },
+              "disabled": { "type": "boolean" }
+            }
+          }
+        ]
+      },
+      "SeatingPlanCommandResult": {
+        "type": "object",
+        "required": ["commandId", "state"],
+        "properties": {
+          "commandId": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/SeatingPlanState" }
+        }
+      },
+      "PublishSeatingRelease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["releaseId", "commandId", "planId", "baseRevision", "name"],
+        "properties": {
+          "releaseId": { "type": "string" },
+          "commandId": { "type": "string" },
+          "planId": { "type": "string" },
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      },
+      "SeatingReleaseSummary": {
+        "type": "object",
+        "required": ["releaseId", "versionNumber", "name", "planId", "planRevision", "planVersionId", "seatCount", "assignedCount", "publishedBy", "publishedAt"],
+        "properties": {
+          "releaseId": { "type": "string" },
+          "versionNumber": { "type": "integer" },
+          "name": { "type": "string" },
+          "planId": { "type": "string" },
+          "planRevision": { "type": "integer" },
+          "planVersionId": { "type": "string" },
+          "seatCount": { "type": "integer" },
+          "assignedCount": { "type": "integer" },
+          "publishedBy": { "type": "string" },
+          "publishedAt": { "type": "string" }
+        }
+      },
+      "SeatingReleaseList": {
+        "type": "object",
+        "required": ["activeReleaseId", "items"],
+        "properties": {
+          "activeReleaseId": { "type": ["string", "null"] },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/SeatingReleaseSummary" } }
+        }
+      },
+      "SeatingReleaseDetail": {
+        "type": "object",
+        "required": ["summary", "document", "people", "assignments", "seatStates"],
+        "properties": {
+          "summary": { "$ref": "#/components/schemas/SeatingReleaseSummary" },
+          "document": { "$ref": "./venue-scene-v2.schema.json" },
+          "people": { "type": "array", "items": { "$ref": "#/components/schemas/PersonSummary" } },
+          "assignments": { "type": "array", "items": { "$ref": "#/components/schemas/AssignmentItem" } },
+          "seatStates": { "type": "array", "items": { "$ref": "#/components/schemas/SeatStateItem" } }
+        }
+      },
+      "SeatLookupMatch": {
+        "type": "object",
+        "required": ["personId", "externalId", "name", "department", "title", "vipLevel", "ambiguous", "sameNameCount", "seatId", "seatCode", "entityId", "entityName", "zoneId", "zoneName", "x", "z"],
+        "properties": {
+          "personId": { "type": ["string", "null"] },
+          "externalId": { "type": ["string", "null"] },
+          "name": { "type": ["string", "null"] },
+          "department": { "type": ["string", "null"] },
+          "title": { "type": ["string", "null"] },
+          "vipLevel": { "type": ["string", "null"] },
+          "ambiguous": { "type": "boolean" },
+          "sameNameCount": { "type": "integer" },
+          "seatId": { "type": "string" },
+          "seatCode": { "type": "string" },
+          "entityId": { "type": "string" },
+          "entityName": { "type": "string" },
+          "zoneId": { "type": ["string", "null"] },
+          "zoneName": { "type": ["string", "null"] },
+          "x": { "type": "number" },
+          "z": { "type": "number" }
+        }
+      },
+      "SeatLookupReply": {
+        "type": "object",
+        "required": ["releaseId", "releaseName", "planVersionId", "publishedAt", "query", "totalMatches", "truncated", "matches"],
+        "properties": {
+          "releaseId": { "type": "string" },
+          "releaseName": { "type": "string" },
+          "planVersionId": { "type": "string" },
+          "publishedAt": { "type": "string" },
+          "query": { "type": "string" },
+          "totalMatches": { "type": "integer" },
+          "truncated": { "type": "boolean" },
+          "matches": { "type": "array", "items": { "$ref": "#/components/schemas/SeatLookupMatch" } }
+        }
+      }
+    }
+  }
+}
