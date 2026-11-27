@@ -25,6 +25,18 @@ const isClassroomGroup = computed(() => props.input.workshopTableKind === "CLASS
 function update(patch: Partial<MeetingInput>) {
   emit("update", { ...props.input, ...patch });
 }
+
+const MEETING_SCALE_PRESETS = [
+  { label: "百人宴会 (120)", kind: "BANQUET" as const, attendance: 120, includeStage: true },
+  { label: "千人峰会 (1,000)", kind: "THEATER" as const, attendance: 1000, includeStage: true },
+  { label: "三千会展 (3,600)", kind: "THEATER" as const, attendance: 3600, includeStage: true },
+  { label: "万人大会 (10,000)", kind: "THEATER" as const, attendance: 10000, includeStage: true },
+] as const;
+
+function applyMeetingPreset(preset: typeof MEETING_SCALE_PRESETS[number]) {
+  const next = changeMeetingKind(props.input, preset.kind);
+  emit("update", { ...next, targetAttendance: preset.attendance, includeStage: preset.includeStage });
+}
 </script>
 
 <template>
@@ -33,6 +45,19 @@ function update(patch: Partial<MeetingInput>) {
             :show-close="!busy" @update:model-value="value => { if (!value) emit('close'); }">
     <div class="meeting-body">
       <p class="intro">按目标人数比选三档间距。选定后先在画布预览，确认才写入草稿。</p>
+      <div class="meeting-scale-row" aria-label="多规模人数预设">
+        <span>规模快填</span>
+        <button
+          v-for="preset in MEETING_SCALE_PRESETS"
+          :key="preset.label"
+          type="button"
+          class="meeting-scale-chip"
+          :disabled="disabled"
+          @click="applyMeetingPreset(preset)"
+        >
+          {{ preset.label }}
+        </button>
+      </div>
       <form class="parameters" @submit.prevent="emit('compare')">
         <div class="field">
           <label for="meeting-kind">会议形式</label>
@@ -117,6 +142,9 @@ function update(patch: Partial<MeetingInput>) {
 .meeting-body { color:#24334c; display:grid; gap:14px; max-height:calc(100dvh - 158px); overflow:auto; padding:0 2px 3px; }
 .intro, .notice, .issue, .seats { margin:0; }
 .intro, .notice { color:#52617b; }
+.meeting-scale-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; color:#52617b; }
+.meeting-scale-chip { padding:3px 9px; border-radius:999px; border:1px solid #d4dfef; background:#f4f7fd; color:#2b4682; font-size:12px; cursor:pointer; }
+.meeting-scale-chip:hover:not(:disabled) { border-color:#8fb2ef; background:#e9f1ff; }
 .parameters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:end; gap:10px 14px; }
 .field { display:grid; gap:5px; min-width:0; }
 .field :deep(.el-input-number) { width:100%; }

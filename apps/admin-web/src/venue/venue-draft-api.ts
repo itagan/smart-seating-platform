@@ -101,6 +101,18 @@ export type PendingTemplateInstance = PendingEditIdentity & { readonly reconcili
 export type PendingFeature = PendingEditIdentity & { readonly spaceFeature: FeatureOperation };
 export type PendingVenueCommand = PendingRoomCommand | PendingPlacement | PendingTransform | PendingTable | PendingDelete | PendingHistory | PendingBatch | PendingMeeting | PendingTemplateRoom | PendingTemplateInstance | PendingFeature;
 
+export type ShowcaseCase = Readonly<{
+  caseKey: string;
+  eventId: string;
+  title: string;
+  scaleBadge: string;
+  seatCount: number;
+  width: number;
+  depth: number;
+  height: number;
+  description: string;
+}>;
+
 type CommandResult = { commandId: string; state: DraftState };
 
 export class VenueHttpError extends Error {
@@ -150,6 +162,12 @@ export function venueDraftApi(authorization: string) {
   return {
     events: () => request<EventSummary[]>(root),
     drafts: (eventId: string) => request<DraftSummary[]>(draftsPath(eventId)),
+    showcaseCases: (eventId: string) => request<ShowcaseCase[]>(`${root}/${encodeURIComponent(eventId)}/showcase-cases`),
+    createShowcaseDraft: (eventId: string, caseKey: string, name?: string) =>
+      request<{ draftId: string; caseKey: string; eventId: string }>(
+        `${root}/${encodeURIComponent(eventId)}/showcase-drafts`,
+        name ? { caseKey, name } : { caseKey },
+      ),
     presets: (eventId: string) => request<ObjectPreset[]>(`${root}/${encodeURIComponent(eventId)}/object-presets`),
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
     /**

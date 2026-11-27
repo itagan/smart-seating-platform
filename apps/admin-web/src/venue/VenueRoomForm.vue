@@ -45,6 +45,26 @@ const width = numericModel("width");
 const depth = numericModel("depth");
 const height = numericModel("height");
 
+const ROOM_SCALE_PRESETS = [
+  { label: "百人宴会 38×30m", name: "百人圆桌宴会厅", width: 38, depth: 30, height: 7 },
+  { label: "千人峰会 50×46m", name: "千人国际峰会厅", width: 50, depth: 46, height: 14 },
+  { label: "三千会展 116×88m", name: "三千人综合会展厅", width: 116, depth: 88, height: 18 },
+  { label: "万人体育馆 224×188m", name: "万人体育馆会场", width: 224, depth: 188, height: 36 },
+] as const;
+
+function applyRoomScale(preset: typeof ROOM_SCALE_PRESETS[number]) {
+  room.value = {
+    name: room.value.name.trim() ? room.value.name : preset.name,
+    width: preset.width,
+    depth: preset.depth,
+    height: preset.height,
+    source: {
+      kind: "SYNTHETIC",
+      detail: room.value.source.detail.trim() || `工程合成尺度假定（${preset.label}，非实测场地）`,
+    },
+  };
+}
+
 function submitForm() {
   if (props.disabled || !props.canPreview) return;
   emit("preview");
@@ -63,6 +83,21 @@ function submitForm() {
         autocomplete="off"
         :disabled="disabled"
       />
+    </div>
+    <div class="room-scale-presets" aria-label="常用场地尺度快填">
+      <span>尺度参考</span>
+      <div class="preset-pills">
+        <button
+          v-for="preset in ROOM_SCALE_PRESETS"
+          :key="preset.label"
+          type="button"
+          class="scale-pill"
+          :disabled="disabled"
+          @click="applyRoomScale(preset)"
+        >
+          {{ preset.label }}
+        </button>
+      </div>
     </div>
     <div class="venue-room-dimensions">
       <div class="field">
@@ -148,6 +183,31 @@ function submitForm() {
   display: grid;
   gap: 4px;
   min-width: 0;
+}
+.room-scale-presets {
+  display: grid;
+  gap: 4px;
+}
+.room-scale-presets span {
+  color: #52617b;
+}
+.preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.scale-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #d4dfef;
+  background: #f6f9ff;
+  color: #365293;
+  font-size: 11px;
+  cursor: pointer;
+}
+.scale-pill:hover:not(:disabled) {
+  border-color: #93b5f0;
+  background: #eaf2ff;
 }
 .venue-room-dimensions {
   display: grid;

@@ -932,6 +932,32 @@ export function useVenueDraft() {
     });
   }
 
+  /**
+   * 依据后端多规模案例目录，在当前可编辑活动内快速生成并打开百人/千人/三千人/万人草稿。
+   */
+  async function loadShowcaseCases() {
+    if (!client || !event.value) return [];
+    return await client.showcaseCases(event.value.eventId);
+  }
+
+  async function createShowcaseDraft(caseKey: string, customName?: string) {
+    if (!client || !event.value?.canEdit || lockedNavigation.value) return false;
+    await run(async () => {
+      const eventId = event.value!.eventId;
+      const created = await client!.createShowcaseDraft(eventId, caseKey, customName);
+      const [nextDrafts, nextState] = await Promise.all([
+        client!.drafts(eventId),
+        client!.load(eventId, created.draftId),
+      ]);
+      drafts.value = nextDrafts;
+      continuousPlacement.value = false;
+      selectedIds.value = [];
+      accept(nextState);
+      message.value = `已生成并打开案例草稿「${nextState.document.room.name}」。`;
+    });
+    return !error.value;
+  }
+
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
@@ -948,6 +974,6 @@ export function useVenueDraft() {
     historyApi: () => client,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
-    cancelEdit, submit, lookup, reloadForReview, reloadForHistory,
+    cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft,
   };
 }

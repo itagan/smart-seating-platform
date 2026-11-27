@@ -42,7 +42,7 @@ import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features
 import { useVenueDraft } from "./useVenueDraft";
 import { newBatchForm, type BatchForm } from "./venue-batch";
 import { VENUE_MAX_OBJECTS } from "./venue-scale";
-import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
+import type { ObjectPose, ObjectPreset, PlacementInput, ShowcaseCase } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw, footprintBounds } from "./venue-footprint";
@@ -69,7 +69,7 @@ const {
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
   canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
-  cancelEdit, submit, lookup, reloadForReview, reloadForHistory,
+  cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft,
 } = useVenueDraft();
 const {
   selectedId: selectedFeatureId, selected: selectedFeature, form: featureForm, mode: featureMode, preview: featurePreview,
@@ -96,7 +96,40 @@ async function closeShortcuts() {
  */
 const sceneInfoOpen = ref(false);
 const sceneInfoButton = ref<InstanceType<typeof ElButton>>();
-const toolbarModalOpen = computed(() => shortcutHelpOpen.value || sceneInfoOpen.value);
+const showcaseDialogOpen = ref(false);
+const showcaseCases = ref<readonly ShowcaseCase[]>([]);
+const showcaseBusy = ref(false);
+const toolbarModalOpen = computed(() => shortcutHelpOpen.value || sceneInfoOpen.value || showcaseDialogOpen.value);
+
+async function openShowcaseDialog() {
+  showcaseDialogOpen.value = true;
+  if (!showcaseCases.value.length) {
+    try {
+      showcaseCases.value = await loadShowcaseCases();
+    } catch {
+      showcaseCases.value = [];
+    }
+  }
+}
+
+async function generateShowcase(item: ShowcaseCase) {
+  if (showcaseBusy.value) return;
+  showcaseBusy.value = true;
+  try {
+    const ok = await createShowcaseDraft(item.caseKey);
+    if (ok) showcaseDialogOpen.value = false;
+  } finally {
+    showcaseBusy.value = false;
+  }
+}
+
+async function switchToShowcaseEvent(item: ShowcaseCase) {
+  if (!events.value.some(ev => ev.eventId === item.eventId) || lockedNavigation.value) return;
+  showcaseDialogOpen.value = false;
+  await chooseEvent(item.eventId);
+  const targetDraft = drafts.value[0];
+  if (targetDraft) await openDraft(targetDraft.draftId);
+}
 async function closeSceneInfo() {
   sceneInfoOpen.value = false;
   await nextTick();
@@ -1134,7 +1167,10 @@ watch(featureForm, () => {
         </template>
         <template v-else>
           <h2>会场草稿</h2>
-          <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+          <div class="draft-primary-actions">
+            <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+            <ElButton v-if="event" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
+          </div>
           <p v-if="event && !drafts.length" class="hint">该活动还没有草稿。</p>
           <ul v-else-if="drafts.length">
           <li v-for="draft in drafts" :key="draft.draftId">
@@ -1658,6 +1694,28 @@ watch(featureForm, () => {
       :present-kinds="state.document.features.map(item => item.kind)" :located-id="locatedIssueId"
       @close="closeReport" @run="spatial.run()" @retry="spatial.run(true)" @reload="spatial.reload"
       @locate="locateIssue" @input="inputForReport" />
+    <ElDialog v-if="showcaseDialogOpen" :model-value="true" title="多规模会场搭建案例（工程合成 · 非实测）"
+              width="min(760px, calc(100vw - 32px))" append-to-body align-center :lock-scroll="false"
+              @close="showcaseDialogOpen = false">
+      <div class="showcase-grid">
+        <p class="hint">可切换至预置百人至万人示例活动直接观察与检视，也可将对应规模结构生成到当前活动下作为新草稿编辑。</p>
+        <article v-for="item in showcaseCases" :key="item.caseKey" class="showcase-card">
+          <header>
+            <strong>{{ item.title }}</strong>
+            <span class="showcase-badge">{{ item.scaleBadge }}</span>
+          </header>
+          <p class="showcase-dims">尺寸 {{ item.width }} × {{ item.depth }} × {{ item.height }} 米 · {{ item.seatCount.toLocaleString() }} 席</p>
+          <p class="showcase-desc">{{ item.description }}</p>
+          <div class="showcase-actions">
+            <ElButton v-if="event?.canEdit" size="small" type="primary" :disabled="showcaseBusy"
+                      @click="generateShowcase(item)">生成到当前活动</ElButton>
+            <ElButton v-if="events.some(ev => ev.eventId === item.eventId)" size="small"
+                      :disabled="showcaseBusy || lockedNavigation" @click="switchToShowcaseEvent(item)">打开示例活动</ElButton>
+          </div>
+        </article>
+      </div>
+      <template #footer><ElButton @click="showcaseDialogOpen = false">关闭</ElButton></template>
+    </ElDialog>
   </div>
 </template>
 
@@ -1708,6 +1766,18 @@ watch(featureForm, () => {
 .inspector dl dd { margin:0; }
 .draft-list ul { padding:0; margin:0; list-style:none; display:grid; gap:6px; }
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
+.draft-primary-actions { display:grid; gap:6px; }
+.draft-primary-actions :deep(.el-button + .el-button) { margin-left:0; }
+.showcase-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.showcase-grid > p.hint { grid-column:1 / -1; margin:0; }
+.showcase-card { display:grid; gap:6px; padding:12px; border:1px solid #dbe4f2; border-radius:10px; background:#f8fafd; }
+.showcase-card header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.showcase-badge { padding:2px 8px; border-radius:999px; background:#e8f0ff; color:#2b4fb5; font-size:12px; font-weight:600; white-space:nowrap; }
+.showcase-dims,.showcase-desc { margin:0; font-size:12px; color:#52617b; }
+.showcase-dims { font-weight:600; color:#2b3a55; }
+.showcase-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
+.showcase-actions :deep(.el-button + .el-button) { margin-left:0; }
+@media (max-width:680px) { .showcase-grid { grid-template-columns:1fr; } }
 .placed-filter-status { display:grid; gap:4px; margin:0; }
 .placed-selection-tools { display:flex; flex-wrap:wrap; gap:6px; }
 .placed-selection-tools :deep(.el-button + .el-button) { margin-left:0; }
