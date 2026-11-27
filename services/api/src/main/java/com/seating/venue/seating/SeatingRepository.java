@@ -101,6 +101,44 @@ class SeatingRepository {
                 draft.document(), Timestamp.from(now));
     }
 
+    Optional<String> latestAssignedPlanId(String event, String excludePlanId) {
+        return jdbc.queryForList("""
+                SELECT p.plan_id FROM seating_plan p
+                WHERE p.event_id = ? AND p.plan_id <> ?
+                  AND EXISTS (SELECT 1 FROM seating_assignment a WHERE a.event_id = p.event_id AND a.plan_id = p.plan_id)
+                ORDER BY p.updated_at DESC, p.plan_id DESC LIMIT 1
+                """, String.class, event, excludePlanId).stream().findFirst();
+    }
+
+    void saveAssignmentsBatch(String event, String plan, List<Assignment> items) {
+        if (items.isEmpty()) return;
+        jdbc.batchUpdate("""
+                INSERT INTO seating_assignment (event_id, plan_id, seat_id, person_id, locked)
+                VALUES (?, ?, ?, ?, ?)
+                """, items, 500, (ps, item) -> {
+            ps.setString(1, event);
+            ps.setString(2, plan);
+            ps.setString(3, item.seatId());
+            ps.setString(4, item.personId());
+            ps.setBoolean(5, item.locked());
+        });
+    }
+
+    void saveSeatStatesBatch(String event, String plan, List<SeatState> items) {
+        if (items.isEmpty()) return;
+        jdbc.batchUpdate("""
+                INSERT INTO seating_seat_state (event_id, plan_id, seat_id, locked, disabled)
+                VALUES (?, ?, ?, ?, ?) AS incoming
+                ON DUPLICATE KEY UPDATE locked = incoming.locked, disabled = incoming.disabled
+                """, items, 500, (ps, item) -> {
+            ps.setString(1, event);
+            ps.setString(2, plan);
+            ps.setString(3, item.seatId());
+            ps.setBoolean(4, item.locked());
+            ps.setBoolean(5, item.disabled());
+        });
+    }
+
     void touchPlan(String event, String plan, long revision, Instant now) {
         jdbc.update("UPDATE seating_plan SET plan_revision = ?, updated_at = ? WHERE event_id = ? AND plan_id = ?",
                 revision, Timestamp.from(now), event, plan);

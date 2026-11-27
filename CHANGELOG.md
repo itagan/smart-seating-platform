@@ -2,11 +2,12 @@
 
 ## 未发布
 
-### 2026-11-28 · PC-H5 联动发布、顶栏布局收敛与 H5 3D 立体看台视图
+### 2026-11-28 · PC-H5 联动发布（带分配延续）、3D 看台标注导览与深色弹层对齐
 
-- `apps/admin-web`：在 `/venue` 顶栏新增 `H5 查座端` 联调/同域直达链接并修正 `box-sizing: border-box` 与按钮排布以防止窄宽及登录后右侧裁切；在 `会场管理` 菜单新增「发布到 H5 预览」能力（经 `POST /plans` + `POST /releases` 基于当前草稿生成并冻结只读查座快照，不修改原草稿历史）。
-- `apps/h5-web`：新增 Three.js `InstancedMesh` 单次提交 3D 立体看台视图组件 `H5Canvas3D` 与看台阶梯抬升计算 `computeSeatElevationMeters`（支持万席 3D 渲染、WebGL `Raycaster` 点选、“我的座位”浮动红标、第一人称 `🎭视角` 望向舞台、以及 WebGL 失败自动回退 2D）；补齐跨馆确定性代表席位定位 `selectRepresentativeAttendeeSeat` 与 `.h5-sheet.is-dark` / `.lookup-dropdown` / Element Plus 深色模式对比度。
-- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（49 文件）、`npm run build` 与 `npm run test:sites`（4/4）通过；`apps/h5-web` 执行 `npm run check`、`npm test`（1 文件 5 测试通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过（45 份文档一致）。真实 Chrome 验收覆盖 PC `1440×900` `/venue` 顶栏非裁切与百人草稿发布至 H5（`v2`），以及 H5 `390×844` 万人馆 3D、舞台视角、`showcase-10000 -> showcase-1000` 跨馆确定性选座与深色弹窗/二维码白底对比度（`0` 控制台报错）。注：PC「发布到 H5 预览」会从纯布局草稿新建未排人方案并置为生效发布态（测试时曾在 `showcase-100` 生成 `v2` 空员发布版），深色下 `el-select` 弹层本身仍沿用 Element Plus 默认浅色弹出底色。
+- `services/api` & `contracts/`：在 [seating-h5-api-v2.openapi.json](contracts/seating-h5-api-v2.openapi.json) 的 `POST /api/v2/events/{eventId}/plans` 新增可选查询参数 `carryOverAssignments`（默认 `false` 保持兼容，纳入幂等请求摘要）；为 `true` 时从当前活动生效发布（或最新已排方案）仅延续在目标草稿中仍存活且人席均有效的分配与席位状态，并批量写入 `seating_assignment` / `seating_seat_state`。
+- `apps/admin-web`：在 `/venue` 顶栏新增 `H5 查座端` 联调/同域直达链接并修正 `box-sizing: border-box` 防止登录后右侧裁切；在 `会场管理` 菜单新增「发布到 H5 预览」，支持勾选「延续当前活动已有人席分配」并实时反馈带入人数与直达 H5 查看链接。
+- `apps/h5-web`：新增 Three.js `InstancedMesh` 单次提交 3D 看台组件 `H5Canvas3D`（含 `computeSeatElevationMeters` 看台阶梯抬升、`Raycaster` 点选、`🎭视角` 望向舞台、WebGL 失败回退 2D、`entranceGuide` 3D 翠绿发光导览路径线，以及投屏至 3D 上方的舞台/分区/入口/「我的座位」悬浮标注）；新增 `selectRepresentativeAttendeeSeat` 实现跨馆确定性定座、多版本发布底栏切换 `.release-switch`，以及 `.h5-sheet.is-dark`、`.lookup-dropdown`、`.el-tag--warning` 与 `.h5-dark-popper` 全套深色高对比度适配（二维码区保持纯白底）。
+- **实测与限制**：`services/api` 在隔离 MySQL 8.4 执行 `verify-mysql.sh`（**93/93** 通过，覆盖 `carryOverAssignments` 延用及幂等摘要校验）；`apps/admin-web` 执行 `npm run check`、`npm test`（49 文件）、`npm run build` 与 `npm run test:sites`（4/4）通过；`apps/h5-web` 执行 `npm run check`、`npm test`（1 文件 5/5 通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过（45 份文档一致）。真实 Chrome 验收覆盖 PC `1440×900` `/venue` 顶栏非裁切与 `showcase-100` 发布 `v2` 带入 **108 人**，及 H5 `390×844` 万人馆 3D（10,000 席）、12 项全量 3D 悬浮标注/导览线、`.h5-dark-popper` 深色下拉框、`.h5-sheet.is-dark` 白底二维码，以及 `showcase-100` `v2`/`v1` 切换并自动定位 `T01-03`（`0` 控制台/HTTP `>=400` 报错）。提示：本地 1.91 GiB 受限 Docker 环境并行运行三套 MySQL 8.4 执行万人建稿集成测试曾触发宿主机 OOM 终止，释放冗余容器内存后单实例隔离验证 93/93 完整通过。
 
 ### 2026-11-28 · H5 参会人导览体验与百至万人多规模案例展示
 

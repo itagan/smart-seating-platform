@@ -45,17 +45,30 @@ const host = ref<HTMLElement>();
 const activeCameraMode = ref<"overview" | "seat" | "stage">("overview");
 const webglError = ref("");
 
+type Screen3DLabel = Readonly<{
+  key: string;
+  x: number;
+  y: number;
+  text: string;
+  kind: "stage" | "zone" | "entrance" | "mine";
+  active?: boolean;
+}>;
+const screenLabels = ref<Screen3DLabel[]>([]);
+
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let camera: THREE.PerspectiveCamera | null = null;
 let controls: OrbitControls | null = null;
 let worldGroup: THREE.Group | null = null;
+let guideGroup: THREE.Group | null = null;
 let seatMesh: THREE.InstancedMesh | null = null;
 let myPinGroup: THREE.Group | null = null;
 let selectedRingMesh: THREE.Mesh | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let rafId = 0;
+let lastLabelSignature = "";
 let sceneDisposables: Array<{ dispose: () => void }> = [];
+let guideDisposables: Array<{ dispose: () => void }> = [];
 let markerDisposables: Array<{ dispose: () => void }> = [];
 let zoneMeshes: Array<{ featureId: string; material: THREE.MeshBasicMaterial }> = [];
 
@@ -340,6 +353,133 @@ function refreshSeatColorsAndMarkers() {
   }
 }
 
+/**
+ * 在 3D 空间内绘制“最近场馆入口 → 选中席位”的翠绿发光拱形导览路径线，与 2D 平面图指引保持一致。
+ */
+function rebuildGuideLine() {
+  if (!guideGroup) return;
+  while (guideGroup.children.length > 0) {
+    guideGroup.remove(guideGroup.children[0]);
+  }
+  for (const item of guideDisposables) {
+    item.dispose();
+  }
+  guideDisposables = [];
+
+  const guide = props.entranceGuide;
+  if (!guide) return;
+  const targetIdx = props.selectedSeatId ? seatIndexById.value.get(props.selectedSeatId) : undefined;
+  const targetElev = targetIdx !== undefined ? seatElevation(props.seats[targetIdx]) : 0;
+
+  const startPt = new THREE.Vector3(guide.fromX, 0.25, guide.fromZ);
+  const endPt = new THREE.Vector3(guide.toX, targetElev + 0.42, guide.toZ);
+  const midPt = startPt.clone().lerp(endPt, 0.5);
+  midPt.y = Math.max(startPt.y, endPt.y) + Math.min(3.5, Math.max(0.8, startPt.distanceTo(endPt) * 0.08));
+
+  const curve = new THREE.QuadraticBezierCurve3(startPt, midPt, endPt);
+  const tubeGeo = new THREE.TubeGeometry(curve, 24, 0.12, 8, false);
+  const tubeMat = new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.92 });
+  const tube = new THREE.Mesh(tubeGeo, tubeMat);
+  guideGroup.add(tube);
+
+  const originGeo = new THREE.RingGeometry(0.38, 0.58, 20);
+  const originMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
+  const originRing = new THREE.Mesh(originGeo, originMat);
+  originRing.rotation.x = -Math.PI / 2;
+  originRing.position.set(guide.fromX, 0.1, guide.fromZ);
+  guideGroup.add(originRing);
+
+  guideDisposables.push(tubeGeo, tubeMat, originGeo, originMat);
+}
+
+/**
+ * 将核心地标（舞台、分区中心、开启导航时的入口以及“我的座位”）投影至屏幕像素坐标，
+ * 让参会人在万人立体看台中也能直观辨识东/南/西/北区位。
+ */
+function updateScreenLabels() {
+  if (!camera || !renderer) return;
+  const width = renderer.domElement.clientWidth;
+  const height = renderer.domElement.clientHeight;
+  if (!width || !height) return;
+
+  const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}|${controls?.target.x.toFixed(2)},${controls?.target.y.toFixed(2)},${controls?.target.z.toFixed(2)}|${width}x${height}|${props.mySeatId ?? ""}|${props.activeZoneId ?? ""}|${props.showZones}|${props.document.sceneId}`;
+  if (camSig === lastLabelSignature) return;
+  lastLabelSignature = camSig;
+
+  const candidates: Array<{ key: string; pos: THREE.Vector3; text: string; kind: Screen3DLabel["kind"]; active?: boolean }> = [];
+
+  for (const entity of props.document.entities) {
+    if (entity.kind === "STAGE" || entity.kind === "SCREEN") {
+      candidates.push({
+        key: `st:${entity.entityId}`,
+        pos: new THREE.Vector3(entity.x, Math.max(1.5, entity.height + 0.9), entity.z),
+        text: entity.name,
+        kind: "stage",
+      });
+    }
+  }
+
+  if (props.showZones) {
+    for (const feature of props.document.features) {
+      if (feature.kind === "ZONE") {
+        candidates.push({
+          key: `zn:${feature.featureId}`,
+          pos: new THREE.Vector3(feature.x, 1.4, feature.z),
+          text: feature.name,
+          kind: "zone",
+          active: props.activeZoneId === feature.featureId,
+        });
+      }
+    }
+  }
+
+  if (props.entranceGuide) {
+    const feat = props.document.features.find(
+      item => item.kind === "ENTRANCE" && item.name === props.entranceGuide?.entranceName,
+    );
+    if (feat) {
+      candidates.push({
+        key: `en:${feat.featureId}`,
+        pos: new THREE.Vector3(feat.x, 0.9, feat.z),
+        text: `🚪 ${feat.name}`,
+        kind: "entrance",
+      });
+    }
+  }
+
+  if (props.mySeatId) {
+    const myIdx = seatIndexById.value.get(props.mySeatId);
+    if (myIdx !== undefined) {
+      const seat = props.seats[myIdx];
+      candidates.push({
+        key: `me:${seat.seatId}`,
+        pos: new THREE.Vector3(seat.x, seatElevation(seat) + 1.85, seat.z),
+        text: `📍 我的座位 ${seat.code}`,
+        kind: "mine",
+      });
+    }
+  }
+
+  const nextLabels: Screen3DLabel[] = [];
+  const proj = new THREE.Vector3();
+  for (const item of candidates) {
+    proj.copy(item.pos).project(camera);
+    if (proj.z < -1 || proj.z > 1) continue;
+    const sx = (proj.x * 0.5 + 0.5) * width;
+    const sy = (-proj.y * 0.5 + 0.5) * height;
+    if (sx < -40 || sx > width + 40 || sy < -24 || sy > height + 24) continue;
+    nextLabels.push({
+      key: item.key,
+      x: Math.round(sx),
+      y: Math.round(sy),
+      text: item.text,
+      kind: item.kind,
+      active: item.active,
+    });
+  }
+  screenLabels.value = nextLabels;
+}
+
 function fitRoom() {
   if (!camera || !controls) return;
   const { width, depth } = props.document.room;
@@ -431,9 +571,7 @@ function onPointerUp(event: PointerEvent) {
   raycaster.setFromCamera(pointerNdc, camera);
   const hits = raycaster.intersectObject(seatMesh, false);
   const firstId = hits[0]?.instanceId;
-  if (firstId !== undefined && props.seats[firstId]) {
-    emit("selectSeat", props.seats[firstId].seatId);
-  }
+  emit("selectSeat", firstId !== undefined && props.seats[firstId] ? props.seats[firstId].seatId : null);
 }
 
 onMounted(() => {
@@ -476,6 +614,10 @@ onMounted(() => {
     sc.add(wg);
     worldGroup = wg;
 
+    const gg = new THREE.Group();
+    sc.add(gg);
+    guideGroup = gg;
+
     // 常驻“我的座位”红色 3D 指针浮标与选中高亮环
     const pinGroup = new THREE.Group();
     const coneGeo = new THREE.ConeGeometry(0.32, 0.72, 16);
@@ -497,6 +639,7 @@ onMounted(() => {
     markerDisposables.push(coneGeo, coneMat, ringGeo, ringMat);
 
     rebuildSceneGeometry();
+    rebuildGuideLine();
     fitRoom();
 
     resizeObserver = new ResizeObserver(entries => {
@@ -522,6 +665,7 @@ onMounted(() => {
       }
       if (renderer && scene && camera) {
         renderer.render(scene, camera);
+        updateScreenLabels();
       }
     };
     rafId = requestAnimationFrame(animate);
@@ -535,6 +679,10 @@ onBeforeUnmount(() => {
   if (rafId) cancelAnimationFrame(rafId);
   resizeObserver?.disconnect();
   clearStaticScene();
+  for (const item of guideDisposables) {
+    item.dispose();
+  }
+  guideDisposables = [];
   for (const item of markerDisposables) {
     item.dispose();
   }
@@ -545,13 +693,25 @@ onBeforeUnmount(() => {
   scene = null;
   camera = null;
   controls = null;
+  guideGroup = null;
 });
 
 watch(
   () => [props.document, props.seats.length, props.showZones, props.theme],
   () => {
     rebuildSceneGeometry();
+    rebuildGuideLine();
+    lastLabelSignature = "";
   },
+);
+
+watch(
+  () => [props.entranceGuide, props.selectedSeatId, props.seats],
+  () => {
+    rebuildGuideLine();
+    lastLabelSignature = "";
+  },
+  { deep: false },
 );
 
 watch(
@@ -604,6 +764,17 @@ defineExpose({
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
   >
+    <div class="h5-3d-labels" aria-hidden="true">
+      <span
+        v-for="lbl in screenLabels"
+        :key="lbl.key"
+        class="h5-3d-label"
+        :class="[lbl.kind, { active: lbl.active }]"
+        :style="{ left: `${lbl.x}px`, top: `${lbl.y}px` }"
+      >
+        {{ lbl.text }}
+      </span>
+    </div>
     <div v-if="webglError" class="webgl-fallback-hint" role="alert">
       <span>3D 视图初始化失败：{{ webglError }}</span>
     </div>
@@ -618,6 +789,68 @@ defineExpose({
   height: 100%;
   overflow: hidden;
   touch-action: none;
+}
+
+.h5-3d-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.h5-3d-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+}
+
+.h5-3d-label.zone {
+  background: rgba(239, 246, 255, 0.9);
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+.theme-dark .h5-3d-label.zone {
+  background: rgba(23, 37, 84, 0.88);
+  border-color: rgba(96, 165, 250, 0.5);
+  color: #93c5fd;
+}
+
+.h5-3d-label.zone.active {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.h5-3d-label.stage {
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  color: #e0f2fe;
+}
+
+.h5-3d-label.entrance {
+  background: rgba(236, 253, 245, 0.92);
+  border: 1px solid #6ee7b7;
+  color: #047857;
+}
+
+.theme-dark .h5-3d-label.entrance {
+  background: rgba(6, 78, 59, 0.88);
+  border-color: #34d399;
+  color: #a7f3d0;
+}
+
+.h5-3d-label.mine {
+  background: #ff3366;
+  border: 1px solid #fda4af;
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .webgl-fallback-hint {

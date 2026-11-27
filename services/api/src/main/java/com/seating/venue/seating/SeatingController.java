@@ -46,8 +46,9 @@ class SeatingController {
     @PostMapping("/plans")
     ResponseEntity<JsonNode> create(@PathVariable String eventId, Principal actor,
                                     @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                    @RequestParam(value = "carryOverAssignments", defaultValue = "false") boolean carryOverAssignments,
                                     @RequestBody(required = false) String body) throws JsonProcessingException {
-        return ResponseEntity.status(201).body(service.create(eventId, actorName(actor), key, body));
+        return ResponseEntity.status(201).body(service.create(eventId, actorName(actor), key, body, carryOverAssignments));
     }
 
     @GetMapping("/plans/{planId}")

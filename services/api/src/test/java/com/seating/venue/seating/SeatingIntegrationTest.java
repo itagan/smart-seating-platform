@@ -300,6 +300,28 @@ class SeatingIntegrationTest {
         }
     }
 
+    @Test
+    void createPlanCanOptionallyCarryOverValidAssignmentsFromActiveEventSnapshot() {
+        String key = "cmd-carryover-" + UUID.randomUUID();
+        String planId = "plan-carryover-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> created = post("editor", A + "/plans?carryOverAssignments=true", key,
+                Map.of("planId", planId, "commandId", key, "draftId", "draft-h5-demo", "name", "沿用分配方案"));
+        assertThat(created.getStatusCode().value()).isEqualTo(201);
+        JsonNode state = created.getBody().path("state");
+        assertThat(state.path("assignments")).hasSize(48);
+
+        // 相同幂等键若不带 carryOverAssignments=true 参数，请求摘要不同必须被拒绝
+        ResponseEntity<JsonNode> conflictReplay = post("editor", A + "/plans", key,
+                Map.of("planId", planId, "commandId", key, "draftId", "draft-h5-demo", "name", "沿用分配方案"));
+        assertError(conflictReplay, 409, "IDEMPOTENCY_KEY_REUSED");
+
+        // 带完全相同参数重试应幂等返回同一状态
+        ResponseEntity<JsonNode> idempotentReplay = post("editor", A + "/plans?carryOverAssignments=true", key,
+                Map.of("planId", planId, "commandId", key, "draftId", "draft-h5-demo", "name", "沿用分配方案"));
+        assertThat(idempotentReplay.getStatusCode().value()).isEqualTo(201);
+        assertThat(idempotentReplay.getBody().at("/state/assignments")).hasSize(48);
+    }
+
     private static void assertError(ResponseEntity<JsonNode> response, int status, String code) {
         assertThat(response.getStatusCode().value()).as("响应 %s", response.getBody()).isEqualTo(status);
         JsonNode body = response.getBody();

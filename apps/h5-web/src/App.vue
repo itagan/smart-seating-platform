@@ -426,7 +426,14 @@ async function selectRelease(relId: string) {
     releaseDetail.value = await api.value.getRelease(eventId.value, relId);
     noReleaseNotice.value = "";
     selectedSeatId.value = null;
+    mySeatId.value = null;
     statusMessage.value = `正在查看发布快照「${releaseDetail.value.summary.name}」`;
+    await nextTick();
+    if (roleMode.value === "attendee" && projection.value) {
+      pickRepresentativeSeat();
+    } else {
+      canvasRef.value?.fitRoom();
+    }
   } catch (error) {
     actionError.value = error instanceof Error ? error.message : "加载发布版本失败";
   } finally {
@@ -809,7 +816,12 @@ onMounted(() => {
           @submit.prevent="enterAsAttendee()"
         >
           <label for="att-event">选择会场案例</label>
-          <ElSelect id="att-event" v-model="attendeeEventChoice" :disabled="busy">
+          <ElSelect
+            id="att-event"
+            v-model="attendeeEventChoice"
+            :disabled="busy"
+            :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
+          >
             <ElOption
               v-for="item in DEMO_EVENT_PRESETS"
               :key="item.eventId"
@@ -904,7 +916,13 @@ onMounted(() => {
       <header class="h5-topbar">
         <div class="topbar-row">
           <div class="event-select">
-            <ElSelect v-model="eventId" size="small" aria-label="当前会场" :disabled="busy">
+            <ElSelect
+              v-model="eventId"
+              size="small"
+              aria-label="当前会场"
+              :disabled="busy"
+              :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
+            >
               <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
             </ElSelect>
           </div>
@@ -964,6 +982,7 @@ onMounted(() => {
               size="small"
               aria-label="选择发布版本"
               :disabled="busy"
+              :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
               @change="selectRelease"
             >
               <ElOption
@@ -981,6 +1000,7 @@ onMounted(() => {
               size="small"
               aria-label="选择排座方案"
               :disabled="busy"
+              :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
               @change="selectPlan"
             >
               <ElOption
@@ -1277,6 +1297,18 @@ onMounted(() => {
       <footer v-if="statusMessage" class="h5-status" role="status">
         <span class="status-text">{{ statusMessage }}</span>
         <span v-if="roleMode === 'staff' && mode === 'plan' && planState" class="status-tag">r{{ planState.planRevision }}</span>
+        <select
+          v-else-if="roleMode === 'attendee' && releases.length > 1"
+          class="release-switch"
+          aria-label="切换发布快照版本"
+          :value="selectedReleaseId"
+          :disabled="busy"
+          @change="selectRelease(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="rel in releases" :key="rel.releaseId" :value="rel.releaseId">
+            {{ rel.releaseId === activeReleaseId ? `当前 v${rel.versionNumber}` : `历史 v${rel.versionNumber}` }} · {{ rel.assignedCount }}人
+          </option>
+        </select>
         <span v-else-if="releaseDetail" class="status-tag">
           已发布 v{{ releaseDetail.summary.versionNumber }}
         </span>
@@ -2125,6 +2157,24 @@ onMounted(() => {
   color: #2563eb;
 }
 
+.release-switch {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1d4ed8;
+  max-width: 140px;
+}
+
+.is-dark .release-switch {
+  background: #232d42;
+  border-color: #3b4b6b;
+  color: #93c5fd;
+}
+
 .stats-dialog {
   display: grid;
   gap: 10px;
@@ -2199,5 +2249,31 @@ body,
   padding: 0;
   height: 100%;
   overflow: hidden;
+}
+
+.h5-dark-popper.el-popper {
+  background: #1a2234 !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+.h5-dark-popper .el-select-dropdown__item {
+  color: #cbd5e1;
+}
+
+.h5-dark-popper .el-select-dropdown__item.is-hovering,
+.h5-dark-popper .el-select-dropdown__item:hover {
+  background: #232d42;
+  color: #ffffff;
+}
+
+.h5-dark-popper .el-select-dropdown__item.is-selected {
+  color: #60a5fa;
+  font-weight: 600;
+}
+
+.h5-dark-popper .el-popper__arrow::before {
+  background: #1a2234 !important;
+  border-color: #334155 !important;
 }
 </style>

@@ -10,9 +10,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static com.seating.venue.seating.SeatingContracts.*;
 import static com.seating.venue.seating.SeatingFailure.invalid;
@@ -69,13 +75,26 @@ class SeatingService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
     public JsonNode create(String event, String actor, String key, String body) throws JsonProcessingException {
+        return create(event, actor, key, body, false);
+    }
+
+    /**
+     * 创建时方案行可能尚未存在，先锁活动行串行化同活动内的创建。
+     * 草稿共享锁将几何和来源修订固定在同一次读取；
+     * 当 carryOverAssignments 为真时，仅延续当前活动生效发布（或最新已排方案）中在草稿里仍存活且人席均有效的映射。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode create(String event, String actor, String key, String body, boolean carryOverAssignments)
+            throws JsonProcessingException {
         lockEventForWrite(event, actor);
         CreatePlan input = SeatingJson.request(body, CreatePlan.class);
         requireKey(key, input.commandId());
         requireId(input.planId(), "planId");
         requireId(input.draftId(), "draftId");
         requireName(input.name());
-        String hash = SeatingJson.hash(input);
+        String hash = carryOverAssignments
+                ? SeatingJson.hash(Map.of("request", input, "carryOverAssignments", true))
+                : SeatingJson.hash(input);
         Plan existing = repository.plan(event, input.planId(), true).orElse(null);
         if (existing != null) {
             Receipt receipt = repository.receipt(event, existing.id(), key).orElse(null);
@@ -88,12 +107,80 @@ class SeatingService {
                 .orElseThrow(() -> missing("DRAFT_NOT_FOUND", "活动内没有此 v2 草稿"));
         repository.createPlan(event, input, draft, now());
         Plan created = requirePlan(event, input.planId(), true);
-        for (SeatAnchor anchor : anchors(created.document())) {
+        List<SeatAnchor> docAnchors = anchors(created.document());
+        Set<String> anchorLockedIds = new HashSet<>();
+        Set<String> validSeatIds = new HashSet<>(docAnchors.size() * 2);
+        List<SeatState> initialStates = new ArrayList<>();
+        for (SeatAnchor anchor : docAnchors) {
+            validSeatIds.add(anchor.seatId());
             if (anchor.locked()) {
-                repository.saveSeatState(event, created.id(), new SeatState(anchor.seatId(), true, false));
+                anchorLockedIds.add(anchor.seatId());
+                initialStates.add(new SeatState(anchor.seatId(), true, false));
             }
         }
+        repository.saveSeatStatesBatch(event, created.id(), initialStates);
+        if (carryOverAssignments) {
+            carryOverValidAssignments(event, created.id(), validSeatIds, anchorLockedIds);
+        }
         return record(event, created.id(), actor, key, hash, null, state(event, created));
+    }
+
+    /**
+     * 从活动生效发布（若生效发布尚无人员分配，则回退读取最新已排方案）中提取有效人席与席位状态，
+     * 仅将仍存在于目标草稿席位集合中的分配批量写入新方案，避免跨几何变更留下孤儿 seatId。
+     */
+    private void carryOverValidAssignments(String event, String targetPlanId,
+                                           Set<String> validSeatIds, Set<String> anchorLockedIds) {
+        if (validSeatIds.isEmpty()) return;
+        List<Assignment> sourceAssignments = List.of();
+        List<SeatState> sourceSeatStates = List.of();
+
+        String activeReleaseId = repository.activeReleaseId(event);
+        if (activeReleaseId != null) {
+            JsonNode activeJson = repository.release(event, activeReleaseId).orElse(null);
+            if (activeJson != null) {
+                ReleaseDetail detail = SeatingJson.release(activeJson);
+                if (!detail.assignments().isEmpty()) {
+                    sourceAssignments = detail.assignments();
+                    sourceSeatStates = detail.seatStates();
+                }
+            }
+        }
+        if (sourceAssignments.isEmpty()) {
+            String fallbackPlanId = repository.latestAssignedPlanId(event, targetPlanId).orElse(null);
+            if (fallbackPlanId != null) {
+                sourceAssignments = repository.assignments(event, fallbackPlanId);
+                sourceSeatStates = repository.seatStates(event, fallbackPlanId);
+            }
+        }
+        if (sourceAssignments.isEmpty() && sourceSeatStates.isEmpty()) {
+            return;
+        }
+
+        Set<String> validPersonIds = repository.people(event).stream()
+                .map(Person::personId)
+                .collect(Collectors.toSet());
+        Set<String> disabledSeatIds = new HashSet<>();
+        Map<String, SeatState> carriedStates = new LinkedHashMap<>();
+        for (SeatState st : sourceSeatStates) {
+            if (!validSeatIds.contains(st.seatId())) continue;
+            if (st.disabled()) disabledSeatIds.add(st.seatId());
+            boolean locked = st.locked() || anchorLockedIds.contains(st.seatId());
+            carriedStates.put(st.seatId(), new SeatState(st.seatId(), locked, st.disabled()));
+        }
+
+        Set<String> seenSeats = new HashSet<>();
+        Set<String> seenPeople = new HashSet<>();
+        List<Assignment> carriedAssignments = new ArrayList<>();
+        for (Assignment item : sourceAssignments) {
+            if (!validSeatIds.contains(item.seatId()) || disabledSeatIds.contains(item.seatId())) continue;
+            if (!validPersonIds.contains(item.personId())) continue;
+            if (!seenSeats.add(item.seatId()) || !seenPeople.add(item.personId())) continue;
+            carriedAssignments.add(item);
+        }
+
+        repository.saveSeatStatesBatch(event, targetPlanId, new ArrayList<>(carriedStates.values()));
+        repository.saveAssignmentsBatch(event, targetPlanId, carriedAssignments);
     }
 
     JsonNode commandResult(String event, String plan, String command, String actor) {

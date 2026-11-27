@@ -961,21 +961,32 @@ export function useVenueDraft() {
   /**
    * 基于当前已确认草稿直接创建排座方案并发布一份 H5 只读生效快照，不改动当前草稿历史或修订。
    */
-  async function publishCurrentDraftToH5(releaseName: string) {
+  async function publishCurrentDraftToH5(releaseName: string, carryOverAssignments = true) {
     if (!client || !event.value?.canEdit || !state.value || lockedNavigation.value) return null;
     const eventId = event.value.eventId;
     const draftId = state.value.draftId;
     const roomName = state.value.document.room.name;
-    let reply = null as { planName: string; releaseId: string; versionNumber: number; name: string; seatCount: number } | null;
+    let reply = null as {
+      planName: string;
+      releaseId: string;
+      versionNumber: number;
+      name: string;
+      seatCount: number;
+      assignedCount: number;
+    } | null;
     await run(async () => {
       const planId = `plan-${crypto.randomUUID().slice(0, 8)}`;
       const planCmd = `mkplan-${crypto.randomUUID().slice(0, 10)}`;
-      const createdPlan = await client!.createSeatingPlanFromDraft(eventId, {
-        planId,
-        commandId: planCmd,
-        draftId,
-        name: `${roomName} · H5同步方案`,
-      });
+      const createdPlan = await client!.createSeatingPlanFromDraft(
+        eventId,
+        {
+          planId,
+          commandId: planCmd,
+          draftId,
+          name: `${roomName} · H5同步方案`,
+        },
+        carryOverAssignments,
+      );
       const releaseId = `rel-${crypto.randomUUID().slice(0, 10)}`;
       const relCmd = `pub-${crypto.randomUUID().slice(0, 10)}`;
       const published = await client!.publishSeatingRelease(eventId, {
@@ -991,8 +1002,9 @@ export function useVenueDraft() {
         versionNumber: published.summary.versionNumber,
         name: published.summary.name,
         seatCount: published.summary.seatCount,
+        assignedCount: published.summary.assignedCount,
       };
-      message.value = `已将「${roomName}」发布至 H5 查看端（v${published.summary.versionNumber}）。`;
+      message.value = `已将「${roomName}」发布至 H5 查看端（v${published.summary.versionNumber}，带入 ${published.summary.assignedCount} 人）。`;
     });
     return reply;
   }

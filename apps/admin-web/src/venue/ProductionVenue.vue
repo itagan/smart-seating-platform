@@ -104,6 +104,7 @@ const showcaseBusy = ref(false);
  */
 const h5PublishOpen = ref(false);
 const h5PublishName = ref("");
+const h5CarryOverAssignments = ref(true);
 const h5PublishBusy = ref(false);
 const h5PublishError = ref("");
 const h5PublishedResult = ref<{
@@ -112,6 +113,7 @@ const h5PublishedResult = ref<{
   releaseId: string;
   releaseName: string;
   seatCount: number;
+  assignedCount: number;
 } | null>(null);
 const toolbarModalOpen = computed(() =>
   shortcutHelpOpen.value || sceneInfoOpen.value || showcaseDialogOpen.value || h5PublishOpen.value,
@@ -133,6 +135,7 @@ function openH5PublishDialog() {
   closeSceneManagement();
   h5PublishError.value = "";
   h5PublishedResult.value = null;
+  h5CarryOverAssignments.value = true;
   const roomTitle = room.value?.name || event.value?.name || "会场";
   h5PublishName.value = `${roomTitle} · 正式查座版`;
   h5PublishOpen.value = true;
@@ -143,7 +146,7 @@ async function confirmPublishToH5() {
   h5PublishBusy.value = true;
   h5PublishError.value = "";
   try {
-    const published = await publishCurrentDraftToH5(h5PublishName.value.trim());
+    const published = await publishCurrentDraftToH5(h5PublishName.value.trim(), h5CarryOverAssignments.value);
     if (!published) {
       h5PublishError.value = error.value || "当前没有可发布的草稿";
       return;
@@ -154,6 +157,7 @@ async function confirmPublishToH5() {
       releaseId: published.releaseId,
       releaseName: published.name,
       seatCount: published.seatCount,
+      assignedCount: published.assignedCount,
     };
   } catch (error) {
     h5PublishError.value = error instanceof Error ? error.message : "发布到 H5 失败";
@@ -1851,10 +1855,17 @@ watch(featureForm, () => {
         <p class="hint">将从当前草稿（{{ room?.name }}）创建并冻结一份只读查座发布快照，参会人在 H5 端可立即按姓名、票号或 3D 视角查看。</p>
         <label for="pc-h5-release-name">发布版本名称</label>
         <ElInput id="pc-h5-release-name" v-model="h5PublishName" maxlength="120" :disabled="h5PublishBusy" />
+        <label class="h5-carryover-check">
+          <input v-model="h5CarryOverAssignments" type="checkbox" :disabled="h5PublishBusy" />
+          <span>延续当前活动已有人席分配（仅保留当前草稿中仍存在的席位，新加席位留空待排）</span>
+        </label>
         <p v-if="h5PublishError" class="h5-publish-error" role="alert">{{ h5PublishError }}</p>
         <div v-if="h5PublishedResult" class="h5-publish-result">
           <strong>已发布：{{ h5PublishedResult.releaseName }}</strong>
-          <span>来源方案「{{ h5PublishedResult.planName }}」· 共 {{ h5PublishedResult.seatCount.toLocaleString() }} 席</span>
+          <span>
+            来源方案「{{ h5PublishedResult.planName }}」· 共 {{ h5PublishedResult.seatCount.toLocaleString() }} 席 · 已带入
+            {{ h5PublishedResult.assignedCount.toLocaleString() }} 人
+          </span>
           <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
         </div>
       </div>
@@ -1899,6 +1910,8 @@ watch(featureForm, () => {
 .product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
 .h5-publish-form { display:grid; gap:10px; }
 .h5-publish-form label { font-size:12px; font-weight:600; color:#334155; }
+.h5-carryover-check { display:flex; align-items:flex-start; gap:8px; font-weight:500 !important; color:#475569 !important; cursor:pointer; line-height:1.4; }
+.h5-carryover-check input { margin-top:2px; flex-shrink:0; }
 .h5-publish-error { margin:0; padding:8px 10px; border-radius:8px; background:#fef2f2; color:#b91c1c; font-size:12px; }
 .h5-publish-result { display:grid; gap:4px; padding:10px 12px; border-radius:10px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font-size:12px; }
 .h5-publish-result a { color:#1d4ed8; font-weight:600; text-decoration:underline; margin-top:4px; justify-self:start; }

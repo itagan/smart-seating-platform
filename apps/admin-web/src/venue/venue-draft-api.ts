@@ -168,9 +168,13 @@ export function venueDraftApi(authorization: string) {
         `${root}/${encodeURIComponent(eventId)}/showcase-drafts`,
         name ? { caseKey, name } : { caseKey },
       ),
-    createSeatingPlanFromDraft: (eventId: string, input: { planId: string; commandId: string; draftId: string; name: string }) =>
+    createSeatingPlanFromDraft: (
+      eventId: string,
+      input: { planId: string; commandId: string; draftId: string; name: string },
+      carryOverAssignments = false,
+    ) =>
       request<{ commandId: string; state: { planId: string; planRevision: number; name: string } }>(
-        `${root}/${encodeURIComponent(eventId)}/plans`,
+        `${root}/${encodeURIComponent(eventId)}/plans${carryOverAssignments ? "?carryOverAssignments=true" : ""}`,
         input,
         input.commandId,
       ),

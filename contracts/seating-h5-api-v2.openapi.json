@@ -47,7 +47,14 @@
       "post": {
         "operationId": "createSeatingPlan",
         "parameters": [
-          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } }
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "carryOverAssignments",
+            "in": "query",
+            "required": false,
+            "description": "When true, carry over valid seat assignments and seat states matching surviving seatIds from the event active release or latest assigned plan.",
+            "schema": { "type": "boolean", "default": false }
+          }
         ],
         "requestBody": {
           "required": true,
