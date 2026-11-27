@@ -2,6 +2,18 @@
 
 ## 未发布
 
+### 2026-11-27 · 正式会场大规模布场扩容与导航增强
+
+- 将正式 `/venue` 草稿及 `contracts/` + `services/api` 容量扩展为单房 1–400 米（高度 1–60 米）、2000 件物品、标准会议目标人数 2–10000 人；放宽 `venue-viewport.ts` 与视口工具条自适应最大缩放倍率至 8×–48×。
+- 新增 `VenueRoomCanvas` 分区快速定位栏（`.zone-jump-bar`）、可折叠可拖拽的 `VenueMinimap` 鸟瞰小地图，以及超过 80 件物品时的 2D 视口剔除与远景席位 LOD（隐藏未选中椅圈和远景未达阈值短标注，放大或选中恢复）。
+- 后端 `VenueReachability` 在 640,000 格预算内按场馆面积自适应切换 0.25 米或 0.5 米步长，并通过 `VenueSpatialChecks` 报告实际 `gridResolutionMeters`；同期更新 `venue-draft-api-v2.openapi.json`、`venue-scene-v2.schema.json` 及 `VenueDraftRequestCapacityTest` 等单元与 MySQL 集成用例。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（49 文件 360 测试）、`npm run build` 与 `npm run test:sites`（4/4）通过；`services/api` 执行 `verify-mysql.sh`（73/73 单元及真实 HTTP/MySQL 集成测试）通过；`VENUE_LIVE_E2E=1` 下 151/151 项 Chrome `/venue` 及对齐端到端回归全部通过（同步更新 `production-venue.spec.ts` 房间宽度超限断言为 401 米），另曾在隔离 MySQL 上实测 240×160×40 米 / 5004 席场景读写。大场高密度多区排座与物理硬件 GPU 门禁仍待后续专项验证；未调整正式生产鉴权边界。
+
+### 2026-11-27 · 正式会场工作台悬浮岛式视觉与交互优化
+
+- 重构正式 `/venue` 工作台三栏悬浮岛式卡片布局、`2D | 3D` 及 `物品库 | 场景对象` 分段胶囊切换、底部居中选中快捷浮条（含 3D 选中提示）、横向表单字段排布与紧凑预设缩略卡，并在 `VenueObjectGlyph` 增加圆桌内圈、椅背弧线与大屏前缘标识。
+- 仅在 `/venue` 正式工作台与通用视口数学保留迭代改动，未改变旧版原型界面行为；所有可见回归以 `VENUE_LIVE_E2E=1` 151/151 Chrome 用例与同构单元测试为验收依据。
+
 ### 2026-11-23 · 混排全景席号
 
 - 自动档在满足尺寸和避让条件时，也显示未选物品的席号短标注。
