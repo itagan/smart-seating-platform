@@ -105,6 +105,27 @@ class SeatingUnitTest {
                 new MockHttpServletRequest("GET", "/api/v2/events/e/scene-drafts"))).isTrue();
     }
 
+    @Test
+    void multiScaleShowcaseCatalogPassesStrictValidationAndTenThousandLookup() throws Exception {
+        VenueSceneCodec codec = new VenueSceneCodec();
+        for (SeatingShowcaseCatalog.CaseKey caseKey : SeatingShowcaseCatalog.CaseKey.values()) {
+            SeatingShowcaseCatalog.ShowcaseData data = SeatingShowcaseCatalog.build(caseKey, caseKey.key);
+            VenueSceneDocument parsed = codec.read(codec.write(data.document()));
+            VenueFeatureRules.validateLayout(parsed);
+            long seats = parsed.entities().stream().mapToLong(entity -> entity.anchors().size()).sum();
+            assertThat(seats).isEqualTo(caseKey.expectedSeats);
+            assertThat(data.people()).hasSize(caseKey.peopleCount);
+            assertThat(data.assignments()).hasSize(caseKey.assignedCount);
+
+            ReleaseSummary summary = new ReleaseSummary("r-" + caseKey.key, 1, caseKey.roomName, "p", 1, "pv",
+                    seats, data.assignments().size(), "editor", "2026-11-28T00:00:00Z");
+            ReleaseDetail release = new ReleaseDetail(summary, parsed, data.people(), data.assignments(), data.seatStates());
+            LookupReply lookup = SeatingLookup.find(release, "张伟");
+            assertThat(lookup.matches()).hasSize(2)
+                    .allMatch(item -> item.ambiguous() && item.sameNameCount() == 2 && item.zoneName() != null);
+        }
+    }
+
     private VenueSceneDocument fixtureDocument() throws Exception {
         try (InputStream input = getClass().getResourceAsStream("/db/local/V12__seating_local_fixture.sql")) {
             assertThat(input).isNotNull();

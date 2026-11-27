@@ -37,6 +37,9 @@ class SeatingIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private SeatingLocalShowcaseSeeder showcaseSeeder;
+
     @BeforeAll
     static void requireIsolatedDatabase() {
         assertThat(System.getenv("DB_URL")).endsWith("/seating_test");
@@ -259,6 +262,42 @@ class SeatingIntegrationTest {
     private static void assertAssignment(JsonNode result, String seat, String person) {
         assertThat(result.at("/state/assignments")).anyMatch(row -> seat.equals(row.path("seatId").asText())
                 && person.equals(row.path("personId").asText()));
+    }
+
+    @Test
+    void showcaseProvisioningSupportsHundredToTenThousandSeatVenues() throws Exception {
+        assertThat(get("viewer", A + "/showcase-cases").getBody()).hasSize(4);
+        assertError(post("viewer", A + "/showcase-drafts", "deny-viewer",
+                Map.of("caseKey", "case-1000")), 403, "FORBIDDEN");
+
+        ResponseEntity<JsonNode> createdDraft = post("editor", B + "/showcase-drafts", "draft-1k",
+                Map.of("caseKey", "case-1000", "name", "自定义千人峰会"));
+        assertThat(createdDraft.getStatusCode().value()).isEqualTo(201);
+        String draftId = createdDraft.getBody().path("draftId").asText();
+        JsonNode loadedDraft = get("editor", B + "/scene-drafts/" + draftId).getBody();
+        assertThat(loadedDraft.at("/document/room/name").asText()).isEqualTo("自定义千人峰会");
+
+        showcaseSeeder.ensureShowcaseEvent(SeatingShowcaseCatalog.CaseKey.CASE_10000);
+        try {
+            String tenK = "/api/v2/events/showcase-10000";
+            JsonNode release = get("viewer", tenK + "/releases/active").getBody();
+            assertThat(release.at("/summary/seatCount").asLong()).isEqualTo(10000L);
+            assertThat(release.at("/summary/assignedCount").asLong()).isEqualTo(8400L);
+            JsonNode lookup = get("viewer", tenK + "/staff-seat-lookup?q=张伟").getBody();
+            assertThat(lookup.path("matches")).hasSize(2);
+            assertThat(lookup.path("matches")).allMatch(item -> !item.path("zoneName").asText("").isBlank());
+        } finally {
+            jdbc.update("DELETE FROM seating_lookup_audit WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM event_release_pointer WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM seating_release WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM seating_seat_state WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM seating_assignment WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM seating_plan WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM event_person WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM scene_draft WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM event_member WHERE event_id = 'showcase-10000'");
+            jdbc.update("DELETE FROM venue_event WHERE event_id = 'showcase-10000'");
+        }
     }
 
     private static void assertError(ResponseEntity<JsonNode> response, int status, String code) {
