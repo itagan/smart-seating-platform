@@ -466,3 +466,66 @@ export function validateAssignCandidate(
   if (currentPersonSeat?.locked) return `${person.name} 当前所在席位已锁定，不可直接调离`;
   return null;
 }
+
+/**
+ * 计算席位在 3D 看台渲染中的离地抬升高度（米）。
+ *
+ * - 小规模圆桌宴会厅或距离舞台近的核心平面区保持 0 米平铺；
+ * - 中心四面台大型场馆按距舞台中心径向抬升形成环绕看台坡度；
+ * - 前置舞台大厅（纵深排布）按行距从前向后阶梯爬坡，便于 3D 舞台视角无遮挡观察。
+ */
+export function computeSeatElevationMeters(
+  seat: ProjectedSeat,
+  document: VenueSceneDocument,
+): number {
+  const stage =
+    document.entities.find(entity => entity.kind === "STAGE") ??
+    document.entities.find(entity => entity.kind === "SCREEN");
+  if (!stage) return 0;
+
+  if (seat.entityKind === "ROUND_TABLE") {
+    return 0;
+  }
+
+  const centerX = document.room.width / 2;
+  const centerZ = document.room.depth / 2;
+  const centralStage =
+    Math.abs(stage.x - centerX) <= document.room.width * 0.18 &&
+    Math.abs(stage.z - centerZ) <= document.room.depth * 0.18;
+
+  if (centralStage) {
+    const radialDist = Math.hypot(seat.x - stage.x, seat.z - stage.z);
+    if (radialDist <= 10) return 0;
+    return Number(Math.min(8.5, (radialDist - 10) * 0.14).toFixed(2));
+  }
+
+  const rowDist = Math.abs(seat.z - stage.z);
+  if (rowDist <= 8) return 0;
+  return Number(Math.min(5.2, (rowDist - 8) * 0.08).toFixed(2));
+}
+
+/**
+ * 在切换不同规模示范活动时选择可预测的代表性参会人席位：
+ * 优先匹配指定姓名（例如跨馆一致体验“张伟”），其次选择第 3 个可用 VIP 席位，
+ * 最后回退至首个已排可用席位，避免切换活动时随机跳变造成视角迷失。
+ */
+export function selectRepresentativeAttendeeSeat(
+  projection: SeatingProjection,
+  preferredName?: string | null,
+): ProjectedSeat | null {
+  const trimmed = preferredName?.trim();
+  if (trimmed) {
+    const samePersonSeat = projection.seats.find(
+      seat => !seat.disabled && seat.person?.name === trimmed,
+    );
+    if (samePersonSeat) return samePersonSeat;
+  }
+
+  const vipSeats = projection.seats.filter(
+    seat => !seat.disabled && seat.person && isVipPerson(seat.person.vipLevel),
+  );
+  if (vipSeats.length >= 3) return vipSeats[2];
+  if (vipSeats.length > 0) return vipSeats[0];
+
+  return projection.seats.find(seat => !seat.disabled && Boolean(seat.person)) ?? null;
+}

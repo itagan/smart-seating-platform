@@ -34,6 +34,7 @@ const props = defineProps<{
   } | null;
   conflictNotice: string;
   actionError: string;
+  theme?: "light" | "dark";
 }>();
 
 const emit = defineEmits<{
@@ -129,6 +130,7 @@ async function copyShareLink() {
   <aside
     v-if="seat || swapSourceSeat || pendingRecovery"
     class="h5-sheet"
+    :class="{ 'is-dark': theme === 'dark' }"
     aria-label="席位详情与导览"
   >
     <header class="sheet-head">
@@ -677,5 +679,71 @@ async function copyShareLink() {
   text-align: center;
   font-size: 12px;
   color: #64748b;
+}
+
+.h5-sheet.is-dark {
+  border-color: #2f3a52;
+  background: rgba(18, 24, 38, 0.96);
+  color: #e2e8f0;
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.65);
+}
+
+.h5-sheet.is-dark .seat-code-hero,
+.h5-sheet.is-dark .person-main strong,
+.h5-sheet.is-dark .route-summary,
+.h5-sheet.is-dark .qr-meta strong,
+.h5-sheet.is-dark .swap-card strong,
+.h5-sheet.is-dark .picker-item strong {
+  color: #f1f5f9;
+}
+
+.h5-sheet.is-dark .sheet-sub,
+.h5-sheet.is-dark .person-dept,
+.h5-sheet.is-dark .ext-id,
+.h5-sheet.is-dark .person-empty,
+.h5-sheet.is-dark .route-steps,
+.h5-sheet.is-dark .readonly-tip,
+.h5-sheet.is-dark .copy-hint,
+.h5-sheet.is-dark .peer-label,
+.h5-sheet.is-dark .qr-meta span,
+.h5-sheet.is-dark .swap-card small,
+.h5-sheet.is-dark .swap-card span,
+.h5-sheet.is-dark .picker-item small,
+.h5-sheet.is-dark .picker-empty {
+  color: #94a3b8;
+}
+
+.h5-sheet.is-dark .occupant-card,
+.h5-sheet.is-dark .qr-card,
+.h5-sheet.is-dark .picker-item {
+  border-color: #2c374e;
+  background: #1a2234;
+}
+
+.h5-sheet.is-dark .qr-box {
+  background: #ffffff;
+  border-color: #cbd5e1;
+}
+
+.h5-sheet.is-dark .peer-chip {
+  border-color: #0369a1;
+  background: rgba(14, 116, 144, 0.28);
+  color: #7dd3fc;
+}
+
+.h5-sheet.is-dark .swap-box {
+  border-color: #78350f;
+  background: rgba(120, 53, 15, 0.25);
+}
+
+.h5-sheet.is-dark .swap-card {
+  border-color: #334155;
+  background: #1e293b;
+}
+
+.h5-sheet.is-dark :deep(.el-button--default) {
+  background: #232d42;
+  border-color: #3b4b6b;
+  color: #e2e8f0;
 }
 </style>

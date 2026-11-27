@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import H5Canvas2D from "./components/H5Canvas2D.vue";
+import H5Canvas3D from "./components/H5Canvas3D.vue";
 import H5SeatSheet from "./components/H5SeatSheet.vue";
 import { ElButton, ElDialog, ElInput, ElOption, ElSelect, ElTag } from "./lib/ep";
 import { h5SeatingApi, SeatingHttpError } from "./lib/seating-api";
@@ -11,6 +12,7 @@ import {
   nearestEntranceGuide,
   parseDeepLinkHash,
   searchPlanProjection,
+  selectRepresentativeAttendeeSeat,
   stageDistanceMeters,
   type LegendFilter,
 } from "./lib/seating-projection";
@@ -70,6 +72,8 @@ const publishOpen = ref(false);
 const publishName = ref("");
 
 const statsOpen = ref(false);
+const viewMode = ref<"2d" | "3d">("2d");
+const lastAttendeeName = ref("张伟");
 const theme = ref<"light" | "dark">("light");
 const showZones = ref(true);
 const legendOpen = ref(false);
@@ -89,7 +93,7 @@ const conflictNotice = ref("");
 const actionError = ref("");
 const statusMessage = ref("");
 
-const canvasRef = ref<InstanceType<typeof H5Canvas2D>>();
+const canvasRef = ref<InstanceType<typeof H5Canvas2D> | InstanceType<typeof H5Canvas3D>>();
 
 const api = computed(() => (authorization.value ? h5SeatingApi(authorization.value) : null));
 
@@ -221,7 +225,7 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
       searchQuery.value = q;
       await runAttendeeLookup(q);
     } else {
-      pickRandomDemoSeat();
+      pickRepresentativeSeat();
     }
   } catch (error) {
     authError.value = error instanceof Error ? error.message : "连接服务失败";
@@ -322,6 +326,9 @@ async function loadEventContext() {
 async function setMySeatAndFocus(seatId: string) {
   const seat = projection.value?.seatById.get(seatId);
   if (!seat) return;
+  if (seat.person?.name) {
+    lastAttendeeName.value = seat.person.name;
+  }
   mySeatId.value = seatId;
   selectedSeatId.value = seatId;
   activeZoneId.value = null;
@@ -331,12 +338,43 @@ async function setMySeatAndFocus(seatId: string) {
   canvasRef.value?.focusSeat(seatId);
 }
 
-function pickRandomDemoSeat() {
+/**
+ * 切换不同规模示例会场时按“同名延续优先、VIP 第三席次之”的确定性策略定位示范参会人，
+ * 保障 120 / 1,008 / 3,600 / 10,000 席位切换体验稳定可复现。
+ */
+function pickRepresentativeSeat() {
   if (!projection.value) return;
-  const occupied = projection.value.seats.filter(seat => seat.person && !seat.disabled);
-  if (!occupied.length) return;
-  const target = occupied[Math.floor(Math.random() * Math.min(occupied.length, 400))];
-  void setMySeatAndFocus(target.seatId);
+  const target = selectRepresentativeAttendeeSeat(projection.value, lastAttendeeName.value);
+  if (target) {
+    void setMySeatAndFocus(target.seatId);
+    return;
+  }
+  statusMessage.value = `${currentEvent.value?.name ?? "当前会场"} · 共 ${projection.value.totals.totalSeats} 席（暂未分配具体参会人，可点选任意席位）`;
+  void nextTick().then(() => canvasRef.value?.fitRoom());
+}
+
+async function switchViewMode(next: "2d" | "3d") {
+  if (viewMode.value === next) return;
+  viewMode.value = next;
+  await nextTick();
+  const focusId = selectedSeatId.value ?? mySeatId.value;
+  if (focusId) {
+    canvasRef.value?.focusSeat(focusId);
+  } else {
+    canvasRef.value?.fitRoom();
+  }
+}
+
+function triggerStageView() {
+  const canvas = canvasRef.value;
+  if (canvas && "stageView" in canvas) {
+    canvas.stageView(selectedSeatId.value ?? mySeatId.value);
+  }
+}
+
+function handle3DFailed(reason: string) {
+  viewMode.value = "2d";
+  actionError.value = `当前设备暂不支持 3D WebGL 渲染（${reason}），已自动切回 2D 平面图。`;
 }
 
 async function runAttendeeLookup(q: string) {
@@ -703,7 +741,7 @@ watch(eventId, async (next, prev) => {
   if (signedIn.value && next && next !== prev) {
     await loadEventContext();
     if (roleMode.value === "attendee" && projection.value) {
-      pickRandomDemoSeat();
+      pickRepresentativeSeat();
     }
   }
 });
@@ -1022,125 +1060,171 @@ onMounted(() => {
       </section>
 
       <main class="h5-stage">
-        <H5Canvas2D
-          v-if="activeDocument && projection"
-          ref="canvasRef"
-          :document="activeDocument"
-          :seats="projection.seats"
-          :selected-seat-id="selectedSeatId"
-          :my-seat-id="mySeatId"
-          :peer-seat-ids="peerSeatIds"
-          :swap-source-seat-id="swapSourceSeatId"
-          :highlighted-seat-ids="highlightedSeatIds"
-          :active-zone-id="activeZoneId"
-          :entrance-guide="entranceGuide"
-          :theme="theme"
-          :show-zones="showZones"
-          :legend-filter="legendFilter"
-          :bottom-inset="sheetVisible ? 260 : 0"
-          @select-seat="handleCanvasSelectSeat"
-        >
-          <template #overlay>
-            <!-- 右侧浮动操控条（复刻原型 .fc 工具栏，单手拇指易触达） -->
-            <div class="fc-bar" role="group" aria-label="画布导览控制" @pointerdown.stop @pointerup.stop>
-              <button
-                type="button"
-                :class="{ active: showZones }"
-                aria-label="切换分区背景"
-                @click="showZones = !showZones"
-              >
-                分区
-              </button>
-              <button
-                type="button"
-                :class="{ active: legendOpen || !!legendFilter }"
-                aria-label="展开状态图例与筛选"
-                @click="legendOpen = !legendOpen"
-              >
-                图例
-              </button>
-              <button
-                v-if="roleMode === 'staff'"
-                type="button"
-                aria-label="全场上座率按区统计"
-                @click="statsOpen = true"
-              >
-                📊
-              </button>
-              <button
-                v-if="mySeat"
-                type="button"
-                class="my-fc-btn"
-                aria-label="一键回到我的座位"
-                @click="setMySeatAndFocus(mySeat.seatId)"
-              >
-                📍我
-              </button>
-              <button type="button" aria-label="放大画布" @click="canvasRef?.zoomBy(1.28)">＋</button>
-              <button type="button" aria-label="缩小画布" @click="canvasRef?.zoomBy(0.78)">－</button>
-              <button type="button" aria-label="适应全场" @click="canvasRef?.fitRoom()">⌂</button>
-            </div>
+        <template v-if="activeDocument && projection">
+          <H5Canvas2D
+            v-if="viewMode === '2d'"
+            ref="canvasRef"
+            :document="activeDocument"
+            :seats="projection.seats"
+            :selected-seat-id="selectedSeatId"
+            :my-seat-id="mySeatId"
+            :peer-seat-ids="peerSeatIds"
+            :swap-source-seat-id="swapSourceSeatId"
+            :highlighted-seat-ids="highlightedSeatIds"
+            :active-zone-id="activeZoneId"
+            :entrance-guide="entranceGuide"
+            :theme="theme"
+            :show-zones="showZones"
+            :legend-filter="legendFilter"
+            :bottom-inset="sheetVisible ? 260 : 0"
+            @select-seat="handleCanvasSelectSeat"
+          />
+          <H5Canvas3D
+            v-else
+            ref="canvasRef"
+            :document="activeDocument"
+            :seats="projection.seats"
+            :selected-seat-id="selectedSeatId"
+            :my-seat-id="mySeatId"
+            :peer-seat-ids="peerSeatIds"
+            :swap-source-seat-id="swapSourceSeatId"
+            :highlighted-seat-ids="highlightedSeatIds"
+            :active-zone-id="activeZoneId"
+            :entrance-guide="entranceGuide"
+            :theme="theme"
+            :show-zones="showZones"
+            :legend-filter="legendFilter"
+            :bottom-inset="sheetVisible ? 260 : 0"
+            @select-seat="handleCanvasSelectSeat"
+            @failed="handle3DFailed"
+          />
 
-            <!-- 可折叠图例与点击筛选浮卡 -->
-            <div
-              v-if="legendOpen"
-              class="legend-popover"
-              :class="{ 'below-minimap': canvasRef?.showMinimap }"
-              role="region"
-              aria-label="席位状态图例与筛选"
-              @pointerdown.stop
-              @pointerup.stop
-            >
-              <header class="legend-head">
-                <strong>点击按状态筛选</strong>
-                <button type="button" @click="legendFilter = null; legendOpen = false">×</button>
-              </header>
+          <!-- 右侧浮动操控条（复刻原型 .fc 工具栏 + 2D/3D 立体看台切换，单手拇指易触达） -->
+          <div class="fc-bar" role="group" aria-label="画布导览控制" @pointerdown.stop @pointerup.stop>
+            <div class="view-mode-switch" role="group" aria-label="切换平面 2D 与立体 3D">
               <button
                 type="button"
-                class="legend-item"
-                :class="{ on: legendFilter === 'occupied' }"
-                @click="toggleLegendFilter('occupied')"
+                :class="{ active: viewMode === '2d' }"
+                :aria-pressed="viewMode === '2d'"
+                @click="switchViewMode('2d')"
               >
-                <i class="dot occupied" /><span>已排</span><b>{{ legendCounts.occupied }}</b>
+                2D
               </button>
               <button
                 type="button"
-                class="legend-item"
-                :class="{ on: legendFilter === 'vip' }"
-                @click="toggleLegendFilter('vip')"
+                :class="{ active: viewMode === '3d' }"
+                :aria-pressed="viewMode === '3d'"
+                @click="switchViewMode('3d')"
               >
-                <i class="dot vip" /><span>VIP</span><b>{{ legendCounts.vip }}</b>
-              </button>
-              <button
-                type="button"
-                class="legend-item"
-                :class="{ on: legendFilter === 'available' }"
-                @click="toggleLegendFilter('available')"
-              >
-                <i class="dot available" /><span>空座</span><b>{{ legendCounts.available }}</b>
-              </button>
-              <button
-                type="button"
-                class="legend-item"
-                :class="{ on: legendFilter === 'locked' }"
-                @click="toggleLegendFilter('locked')"
-              >
-                <i class="dot locked" /><span>锁定</span><b>{{ legendCounts.locked }}</b>
-              </button>
-              <button
-                type="button"
-                class="legend-item"
-                :class="{ on: legendFilter === 'disabled' }"
-                @click="toggleLegendFilter('disabled')"
-              >
-                <i class="dot disabled" /><span>停用</span><b>{{ legendCounts.disabled }}</b>
-              </button>
-              <button v-if="legendFilter" type="button" class="legend-clear" @click="legendFilter = null">
-                清除状态筛选
+                3D
               </button>
             </div>
-          </template>
-        </H5Canvas2D>
+            <button
+              v-if="viewMode === '3d' && (selectedSeat || mySeat)"
+              type="button"
+              aria-label="从当前席位看舞台视角"
+              title="从座位望向舞台"
+              @click="triggerStageView"
+            >
+              🎭视角
+            </button>
+            <button
+              type="button"
+              :class="{ active: showZones }"
+              aria-label="切换分区背景"
+              @click="showZones = !showZones"
+            >
+              分区
+            </button>
+            <button
+              type="button"
+              :class="{ active: legendOpen || !!legendFilter }"
+              aria-label="展开状态图例与筛选"
+              @click="legendOpen = !legendOpen"
+            >
+              图例
+            </button>
+            <button
+              v-if="roleMode === 'staff'"
+              type="button"
+              aria-label="全场上座率按区统计"
+              @click="statsOpen = true"
+            >
+              📊
+            </button>
+            <button
+              v-if="mySeat"
+              type="button"
+              class="my-fc-btn"
+              aria-label="一键回到我的座位"
+              @click="setMySeatAndFocus(mySeat.seatId)"
+            >
+              📍我
+            </button>
+            <button type="button" aria-label="放大画布" @click="canvasRef?.zoomBy(1.28)">＋</button>
+            <button type="button" aria-label="缩小画布" @click="canvasRef?.zoomBy(0.78)">－</button>
+            <button type="button" aria-label="适应全场" @click="canvasRef?.fitRoom()">⌂</button>
+          </div>
+
+          <!-- 可折叠图例与点击筛选浮卡 -->
+          <div
+            v-if="legendOpen"
+            class="legend-popover"
+            :class="{ 'below-minimap': viewMode === '2d' && canvasRef?.showMinimap }"
+            role="region"
+            aria-label="席位状态图例与筛选"
+            @pointerdown.stop
+            @pointerup.stop
+          >
+            <header class="legend-head">
+              <strong>点击按状态筛选</strong>
+              <button type="button" @click="legendFilter = null; legendOpen = false">×</button>
+            </header>
+            <button
+              type="button"
+              class="legend-item"
+              :class="{ on: legendFilter === 'occupied' }"
+              @click="toggleLegendFilter('occupied')"
+            >
+              <i class="dot occupied" /><span>已排</span><b>{{ legendCounts.occupied }}</b>
+            </button>
+            <button
+              type="button"
+              class="legend-item"
+              :class="{ on: legendFilter === 'vip' }"
+              @click="toggleLegendFilter('vip')"
+            >
+              <i class="dot vip" /><span>VIP</span><b>{{ legendCounts.vip }}</b>
+            </button>
+            <button
+              type="button"
+              class="legend-item"
+              :class="{ on: legendFilter === 'available' }"
+              @click="toggleLegendFilter('available')"
+            >
+              <i class="dot available" /><span>空座</span><b>{{ legendCounts.available }}</b>
+            </button>
+            <button
+              type="button"
+              class="legend-item"
+              :class="{ on: legendFilter === 'locked' }"
+              @click="toggleLegendFilter('locked')"
+            >
+              <i class="dot locked" /><span>锁定</span><b>{{ legendCounts.locked }}</b>
+            </button>
+            <button
+              type="button"
+              class="legend-item"
+              :class="{ on: legendFilter === 'disabled' }"
+              @click="toggleLegendFilter('disabled')"
+            >
+              <i class="dot disabled" /><span>停用</span><b>{{ legendCounts.disabled }}</b>
+            </button>
+            <button v-if="legendFilter" type="button" class="legend-clear" @click="legendFilter = null">
+              清除状态筛选
+            </button>
+          </div>
+        </template>
 
         <div v-else class="empty-stage">
           <h2>{{ mode === "release" ? "暂无已发布排座版本" : "当前活动暂无排座方案" }}</h2>
@@ -1171,6 +1255,7 @@ onMounted(() => {
           :pending-recovery="pendingRecovery"
           :conflict-notice="conflictNotice"
           :action-error="actionError"
+          :theme="theme"
           @close="selectedSeatId = null; swapSourceSeatId = null"
           @focus-seat="id => canvasRef?.focusSeat(id)"
           @jump-to-seat="jumpToSeat"
@@ -1282,6 +1367,27 @@ onMounted(() => {
 .h5-root.is-dark {
   background: #0e1320;
   color: #e8ebf2;
+  --el-bg-color: #161d2e;
+  --el-bg-color-overlay: #1a2234;
+  --el-fill-color-blank: #1a2234;
+  --el-fill-color-light: #232d42;
+  --el-text-color-primary: #f1f5f9;
+  --el-text-color-regular: #cbd5e1;
+  --el-text-color-placeholder: #94a3b8;
+  --el-border-color: #334155;
+  --el-border-color-light: #293548;
+}
+
+.h5-root.is-dark :deep(.el-tag--warning) {
+  --el-tag-bg-color: rgba(245, 158, 11, 0.22);
+  --el-tag-border-color: #d97706;
+  --el-tag-text-color: #fcd34d;
+}
+
+.h5-root.is-dark :deep(.el-button--default) {
+  --el-button-bg-color: #232d42;
+  --el-button-border-color: #3b4b6b;
+  --el-button-text-color: #e2e8f0;
 }
 
 .h5-login {
@@ -1733,6 +1839,42 @@ onMounted(() => {
   color: #64748b;
 }
 
+.is-dark .lookup-dropdown {
+  border-color: #2f3a52;
+  background: rgba(18, 24, 38, 0.98);
+  color: #f1f5f9;
+  box-shadow: 0 14px 36px rgba(2, 6, 23, 0.65);
+}
+
+.is-dark .lookup-head {
+  color: #94a3b8;
+  border-bottom-color: #293548;
+}
+
+.is-dark .lookup-close {
+  color: #60a5fa;
+}
+
+.is-dark .lookup-item {
+  background: #1a2234;
+  color: #f1f5f9;
+}
+
+.is-dark .lookup-item:hover {
+  border-color: #3b82f6;
+  background: #1e293b;
+}
+
+.is-dark .lookup-item small,
+.is-dark .lookup-empty {
+  color: #94a3b8;
+}
+
+.is-dark .seat-badge {
+  background: rgba(37, 99, 235, 0.35);
+  color: #93c5fd;
+}
+
 .h5-stage {
   position: relative;
   min-height: 0;
@@ -1747,6 +1889,37 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.view-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid #dbe4f2;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+}
+
+.is-dark .view-mode-switch {
+  background: rgba(23, 27, 36, 0.92);
+  border-color: #333c4f;
+}
+
+.view-mode-switch button {
+  min-width: 0 !important;
+  height: 28px !important;
+  padding: 0 4px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+.view-mode-switch button.active {
+  background: #2563eb !important;
+  color: #ffffff !important;
 }
 
 .fc-bar button {

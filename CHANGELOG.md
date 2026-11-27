@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · PC-H5 联动发布、顶栏布局收敛与 H5 3D 立体看台视图
+
+- `apps/admin-web`：在 `/venue` 顶栏新增 `H5 查座端` 联调/同域直达链接并修正 `box-sizing: border-box` 与按钮排布以防止窄宽及登录后右侧裁切；在 `会场管理` 菜单新增「发布到 H5 预览」能力（经 `POST /plans` + `POST /releases` 基于当前草稿生成并冻结只读查座快照，不修改原草稿历史）。
+- `apps/h5-web`：新增 Three.js `InstancedMesh` 单次提交 3D 立体看台视图组件 `H5Canvas3D` 与看台阶梯抬升计算 `computeSeatElevationMeters`（支持万席 3D 渲染、WebGL `Raycaster` 点选、“我的座位”浮动红标、第一人称 `🎭视角` 望向舞台、以及 WebGL 失败自动回退 2D）；补齐跨馆确定性代表席位定位 `selectRepresentativeAttendeeSeat` 与 `.h5-sheet.is-dark` / `.lookup-dropdown` / Element Plus 深色模式对比度。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（49 文件）、`npm run build` 与 `npm run test:sites`（4/4）通过；`apps/h5-web` 执行 `npm run check`、`npm test`（1 文件 5 测试通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过（45 份文档一致）。真实 Chrome 验收覆盖 PC `1440×900` `/venue` 顶栏非裁切与百人草稿发布至 H5（`v2`），以及 H5 `390×844` 万人馆 3D、舞台视角、`showcase-10000 -> showcase-1000` 跨馆确定性选座与深色弹窗/二维码白底对比度（`0` 控制台报错）。注：PC「发布到 H5 预览」会从纯布局草稿新建未排人方案并置为生效发布态（测试时曾在 `showcase-100` 生成 `v2` 空员发布版），深色下 `el-select` 弹层本身仍沿用 Element Plus 默认浅色弹出底色。
+
 ### 2026-11-28 · H5 参会人导览体验与百至万人多规模案例展示
 
 - 升级 `apps/h5-web` 默认入口为「普通参会人查座 | 工作人员 / 管理员」双身份入口（普通参会人走只读 `viewer` 通道访问冻结发布态，不暴露草稿或编辑写入动作），复刻参考原型的「我的座位」粉色定位气泡 Pin、同行伙伴高亮跳转、入口路线与步行耗时提示、深/浅主题切换 `◐`、可点击筛选的状态图例、缩略小地图定位、`📍我` 一键回位、工作人员全场上座率按区统计弹窗，以及零外网依赖纯 TypeScript ISO-18004 分享二维码生成与深链解析；补齐万席空间网格 `O(1)` 拾取与浮层指针防穿透。

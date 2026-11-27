@@ -4,6 +4,7 @@ import {
   buildSeatSpatialGrid,
   buildSeatingProjection,
   computeLegendCounts,
+  computeSeatElevationMeters,
   findPeerSeats,
   formatSeatRoute,
   nearestEntranceGuide,
@@ -11,6 +12,7 @@ import {
   pickNearestSeatFromGrid,
   searchPlanProjection,
   seatMatchesLegendFilter,
+  selectRepresentativeAttendeeSeat,
   validateAssignCandidate,
   validateSwapCandidate,
 } from "../src/lib/seating-projection";
@@ -208,5 +210,78 @@ describe("h5 seating projection", () => {
     expect(qr.size).toBeGreaterThanOrEqual(21);
     expect(qr.svg).toContain("<svg");
     expect(qr.svg).toContain("<path");
+  });
+
+  it("computes tiered 3D seat elevation for stadium/theater while keeping round tables flat, and picks predictable representative seats", () => {
+    const banquetProjection = buildSeatingProjection(
+      sampleDocument,
+      [{ personId: "p1", externalId: "E001", name: "张伟", department: "研发中心", title: "总监", vipLevel: "VIP", status: "ACTIVE" }],
+      [{ seatId: "seat-1", personId: "p1", locked: false }],
+      [],
+    );
+    expect(computeSeatElevationMeters(banquetProjection.seatById.get("seat-1")!, sampleDocument)).toBe(0);
+    expect(selectRepresentativeAttendeeSeat(banquetProjection, "张伟")?.seatId).toBe("seat-1");
+
+    const stadiumDoc: VenueSceneDocument = {
+      schemaVersion: 2,
+      sceneId: "sc-stadium",
+      coordinateSystem: "Y_UP_METERS",
+      origin: "NORTHWEST_FLOOR",
+      room: { roomId: "rm-st", name: "万人体育馆", width: 120, depth: 96, height: 24, source: { kind: "SYNTHETIC", detail: "test" } },
+      entities: [
+        {
+          entityId: "st-1",
+          templateVersionId: "tv-stage",
+          kind: "STAGE",
+          name: "中心四面台",
+          x: 60,
+          z: 48,
+          rotationY: 0,
+          width: 14,
+          depth: 10,
+          height: 1.2,
+          assetVersionId: null,
+          locked: true,
+          anchors: [],
+        },
+        {
+          entityId: "th-1",
+          templateVersionId: "tv-theater",
+          kind: "THEATER",
+          name: "A区看台",
+          x: 60,
+          z: 78,
+          rotationY: 0,
+          width: 20,
+          depth: 12,
+          height: 1,
+          assetVersionId: null,
+          locked: false,
+          anchors: [
+            { anchorId: "a1", seatId: "s-near", slot: "01", code: "A01", x: 0, z: -22, locked: false },
+            { anchorId: "a2", seatId: "s-far", slot: "02", code: "A30", x: 0, z: 0, locked: false },
+          ],
+        },
+      ],
+      features: [],
+    };
+    const stadiumProj = buildSeatingProjection(
+      stadiumDoc,
+      [
+        { personId: "p1", externalId: "E1", name: "路人甲", department: "产品", title: "", vipLevel: "STANDARD", status: "ACTIVE" },
+        { personId: "p2", externalId: "E2", name: "张伟", department: "研发", title: "", vipLevel: "VIP", status: "ACTIVE" },
+      ],
+      [
+        { seatId: "s-near", personId: "p1", locked: false },
+        { seatId: "s-far", personId: "p2", locked: false },
+      ],
+      [],
+    );
+    const nearElev = computeSeatElevationMeters(stadiumProj.seatById.get("s-near")!, stadiumDoc);
+    const farElev = computeSeatElevationMeters(stadiumProj.seatById.get("s-far")!, stadiumDoc);
+    expect(nearElev).toBe(0);
+    expect(farElev).toBeGreaterThan(2);
+    expect(selectRepresentativeAttendeeSeat(stadiumProj, "张伟")?.seatId).toBe("s-far");
+    expect(selectRepresentativeAttendeeSeat(stadiumProj, "不存在姓名")?.seatId).toBe("s-far");
   });
 });

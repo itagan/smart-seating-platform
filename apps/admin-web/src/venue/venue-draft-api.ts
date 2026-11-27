@@ -168,6 +168,18 @@ export function venueDraftApi(authorization: string) {
         `${root}/${encodeURIComponent(eventId)}/showcase-drafts`,
         name ? { caseKey, name } : { caseKey },
       ),
+    createSeatingPlanFromDraft: (eventId: string, input: { planId: string; commandId: string; draftId: string; name: string }) =>
+      request<{ commandId: string; state: { planId: string; planRevision: number; name: string } }>(
+        `${root}/${encodeURIComponent(eventId)}/plans`,
+        input,
+        input.commandId,
+      ),
+    publishSeatingRelease: (eventId: string, input: { releaseId: string; commandId: string; planId: string; baseRevision: number; name: string }) =>
+      request<{ summary: { releaseId: string; versionNumber: number; name: string; seatCount: number; assignedCount: number } }>(
+        `${root}/${encodeURIComponent(eventId)}/releases`,
+        input,
+        input.commandId,
+      ),
     presets: (eventId: string) => request<ObjectPreset[]>(`${root}/${encodeURIComponent(eventId)}/object-presets`),
     load: (eventId: string, draftId: string) => request<DraftState>(draftPath(eventId, draftId)),
     /**

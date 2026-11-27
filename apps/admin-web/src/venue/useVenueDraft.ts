@@ -958,6 +958,45 @@ export function useVenueDraft() {
     return !error.value;
   }
 
+  /**
+   * 基于当前已确认草稿直接创建排座方案并发布一份 H5 只读生效快照，不改动当前草稿历史或修订。
+   */
+  async function publishCurrentDraftToH5(releaseName: string) {
+    if (!client || !event.value?.canEdit || !state.value || lockedNavigation.value) return null;
+    const eventId = event.value.eventId;
+    const draftId = state.value.draftId;
+    const roomName = state.value.document.room.name;
+    let reply = null as { planName: string; releaseId: string; versionNumber: number; name: string; seatCount: number } | null;
+    await run(async () => {
+      const planId = `plan-${crypto.randomUUID().slice(0, 8)}`;
+      const planCmd = `mkplan-${crypto.randomUUID().slice(0, 10)}`;
+      const createdPlan = await client!.createSeatingPlanFromDraft(eventId, {
+        planId,
+        commandId: planCmd,
+        draftId,
+        name: `${roomName} · H5同步方案`,
+      });
+      const releaseId = `rel-${crypto.randomUUID().slice(0, 10)}`;
+      const relCmd = `pub-${crypto.randomUUID().slice(0, 10)}`;
+      const published = await client!.publishSeatingRelease(eventId, {
+        releaseId,
+        commandId: relCmd,
+        planId: createdPlan.state.planId,
+        baseRevision: createdPlan.state.planRevision,
+        name: releaseName.trim() || `${roomName} · H5 发布版`,
+      });
+      reply = {
+        planName: createdPlan.state.name,
+        releaseId: published.summary.releaseId,
+        versionNumber: published.summary.versionNumber,
+        name: published.summary.name,
+        seatCount: published.summary.seatCount,
+      };
+      message.value = `已将「${roomName}」发布至 H5 查看端（v${published.summary.versionNumber}）。`;
+    });
+    return reply;
+  }
+
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
@@ -974,6 +1013,6 @@ export function useVenueDraft() {
     historyApi: () => client,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
-    cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft,
+    cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
   };
 }

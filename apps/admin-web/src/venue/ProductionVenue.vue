@@ -69,7 +69,7 @@ const {
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
   canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
-  cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft,
+  cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
 } = useVenueDraft();
 const {
   selectedId: selectedFeatureId, selected: selectedFeature, form: featureForm, mode: featureMode, preview: featurePreview,
@@ -99,7 +99,68 @@ const sceneInfoButton = ref<InstanceType<typeof ElButton>>();
 const showcaseDialogOpen = ref(false);
 const showcaseCases = ref<readonly ShowcaseCase[]>([]);
 const showcaseBusy = ref(false);
-const toolbarModalOpen = computed(() => shortcutHelpOpen.value || sceneInfoOpen.value || showcaseDialogOpen.value);
+/**
+ * H5 查座发布弹窗状态：允许将当前编辑草稿一键生成排座方案并冻结为 H5 参会人可见发布态。
+ */
+const h5PublishOpen = ref(false);
+const h5PublishName = ref("");
+const h5PublishBusy = ref(false);
+const h5PublishError = ref("");
+const h5PublishedResult = ref<{
+  eventId: string;
+  planName: string;
+  releaseId: string;
+  releaseName: string;
+  seatCount: number;
+} | null>(null);
+const toolbarModalOpen = computed(() =>
+  shortcutHelpOpen.value || sceneInfoOpen.value || showcaseDialogOpen.value || h5PublishOpen.value,
+);
+
+/**
+ * 推导 H5 查座端跳转地址；开发联调端口（5173）指向独立的 5174 服务，同域部署回落 /h5/。
+ * 携带当前活动 hash 方便参会人直达该会场快照。
+ */
+const h5PreviewUrl = computed(() => {
+  const base = typeof window !== "undefined" && window.location.port === "5173"
+    ? `${window.location.protocol}//${window.location.hostname}:5174/`
+    : "/h5/";
+  const targetEventId = h5PublishedResult.value?.eventId ?? event.value?.eventId;
+  return targetEventId ? `${base}#event=${encodeURIComponent(targetEventId)}` : base;
+});
+
+function openH5PublishDialog() {
+  closeSceneManagement();
+  h5PublishError.value = "";
+  h5PublishedResult.value = null;
+  const roomTitle = room.value?.name || event.value?.name || "会场";
+  h5PublishName.value = `${roomTitle} · 正式查座版`;
+  h5PublishOpen.value = true;
+}
+
+async function confirmPublishToH5() {
+  if (h5PublishBusy.value || !h5PublishName.value.trim()) return;
+  h5PublishBusy.value = true;
+  h5PublishError.value = "";
+  try {
+    const published = await publishCurrentDraftToH5(h5PublishName.value.trim());
+    if (!published) {
+      h5PublishError.value = error.value || "当前没有可发布的草稿";
+      return;
+    }
+    h5PublishedResult.value = {
+      eventId: event.value?.eventId ?? "",
+      planName: published.planName,
+      releaseId: published.releaseId,
+      releaseName: published.name,
+      seatCount: published.seatCount,
+    };
+  } catch (error) {
+    h5PublishError.value = error instanceof Error ? error.message : "发布到 H5 失败";
+  } finally {
+    h5PublishBusy.value = false;
+  }
+}
 
 async function openShowcaseDialog() {
   showcaseDialogOpen.value = true;
@@ -1115,6 +1176,7 @@ watch(featureForm, () => {
       <span class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
         <span class="local-badge">本地联调</span>
+        <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
         <a href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
       </div>
@@ -1169,6 +1231,8 @@ watch(featureForm, () => {
                     @click="startTemplateInstance">模板来源</ElButton>
         <ElButton v-if="room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
+        <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
+                  @click="openH5PublishDialog">发布到 H5 预览</ElButton>
           </div>
         </details>
         </div>
@@ -1780,6 +1844,28 @@ watch(featureForm, () => {
       </div>
       <template #footer><ElButton @click="showcaseDialogOpen = false">关闭</ElButton></template>
     </ElDialog>
+    <ElDialog v-if="h5PublishOpen" :model-value="true" title="发布当前草稿到 H5 查座端"
+              width="min(520px, calc(100vw - 32px))" append-to-body align-center :lock-scroll="false"
+              @close="h5PublishOpen = false">
+      <div class="h5-publish-form">
+        <p class="hint">将从当前草稿（{{ room?.name }}）创建并冻结一份只读查座发布快照，参会人在 H5 端可立即按姓名、票号或 3D 视角查看。</p>
+        <label for="pc-h5-release-name">发布版本名称</label>
+        <ElInput id="pc-h5-release-name" v-model="h5PublishName" maxlength="120" :disabled="h5PublishBusy" />
+        <p v-if="h5PublishError" class="h5-publish-error" role="alert">{{ h5PublishError }}</p>
+        <div v-if="h5PublishedResult" class="h5-publish-result">
+          <strong>已发布：{{ h5PublishedResult.releaseName }}</strong>
+          <span>来源方案「{{ h5PublishedResult.planName }}」· 共 {{ h5PublishedResult.seatCount.toLocaleString() }} 席</span>
+          <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
+        </div>
+      </div>
+      <template #footer>
+        <ElButton @click="h5PublishOpen = false">{{ h5PublishedResult ? "关闭" : "取消" }}</ElButton>
+        <ElButton v-if="!h5PublishedResult" type="primary" :disabled="h5PublishBusy || !h5PublishName.trim()"
+                  @click="confirmPublishToH5">
+          {{ h5PublishBusy ? "正在发布…" : "确认发布到 H5" }}
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
@@ -1796,11 +1882,11 @@ watch(featureForm, () => {
  * 活动上下文和联调动作分居两侧，当前页面保持在整页中线。
  * 较窄时让活动选择器收缩，避免长活动名称挤动页面标记或退出入口。
  */
-.product-header { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:12px; height:54px; padding:0 16px; border-bottom:1px solid #dce5f2; background:rgba(255,255,255,0.96); }
-.header-context,.header-actions { display:flex; align-items:center; gap:12px; min-width:0; }
+.product-header { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; box-sizing:border-box; width:100%; max-width:100%; height:54px; padding:0 16px; border-bottom:1px solid #dce5f2; background:rgba(255,255,255,0.96); }
+.header-context,.header-actions { display:flex; align-items:center; gap:8px; min-width:0; }
 .header-context strong,.header-actions { white-space:nowrap; }
 .header-actions { justify-self:end; }
-.header-current { display:grid; place-items:center; align-self:stretch; padding-inline:8px; border-bottom:2px solid var(--blue); color:var(--blue); font-weight:600; }
+.header-current { display:grid; place-items:center; align-self:stretch; padding-inline:8px; border-bottom:2px solid var(--blue); color:var(--blue); font-weight:600; white-space:nowrap; }
 @media (max-width:760px) {
   .product-header { display:flex; justify-content:space-between; gap:6px; padding-inline:8px; }
   .header-context,.header-actions { gap:6px; }
@@ -1809,8 +1895,13 @@ watch(featureForm, () => {
 }
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
 .product-header strong svg { color:#4f5ecd; }
-.product-header a { padding:5px 10px; border:1px solid #dce5f2; border-radius:8px; background:#fff; color:#415372; font-size:12px; text-decoration:none; }
+.product-header a { padding:5px 8px; border:1px solid #dce5f2; border-radius:8px; background:#fff; color:#415372; font-size:12px; text-decoration:none; flex-shrink:0; }
 .product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
+.h5-publish-form { display:grid; gap:10px; }
+.h5-publish-form label { font-size:12px; font-weight:600; color:#334155; }
+.h5-publish-error { margin:0; padding:8px 10px; border-radius:8px; background:#fef2f2; color:#b91c1c; font-size:12px; }
+.h5-publish-result { display:grid; gap:4px; padding:10px 12px; border-radius:10px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font-size:12px; }
+.h5-publish-result a { color:#1d4ed8; font-weight:600; text-decoration:underline; margin-top:4px; justify-self:start; }
 .header-actions :deep(.el-button) { border-radius:8px; }
 .workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
