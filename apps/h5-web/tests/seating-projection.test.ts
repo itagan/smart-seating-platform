@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { renderQrSvg } from "../src/lib/qrcode";
 import {
+  buildSeatSpatialGrid,
   buildSeatingProjection,
+  computeLegendCounts,
+  findPeerSeats,
+  formatSeatRoute,
   nearestEntranceGuide,
+  parseDeepLinkHash,
+  pickNearestSeatFromGrid,
   searchPlanProjection,
+  seatMatchesLegendFilter,
   validateAssignCandidate,
   validateSwapCandidate,
 } from "../src/lib/seating-projection";
@@ -151,5 +159,54 @@ describe("h5 seating projection", () => {
     expect(validateAssignCandidate(s4, people[2], undefined)).toContain("不可用");
     expect(validateAssignCandidate(s3, people[0], s1)).toContain("锁定");
     expect(validateAssignCandidate(s3, people[2], undefined)).toBeNull();
+  });
+
+  it("supports spatial hash picking, peer discovery, legend filtering, route text and QR SVG generation", () => {
+    const deptPeople = [
+      { personId: "p1", externalId: "E001", name: "张伟", department: "研发中心", title: "总监", vipLevel: "VIP", status: "ACTIVE" },
+      { personId: "p2", externalId: "E002", name: "李四", department: "研发中心", title: "工程师", vipLevel: "STANDARD", status: "ACTIVE" },
+      { personId: "p3", externalId: "E003", name: "王五", department: "市场商务", title: "经理", vipLevel: "STANDARD", status: "ACTIVE" },
+    ];
+    const projection = buildSeatingProjection(
+      sampleDocument,
+      deptPeople,
+      [
+        { seatId: "seat-1", personId: "p1", locked: false },
+        { seatId: "seat-2", personId: "p2", locked: false },
+        { seatId: "seat-3", personId: "p3", locked: false },
+      ],
+      [],
+    );
+
+    const grid = buildSeatSpatialGrid(projection.seats, 4);
+    expect(pickNearestSeatFromGrid(grid, 11.15, 8.05, 0.5)?.seatId).toBe("seat-1");
+
+    const me = projection.seatById.get("seat-1")!;
+    const peers = findPeerSeats(projection, me, 5);
+    expect(peers.map(p => p.seatId)).toEqual(["seat-2"]);
+
+    const guide = nearestEntranceGuide(me, sampleDocument.features);
+    expect(formatSeatRoute(me, guide)).toBe("南主入口 → 前区嘉宾区 → 1号圆桌 · B01-01");
+
+    expect(computeLegendCounts(projection.seats)).toEqual({
+      available: 1,
+      occupied: 2,
+      vip: 1,
+      locked: 0,
+      disabled: 0,
+    });
+    expect(seatMatchesLegendFilter(me, "vip")).toBe(true);
+    expect(seatMatchesLegendFilter(projection.seatById.get("seat-2")!, "vip")).toBe(false);
+
+    expect(parseDeepLinkHash("#event=showcase-10000&seat=case-10000-s00003")).toEqual({
+      eventId: "showcase-10000",
+      seatId: "case-10000-s00003",
+      ticket: undefined,
+    });
+
+    const qr = renderQrSvg("https://example.local/#event=showcase-100&seat=case-100-s0003");
+    expect(qr.size).toBeGreaterThanOrEqual(21);
+    expect(qr.svg).toContain("<svg");
+    expect(qr.svg).toContain("<path");
   });
 });

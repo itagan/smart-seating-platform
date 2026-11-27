@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import H5Canvas2D from "./components/H5Canvas2D.vue";
 import H5SeatSheet from "./components/H5SeatSheet.vue";
 import { ElButton, ElDialog, ElInput, ElOption, ElSelect, ElTag } from "./lib/ep";
 import { h5SeatingApi, SeatingHttpError } from "./lib/seating-api";
 import {
   buildSeatingProjection,
+  computeLegendCounts,
+  findPeerSeats,
   nearestEntranceGuide,
+  parseDeepLinkHash,
   searchPlanProjection,
+  stageDistanceMeters,
+  type LegendFilter,
 } from "./lib/seating-projection";
 import type {
   DraftSummary,
@@ -20,6 +25,19 @@ import type {
   SeatingReleaseSummary,
 } from "./types/seating";
 
+const DEMO_EVENT_PRESETS = [
+  { eventId: "showcase-10000", label: "万人体育馆看台 (10,000席)", sampleTicket: "W10000-00003" },
+  { eventId: "showcase-3600", label: "三千人综合会展 (3,600席)", sampleTicket: "M3600-00003" },
+  { eventId: "showcase-1000", label: "千人国际峰会厅 (1,008席)", sampleTicket: "K1000-00003" },
+  { eventId: "showcase-100", label: "百人圆桌宴会厅 (120席)", sampleTicket: "B100-00003" },
+  { eventId: "venue-event-a", label: "合成演示会场 (88席)", sampleTicket: "DEMO-003" },
+] as const;
+
+const loginTab = ref<"attendee" | "staff">("attendee");
+const roleMode = ref<"attendee" | "staff">("attendee");
+const attendeeEventChoice = ref("showcase-10000");
+const attendeeTicketInput = ref("");
+
 const account = ref("");
 const password = ref("");
 const authorization = ref("");
@@ -30,7 +48,7 @@ const authError = ref("");
 const events = ref<EventSummary[]>([]);
 const eventId = ref("");
 const currentEvent = computed(() => events.value.find(item => item.eventId === eventId.value) ?? null);
-const canEdit = computed(() => Boolean(currentEvent.value?.canEdit));
+const canEdit = computed(() => roleMode.value === "staff" && Boolean(currentEvent.value?.canEdit));
 
 const mode = ref<"release" | "plan">("release");
 const releases = ref<SeatingReleaseSummary[]>([]);
@@ -51,12 +69,19 @@ const bindPlanName = ref("");
 const publishOpen = ref(false);
 const publishName = ref("");
 
+const statsOpen = ref(false);
+const theme = ref<"light" | "dark">("light");
+const showZones = ref(true);
+const legendOpen = ref(false);
+const legendFilter = ref<LegendFilter>(null);
+
 const searchQuery = ref("");
 const lookupMatches = ref<readonly SeatLookupMatch[]>([]);
-const lookupMeta = ref<{ total: number; truncated: boolean; releaseName: string } | null>(null);
+const lookupMeta = ref<{ total: number; truncated: boolean; releaseName: string; promptPickMe?: boolean } | null>(null);
 const lookupOpen = ref(false);
 
 const activeZoneId = ref<string | null>(null);
+const mySeatId = ref<string | null>(null);
 const selectedSeatId = ref<string | null>(null);
 const swapSourceSeatId = ref<string | null>(null);
 const pendingRecovery = ref<{ label: string; command: SeatingPlanCommand } | null>(null);
@@ -96,6 +121,20 @@ const selectedSeat = computed(() =>
   selectedSeatId.value && projection.value ? (projection.value.seatById.get(selectedSeatId.value) ?? null) : null,
 );
 
+const mySeat = computed(() =>
+  mySeatId.value && projection.value ? (projection.value.seatById.get(mySeatId.value) ?? null) : null,
+);
+
+const peerSeats = computed(() =>
+  projection.value && selectedSeat.value ? findPeerSeats(projection.value, selectedSeat.value, 6) : [],
+);
+
+const peerSeatIds = computed(() => peerSeats.value.map(item => item.seatId));
+
+const stageDistance = computed(() =>
+  selectedSeat.value && activeDocument.value ? stageDistanceMeters(selectedSeat.value, activeDocument.value) : null,
+);
+
 const swapSourceSeat = computed(() =>
   swapSourceSeatId.value && projection.value ? (projection.value.seatById.get(swapSourceSeatId.value) ?? null) : null,
 );
@@ -105,11 +144,28 @@ const entranceGuide = computed(() => {
   return nearestEntranceGuide(selectedSeat.value, activeDocument.value.features);
 });
 
+const legendCounts = computed(() =>
+  projection.value ? computeLegendCounts(projection.value.seats) : { available: 0, occupied: 0, vip: 0, locked: 0, disabled: 0 },
+);
+
+const shareUrl = computed(() => {
+  if (!eventId.value || !selectedSeat.value) return "";
+  return `${window.location.origin}${window.location.pathname}#event=${encodeURIComponent(eventId.value)}&seat=${encodeURIComponent(selectedSeat.value.seatId)}`;
+});
+
 const highlightedSeatIds = computed(() =>
   lookupOpen.value ? lookupMatches.value.map(item => item.seatId) : [],
 );
 
 const sheetVisible = computed(() => Boolean(selectedSeat.value || swapSourceSeat.value || pendingRecovery.value));
+const overallOccupancyPct = computed(() => {
+  if (!projection.value || !projection.value.totals.totalSeats) return 0;
+  return Math.round((projection.value.totals.occupiedSeats / projection.value.totals.totalSeats) * 100);
+});
+
+function basicToken(user: string, pass: string): string {
+  return `Basic ${btoa(unescape(encodeURIComponent(`${user}:${pass}`)))}`;
+}
 
 function resetSessionData() {
   releases.value = [];
@@ -122,6 +178,7 @@ function resetSessionData() {
   planState.value = null;
   drafts.value = [];
   activeZoneId.value = null;
+  mySeatId.value = null;
   selectedSeatId.value = null;
   swapSourceSeatId.value = null;
   pendingRecovery.value = null;
@@ -130,20 +187,63 @@ function resetSessionData() {
   lookupMatches.value = [];
   lookupMeta.value = null;
   lookupOpen.value = false;
+  legendFilter.value = null;
 }
 
-async function connect() {
-  if (!account.value.trim() || !password.value || busy.value) return;
+async function enterAsAttendee(options?: { query?: string; targetSeatId?: string; preferredEventId?: string }) {
+  if (busy.value) return;
   busy.value = true;
   authError.value = "";
-  const token = `Basic ${btoa(unescape(encodeURIComponent(`${account.value.trim()}:${password.value}`)))}`;
+  roleMode.value = "attendee";
+  const token = basicToken("viewer", "viewer-local");
   try {
     const client = h5SeatingApi(token);
     const list = await client.listEvents();
     authorization.value = token;
     events.value = list;
     signedIn.value = true;
-    eventId.value = list[0]?.eventId ?? "";
+    const requestedEvent = options?.preferredEventId ?? attendeeEventChoice.value;
+    const pickedEvent = list.find(e => e.eventId === requestedEvent) ?? list[0];
+    eventId.value = pickedEvent?.eventId ?? "";
+    if (!eventId.value) {
+      authError.value = "未查到可访问的活动会场";
+      return;
+    }
+    await loadEventContext();
+
+    if (options?.targetSeatId && projection.value?.seatById.has(options.targetSeatId)) {
+      await setMySeatAndFocus(options.targetSeatId);
+      return;
+    }
+
+    const q = (options?.query ?? attendeeTicketInput.value).trim();
+    if (q) {
+      searchQuery.value = q;
+      await runAttendeeLookup(q);
+    } else {
+      pickRandomDemoSeat();
+    }
+  } catch (error) {
+    authError.value = error instanceof Error ? error.message : "连接服务失败";
+    signedIn.value = false;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function connectStaff() {
+  if (!account.value.trim() || !password.value || busy.value) return;
+  busy.value = true;
+  authError.value = "";
+  roleMode.value = "staff";
+  const token = basicToken(account.value.trim(), password.value);
+  try {
+    const client = h5SeatingApi(token);
+    const list = await client.listEvents();
+    authorization.value = token;
+    events.value = list;
+    signedIn.value = true;
+    eventId.value = list.find(e => e.eventId === "showcase-100")?.eventId ?? list[0]?.eventId ?? "";
     if (eventId.value) await loadEventContext();
   } catch (error) {
     authError.value = error instanceof Error ? error.message : "连接服务失败";
@@ -159,6 +259,8 @@ function disconnect() {
   eventId.value = "";
   password.value = "";
   statusMessage.value = "";
+  statsOpen.value = false;
+  legendOpen.value = false;
   resetSessionData();
 }
 
@@ -167,6 +269,21 @@ async function loadEventContext() {
   busy.value = true;
   resetSessionData();
   try {
+    if (roleMode.value === "attendee") {
+      const releaseList = await api.value.listReleases(eventId.value);
+      releases.value = [...releaseList.items];
+      activeReleaseId.value = releaseList.activeReleaseId;
+      mode.value = "release";
+      if (releaseList.activeReleaseId) {
+        selectedReleaseId.value = releaseList.activeReleaseId;
+        releaseDetail.value = await api.value.getActiveRelease(eventId.value);
+        statusMessage.value = `${currentEvent.value?.name ?? "当前会场"} · 共 ${releaseDetail.value.summary.seatCount} 席`;
+      } else {
+        noReleaseNotice.value = "当前活动尚未发布正式排座版本，普通参会人无法查看草稿方案。";
+      }
+      return;
+    }
+
     const [releaseList, planList, draftList] = await Promise.all([
       api.value.listReleases(eventId.value),
       api.value.listPlans(eventId.value),
@@ -202,8 +319,52 @@ async function loadEventContext() {
   }
 }
 
+async function setMySeatAndFocus(seatId: string) {
+  const seat = projection.value?.seatById.get(seatId);
+  if (!seat) return;
+  mySeatId.value = seatId;
+  selectedSeatId.value = seatId;
+  activeZoneId.value = null;
+  lookupOpen.value = false;
+  statusMessage.value = `已为您定位我的座位：${seat.code}${seat.zoneName ? ` (${seat.zoneName})` : ""}`;
+  await nextTick();
+  canvasRef.value?.focusSeat(seatId);
+}
+
+function pickRandomDemoSeat() {
+  if (!projection.value) return;
+  const occupied = projection.value.seats.filter(seat => seat.person && !seat.disabled);
+  if (!occupied.length) return;
+  const target = occupied[Math.floor(Math.random() * Math.min(occupied.length, 400))];
+  void setMySeatAndFocus(target.seatId);
+}
+
+async function runAttendeeLookup(q: string) {
+  if (!api.value || !eventId.value) return;
+  if (!selectedReleaseId.value && !activeReleaseId.value) {
+    actionError.value = "尚无已发布版本，无法执行查座";
+    return;
+  }
+  const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
+  lookupMatches.value = reply.matches;
+  lookupMeta.value = {
+    total: reply.totalMatches,
+    truncated: reply.truncated,
+    releaseName: reply.releaseName,
+    promptPickMe: reply.matches.length > 1,
+  };
+  if (reply.matches.length === 1) {
+    await setMySeatAndFocus(reply.matches[0].seatId);
+  } else {
+    lookupOpen.value = true;
+    statusMessage.value = reply.matches.length
+      ? `查到 ${reply.totalMatches} 位同名或相近参会人，请点选您的信息`
+      : "未查到该姓名或票号，请核对关键词";
+  }
+}
+
 async function switchMode(nextMode: "release" | "plan") {
-  if (mode.value === nextMode) return;
+  if (mode.value === nextMode || roleMode.value === "attendee") return;
   mode.value = nextMode;
   selectedSeatId.value = null;
   swapSourceSeatId.value = null;
@@ -288,12 +449,16 @@ async function runSearch() {
     }
     busy.value = true;
     try {
-      const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
-      lookupMatches.value = reply.matches;
-      lookupMeta.value = { total: reply.totalMatches, truncated: reply.truncated, releaseName: reply.releaseName };
-      lookupOpen.value = true;
-      if (reply.matches.length === 1) {
-        await focusMatch(reply.matches[0]);
+      if (roleMode.value === "attendee") {
+        await runAttendeeLookup(q);
+      } else {
+        const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
+        lookupMatches.value = reply.matches;
+        lookupMeta.value = { total: reply.totalMatches, truncated: reply.truncated, releaseName: reply.releaseName };
+        lookupOpen.value = true;
+        if (reply.matches.length === 1) {
+          await focusMatch(reply.matches[0]);
+        }
       }
     } catch (error) {
       actionError.value = error instanceof Error ? error.message : "查座请求失败";
@@ -316,6 +481,10 @@ async function runSearch() {
 }
 
 async function focusMatch(match: SeatLookupMatch) {
+  if (roleMode.value === "attendee") {
+    await setMySeatAndFocus(match.seatId);
+    return;
+  }
   selectedSeatId.value = match.seatId;
   activeZoneId.value = match.zoneId;
   lookupOpen.value = false;
@@ -323,8 +492,16 @@ async function focusMatch(match: SeatLookupMatch) {
   canvasRef.value?.focusSeat(match.seatId);
 }
 
+async function jumpToSeat(seatId: string) {
+  selectedSeatId.value = seatId;
+  lookupOpen.value = false;
+  await nextTick();
+  canvasRef.value?.focusSeat(seatId);
+}
+
 function selectZoneChip(featureId: string | null) {
   activeZoneId.value = featureId;
+  statsOpen.value = false;
   if (featureId) canvasRef.value?.focusZone(featureId);
   else canvasRef.value?.fitRoom();
 }
@@ -332,6 +509,10 @@ function selectZoneChip(featureId: string | null) {
 function handleCanvasSelectSeat(seatId: string | null) {
   selectedSeatId.value = seatId;
   lookupOpen.value = false;
+}
+
+function toggleLegendFilter(next: LegendFilter) {
+  legendFilter.value = legendFilter.value === next ? null : next;
 }
 
 function newCommandId(prefix: string) {
@@ -518,32 +699,164 @@ async function confirmCreatePlan() {
   }
 }
 
-watch(eventId, (next, prev) => {
+watch(eventId, async (next, prev) => {
   if (signedIn.value && next && next !== prev) {
-    void loadEventContext();
+    await loadEventContext();
+    if (roleMode.value === "attendee" && projection.value) {
+      pickRandomDemoSeat();
+    }
+  }
+});
+
+onMounted(() => {
+  const deep = parseDeepLinkHash(window.location.hash);
+  if (deep.eventId) attendeeEventChoice.value = deep.eventId;
+  if (deep.ticket) attendeeTicketInput.value = deep.ticket;
+  if (deep.eventId && deep.seatId) {
+    void enterAsAttendee({ preferredEventId: deep.eventId, targetSeatId: deep.seatId });
+  } else if (deep.ticket) {
+    void enterAsAttendee({ preferredEventId: deep.eventId, query: deep.ticket });
   }
 });
 </script>
 
 <template>
-  <div class="h5-root">
-    <!-- 未登录入口 -->
+  <div class="h5-root" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
+    <!-- 登录与身份选择入口（优先普通参会人查座体验） -->
     <main v-if="!signedIn" class="h5-login">
       <div class="login-card">
         <header class="login-head">
-          <span class="badge">H5 现场排座端</span>
-          <h1>查座导览与轻量调座</h1>
-          <p>发布态支持按人员/部门/席号快速定位；方案态支持授权人员进行指派、换座与锁座微调。</p>
+          <div class="badge-row">
+            <span class="badge">H5 现场排座导览</span>
+            <button
+              type="button"
+              class="icon-btn"
+              title="切换浅色/深色风格"
+              @click="theme = theme === 'dark' ? 'light' : 'dark'"
+            >
+              ◐
+            </button>
+          </div>
+          <h1>{{ loginTab === "attendee" ? "查找我的座位" : "现场排座协调台" }}</h1>
+          <p>
+            {{
+              loginTab === "attendee"
+                ? "选择活动并输入您的姓名或票号，立即定位席位、同部门同行伙伴与入场路线。"
+                : "现场工作人员可切换发布态与方案态，进行指派、换座、锁座微调与版本发布。"
+            }}
+          </p>
         </header>
-        <form class="login-form" @submit.prevent="connect">
+
+        <nav class="login-tabs" aria-label="选择身份入口">
+          <button
+            type="button"
+            :aria-pressed="loginTab === 'attendee'"
+            @click="loginTab = 'attendee'; authError = ''"
+          >
+            普通参会人查座
+          </button>
+          <button
+            type="button"
+            :aria-pressed="loginTab === 'staff'"
+            @click="loginTab = 'staff'; authError = ''"
+          >
+            工作人员 / 管理员
+          </button>
+        </nav>
+
+        <!-- 普通参会人查座表单 -->
+        <form
+          v-if="loginTab === 'attendee'"
+          class="login-form"
+          @submit.prevent="enterAsAttendee()"
+        >
+          <label for="att-event">选择会场案例</label>
+          <ElSelect id="att-event" v-model="attendeeEventChoice" :disabled="busy">
+            <ElOption
+              v-for="item in DEMO_EVENT_PRESETS"
+              :key="item.eventId"
+              :value="item.eventId"
+              :label="item.label"
+            />
+          </ElSelect>
+
+          <label for="att-query">我的姓名 / 票号 / 席位号</label>
+          <ElInput
+            id="att-query"
+            v-model="attendeeTicketInput"
+            placeholder="例如：张伟 或 W10000-00003（留空则随机示范席位）"
+            clearable
+            :disabled="busy"
+          />
+
+          <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
+          <ElButton native-type="submit" type="primary" :disabled="busy">
+            {{ busy ? "正在加载会场…" : "进入查看我的座位" }}
+          </ElButton>
+
+          <div class="quick-demo-box">
+            <span>一键快速体验不同场景：</span>
+            <div class="quick-demo-btns">
+              <button
+                type="button"
+                class="demo-chip"
+                :disabled="busy"
+                @click="enterAsAttendee({ preferredEventId: 'showcase-10000', query: '张伟' })"
+              >
+                🏟️ 万人场 · 张伟(同名消歧)
+              </button>
+              <button
+                type="button"
+                class="demo-chip"
+                :disabled="busy"
+                @click="enterAsAttendee({ preferredEventId: 'showcase-100', query: 'B100-00003' })"
+              >
+                🍽️ 百人圆桌 · VIP 席位
+              </button>
+              <button
+                type="button"
+                class="demo-chip"
+                :disabled="busy"
+                @click="enterAsAttendee({ preferredEventId: 'showcase-1000', query: 'K1000-00028' })"
+              >
+                🎤 千人峰会 · 我的座位
+              </button>
+            </div>
+          </div>
+
+          <p class="demo-disclaimer">
+            本地演示通过只读服务凭据（<code>viewer</code>）访问冻结发布态快照，不可修改他人或写库数据。
+          </p>
+        </form>
+
+        <!-- 工作人员 / 管理员入口 -->
+        <form v-else class="login-form" @submit.prevent="connectStaff">
           <label for="h5-account">服务账户</label>
           <ElInput id="h5-account" v-model="account" autocomplete="username" placeholder="editor / viewer" :disabled="busy" />
           <label for="h5-password">服务密码</label>
           <ElInput id="h5-password" v-model="password" type="password" autocomplete="current-password" placeholder="editor-local / viewer-local" :disabled="busy" />
           <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
           <ElButton native-type="submit" type="primary" :disabled="busy || !account.trim() || !password">
-            {{ busy ? "连接中…" : "连接现场服务" }}
+            {{ busy ? "连接中…" : "登录现场工作台" }}
           </ElButton>
+          <div class="quick-demo-btns">
+            <button
+              type="button"
+              class="demo-chip"
+              :disabled="busy"
+              @click="account = 'editor'; password = 'editor-local'"
+            >
+              填入协调员 (editor)
+            </button>
+            <button
+              type="button"
+              class="demo-chip"
+              :disabled="busy"
+              @click="account = 'viewer'; password = 'viewer-local'"
+            >
+              填入只读 (viewer)
+            </button>
+          </div>
         </form>
       </div>
     </main>
@@ -553,11 +866,11 @@ watch(eventId, (next, prev) => {
       <header class="h5-topbar">
         <div class="topbar-row">
           <div class="event-select">
-            <ElSelect v-model="eventId" size="small" aria-label="当前活动" :disabled="busy">
+            <ElSelect v-model="eventId" size="small" aria-label="当前会场" :disabled="busy">
               <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
             </ElSelect>
           </div>
-          <nav class="mode-pills" aria-label="视图模式">
+          <nav v-if="roleMode === 'staff'" class="mode-pills" aria-label="视图模式">
             <button
               type="button"
               :aria-pressed="mode === 'release'"
@@ -573,7 +886,16 @@ watch(eventId, (next, prev) => {
               {{ canEdit ? "轻量调座" : "方案只读" }}
             </button>
           </nav>
-          <ElButton size="small" @click="disconnect">退出</ElButton>
+          <button
+            type="button"
+            class="top-icon-btn"
+            :title="theme === 'dark' ? '切到浅色画布' : '切到夜间深色画布'"
+            aria-label="切换主题"
+            @click="theme = theme === 'dark' ? 'light' : 'dark'"
+          >
+            ◐
+          </button>
+          <ElButton size="small" @click="disconnect">{{ roleMode === "attendee" ? "👤 换身份" : "退出" }}</ElButton>
         </div>
 
         <div class="search-row">
@@ -582,13 +904,23 @@ watch(eventId, (next, prev) => {
               v-model="searchQuery"
               size="small"
               clearable
-              placeholder="搜姓名 / 工号 / 部门 / 席号…"
+              :placeholder="roleMode === 'attendee' ? '搜姓名 / 票号 / 席位（重置我的座位）' : '搜姓名 / 工号 / 部门 / 席号…'"
               aria-label="搜索人员或席位"
               @clear="lookupOpen = false; lookupMatches = []"
             />
             <ElButton native-type="submit" size="small" type="primary" :disabled="busy || !searchQuery.trim()">查找</ElButton>
           </form>
-          <div v-if="mode === 'release' && releases.length" class="version-pick">
+
+          <button
+            v-if="roleMode === 'attendee' && mySeat"
+            type="button"
+            class="my-pill-btn"
+            @click="setMySeatAndFocus(mySeat.seatId)"
+          >
+            📍 {{ mySeat.code }}
+          </button>
+
+          <div v-else-if="roleMode === 'staff' && mode === 'release' && releases.length" class="version-pick">
             <ElSelect
               :model-value="selectedReleaseId"
               size="small"
@@ -604,7 +936,7 @@ watch(eventId, (next, prev) => {
               />
             </ElSelect>
           </div>
-          <div v-else-if="mode === 'plan'" class="plan-bar-actions">
+          <div v-else-if="roleMode === 'staff' && mode === 'plan'" class="plan-bar-actions">
             <ElSelect
               v-if="plans.length"
               :model-value="selectedPlanId"
@@ -635,12 +967,11 @@ watch(eventId, (next, prev) => {
           </div>
         </div>
 
-        <!-- 分区快跳与实时占用统计条 -->
+        <!-- 分区快跳条（精简展示，不拥挤） -->
         <div v-if="projection" class="zone-strip">
-          <div class="stats-pill" aria-label="席位统计">
-            <strong>{{ projection.totals.occupiedSeats }}</strong>/{{ projection.totals.totalSeats }} 已排
+          <div v-if="roleMode === 'staff'" class="stats-pill" aria-label="席位统计">
+            <strong>{{ projection.totals.occupiedSeats }}</strong>/{{ projection.totals.totalSeats }}
             <span>空 {{ projection.totals.availableSeats }}</span>
-            <span>锁 {{ projection.totals.lockedSeats }}</span>
           </div>
           <button
             type="button"
@@ -648,7 +979,7 @@ watch(eventId, (next, prev) => {
             :aria-pressed="activeZoneId === null"
             @click="selectZoneChip(null)"
           >
-            全场
+            全场 ({{ projection.totals.totalSeats }}席)
           </button>
           <button
             v-for="zone in projection.zones"
@@ -658,17 +989,17 @@ watch(eventId, (next, prev) => {
             :aria-pressed="activeZoneId === zone.featureId"
             @click="selectZoneChip(zone.featureId)"
           >
-            {{ zone.name }} {{ zone.occupiedSeats }}/{{ zone.totalSeats }}
+            {{ zone.name }}
           </button>
         </div>
       </header>
 
-      <!-- 搜索命中悬浮结果列表 -->
+      <!-- 搜索与同名消歧结果浮窗 -->
       <section v-if="lookupOpen" class="lookup-dropdown" aria-label="查座匹配结果">
         <header class="lookup-head">
           <span>
-            {{ lookupMeta?.releaseName }} · 命中 {{ lookupMeta?.total ?? 0 }} 条
-            <template v-if="lookupMeta?.truncated">（仅显示前 50 条）</template>
+            {{ lookupMeta?.promptPickMe ? "请点选确认哪一位是您" : lookupMeta?.releaseName }} · 命中 {{ lookupMeta?.total ?? 0 }} 条
+            <template v-if="lookupMeta?.truncated">（仅显前 50 条）</template>
           </span>
           <button type="button" class="lookup-close" @click="lookupOpen = false">收起</button>
         </header>
@@ -697,25 +1028,116 @@ watch(eventId, (next, prev) => {
           :document="activeDocument"
           :seats="projection.seats"
           :selected-seat-id="selectedSeatId"
+          :my-seat-id="mySeatId"
+          :peer-seat-ids="peerSeatIds"
           :swap-source-seat-id="swapSourceSeatId"
           :highlighted-seat-ids="highlightedSeatIds"
           :active-zone-id="activeZoneId"
           :entrance-guide="entranceGuide"
+          :theme="theme"
+          :show-zones="showZones"
+          :legend-filter="legendFilter"
           :bottom-inset="sheetVisible ? 260 : 0"
           @select-seat="handleCanvasSelectSeat"
         >
           <template #overlay>
-            <div class="canvas-controls" role="group" aria-label="画布缩放控制">
-              <button type="button" aria-label="放大画布" @click="canvasRef?.zoomBy(1.25)">+</button>
-              <button type="button" aria-label="缩小画布" @click="canvasRef?.zoomBy(0.8)">−</button>
-              <button type="button" aria-label="适应全场" @click="canvasRef?.fitRoom()">全图</button>
+            <!-- 右侧浮动操控条（复刻原型 .fc 工具栏，单手拇指易触达） -->
+            <div class="fc-bar" role="group" aria-label="画布导览控制" @pointerdown.stop @pointerup.stop>
+              <button
+                type="button"
+                :class="{ active: showZones }"
+                aria-label="切换分区背景"
+                @click="showZones = !showZones"
+              >
+                分区
+              </button>
+              <button
+                type="button"
+                :class="{ active: legendOpen || !!legendFilter }"
+                aria-label="展开状态图例与筛选"
+                @click="legendOpen = !legendOpen"
+              >
+                图例
+              </button>
+              <button
+                v-if="roleMode === 'staff'"
+                type="button"
+                aria-label="全场上座率按区统计"
+                @click="statsOpen = true"
+              >
+                📊
+              </button>
+              <button
+                v-if="mySeat"
+                type="button"
+                class="my-fc-btn"
+                aria-label="一键回到我的座位"
+                @click="setMySeatAndFocus(mySeat.seatId)"
+              >
+                📍我
+              </button>
+              <button type="button" aria-label="放大画布" @click="canvasRef?.zoomBy(1.28)">＋</button>
+              <button type="button" aria-label="缩小画布" @click="canvasRef?.zoomBy(0.78)">－</button>
+              <button type="button" aria-label="适应全场" @click="canvasRef?.fitRoom()">⌂</button>
             </div>
-            <div v-if="!sheetVisible" class="legend-pill" aria-hidden="true">
-              <span><i class="dot occupied" />已排</span>
-              <span><i class="dot vip" />嘉宾</span>
-              <span><i class="dot available" />空座</span>
-              <span><i class="dot locked" />锁定</span>
-              <span><i class="dot disabled" />停用</span>
+
+            <!-- 可折叠图例与点击筛选浮卡 -->
+            <div
+              v-if="legendOpen"
+              class="legend-popover"
+              :class="{ 'below-minimap': canvasRef?.showMinimap }"
+              role="region"
+              aria-label="席位状态图例与筛选"
+              @pointerdown.stop
+              @pointerup.stop
+            >
+              <header class="legend-head">
+                <strong>点击按状态筛选</strong>
+                <button type="button" @click="legendFilter = null; legendOpen = false">×</button>
+              </header>
+              <button
+                type="button"
+                class="legend-item"
+                :class="{ on: legendFilter === 'occupied' }"
+                @click="toggleLegendFilter('occupied')"
+              >
+                <i class="dot occupied" /><span>已排</span><b>{{ legendCounts.occupied }}</b>
+              </button>
+              <button
+                type="button"
+                class="legend-item"
+                :class="{ on: legendFilter === 'vip' }"
+                @click="toggleLegendFilter('vip')"
+              >
+                <i class="dot vip" /><span>VIP</span><b>{{ legendCounts.vip }}</b>
+              </button>
+              <button
+                type="button"
+                class="legend-item"
+                :class="{ on: legendFilter === 'available' }"
+                @click="toggleLegendFilter('available')"
+              >
+                <i class="dot available" /><span>空座</span><b>{{ legendCounts.available }}</b>
+              </button>
+              <button
+                type="button"
+                class="legend-item"
+                :class="{ on: legendFilter === 'locked' }"
+                @click="toggleLegendFilter('locked')"
+              >
+                <i class="dot locked" /><span>锁定</span><b>{{ legendCounts.locked }}</b>
+              </button>
+              <button
+                type="button"
+                class="legend-item"
+                :class="{ on: legendFilter === 'disabled' }"
+                @click="toggleLegendFilter('disabled')"
+              >
+                <i class="dot disabled" /><span>停用</span><b>{{ legendCounts.disabled }}</b>
+              </button>
+              <button v-if="legendFilter" type="button" class="legend-clear" @click="legendFilter = null">
+                清除状态筛选
+              </button>
             </div>
           </template>
         </H5Canvas2D>
@@ -724,7 +1146,7 @@ watch(eventId, (next, prev) => {
           <h2>{{ mode === "release" ? "暂无已发布排座版本" : "当前活动暂无排座方案" }}</h2>
           <p>{{ noReleaseNotice || "请先从桌面端已搭建完成的会场草稿绑定生成排座方案。" }}</p>
           <div class="empty-actions">
-            <ElButton v-if="mode === 'release' && plans.length" type="primary" @click="switchMode('plan')">
+            <ElButton v-if="roleMode === 'staff' && mode === 'release' && plans.length" type="primary" @click="switchMode('plan')">
               切换到方案态查看/调座
             </ElButton>
             <ElButton v-if="canEdit && drafts.length" @click="openBindDraftDialog">绑定会场草稿</ElButton>
@@ -734,6 +1156,11 @@ watch(eventId, (next, prev) => {
         <H5SeatSheet
           :seat="selectedSeat"
           :swap-source-seat="swapSourceSeat"
+          :role-mode="roleMode"
+          :my-seat-id="mySeatId"
+          :peer-seats="peerSeats"
+          :stage-distance="stageDistance"
+          :share-url="shareUrl"
           :mode="mode"
           :can-edit="canEdit"
           :busy="busy"
@@ -746,6 +1173,8 @@ watch(eventId, (next, prev) => {
           :action-error="actionError"
           @close="selectedSeatId = null; swapSourceSeatId = null"
           @focus-seat="id => canvasRef?.focusSeat(id)"
+          @jump-to-seat="jumpToSeat"
+          @back-to-my-seat="mySeatId && setMySeatAndFocus(mySeatId)"
           @start-swap="id => { swapSourceSeatId = id; selectedSeatId = null; }"
           @cancel-swap="swapSourceSeatId = null"
           @confirm-swap="handleConfirmSwap"
@@ -762,11 +1191,47 @@ watch(eventId, (next, prev) => {
 
       <footer v-if="statusMessage" class="h5-status" role="status">
         <span class="status-text">{{ statusMessage }}</span>
-        <span v-if="mode === 'plan' && planState" class="status-tag">r{{ planState.planRevision }}</span>
-        <span v-else-if="mode === 'release' && releaseDetail" class="status-tag">
+        <span v-if="roleMode === 'staff' && mode === 'plan' && planState" class="status-tag">r{{ planState.planRevision }}</span>
+        <span v-else-if="releaseDetail" class="status-tag">
           已发布 v{{ releaseDetail.summary.versionNumber }}
         </span>
       </footer>
+
+      <!-- 工作人员全场上座率按分区统计弹窗 -->
+      <ElDialog v-model="statsOpen" title="全场上座率统计" width="min(92vw, 420px)">
+        <div v-if="projection" class="stats-dialog">
+          <p class="stats-overall">
+            总上座率 <strong>{{ overallOccupancyPct }}%</strong>（已排 {{ projection.totals.occupiedSeats }} /
+            {{ projection.totals.totalSeats }} 席 · 空 {{ projection.totals.availableSeats }} · 锁
+            {{ projection.totals.lockedSeats }}）
+          </p>
+          <ul class="stats-zone-list">
+            <li v-for="zone in projection.zones" :key="zone.featureId">
+              <button type="button" class="stats-zone-btn" @click="selectZoneChip(zone.featureId)">
+                <div class="stats-zone-row">
+                  <strong>{{ zone.name }}</strong>
+                  <span>
+                    {{ zone.occupiedSeats }}/{{ zone.totalSeats }} ({{
+                      zone.totalSeats ? Math.round((zone.occupiedSeats / zone.totalSeats) * 100) : 0
+                    }}%)
+                  </span>
+                </div>
+                <div class="stats-bar">
+                  <div
+                    class="stats-bar-fill"
+                    :style="{
+                      width: `${zone.totalSeats ? Math.round((zone.occupiedSeats / zone.totalSeats) * 100) : 0}%`,
+                    }"
+                  />
+                </div>
+              </button>
+            </li>
+          </ul>
+        </div>
+        <template #footer>
+          <ElButton @click="statsOpen = false">关闭</ElButton>
+        </template>
+      </ElDialog>
 
       <ElDialog v-model="publishOpen" title="发布为正式查座版本" width="min(92vw, 380px)">
         <div class="dialog-stack">
@@ -814,22 +1279,39 @@ watch(eventId, (next, prev) => {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
 }
 
+.h5-root.is-dark {
+  background: #0e1320;
+  color: #e8ebf2;
+}
+
 .h5-login {
   height: 100%;
+  overflow: auto;
   display: grid;
   place-items: center;
-  padding: 20px;
+  padding: 16px;
 }
 
 .login-card {
-  width: min(100%, 400px);
+  width: min(100%, 420px);
   display: grid;
-  gap: 16px;
-  padding: 24px;
+  gap: 14px;
+  padding: 20px;
   border-radius: 18px;
   border: 1px solid #dbe4f2;
   background: #ffffff;
   box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+}
+
+.is-dark .login-card {
+  background: #171b24;
+  border-color: #2a3040;
+}
+
+.badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .login-head .badge {
@@ -842,16 +1324,76 @@ watch(eventId, (next, prev) => {
   font-weight: 600;
 }
 
+.icon-btn,
+.top-icon-btn {
+  border: 1px solid #dbe4f2;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.is-dark .icon-btn,
+.is-dark .top-icon-btn {
+  background: #232938;
+  border-color: #333c4f;
+  color: #e2e8f0;
+}
+
 .login-head h1 {
-  margin: 8px 0 6px;
+  margin: 8px 0 4px;
   font-size: 20px;
 }
 
 .login-head p {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   color: #475569;
   line-height: 1.5;
+}
+
+.is-dark .login-head p {
+  color: #94a3b8;
+}
+
+.login-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: #f1f5fa;
+}
+
+.is-dark .login-tabs {
+  background: #0e1320;
+}
+
+.login-tabs button {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: #475569;
+  background: transparent;
+  cursor: pointer;
+}
+
+.login-tabs button[aria-pressed="true"] {
+  background: #ffffff;
+  color: #1d4ed8;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.is-dark .login-tabs button[aria-pressed="true"] {
+  background: #232938;
+  color: #60a5fa;
 }
 
 .login-form {
@@ -866,10 +1408,58 @@ watch(eventId, (next, prev) => {
   font-weight: 600;
 }
 
+.is-dark .login-form label {
+  color: #cbd5e1;
+}
+
 .login-error {
   margin: 0;
   font-size: 12px;
-  color: #b91c1c;
+  color: #dc2626;
+}
+
+.quick-demo-box {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.quick-demo-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.demo-chip {
+  border: 1px solid #dbe4f2;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.demo-chip:hover:not(:disabled) {
+  border-color: #93c5fd;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.is-dark .demo-chip {
+  background: #232938;
+  border-color: #333c4f;
+  color: #e2e8f0;
+}
+
+.demo-disclaimer {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.45;
 }
 
 .h5-shell {
@@ -886,6 +1476,11 @@ watch(eventId, (next, prev) => {
   background: rgba(255, 255, 255, 0.96);
   border-bottom: 1px solid #dbe4f2;
   z-index: 15;
+}
+
+.is-dark .h5-topbar {
+  background: rgba(23, 27, 36, 0.96);
+  border-bottom-color: #2a3040;
 }
 
 .topbar-row {
@@ -921,10 +1516,14 @@ watch(eventId, (next, prev) => {
   background: #f1f5fa;
 }
 
+.is-dark .mode-pills {
+  background: #0e1320;
+}
+
 .mode-pills button {
   border: 0;
   border-radius: 7px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   font-size: 12px;
   color: #475569;
   background: transparent;
@@ -938,11 +1537,28 @@ watch(eventId, (next, prev) => {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
 
+.is-dark .mode-pills button[aria-pressed="true"] {
+  background: #232938;
+  color: #60a5fa;
+}
+
 .search-form {
   display: flex;
   flex: 1 1 180px;
   min-width: 0;
   gap: 6px;
+}
+
+.my-pill-btn {
+  flex-shrink: 0;
+  border: 1px solid #fecdd3;
+  background: #fff1f2;
+  color: #e11d48;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .version-pick,
@@ -985,7 +1601,7 @@ watch(eventId, (next, prev) => {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 3px 9px;
   border-radius: 999px;
   background: #f8fafc;
@@ -1009,6 +1625,12 @@ watch(eventId, (next, prev) => {
   cursor: pointer;
 }
 
+.is-dark .zone-chip {
+  background: #232938;
+  border-color: #333c4f;
+  color: #cbd5e1;
+}
+
 .zone-chip[aria-pressed="true"] {
   background: #eff6ff;
   border-color: #93c5fd;
@@ -1016,9 +1638,15 @@ watch(eventId, (next, prev) => {
   font-weight: 600;
 }
 
+.is-dark .zone-chip[aria-pressed="true"] {
+  background: #1d4ed8;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
 .lookup-dropdown {
   position: absolute;
-  top: 86px;
+  top: 88px;
   left: 10px;
   right: 10px;
   max-width: 480px;
@@ -1026,8 +1654,9 @@ watch(eventId, (next, prev) => {
   border-radius: 14px;
   border: 1px solid #dbe4f2;
   background: rgba(255, 255, 255, 0.98);
-  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
   overflow: hidden;
+  color: #0f172a;
 }
 
 .lookup-head {
@@ -1110,66 +1739,136 @@ watch(eventId, (next, prev) => {
   overflow: hidden;
 }
 
-.canvas-controls {
+.fc-bar {
   position: absolute;
+  right: 10px;
   top: 10px;
-  left: 10px;
-  z-index: 10;
+  z-index: 12;
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid #dbe4f2;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
+  flex-direction: column;
+  gap: 5px;
 }
 
-.canvas-controls button {
-  min-width: 30px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: #334155;
+.fc-bar button {
+  min-width: 44px;
+  height: 34px;
+  padding: 0 7px;
+  border-radius: 9px;
+  border: 1px solid #dbe4f2;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1e293b;
   font-size: 12px;
   font-weight: 600;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
   cursor: pointer;
 }
 
-.canvas-controls button:hover {
-  background: #eff6ff;
+.is-dark .fc-bar button {
+  background: rgba(23, 27, 36, 0.92);
+  border-color: #333c4f;
+  color: #e2e8f0;
+}
+
+.fc-bar button.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.fc-bar button.my-fc-btn {
+  background: #fff1f2;
+  border-color: #fda4af;
+  color: #e11d48;
+}
+
+.legend-popover {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 12;
+  min-width: 142px;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid #dbe4f2;
+  background: rgba(255, 255, 255, 0.96);
+  color: #1e293b;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
+}
+
+.legend-popover.below-minimap {
+  top: 94px;
+}
+
+.is-dark .legend-popover {
+  background: rgba(23, 27, 36, 0.95);
+  border-color: #333c4f;
+  color: #e2e8f0;
+}
+
+.legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #64748b;
+  padding-bottom: 3px;
+}
+
+.legend-head button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.legend-item b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-item.on {
+  background: #dbeafe;
   color: #1d4ed8;
 }
 
-.legend-pill {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  z-index: 9;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid #dbe4f2;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(8px);
-  font-size: 11px;
-  color: #475569;
+.is-dark .legend-item.on {
+  background: rgba(37, 99, 235, 0.35);
+  color: #93c5fd;
 }
 
-.legend-pill span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.legend-clear {
+  margin-top: 2px;
+  border: 1px solid #cbd5e1;
+  background: transparent;
+  color: #2563eb;
+  border-radius: 7px;
+  padding: 3px 6px;
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 999px;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .dot.occupied {
@@ -1177,7 +1876,7 @@ watch(eventId, (next, prev) => {
 }
 
 .dot.vip {
-  background: #2563eb;
+  background: #3b82f6;
 }
 
 .dot.available {
@@ -1190,7 +1889,7 @@ watch(eventId, (next, prev) => {
 }
 
 .dot.disabled {
-  background: #cbd5e1;
+  background: #94a3b8;
 }
 
 .empty-stage {
@@ -1234,6 +1933,12 @@ watch(eventId, (next, prev) => {
   min-width: 0;
 }
 
+.is-dark .h5-status {
+  background: #171b24;
+  border-top-color: #2a3040;
+  color: #94a3b8;
+}
+
 .status-text {
   min-width: 0;
   overflow: hidden;
@@ -1244,7 +1949,60 @@ watch(eventId, (next, prev) => {
 .status-tag {
   flex-shrink: 0;
   font-weight: 600;
-  color: #1d4ed8;
+  color: #2563eb;
+}
+
+.stats-dialog {
+  display: grid;
+  gap: 10px;
+}
+
+.stats-overall {
+  margin: 0;
+  font-size: 13px;
+  color: #334155;
+}
+
+.stats-zone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.stats-zone-btn {
+  width: 100%;
+  display: grid;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+}
+
+.stats-zone-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #1e293b;
+}
+
+.stats-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.stats-bar-fill {
+  height: 100%;
+  background: #2563eb;
+  border-radius: 999px;
 }
 
 .dialog-stack {

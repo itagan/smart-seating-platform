@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ElAlert, ElButton, ElInput, ElTag } from "../lib/ep";
+import { renderQrSvg } from "../lib/qrcode";
 import {
+  formatSeatRoute,
+  isVipPerson,
   validateAssignCandidate,
   validateSwapCandidate,
+  walkMinutesEstimate,
   type EntranceGuide,
   type ProjectedSeat,
 } from "../lib/seating-projection";
@@ -12,6 +16,11 @@ import type { PersonSummary, SeatingPlanCommand } from "../types/seating";
 const props = defineProps<{
   seat: ProjectedSeat | null;
   swapSourceSeat: ProjectedSeat | null;
+  roleMode: "attendee" | "staff";
+  mySeatId: string | null;
+  peerSeats: readonly ProjectedSeat[];
+  stageDistance: number | null;
+  shareUrl: string;
   mode: "release" | "plan";
   canEdit: boolean;
   busy: boolean;
@@ -30,6 +39,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   focusSeat: [seatId: string];
+  jumpToSeat: [seatId: string];
+  backToMySeat: [];
   startSwap: [seatId: string];
   cancelSwap: [];
   confirmSwap: [seatA: string, seatB: string];
@@ -45,14 +56,20 @@ const emit = defineEmits<{
 
 const pickingPerson = ref(false);
 const personKeyword = ref("");
+const qrOpen = ref(false);
+const copyHint = ref("");
 
 watch(
   () => props.seat?.seatId,
   () => {
     pickingPerson.value = false;
     personKeyword.value = "";
+    qrOpen.value = false;
+    copyHint.value = "";
   },
 );
+
+const isMySeat = computed(() => Boolean(props.seat && props.mySeatId === props.seat.seatId));
 
 const statusLabel = computed(() => {
   if (!props.seat) return "";
@@ -69,6 +86,9 @@ const statusTagType = computed<"info" | "warning" | "success" | "danger">(() => 
   if (props.seat.person) return "success";
   return "info";
 });
+
+const routeText = computed(() => (props.seat ? formatSeatRoute(props.seat, props.entranceGuide) : ""));
+const qrSvgMarkup = computed(() => (qrOpen.value && props.shareUrl ? renderQrSvg(props.shareUrl, 136).svg : ""));
 
 const filteredUnassigned = computed(() => {
   const kw = personKeyword.value.trim().toLowerCase();
@@ -93,20 +113,32 @@ function assignValidationError(person: PersonSummary): string | null {
   if (!props.seat) return "尚未选中目标席位";
   return validateAssignCandidate(props.seat, person, props.seatByPersonId.get(person.personId));
 }
+
+async function copyShareLink() {
+  if (!props.shareUrl) return;
+  try {
+    await navigator.clipboard.writeText(props.shareUrl);
+    copyHint.value = "已复制直达链接";
+  } catch {
+    copyHint.value = "请长按下方链接或截屏二维码分享";
+  }
+}
 </script>
 
 <template>
   <aside
     v-if="seat || swapSourceSeat || pendingRecovery"
     class="h5-sheet"
-    aria-label="席位详情与轻量调整"
+    aria-label="席位详情与导览"
   >
     <header class="sheet-head">
       <div class="sheet-title">
-        <strong>{{ seat ? `席位 ${seat.code}` : `待交换 ${swapSourceSeat?.code}` }}</strong>
-        <ElTag v-if="seat" size="small" :type="statusTagType">{{ statusLabel }}</ElTag>
+        <span v-if="isMySeat" class="my-badge">我的座位</span>
+        <strong class="seat-code-hero">{{ seat ? seat.code : `待交换 ${swapSourceSeat?.code}` }}</strong>
+        <ElTag v-if="seat && roleMode === 'staff'" size="small" :type="statusTagType">{{ statusLabel }}</ElTag>
+        <ElTag v-if="seat && isVipPerson(seat.person?.vipLevel)" size="small" type="warning">VIP</ElTag>
         <span class="sheet-sub">
-          {{ seat ? `${seat.entityName}${seat.zoneName ? ` · ${seat.zoneName}` : ''}` : '请在图上点击第二个席位完成对照' }}
+          {{ seat ? `${seat.entityName}${seat.zoneName ? ` · ${seat.zoneName}` : ""}` : "请在图上点击第二个席位完成对照" }}
         </span>
       </div>
       <div class="sheet-head-actions">
@@ -153,19 +185,19 @@ function assignValidationError(person: PersonSummary): string | null {
       @close="emit('dismissError')"
     />
 
-    <!-- 换座对照预览区 -->
-    <section v-if="swapSourceSeat" class="swap-box" aria-label="换座对照确认">
+    <!-- 换座对照预览区（仅工作人员模式可见） -->
+    <section v-if="swapSourceSeat && roleMode === 'staff'" class="swap-box" aria-label="换座对照确认">
       <div class="swap-pair">
         <div class="swap-card">
           <small>源席位 · {{ swapSourceSeat.code }}</small>
-          <strong>{{ swapSourceSeat.person?.name ?? '空座' }}</strong>
+          <strong>{{ swapSourceSeat.person?.name ?? "空座" }}</strong>
           <span>{{ swapSourceSeat.person?.department ?? swapSourceSeat.entityName }}</span>
         </div>
         <span class="swap-arrow">⇄</span>
         <div class="swap-card">
-          <small>目标席位 · {{ seat?.code ?? '请点选画布席位' }}</small>
-          <strong>{{ seat ? (seat.person?.name ?? '空座') : '等待选择…' }}</strong>
-          <span>{{ seat ? (seat.person?.department ?? seat.entityName) : '点击任意未锁定可用席位' }}</span>
+          <small>目标席位 · {{ seat?.code ?? "请点选画布席位" }}</small>
+          <strong>{{ seat ? (seat.person?.name ?? "空座") : "等待选择…" }}</strong>
+          <span>{{ seat ? (seat.person?.department ?? seat.entityName) : "点击任意未锁定可用席位" }}</span>
         </div>
       </div>
       <p v-if="seat && swapValidationError" class="guard-note">{{ swapValidationError }}</p>
@@ -188,28 +220,77 @@ function assignValidationError(person: PersonSummary): string | null {
         <template v-if="seat.person">
           <div class="person-main">
             <strong>{{ seat.person.name }}</strong>
-            <ElTag v-if="seat.person.vipLevel !== 'NORMAL'" size="small" type="warning">{{ seat.person.vipLevel }}</ElTag>
+            <span class="person-dept">{{ seat.person.department }} · {{ seat.person.title }}</span>
             <span class="ext-id">{{ seat.person.externalId }}</span>
           </div>
-          <p class="person-meta">{{ seat.person.department }} · {{ seat.person.title }}</p>
         </template>
         <p v-else class="person-empty">
-          {{ seat.disabled ? '该席位已标记为不可用' : '当前为空座，可在方案态指派人员或从邻席调入' }}
+          {{ seat.disabled ? "该席位已标记为不可用" : "当前为空座" }}
         </p>
-        <p class="seat-coords">
-          声明坐标 X {{ seat.x.toFixed(1) }} m · Z {{ seat.z.toFixed(1) }} m
+
+        <!-- 普通参会人友好的入场导览与步行距离提示 -->
+        <p class="route-summary">
+          <template v-if="stageDistance !== null">距舞台约 {{ stageDistance }} 米</template>
           <template v-if="entranceGuide">
-            · 距{{ entranceGuide.entranceName }}约 {{ entranceGuide.distanceMeters }} m
+            <template v-if="stageDistance !== null"> · </template>
+            最近入口「{{ entranceGuide.entranceName }}」约 {{ entranceGuide.distanceMeters }} 米（步行约
+            {{ walkMinutesEstimate(entranceGuide.distanceMeters) }} 分钟）
           </template>
         </p>
+        <p v-if="routeText" class="route-steps">路线指引：{{ routeText }}</p>
+
+        <!-- 同桌 / 同部门同行人员跳转列表 -->
+        <div v-if="peerSeats.length" class="peer-strip">
+          <span class="peer-label">同行 {{ peerSeats.length }} 位：</span>
+          <button
+            v-for="peer in peerSeats"
+            :key="peer.seatId"
+            type="button"
+            class="peer-chip"
+            @click="emit('jumpToSeat', peer.seatId)"
+          >
+            {{ peer.person?.name }} ({{ peer.code }})
+          </button>
+        </div>
       </section>
 
-      <!-- 发布态只读提示 -->
-      <p v-if="mode === 'release'" class="readonly-tip">
-        当前为「发布态」只读快照，不直接写入调整；需调整请切换至「方案态」。
+      <!-- 普通参会人操作区：分享二维码 / 回到我的座位 -->
+      <section v-if="roleMode === 'attendee'" class="attendee-actions">
+        <div class="sheet-actions">
+          <ElButton
+            v-if="mySeatId && !isMySeat"
+            type="primary"
+            size="small"
+            @click="emit('backToMySeat')"
+          >
+            📍 回到我的座位
+          </ElButton>
+          <ElButton
+            v-if="seat.person || isMySeat"
+            size="small"
+            :type="isMySeat ? 'primary' : 'default'"
+            @click="qrOpen = !qrOpen"
+          >
+            {{ qrOpen ? "收起分享二维码" : "生成分享二维码" }}
+          </ElButton>
+          <ElButton v-if="qrOpen" size="small" @click="copyShareLink">复制直达链接</ElButton>
+        </div>
+        <p v-if="copyHint" class="copy-hint">{{ copyHint }}</p>
+        <div v-if="qrOpen && qrSvgMarkup" class="qr-card">
+          <div class="qr-box" v-html="qrSvgMarkup" />
+          <div class="qr-meta">
+            <strong>{{ seat.code }} · {{ seat.person?.name ?? "现场席位" }}</strong>
+            <span>微信或相机扫码，在移动会场中自动定位该座位与入口指引路线。</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 发布态只读提示（工作人员浏览发布态时显示） -->
+      <p v-else-if="mode === 'release'" class="readonly-tip">
+        当前为「发布态」只读快照；需调座请切换至顶部「轻量调座」。
       </p>
 
-      <!-- 方案态轻量调整操作区 -->
+      <!-- 方案态轻量调整操作区（仅授权工作人员可见） -->
       <section v-else-if="canEdit && !swapSourceSeat" class="plan-controls">
         <div class="sheet-actions">
           <ElButton
@@ -219,7 +300,7 @@ function assignValidationError(person: PersonSummary): string | null {
             :disabled="busy || !!pendingRecovery"
             @click="pickingPerson = !pickingPerson"
           >
-            {{ pickingPerson ? '收起名单' : '指派人员' }}
+            {{ pickingPerson ? "收起名单" : "指派人员" }}
           </ElButton>
           <ElButton
             v-if="seat.person && !seat.locked"
@@ -243,7 +324,7 @@ function assignValidationError(person: PersonSummary): string | null {
             :disabled="busy || seat.disabled || !!pendingRecovery"
             @click="emit('setLocked', seat.seatId, !seat.locked)"
           >
-            {{ seat.locked ? '解除锁定' : '锁定席位' }}
+            {{ seat.locked ? "解除锁定" : "锁定席位" }}
           </ElButton>
           <ElButton
             v-if="!seat.person && !seat.locked"
@@ -251,7 +332,7 @@ function assignValidationError(person: PersonSummary): string | null {
             :disabled="busy || !!pendingRecovery"
             @click="emit('setDisabled', seat.seatId, !seat.disabled)"
           >
-            {{ seat.disabled ? '恢复可用' : '设为不可用' }}
+            {{ seat.disabled ? "恢复可用" : "设为不可用" }}
           </ElButton>
         </div>
 
@@ -275,7 +356,7 @@ function assignValidationError(person: PersonSummary): string | null {
                   <strong>{{ person.name }}</strong>
                   <small>{{ person.externalId }} · {{ person.department }}</small>
                 </span>
-                <ElTag size="small">{{ person.vipLevel === 'NORMAL' ? '指派' : person.vipLevel }}</ElTag>
+                <ElTag size="small">{{ isVipPerson(person.vipLevel) ? person.vipLevel : "指派" }}</ElTag>
               </button>
             </li>
             <li v-if="!filteredUnassigned.length" class="picker-empty">没有符合条件的待排人员</li>
@@ -296,25 +377,25 @@ function assignValidationError(person: PersonSummary): string | null {
   right: 10px;
   bottom: 10px;
   z-index: 20;
-  max-height: min(62vh, 440px);
+  max-height: min(60vh, 440px);
   overflow: auto;
   display: grid;
   gap: 10px;
   padding: 12px 14px;
   border-radius: 16px;
   border: 1px solid #dbe4f2;
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.97);
   backdrop-filter: blur(12px);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
 }
 
 @media (min-width: 900px) {
   .h5-sheet {
     left: auto;
     top: 12px;
-    right: 12px;
+    right: 64px;
     bottom: auto;
-    width: 340px;
+    width: 348px;
     max-height: calc(100% - 24px);
   }
 }
@@ -334,8 +415,18 @@ function assignValidationError(person: PersonSummary): string | null {
   min-width: 0;
 }
 
-.sheet-title strong {
-  font-size: 15px;
+.my-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ff3366;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.seat-code-hero {
+  font-size: 18px;
+  line-height: 1.2;
   color: #0f172a;
 }
 
@@ -369,7 +460,7 @@ function assignValidationError(person: PersonSummary): string | null {
 
 .occupant-card {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   padding: 10px 12px;
   border-radius: 12px;
   background: #f8fafc;
@@ -378,8 +469,9 @@ function assignValidationError(person: PersonSummary): string | null {
 
 .person-main {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .person-main strong {
@@ -387,25 +479,97 @@ function assignValidationError(person: PersonSummary): string | null {
   color: #0f172a;
 }
 
+.person-dept {
+  font-size: 12px;
+  color: #475569;
+}
+
 .ext-id {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 11px;
   color: #64748b;
   font-variant-numeric: tabular-nums;
 }
 
-.person-meta,
 .person-empty,
-.seat-coords,
-.readonly-tip {
+.route-summary,
+.route-steps,
+.readonly-tip,
+.copy-hint {
   margin: 0;
   font-size: 12px;
   color: #475569;
   line-height: 1.45;
 }
 
-.seat-coords {
+.route-summary {
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.route-steps {
   color: #64748b;
+}
+
+.peer-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.peer-label {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.peer-chip {
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.attendee-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.qr-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #dbe4f2;
+  background: #ffffff;
+}
+
+.qr-box {
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  line-height: 0;
+}
+
+.qr-meta {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.qr-meta strong {
+  color: #0f172a;
+}
+
+.qr-meta span {
+  color: #64748b;
+  line-height: 1.4;
 }
 
 .swap-box {

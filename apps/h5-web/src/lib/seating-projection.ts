@@ -64,6 +64,156 @@ export type EntranceGuide = Readonly<{
   distanceMeters: number;
 }>;
 
+export type LegendFilter = "available" | "occupied" | "vip" | "locked" | "disabled" | null;
+
+export type LegendCounts = Readonly<{
+  available: number;
+  occupied: number;
+  vip: number;
+  locked: number;
+  disabled: number;
+}>;
+
+export type SeatSpatialGrid = Readonly<{
+  cellSize: number;
+  buckets: ReadonlyMap<string, readonly ProjectedSeat[]>;
+}>;
+
+export function isVipPerson(vipLevel?: string | null): boolean {
+  return Boolean(vipLevel && vipLevel !== "NORMAL" && vipLevel !== "STANDARD");
+}
+
+export function seatMatchesLegendFilter(seat: ProjectedSeat, filter: LegendFilter): boolean {
+  if (!filter) return true;
+  if (filter === "disabled") return seat.disabled;
+  if (filter === "locked") return !seat.disabled && seat.locked;
+  if (filter === "vip") return !seat.disabled && !seat.locked && isVipPerson(seat.person?.vipLevel);
+  if (filter === "occupied") return !seat.disabled && !seat.locked && Boolean(seat.person) && !isVipPerson(seat.person?.vipLevel);
+  return !seat.disabled && !seat.locked && !seat.person;
+}
+
+export function computeLegendCounts(seats: readonly ProjectedSeat[]): LegendCounts {
+  let available = 0;
+  let occupied = 0;
+  let vip = 0;
+  let locked = 0;
+  let disabled = 0;
+  for (const seat of seats) {
+    if (seat.disabled) disabled += 1;
+    else if (seat.locked) locked += 1;
+    else if (seat.person) {
+      if (isVipPerson(seat.person.vipLevel)) vip += 1;
+      else occupied += 1;
+    } else {
+      available += 1;
+    }
+  }
+  return { available, occupied, vip, locked, disabled };
+}
+
+/**
+ * 构建二维空间网格索引，保证万席场景下单次点击/点选检索保持常数复杂度。
+ */
+export function buildSeatSpatialGrid(seats: readonly ProjectedSeat[], cellSize = 4): SeatSpatialGrid {
+  const buckets = new Map<string, ProjectedSeat[]>();
+  for (const seat of seats) {
+    const gx = Math.floor(seat.x / cellSize);
+    const gz = Math.floor(seat.z / cellSize);
+    const key = `${gx}:${gz}`;
+    let list = buckets.get(key);
+    if (!list) {
+      list = [];
+      buckets.set(key, list);
+    }
+    list.push(seat);
+  }
+  return { cellSize, buckets };
+}
+
+export function pickNearestSeatFromGrid(
+  grid: SeatSpatialGrid,
+  worldX: number,
+  worldZ: number,
+  maxDistanceMeters: number,
+): ProjectedSeat | null {
+  const range = Math.max(1, Math.ceil(maxDistanceMeters / grid.cellSize));
+  const cx = Math.floor(worldX / grid.cellSize);
+  const cz = Math.floor(worldZ / grid.cellSize);
+  let best: ProjectedSeat | null = null;
+  let bestDist = maxDistanceMeters;
+  for (let dx = -range; dx <= range; dx++) {
+    for (let dz = -range; dz <= range; dz++) {
+      const bucket = grid.buckets.get(`${cx + dx}:${cz + dz}`);
+      if (!bucket) continue;
+      for (const seat of bucket) {
+        const dist = Math.hypot(seat.x - worldX, seat.z - worldZ);
+        if (dist <= bestDist) {
+          best = seat;
+          bestDist = dist;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * 发现普通参会人的同行伙伴（同桌/同组优先，其次同分区同部门同事），用于在图上高亮并支持点击对照。
+ */
+export function findPeerSeats(
+  projection: SeatingProjection,
+  targetSeat: ProjectedSeat | null,
+  maxCount = 6,
+): readonly ProjectedSeat[] {
+  if (!targetSeat || !targetSeat.person) return [];
+  const dept = targetSeat.person.department;
+  const sameUnit: ProjectedSeat[] = [];
+  const sameDeptZone: ProjectedSeat[] = [];
+  for (const seat of projection.seats) {
+    if (seat.seatId === targetSeat.seatId || !seat.person || seat.disabled) continue;
+    if (seat.entityId === targetSeat.entityId && seat.person.department === dept) {
+      sameUnit.push(seat);
+    } else if (seat.person.department === dept && (!targetSeat.zoneId || seat.zoneId === targetSeat.zoneId)) {
+      sameDeptZone.push(seat);
+    }
+  }
+  return [...sameUnit, ...sameDeptZone].slice(0, maxCount);
+}
+
+export function stageDistanceMeters(seat: ProjectedSeat, document: VenueSceneDocument): number | null {
+  const stage =
+    document.entities.find(entity => entity.kind === "STAGE") ??
+    document.entities.find(entity => entity.kind === "SCREEN");
+  if (!stage) return null;
+  return Math.round(Math.hypot(seat.x - stage.x, seat.z - stage.z));
+}
+
+export function formatSeatRoute(seat: ProjectedSeat, guide: EntranceGuide | null): string {
+  const parts: string[] = [];
+  if (guide) parts.push(guide.entranceName);
+  if (seat.zoneName) parts.push(seat.zoneName);
+  parts.push(`${seat.entityName} · ${seat.code}`);
+  return parts.join(" → ");
+}
+
+export function walkMinutesEstimate(distanceMeters: number): number {
+  return Math.max(1, Math.ceil(distanceMeters / 70));
+}
+
+export function parseDeepLinkHash(hash: string): { eventId?: string; seatId?: string; ticket?: string } {
+  const cleaned = hash.replace(/^#/, "").trim();
+  if (!cleaned) return {};
+  if (cleaned.startsWith("T") || !cleaned.includes("=")) {
+    return { ticket: decodeURIComponent(cleaned) };
+  }
+  const params = new URLSearchParams(cleaned);
+  return {
+    eventId: params.get("event") ?? undefined,
+    seatId: params.get("seat") ?? undefined,
+    ticket: params.get("ticket") ?? undefined,
+  };
+}
+
 /** 自适应米制网格步长，避免大型场馆缩放时屏幕网格过密产生摩尔纹。 */
 export function gridStep(worldPerPixel: number): number {
   const value = Math.max(0.001, worldPerPixel) * 24;
