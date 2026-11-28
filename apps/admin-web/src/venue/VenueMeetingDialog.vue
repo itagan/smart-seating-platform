@@ -5,7 +5,7 @@ import "element-plus/es/components/dialog/style/css";
 import { ElButton, ElCheckbox, ElInputNumber, ElOption, ElSelect } from "../ep";
 import {
   allowsStage, changeMeetingKind, directionSources, hasSeatGroups, meetingDensities,
-  meetingDirections, meetingInputIssue, meetingKinds,
+  meetingDirections, meetingInputIssue, meetingKindDescriptions, meetingKinds,
   type MeetingDensity, type MeetingInput, type MeetingOptions,
 } from "./venue-meeting";
 
@@ -27,9 +27,13 @@ function update(patch: Partial<MeetingInput>) {
 }
 
 const MEETING_SCALE_PRESETS = [
+  { label: "小型董事 (16)", kind: "BOARDROOM" as const, attendance: 16, includeStage: false },
+  { label: "U型会议 (18)", kind: "U_SHAPE" as const, attendance: 18, includeStage: false },
+  { label: "鱼骨培训 (48)", kind: "FISHBONE" as const, attendance: 48, includeStage: true },
+  { label: "扇形发布 (96)", kind: "ARENA_ARC" as const, attendance: 96, includeStage: true },
+  { label: "错列晚宴 (120)", kind: "CRESCENT" as const, attendance: 120, includeStage: true },
   { label: "百人宴会 (120)", kind: "BANQUET" as const, attendance: 120, includeStage: true },
   { label: "千人峰会 (1,000)", kind: "THEATER" as const, attendance: 1000, includeStage: true },
-  { label: "三千会展 (3,600)", kind: "THEATER" as const, attendance: 3600, includeStage: true },
   { label: "万人大会 (10,000)", kind: "THEATER" as const, attendance: 10000, includeStage: true },
 ] as const;
 
@@ -108,6 +112,7 @@ function applyMeetingPreset(preset: typeof MEETING_SCALE_PRESETS[number]) {
           {{ busy ? '正在比选…' : '比选三档方案' }}
         </ElButton>
       </form>
+      <p class="kind-description">{{ meetingKindDescriptions[input.kind] }}</p>
       <p v-if="issue" class="issue" role="status">{{ issue }}</p>
       <p v-if="error" class="issue" role="alert">{{ error }}</p>
       <ElButton v-if="conflict" :disabled="busy" @click="emit('reload')">加载最新修订并保留输入</ElButton>
@@ -141,7 +146,8 @@ function applyMeetingPreset(preset: typeof MEETING_SCALE_PRESETS[number]) {
 <style scoped>
 .meeting-body { color:#24334c; display:grid; gap:14px; max-height:calc(100dvh - 158px); overflow:auto; padding:0 2px 3px; }
 .intro, .notice, .issue, .seats { margin:0; }
-.intro, .notice { color:#52617b; }
+.intro, .notice, .kind-description { color:#52617b; }
+.kind-description { margin:0; font-size:12px; }
 .meeting-scale-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; color:#52617b; }
 .meeting-scale-chip { padding:3px 9px; border-radius:999px; border:1px solid #d4dfef; background:#f4f7fd; color:#2b4682; font-size:12px; cursor:pointer; }
 .meeting-scale-chip:hover:not(:disabled) { border-color:#8fb2ef; background:#e9f1ff; }

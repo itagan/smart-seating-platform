@@ -2201,8 +2201,11 @@
               "BOARDROOM",
               "U_SHAPE",
               "CLASSROOM",
+              "FISHBONE",
               "THEATER",
+              "ARENA_ARC",
               "BANQUET",
+              "CRESCENT",
               "WORKSHOP"
             ]
           },

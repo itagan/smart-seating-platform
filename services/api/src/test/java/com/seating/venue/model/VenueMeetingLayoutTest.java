@@ -29,8 +29,11 @@ class VenueMeetingLayoutTest {
                 input(Kind.BOARDROOM, 17, false, null, null),
                 input(Kind.U_SHAPE, 8, false, null, null),
                 input(Kind.CLASSROOM, 25, true, null, null),
+                input(Kind.FISHBONE, 24, true, null, null),
                 input(Kind.THEATER, 48, true, null, null),
+                input(Kind.ARENA_ARC, 36, true, null, null),
                 input(Kind.BANQUET, 49, false, 10, null),
+                input(Kind.CRESCENT, 40, true, 8, null),
                 input(Kind.WORKSHOP, 21, false, 8, WorkshopTable.LONG_TABLE),
                 input(Kind.WORKSHOP, 21, false, 6, WorkshopTable.CLASSROOM));
         List<Integer> seats = inputs.stream().map(input -> {
@@ -40,7 +43,7 @@ class VenueMeetingLayoutTest {
                     .allSatisfy(item -> assertThat(item.slots()).isEmpty());
             return proposal.seatCount();
         }).toList();
-        assertThat(seats).containsExactly(17, 8, 30, 48, 50, 24, 24);
+        assertThat(seats).containsExactly(17, 8, 30, 24, 48, 36, 50, 40, 24, 24);
     }
 
     @Test

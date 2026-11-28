@@ -24,7 +24,7 @@ public final class VenueMeetingLayout {
     public static final String VERSION = "standard-meeting-v1";
     private static final List<Integer> SEAT_OPTIONS = List.of(6, 8, 10, 12);
 
-    public enum Kind { BOARDROOM, U_SHAPE, CLASSROOM, THEATER, BANQUET, WORKSHOP }
+    public enum Kind { BOARDROOM, U_SHAPE, CLASSROOM, FISHBONE, THEATER, ARENA_ARC, BANQUET, CRESCENT, WORKSHOP }
     public enum Density { COMPACT, BALANCED, SPACIOUS }
     public enum Direction { AUTO, NORTH, EAST, SOUTH, WEST }
     public enum WorkshopTable { LONG_TABLE, CLASSROOM }
@@ -103,7 +103,7 @@ public final class VenueMeetingLayout {
                 || input.targetAttendance() < 2 || input.targetAttendance() > 10000) {
             throw new IllegalArgumentException("请选择会议形式、方向和 2–10000 人的目标人数");
         }
-        if ((input.kind() == Kind.BANQUET || input.kind() == Kind.WORKSHOP)
+        if ((input.kind() == Kind.BANQUET || input.kind() == Kind.CRESCENT || input.kind() == Kind.WORKSHOP)
                 && (input.unitSeatCount() == null || !SEAT_OPTIONS.contains(input.unitSeatCount()))) {
             throw new IllegalArgumentException("每组席数只支持 6、8、10 或 12");
         }
@@ -121,7 +121,9 @@ public final class VenueMeetingLayout {
     private static Environment environment(VenueSceneDocument scene, Input input) {
         Room room = scene.room();
         List<EntityKind> wanted = new ArrayList<>(List.of(EntityKind.SCREEN));
-        if (input.kind() == Kind.THEATER) wanted.add(EntityKind.PODIUM);
+        if (input.kind() == Kind.THEATER || input.kind() == Kind.ARENA_ARC || input.kind() == Kind.CRESCENT) {
+            wanted.add(EntityKind.PODIUM);
+        }
         if (input.includeStage()) wanted.add(EntityKind.STAGE);
         List<String> risks = new ArrayList<>();
         Map<EntityKind, Entity> fixed = new EnumMap<>(EntityKind.class);
@@ -235,6 +237,9 @@ public final class VenueMeetingLayout {
             return List.of(spec("board-table", EntityKind.LONG_TABLE, "董事会长桌", width / 2, z, configuration));
         }
         if (input.kind() == Kind.BANQUET) return banquet(input, r, width, depth);
+        if (input.kind() == Kind.CRESCENT) return crescent(input, r, width, depth);
+        if (input.kind() == Kind.FISHBONE) return fishbone(input, r, width, depth);
+        if (input.kind() == Kind.ARENA_ARC) return arenaArc(input, r, width, depth);
         return grid(input, r, width, depth);
     }
 
@@ -294,32 +299,146 @@ public final class VenueMeetingLayout {
         return result;
     }
 
+    /**
+     * 错列观演宴会（Crescent）：奇偶排按半步距错开排布圆桌，减少前排遮挡舞台的视觉盲区。
+     */
+    private static List<ObjectSpec> crescent(Input input, Recipe r, double width, double depth) {
+        int seats = input.unitSeatCount();
+        double diameter = 1.4 + (seats - 6) * .1, footprint = diameter + .6;
+        double front = r.margin() + (input.includeStage() ? 4.4 : r.front()), available = depth - front - r.margin();
+        double spacingX = r.banquet().x(), spacingZ = r.banquet().z() * 1.05;
+        int evenCols = cells(width - r.margin() * 2, footprint, spacingX);
+        if (evenCols <= 0) return List.of();
+        int rows = cells(available, footprint, spacingZ);
+        if (rows <= 0) return List.of();
+        int needed = (input.targetAttendance() + seats - 1) / seats;
+        double evenRowWidth = (evenCols - 1) * spacingX + footprint;
+        double evenStartX = r.margin() + Math.max(0, width - r.margin() * 2 - evenRowWidth) / 2 + footprint / 2;
+        VenueTableLayout.Input configuration = new VenueTableLayout.Input(round(diameter), round(diameter), seats, 0, "C", 1);
+        List<ObjectSpec> result = new ArrayList<>();
+        int count = 0;
+        for (int row = 0; row < rows && count < needed; row++) {
+            boolean staggered = row % 2 == 1 && evenCols >= 2;
+            int rowCols = staggered ? evenCols - 1 : evenCols;
+            double rowStartX = staggered ? evenStartX + spacingX * 0.5 : evenStartX;
+            double z = front + footprint / 2 + row * spacingZ;
+            for (int col = 0; col < rowCols && count < needed; col++) {
+                count++;
+                result.add(spec("crescent-" + count, EntityKind.ROUND_TABLE, "观演圆桌 C" + pad(count),
+                        rowStartX + col * spacingX, z, configuration));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 鱼骨斜排课桌（Fishbone）：左右两翼对称向中轴及主大屏倾斜 ±18°，提升培训/研讨场景的直视舒适度。
+     */
+    private static List<ObjectSpec> fishbone(Input input, Recipe r, double width, double depth) {
+        int seatsPerGroup = 6;
+        int needed = (input.targetAttendance() + seatsPerGroup - 1) / seatsPerGroup;
+        double tilt = 0.31;
+        double unitW = 5.4 * Math.cos(tilt) + 2.6 * Math.sin(tilt) + 0.3;
+        double unitD = 5.4 * Math.sin(tilt) + 2.6 * Math.cos(tilt) + 0.3;
+        double colStep = Math.max(r.classroom().x() + 0.8, unitW + 0.4);
+        double rowStep = Math.max(r.classroom().z() + 1.0, unitD + 0.4);
+        double front = r.margin() + (input.includeStage() ? 3.8 : r.front());
+        double aw = width - r.margin() * 2 - r.aisle(), ad = depth - front - r.margin();
+        int perWing = cells(aw / 2, unitW, colStep);
+        if (perWing <= 0) return List.of();
+        int rows = cells(ad, unitD, rowStep);
+        if (rows <= 0) return List.of();
+        List<Double> colOffsets = new ArrayList<>();
+        for (int i = 0; i < perWing; i++) {
+            double off = r.aisle() / 2 + unitW / 2 + i * colStep;
+            colOffsets.add(-off);
+            colOffsets.add(off);
+        }
+        colOffsets.sort(Comparator.comparingDouble(Math::abs));
+        double startZ = front + unitD / 2;
+        List<ObjectSpec> result = new ArrayList<>();
+        int count = 0;
+        for (int row = 0; row < rows && count < needed; row++) {
+            double z = startZ + row * rowStep;
+            for (double dx : colOffsets) {
+                if (count >= needed) break;
+                count++;
+                double yaw = dx < 0 ? -tilt : tilt;
+                result.add(specRotated("fishbone-" + count, EntityKind.CLASSROOM,
+                        "鱼骨组 F" + pad(row + 1) + "-" + pad(count), width / 2 + dx, z, yaw, null));
+            }
+        }
+        return result;
+    }
+
+    /**
+     * 扇形圆弧剧院（Arena Arc）：以主舞台为中心向外放射同心圆弧排布剧院式座组，兼顾大视角沉浸观演。
+     */
+    private static List<ObjectSpec> arenaArc(Input input, Recipe r, double width, double depth) {
+        int seatsPerBlock = 12;
+        int needed = (input.targetAttendance() + seatsPerBlock - 1) / seatsPerBlock;
+        double cx = width / 2;
+        double cz = r.margin() + 1.4;
+        double maxR = Math.min(width / 2 - r.margin() - 3.2, depth - cz - r.margin() - 2.0);
+        double minR = Math.max(input.includeStage() ? 6.8 : 4.8, 4.8);
+        if (maxR < minR) return List.of();
+        double radStep = Math.max(r.theater().z() + 1.0, 3.6);
+        double arcPitch = Math.max(r.theater().x() + 0.8, 5.8);
+        List<ObjectSpec> result = new ArrayList<>();
+        int count = 0;
+        int rowIndex = 0;
+        for (double radius = minR; radius <= maxR + 0.01 && count < needed; radius += radStep) {
+            rowIndex++;
+            double halfSpanX = Math.max(0.5, width / 2 - r.margin() - 3.0);
+            double maxHalfAngle = Math.min(Math.toRadians(52), Math.asin(Math.min(0.95, halfSpanX / radius)));
+            double arcLength = 2 * maxHalfAngle * radius;
+            int blocks = Math.max(1, (int) Math.floor(arcLength / arcPitch) + 1);
+            for (int b = 0; b < blocks && count < needed; b++) {
+                double frac = blocks == 1 ? 0.5 : (double) b / (blocks - 1);
+                double theta = blocks == 1 ? 0 : -maxHalfAngle + 2 * maxHalfAngle * frac;
+                double x = cx + Math.sin(theta) * radius;
+                double z = cz + Math.cos(theta) * radius;
+                count++;
+                result.add(specRotated("arc-" + count, EntityKind.THEATER,
+                        "扇形弧 R" + pad(rowIndex) + "C" + pad(b + 1), x, z, theta, null));
+            }
+        }
+        return result;
+    }
+
     private static int cells(double available, double footprint, double spacing) {
         return available < footprint ? 0 : (int) Math.floor((available - footprint) / spacing) + 1;
     }
 
     private static ObjectSpec spec(String key, EntityKind kind, String name, double x, double z, VenueTableLayout.Input table) {
+        return specRotated(key, kind, name, x, z, 0, table);
+    }
+
+    private static ObjectSpec specRotated(String key, EntityKind kind, String name, double x, double z,
+                                          double rotationY, VenueTableLayout.Input table) {
         Preset preset = VenuePlacementCatalog.presets().stream().filter(item -> item.kind() == kind).findFirst().orElseThrow();
-        if (table == null) return new ObjectSpec(key, kind, name, round(x), round(z), 0,
+        if (table == null) return new ObjectSpec(key, kind, name, round(x), round(z), rotationY,
                 preset.width(), preset.depth(), preset.height(), preset.templateVersionId(), preset.slots(), null);
-        Entity basis = new Entity(key, kind, name, x, z, 0, preset.width(), preset.depth(), preset.height(),
+        Entity basis = new Entity(key, kind, name, x, z, rotationY, preset.width(), preset.depth(), preset.height(),
                 preset.templateVersionId(), null, false, List.of(), null);
         VenueTableLayout.Plan plan = VenueTableLayout.plan(basis, table);
-        return new ObjectSpec(key, kind, name, round(x), round(z), 0, plan.width(), plan.depth(), preset.height(),
+        return new ObjectSpec(key, kind, name, round(x), round(z), rotationY, plan.width(), plan.depth(), preset.height(),
                 preset.templateVersionId(), plan.slots().stream().map(slot -> new Slot(slot.slot(), slot.code(), slot.x(), slot.z())).toList(),
                 new SeatNumbering(table.numberPrefix(), table.numberStart()));
     }
 
     private static ObjectSpec orient(ObjectSpec object, Bounds area, Direction direction) {
-        // 配方在北向的局部坐标系生成，最后统一变换到房间坐标系。
+        // 配方在北向的局部坐标系生成，最后统一叠加方向偏转并规整到 [-π, π]。
         double x = object.x(), z = object.z();
-        double nextX, nextZ, yaw;
+        double nextX, nextZ, dirYaw;
         switch (direction) {
-            case SOUTH: nextX = area.maxX() - x; nextZ = area.maxZ() - z; yaw = Math.PI; break;
-            case EAST: nextX = area.maxX() - z; nextZ = area.minZ() + x; yaw = -Math.PI / 2; break;
-            case WEST: nextX = area.minX() + z; nextZ = area.maxZ() - x; yaw = Math.PI / 2; break;
-            default: nextX = area.minX() + x; nextZ = area.minZ() + z; yaw = 0; break;
+            case SOUTH: nextX = area.maxX() - x; nextZ = area.maxZ() - z; dirYaw = Math.PI; break;
+            case EAST: nextX = area.maxX() - z; nextZ = area.minZ() + x; dirYaw = -Math.PI / 2; break;
+            case WEST: nextX = area.minX() + z; nextZ = area.maxZ() - x; dirYaw = Math.PI / 2; break;
+            default: nextX = area.minX() + x; nextZ = area.minZ() + z; dirYaw = 0; break;
         }
+        double combined = object.rotationY() + dirYaw;
+        double yaw = object.rotationY() == 0 ? dirYaw : Math.atan2(Math.sin(combined), Math.cos(combined));
         return new ObjectSpec(object.key(), object.kind(), object.name(), round(nextX), round(nextZ), yaw,
                 object.width(), object.depth(), object.height(), object.templateVersionId(), object.slots(), object.numbering());
     }

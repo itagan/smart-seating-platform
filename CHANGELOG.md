@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · 标准会议布局新增鱼骨斜排、错列观演宴会与扇形圆弧模板
+
+- `services/api` & `contracts/`：扩展 [VenueMeetingLayout.java](services/api/src/main/java/com/seating/venue/model/VenueMeetingLayout.java) 与 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json) 的 `MeetingLayoutInput.kind`，新增 `FISHBONE`（左右两翼 ±18° 斜向中轴大屏课桌）、`CRESCENT`（奇偶排半步距错列观演宴会圆桌）与 `ARENA_ARC`（以舞台为圆心放射状同心圆弧剧院席位），并修正 `orient` 使带旋转角配方自动适配东/南/西/北四向房间坐标。
+- `apps/admin-web`：在 [venue-meeting.ts](apps/admin-web/src/venue/venue-meeting.ts) 与 [VenueMeetingDialog.vue](apps/admin-web/src/venue/VenueMeetingDialog.vue) 补充 9 类会议形式映射、单行适用场景说明（`meetingKindDescriptions`）及 8 档从小型董事会（16 人）到万人大会（10,000 人）的一键规模预设。
+- **实测与限制**：`services/api` 隔离 MySQL 8.4 执行 `verify-mysql.sh`（**95/95** 通过，含 [VenueMeetingLayoutTest.java](services/api/src/test/java/com/seating/venue/model/VenueMeetingLayoutTest.java) 全 9 类模板席位与设备零席位验证）；`apps/admin-web` 执行 `npm run check`、`npm test`（53 文件 370/370 通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `鱼骨培训 (48)`、`错列晚宴 (120)` 与 `扇形发布 (96)`（46×36 米厅）的三档比选、画布预览、保存（`11 件物品 · 96 席`）及 3D 视图查看（`0` 控制台/HTTP 报错）。
+
 ### 2026-11-28 · PC-3 2D 矢量平面图导出与 H5 查座链接复制
 
 - `apps/admin-web`：新增 [venue-export.ts](apps/admin-web/src/venue/venue-export.ts)（`buildFloorplanSvg`、`downloadFloorplanSvg`），导出带房间尺寸、比例尺、空间要素、桌台轮廓、席位圆点与桌名的矢量 SVG 平面图；在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) `会场管理` 菜单补充「导出 2D 平面图」，并在「发布到 H5 预览」结果卡新增「复制 H5 查座链接」按钮及已复制状态反馈。
