@@ -40,13 +40,19 @@ export class VenueThreeEngine {
     // WebGL创建或后续资源初始化均可能失败；统一释放已创建部分后交给外层回退。
     try {
       this.renderer = new T.WebGLRenderer({ antialias: true });
-      this.renderer.setClearColor('#fafcff');
+      this.renderer.setClearColor('#eef3fa');
+      this.renderer.toneMapping = T.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.05;
       this.objects = new RoomObjectProjection(this.renderer.capabilities.maxTextureSize);
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.maxPolarAngle = Math.PI / 2.05;
       this.scene.add(this.environment.root, this.environment.features, this.objects.root,
-        new T.HemisphereLight('#ffffff', '#aebed1', 1.4));
-      const light = new T.DirectionalLight('#ffffff', 1.4); light.position.set(3, 7, 5); this.scene.add(light);
+        new T.HemisphereLight('#ffffff', '#94a3b8', 1.25));
+      const keyLight = new T.DirectionalLight('#fffdf8', 1.35);
+      keyLight.position.set(18, 36, 26);
+      const fillLight = new T.DirectionalLight('#dbeafe', 0.55);
+      fillLight.position.set(-24, 18, -18);
+      this.scene.add(keyLight, fillLight);
       this.host.append(this.renderer.domElement);
       this.renderer.domElement.setAttribute('aria-label', '会场3D观察画布');
       this.renderer.domElement.addEventListener('webglcontextlost', this.lost);

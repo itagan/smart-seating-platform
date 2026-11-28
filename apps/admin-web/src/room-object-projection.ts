@@ -51,7 +51,7 @@ export class RoomObjectProjection {
   readonly root=new T.Group();readonly groups=new Map<string,T.Group>();
   readonly handles=new Map<string,Handle>();readonly batches=new Map<string,Batch>();
   readonly box=new T.BoxGeometry(1,1,1);readonly cylinder=new T.CylinderGeometry(1,1,1,32);
-  readonly material=new T.MeshLambertMaterial({color:'#ffffff'});
+  readonly material=new T.MeshStandardMaterial({color:'#ffffff',roughness:0.52,metalness:0.08});
   readonly flatMaterial=new T.MeshBasicMaterial({color:'#ffffff'});
   readonly atlas:LabelPool;
   topologyBuilds=0;matrixUpdates=0;colorUpdates=0;labelBuilds=0;labelCount=0;

@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · PC 与 H5 双端 3D 物品拟真度与光照质感升级
+
+- `apps/admin-web`：升级 [venue-model.ts](apps/admin-web/src/venue-model.ts)（沿用 `venue-lowpoly-v2` 与严格占地外包络契约）以细化舞台台裙/双侧梯步/前缘霓虹饰条、大屏桁架背框与落地底座、讲台立柱/台面斜坡/鹅颈麦、圆桌斜边台布/褶裙/中心转盘/立柱圆盘底座、长桌/课桌挡板与横梁、及带坐垫/曲面靠背立柱/深色金属椅架与四腿的立体座椅；升级 [room-object-projection.ts](apps/admin-web/src/room-object-projection.ts) 为 `MeshStandardMaterial` 并在 [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts) 与 [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts) 引入 `ACESFilmicToneMapping`、冷暖三点布光、房间 2 米地格参考线及方柱底座/入口门槛标识。
+- `apps/h5-web`：新增 [three-furniture.ts](apps/h5-web/src/lib/three-furniture.ts)（`buildInstancedChairGeometry` 单次提交合并 108 面片带顶点明暗通道的立体座椅几何 + `computeSeatFacingYaw` 自动指向圆桌中心/长桌纵轴或中心舞台），升级 [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 补齐讲台/U 型三段桌组/入口双立柱灯牌、舞台阶梯、圆桌台裙转盘、大屏桁架、场馆底边轮廓与三点布光。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（52 文件 368/368 通过）与 `npm run build` 通过；`apps/h5-web` 执行 `npm run check`、`npm test`（3 文件 11/11 通过，含新增 [three-furniture.test.ts](apps/h5-web/tests/three-furniture.test.ts)）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome 完成 PC `1440×900`（百人圆桌、千人峰会厅 87 件 1,008 席，0 报错）与 H5 `390×844`（百人圆桌 3D 座椅向心朝向/舞台阶梯/入口立柱、千人峰会厅讲台/大屏、万人体育馆 10,000 席向心环形看台，0 报错与 0 横向溢出）。
+
 ### 2026-11-28 · H5 2D/3D 平滑镜头缓动与 3D 近景桌牌浮标
 
 - `apps/h5-web`：新增纯几何缓动工具 [camera-tween.ts](apps/h5-web/src/lib/camera-tween.ts)（`easeOutCubic`、世界居中 + 对数缩放插值 `interpolateCamera2D` 及帧率无关指数阻尼 `stepCameraTween3D`）。

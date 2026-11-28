@@ -15,14 +15,28 @@ export class VenueThreeEnvironment {
     this.roomKey = key;
     disposeRoomProjection(this.root); this.root.clear(); this.walls = [];
     const { width: w, depth: d, height: h } = room;
-    const floor = new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial({ color: '#f2f5f9', side: T.DoubleSide }));
+    const floor = new T.Mesh(
+      new T.PlaneGeometry(w, d),
+      new T.MeshStandardMaterial({ color: '#eef2f7', roughness: 0.9, metalness: 0.02, side: T.DoubleSide }),
+    );
     floor.rotation.x = -Math.PI / 2; floor.position.set(w / 2, -.005, d / 2); this.root.add(floor);
+    // 按会场边界生成的 2 米细格参考线，不超出矩形场地边界。
+    const step = w * d > 12000 ? 4 : 2;
+    const gridPts: number[] = [];
+    for (let gx = step; gx < w; gx += step) { gridPts.push(gx, 0.002, 0, gx, 0.002, d); }
+    for (let gz = step; gz < d; gz += step) { gridPts.push(0, 0.002, gz, w, 0.002, gz); }
+    if (gridPts.length > 0) {
+      const gridGeo = new T.BufferGeometry();
+      gridGeo.setAttribute('position', new T.Float32BufferAttribute(gridPts, 3));
+      this.root.add(new T.LineSegments(gridGeo, new T.LineBasicMaterial({ color: '#dbe3ee', transparent: true, opacity: 0.7 })));
+    }
     const geometry = new T.BoxGeometry(w, h, d);
     const edges = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: '#9baabd' }));
     geometry.dispose(); edges.position.set(w / 2, h / 2, d / 2); this.root.add(edges);
     const wall = (key: string, width: number, x: number, z: number, yaw: number) => {
-      const mesh = new T.Mesh(new T.PlaneGeometry(width, h), new T.MeshLambertMaterial({
-        color: key === 'north' ? '#e6ebf2' : '#e1e7ef', transparent: true, opacity: .35, depthWrite: false, side: T.DoubleSide,
+      const mesh = new T.Mesh(new T.PlaneGeometry(width, h), new T.MeshStandardMaterial({
+        color: key === 'north' ? '#e6ebf2' : '#e1e7ef', roughness: 0.92, metalness: 0,
+        transparent: true, opacity: .32, depthWrite: false, side: T.DoubleSide,
       }));
       mesh.position.set(x, h / 2, z); mesh.rotation.y = yaw; this.root.add(mesh); this.walls.push({ key, mesh });
     };
@@ -46,12 +60,38 @@ export class VenueThreeEnvironment {
       const group = new T.Group();
       const column = item.kind === 'COLUMN';
       const geometry = column ? new T.BoxGeometry(item.width, room.height, item.depth) : new T.PlaneGeometry(item.width, item.depth);
-      const mesh = new T.Mesh(geometry, new T.MeshBasicMaterial({ color: item.removing ? '#b74455' : item.preview ? '#69c0d1' : colors[item.kind],
-        transparent: true, opacity: item.muted ? .08 : column ? .82 : item.preview || selected ? .4 : .2,
-        side: T.DoubleSide, depthWrite: column }));
+      const material = column
+        ? new T.MeshStandardMaterial({
+          color: item.removing ? '#b74455' : item.preview ? '#69c0d1' : colors[item.kind],
+          roughness: 0.65, metalness: 0.1,
+          transparent: true, opacity: item.muted ? .1 : .88, depthWrite: true,
+        })
+        : new T.MeshBasicMaterial({
+          color: item.removing ? '#b74455' : item.preview ? '#69c0d1' : colors[item.kind],
+          transparent: true, opacity: item.muted ? .08 : item.preview || selected ? .4 : .2,
+          side: T.DoubleSide, depthWrite: false,
+        });
+      const mesh = new T.Mesh(geometry, material);
       if (!column) mesh.rotation.x = -Math.PI / 2;
       mesh.position.set(item.x, column ? room.height / 2 : item.kind === 'CHANNEL' ? .025 : .015, item.z);
       mesh.userData.featureKey = item.renderKey; group.add(mesh);
+      if (column && !item.muted) {
+        const plinthGeo = new T.BoxGeometry(item.width + 0.12, 0.22, item.depth + 0.12);
+        const plinth = new T.Mesh(plinthGeo, new T.MeshStandardMaterial({ color: '#475569', roughness: 0.7 }));
+        plinth.position.set(item.x, 0.11, item.z);
+        plinth.userData.featureKey = item.renderKey;
+        group.add(plinth);
+      }
+      if (item.kind === 'ENTRANCE' && !item.muted) {
+        const gateGeo = new T.BoxGeometry(item.width, 0.06, item.depth);
+        const gateEdge = new T.LineSegments(
+          new T.EdgesGeometry(gateGeo),
+          new T.LineBasicMaterial({ color: '#10b981', transparent: true, opacity: 0.75 }),
+        );
+        gateEdge.position.set(item.x, 0.03, item.z);
+        gateGeo.dispose();
+        group.add(gateEdge);
+      }
       if (selected || item.preview || item.removing) {
         const outline = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: item.removing ? '#a52642' : '#4364be' }));
         outline.position.copy(mesh.position); outline.rotation.copy(mesh.rotation); group.add(outline);

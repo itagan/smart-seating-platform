@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { stepCameraTween3D, type Vec3 } from "../lib/camera-tween";
+import { buildInstancedChairGeometry, computeSeatFacingYaw } from "../lib/three-furniture";
 import {
   computeSeatElevationMeters,
   isVipPerson,
@@ -166,12 +167,12 @@ function rebuildSceneGeometry() {
   const { width, depth } = props.document.room;
   const maxSpan = Math.max(width, depth, 20);
 
-  // 1. 地面与空间刻度网格
+  // 1. 地面、边缘框线与空间刻度网格
   const floorGeo = new THREE.PlaneGeometry(width, depth);
   const floorMat = new THREE.MeshStandardMaterial({
-    color: isDark ? 0x131a2b : 0xf8fafc,
+    color: isDark ? 0x131a2b : 0xf1f5f9,
     roughness: 0.92,
-    metalness: 0.04,
+    metalness: 0.03,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -179,12 +180,25 @@ function rebuildSceneGeometry() {
   worldGroup.add(floor);
   sceneDisposables.push(floorGeo, floorMat);
 
+  const floorBorderGeo = new THREE.BoxGeometry(width, 0.08, depth);
+  const floorEdgesGeo = new THREE.EdgesGeometry(floorBorderGeo);
+  floorBorderGeo.dispose();
+  const floorEdgesMat = new THREE.LineBasicMaterial({
+    color: isDark ? 0x334155 : 0xcbd5e1,
+    transparent: true,
+    opacity: 0.75,
+  });
+  const floorBorder = new THREE.LineSegments(floorEdgesGeo, floorEdgesMat);
+  floorBorder.position.set(width / 2, 0.02, depth / 2);
+  worldGroup.add(floorBorder);
+  sceneDisposables.push(floorEdgesGeo, floorEdgesMat);
+
   const divisions = Math.min(48, Math.max(8, Math.round(maxSpan / 4)));
   const grid = new THREE.GridHelper(
     maxSpan,
     divisions,
-    isDark ? 0x334155 : 0xcbd5e1,
-    isDark ? 0x1e293b : 0xe2e8f0,
+    isDark ? 0x334155 : 0xdbe4ef,
+    isDark ? 0x1e293b : 0xe8eff7,
   );
   grid.position.set(width / 2, -0.005, depth / 2);
   worldGroup.add(grid);
@@ -211,83 +225,150 @@ function rebuildSceneGeometry() {
     }
   }
 
-  // 3. 舞台 / 屏幕 / 讲台 / 餐桌等场馆实体
-  for (const entity of props.document.entities) {
-    if (entity.kind === "STAGE") {
-      const stageGeo = new THREE.BoxGeometry(entity.width, Math.max(0.7, entity.height), entity.depth);
-      const stageMat = new THREE.MeshStandardMaterial({
-        color: isDark ? 0x1e293b : 0x334155,
-        roughness: 0.6,
-        metalness: 0.15,
-      });
-      const mesh = new THREE.Mesh(stageGeo, stageMat);
-      mesh.position.set(entity.x, Math.max(0.7, entity.height) / 2, entity.z);
-      mesh.rotation.y = entity.rotationY;
-      worldGroup.add(mesh);
+  // 3. 共享几何体与材质：构建具台裙、台脚、梯步、桁架边框与讲台麦克风的拟真场地物品
+  const unitBox = new THREE.BoxGeometry(1, 1, 1);
+  const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 24);
+  const stageDeckMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x334155 : 0x475569, roughness: 0.55, metalness: 0.14 });
+  const stageRiserMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x1e293b : 0x293548, roughness: 0.72, metalness: 0.1 });
+  const stageTrimMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const screenBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.35 });
+  const screenFaceMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x1d4ed8, emissiveIntensity: 0.72, roughness: 0.25 });
+  const screenBarMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+  const metalLegMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x475569 : 0x334155, roughness: 0.42, metalness: 0.48 });
+  const tableClothMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x263449 : 0xf8fafc, roughness: 0.65, metalness: 0.03 });
+  const tableSkirtMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x1e2a3d : 0xe2e8f0, roughness: 0.78, metalness: 0.02 });
+  const lazySusanMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x3b4d6b : 0xcbd5e1, roughness: 0.35, metalness: 0.22 });
+  const longTopMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x273549 : 0xeff4fa, roughness: 0.52, metalness: 0.06 });
+  const apronMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x1e293b : 0x94a3b8, roughness: 0.68, metalness: 0.1 });
+  const entranceMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x059669, emissiveIntensity: 0.45, roughness: 0.4 });
+  const entrancePostMat = new THREE.MeshStandardMaterial({ color: isDark ? 0x475569 : 0x64748b, roughness: 0.45, metalness: 0.4 });
 
-      const trimGeo = new THREE.BoxGeometry(entity.width + 0.16, 0.12, entity.depth + 0.16);
-      const trimMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-      const trim = new THREE.Mesh(trimGeo, trimMat);
-      trim.position.set(entity.x, Math.max(0.7, entity.height), entity.z);
-      trim.rotation.y = entity.rotationY;
-      worldGroup.add(trim);
-      sceneDisposables.push(stageGeo, stageMat, trimGeo, trimMat);
+  sceneDisposables.push(
+    unitBox, unitCyl, stageDeckMat, stageRiserMat, stageTrimMat, screenBodyMat,
+    screenFaceMat, screenBarMat, metalLegMat, tableClothMat, tableSkirtMat,
+    lazySusanMat, longTopMat, apronMat, entranceMat, entrancePostMat,
+  );
+
+  const addPart = (
+    parent: THREE.Object3D,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    w: number,
+    h: number,
+    d: number,
+    px: number,
+    py: number,
+    pz: number,
+  ) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.scale.set(w, h, d);
+    m.position.set(px, py, pz);
+    parent.add(m);
+  };
+
+  for (const entity of props.document.entities) {
+    const group = new THREE.Group();
+    group.position.set(entity.x, 0, entity.z);
+    group.rotation.y = entity.rotationY;
+
+    if (entity.kind === "STAGE") {
+      const sh = Math.max(0.7, entity.height);
+      addPart(group, unitBox, stageRiserMat, entity.width * 0.96, Math.max(0.1, sh - 0.08), entity.depth * 0.94, 0, (sh - 0.08) / 2, 0);
+      addPart(group, unitBox, stageDeckMat, entity.width, 0.08, entity.depth, 0, sh - 0.04, 0);
+      addPart(group, unitBox, stageTrimMat, entity.width * 0.95, 0.05, 0.06, 0, sh - 0.07, entity.depth / 2 - 0.02);
+      for (const sx of [-entity.width * 0.34, entity.width * 0.34]) {
+        addPart(group, unitBox, stageDeckMat, 1.0, 0.06, 0.24, sx, sh * 0.36, entity.depth / 2 + 0.14);
+        addPart(group, unitBox, stageDeckMat, 1.0, 0.06, 0.24, sx, sh * 0.68, entity.depth / 2 - 0.04);
+      }
+      worldGroup.add(group);
     } else if (entity.kind === "SCREEN") {
       const screenH = Math.max(2.2, entity.height || 3.2);
-      const screenGeo = new THREE.BoxGeometry(entity.width, screenH, Math.max(0.25, entity.depth));
-      const screenMat = new THREE.MeshStandardMaterial({
-        color: 0x0ea5e9,
-        emissive: 0x1d4ed8,
-        emissiveIntensity: 0.72,
-        roughness: 0.25,
-      });
-      const mesh = new THREE.Mesh(screenGeo, screenMat);
-      mesh.position.set(entity.x, screenH / 2 + 0.8, entity.z);
-      mesh.rotation.y = entity.rotationY;
-      worldGroup.add(mesh);
-      sceneDisposables.push(screenGeo, screenMat);
+      const sd = Math.max(0.28, entity.depth);
+      addPart(group, unitBox, screenBodyMat, entity.width, screenH, sd * 0.62, 0, screenH / 2 + 0.65, 0);
+      addPart(group, unitBox, screenFaceMat, entity.width - 0.22, screenH - 0.28, sd * 0.14, 0, screenH / 2 + 0.65, sd * 0.32);
+      addPart(group, unitBox, screenBarMat, entity.width - 0.26, 0.05, sd * 0.12, 0, 0.78, sd * 0.33);
+      addPart(group, unitBox, metalLegMat, 0.14, 0.66, sd * 0.72, -entity.width * 0.28, 0.33, 0);
+      addPart(group, unitBox, metalLegMat, 0.14, 0.66, sd * 0.72, entity.width * 0.28, 0.33, 0);
+      addPart(group, unitBox, metalLegMat, entity.width * 0.74, 0.08, Math.max(0.55, sd * 1.4), 0, 0.04, 0);
+      worldGroup.add(group);
+    } else if (entity.kind === "PODIUM") {
+      const ph = Math.max(1.05, entity.height || 1.2);
+      addPart(group, unitBox, stageRiserMat, entity.width * 0.74, ph - 0.12, entity.depth * 0.7, 0, (ph - 0.12) / 2 + 0.05, 0);
+      addPart(group, unitBox, longTopMat, entity.width, 0.07, entity.depth, 0, ph - 0.035, 0);
+      addPart(group, unitBox, stageTrimMat, entity.width * 0.45, 0.04, 0.03, 0, ph * 0.68, entity.depth * 0.36);
+      addPart(group, unitBox, metalLegMat, 0.03, 0.14, 0.03, entity.width * 0.18, ph + 0.07, -entity.depth * 0.12);
+      addPart(group, unitBox, metalLegMat, entity.width * 0.94, 0.06, entity.depth * 0.94, 0, 0.03, 0);
+      worldGroup.add(group);
     } else if (entity.kind === "ROUND_TABLE") {
-      const radius = Math.max(0.55, Math.min(entity.width, entity.depth) * 0.42);
-      const tblGeo = new THREE.CylinderGeometry(radius, radius, 0.72, 20);
-      const tblMat = new THREE.MeshStandardMaterial({
-        color: isDark ? 0x263449 : 0xffffff,
-        roughness: 0.55,
-      });
-      const mesh = new THREE.Mesh(tblGeo, tblMat);
-      mesh.position.set(entity.x, 0.36, entity.z);
-      worldGroup.add(mesh);
-      sceneDisposables.push(tblGeo, tblMat);
-    } else if (entity.kind === "LONG_TABLE" || entity.kind === "U_SHAPE" || entity.kind === "CLASSROOM") {
-      const h = entity.kind === "CLASSROOM" ? 0.68 : 0.74;
-      const boxGeo = new THREE.BoxGeometry(Math.max(0.8, entity.width * 0.86), h, Math.max(0.5, entity.depth * 0.72));
-      const boxMat = new THREE.MeshStandardMaterial({
-        color: isDark ? 0x243147 : 0xe2e8f0,
-        roughness: 0.65,
-      });
-      const mesh = new THREE.Mesh(boxGeo, boxMat);
-      mesh.position.set(entity.x, h / 2, entity.z);
-      mesh.rotation.y = entity.rotationY;
-      worldGroup.add(mesh);
-      sceneDisposables.push(boxGeo, boxMat);
+      const radius = Math.max(0.55, Math.min(entity.width, entity.depth) * 0.44);
+      const th = Math.max(0.68, entity.height || 0.75);
+      addPart(group, unitCyl, tableClothMat, radius, 0.055, radius, 0, th - 0.028, 0);
+      addPart(group, unitCyl, tableSkirtMat, radius * 0.94, 0.14, radius * 0.94, 0, th - 0.125, 0);
+      addPart(group, unitCyl, lazySusanMat, radius * 0.44, 0.014, radius * 0.44, 0, th + 0.005, 0);
+      addPart(group, unitCyl, metalLegMat, Math.min(0.11, radius * 0.14), th - 0.08, Math.min(0.11, radius * 0.14), 0, (th - 0.08) / 2, 0);
+      addPart(group, unitCyl, metalLegMat, radius * 0.38, 0.05, radius * 0.38, 0, 0.025, 0);
+      worldGroup.add(group);
+    } else if (entity.kind === "U_SHAPE") {
+      const th = Math.max(0.68, entity.height || 0.75);
+      const wings: Array<[number, number, number, number]> = [
+        [-1.2, 0, 0.28, 1.2],
+        [1.2, 0, 0.28, 1.2],
+        [0, 0.475, 2.68, 0.28],
+      ];
+      for (const [wx, wz, ww, wd] of wings) {
+        addPart(group, unitBox, longTopMat, ww, 0.05, wd, wx, th - 0.025, wz);
+        addPart(group, unitBox, apronMat, Math.max(0.16, ww - 0.06), 0.11, Math.max(0.16, wd - 0.06), wx, th - 0.105, wz);
+        for (const lx of [-ww / 2 + 0.06, ww / 2 - 0.06]) {
+          for (const lz of [-wd / 2 + 0.06, wd / 2 - 0.06]) {
+            addPart(group, unitBox, metalLegMat, 0.045, th - 0.05, 0.045, wx + lx, (th - 0.05) / 2, wz + lz);
+          }
+        }
+      }
+      worldGroup.add(group);
+    } else if (entity.kind === "LONG_TABLE" || entity.kind === "CLASSROOM") {
+      const th = entity.kind === "CLASSROOM" ? 0.68 : Math.max(0.68, entity.height || 0.75);
+      const tw = Math.max(0.8, entity.width * 0.88);
+      const td = Math.max(0.42, entity.depth * 0.74);
+      addPart(group, unitBox, longTopMat, tw, 0.05, td, 0, th - 0.025, 0);
+      addPart(group, unitBox, apronMat, tw * 0.9, 0.12, td * 0.75, 0, th - 0.11, 0);
+      for (const lx of [-tw / 2 + 0.09, tw / 2 - 0.09]) {
+        for (const lz of [-td / 2 + 0.08, td / 2 - 0.08]) {
+          addPart(group, unitBox, metalLegMat, 0.055, th - 0.05, 0.055, lx, (th - 0.05) / 2, lz);
+        }
+      }
+      addPart(group, unitBox, metalLegMat, tw - 0.22, 0.035, 0.04, 0, 0.14, 0);
+      worldGroup.add(group);
     }
   }
 
-  // 4. 入口灯带标识
+  // 4. 入口灯带与迎宾立柱标识
   for (const feature of props.document.features) {
     if (feature.kind !== "ENTRANCE") continue;
-    const entGeo = new THREE.BoxGeometry(Math.max(1.4, feature.width), 0.14, Math.max(0.8, feature.depth));
-    const entMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-    const mesh = new THREE.Mesh(entGeo, entMat);
-    mesh.position.set(feature.x, 0.07, feature.z);
-    worldGroup.add(mesh);
-    sceneDisposables.push(entGeo, entMat);
+    const ew = Math.max(1.4, feature.width);
+    const ed = Math.max(0.8, feature.depth);
+    addPart(worldGroup, unitBox, entranceMat, ew, 0.08, ed, feature.x, 0.04, feature.z);
+    const spanX = ew >= ed;
+    const offX = spanX ? ew * 0.44 : 0;
+    const offZ = spanX ? 0 : ed * 0.44;
+    addPart(worldGroup, unitBox, entrancePostMat, 0.16, 1.75, 0.16, feature.x - offX, 0.88, feature.z - offZ);
+    addPart(worldGroup, unitBox, entrancePostMat, 0.16, 1.75, 0.16, feature.x + offX, 0.88, feature.z + offZ);
+    addPart(worldGroup, unitBox, entranceMat, 0.2, 0.12, 0.2, feature.x - offX, 1.82, feature.z - offZ);
+    addPart(worldGroup, unitBox, entranceMat, 0.2, 0.12, 0.2, feature.x + offX, 1.82, feature.z + offZ);
   }
 
-  // 5. 全量席位（单次 InstancedMesh 绘制）
+  // 5. 全量座椅（单次 InstancedMesh 提交合并低模座椅，并按桌台/中心舞台朝向排布）
   const count = props.seats.length;
   if (count > 0) {
-    const seatGeo = new THREE.BoxGeometry(0.46, 0.34, 0.46);
-    const seatMat = new THREE.MeshStandardMaterial({ roughness: 0.52, metalness: 0.08 });
+    const entityById = new Map(props.document.entities.map(entity => [entity.entityId, entity]));
+    const focalStage =
+      props.document.entities.find(entity => entity.kind === "STAGE") ??
+      props.document.entities.find(entity => entity.kind === "SCREEN");
+    const seatGeo = buildInstancedChairGeometry();
+    const seatMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.5,
+      metalness: 0.08,
+    });
     const mesh = new THREE.InstancedMesh(seatGeo, seatMat, count);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
@@ -295,8 +376,9 @@ function rebuildSceneGeometry() {
     for (let i = 0; i < count; i += 1) {
       const seat = props.seats[i];
       const elev = seatElevation(seat);
-      dummy.position.set(seat.x, elev + 0.18, seat.z);
-      dummy.rotation.set(0, 0, 0);
+      const yaw = computeSeatFacingYaw(seat, entityById.get(seat.entityId), focalStage);
+      dummy.position.set(seat.x, elev, seat.z);
+      dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -635,6 +717,8 @@ onMounted(() => {
     const gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     gl.setSize(width, height);
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = 1.06;
     gl.domElement.style.display = "block";
     gl.domElement.style.width = "100%";
     gl.domElement.style.height = "100%";
@@ -658,10 +742,12 @@ onMounted(() => {
     });
     controls = ctrl;
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.88);
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
-    dirLight.position.set(props.document.room.width * 0.75, 64, props.document.room.depth * 0.75);
-    sc.add(ambient, dirLight);
+    const ambient = new THREE.HemisphereLight(0xffffff, 0x94a3b8, 0.92);
+    const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.15);
+    keyLight.position.set(props.document.room.width * 0.75, 58, props.document.room.depth * 0.8);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.48);
+    fillLight.position.set(-props.document.room.width * 0.45, 28, -props.document.room.depth * 0.5);
+    sc.add(ambient, keyLight, fillLight);
 
     const wg = new THREE.Group();
     sc.add(wg);

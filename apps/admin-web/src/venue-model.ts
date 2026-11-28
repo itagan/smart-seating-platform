@@ -15,20 +15,42 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
   return parts;
  }
  if(e.kind==='舞台'){
-  box(0,e.height/2,0,e.width,e.height,e.depth);box(0,e.height-.025,e.depth/2-.04,e.width*.94,.05,.08,{tone:.72});
+  box(0,e.height-.03,0,e.width,.06,e.depth);
+  box(0,(e.height-.06)/2,0,e.width*.96,Math.max(.02,e.height-.06),e.depth*.94,{tone:.66});
+  box(0,e.height-.05,e.depth/2-.03,e.width*.94,.04,.06,{color:'#38bdf8'});
+  for(const sx of [-e.width*.34,e.width*.34]){
+   box(sx,Math.min(e.height*.4,.14),e.depth/2-.1,.8,.05,.18,{tone:.76});
+   box(sx,Math.min(e.height*.75,.28),e.depth/2-.22,.8,.05,.18,{tone:.84});
+  }
  }else if(e.kind==='大屏'){
-  box(0,(e.height+.45)/2,0,e.width,e.height-.45,e.depth*.55);
-  box(0,(e.height+.45)/2,e.depth*.3,e.width-.12,e.height-.58,e.depth*.07,{color:'#dceaff'});
-  box(-e.width*.28,.225,0,.09,.45,e.depth*.65,{tone:.8});box(e.width*.28,.225,0,.09,.45,e.depth*.65,{tone:.8});box(0,.035,0,e.width*.72,.07,e.depth,{tone:.8});
+  box(0,(e.height+.45)/2,0,e.width,e.height-.45,e.depth*.5);
+  box(0,(e.height+.45)/2,e.depth*.28,e.width-.14,e.height-.62,e.depth*.06,{color:'#dbeafe'});
+  box(0,.52,e.depth*.29,e.width-.16,.045,e.depth*.05,{color:'#38bdf8'});
+  box(0,(e.height+.45)/2,-e.depth*.22,e.width*.86,e.height-.72,e.depth*.08,{tone:.56});
+  box(-e.width*.28,.225,0,.09,.45,e.depth*.65,{tone:.58});
+  box(e.width*.28,.225,0,.09,.45,e.depth*.65,{tone:.58});
+  box(0,.035,0,e.width*.72,.07,e.depth,{tone:.5});
  }else if(e.kind==='讲台'){
-  box(0,e.height/2,0,e.width*.76,e.height*.9,e.depth*.75);box(0,e.height-.04,0,e.width,.08,e.depth,{tone:1.06});box(0,.035,0,e.width,.07,e.depth,{tone:.75});
+  const bodyH=Math.max(.1,e.height-.11);
+  box(0,e.height-.09,0,e.width,.06,e.depth);
+  box(0,bodyH/2+.05,0,e.width*.72,bodyH,e.depth*.68,{tone:.76});
+  box(0,bodyH*.68,e.depth*.36,e.width*.5,.045,.04,{color:'#94a3b8'});
+  box(e.width*.18,e.height-.03,-e.depth*.12,.022,.06,.022,{tone:.42});
+  box(e.width*.12,e.height-.008,-e.depth*.04,.045,.016,.045,{tone:.38});
+  box(0,.025,0,e.width*.94,.05,e.depth*.94,{tone:.58});
  }else if(e.kind==='圆桌'){
-  cylinder(e.height-.04,e.width,.08,e.depth);cylinder((e.height-.08)/2,Math.min(.22,e.width*.13),e.height-.08,undefined,.75);cylinder(.035,e.width*.34,.07,e.depth*.34,.8);
+  cylinder(e.height-.025,e.width,.05,e.depth);
+  cylinder(e.height-.11,e.width*.94,.12,e.depth*.94,.86);
+  cylinder(e.height-.004,e.width*.42,.008,e.depth*.42,1.05);
+  cylinder((e.height-.05)/2,Math.min(.22,e.width*.13),e.height-.05,undefined,.64);
+  cylinder(.03,e.width*.36,.06,e.depth*.36,.58);
  }else{
   for(const p of bodies){
-   box(p.x,e.height-.04,p.z,p.width,.08,p.depth);
+   box(p.x,e.height-.025,p.z,p.width,.05,p.depth);
+   box(p.x,e.height-.1,p.z,Math.max(.18,p.width-.12),.1,Math.max(.18,p.depth-.12),{tone:.76});
    const xs=p.width<.5?[0]:[-p.width/2+.1,p.width/2-.1],zs=p.depth<.5?[0]:[-p.depth/2+.1,p.depth/2-.1];
-   for(const x of xs)for(const z of zs)box(p.x+x,(e.height-.08)/2,p.z+z,.07,e.height-.08,.07,{tone:.72});
+   for(const x of xs)for(const z of zs)box(p.x+x,(e.height-.05)/2,p.z+z,.055,e.height-.05,.055,{tone:.52});
+   if(p.width>=1)box(p.x,.14,p.z,p.width-.22,.03,.04,{tone:.48});
   }
  }
  for(const s of e.seats){
@@ -37,9 +59,18 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
   else if(bodies.length){
    let best=Infinity;for(const p of bodies){const x=Math.max(p.x-p.width/2,Math.min(p.x+p.width/2,s.x)),z=Math.max(p.z-p.depth/2,Math.min(p.z+p.depth/2,s.z)),distance=Math.hypot(s.x-x,s.z-z);if(distance<best&&distance>.001){best=distance;yaw=Math.atan2(s.x-x,s.z-z);}}
   }
-  box(s.x,.43,s.z,.34,.07,.34,{seatId:s.seatId,rotationY:yaw});
-  box(s.x+Math.sin(yaw)*.145,.64,s.z+Math.cos(yaw)*.145,.34,.39,.05,{seatId:s.seatId,rotationY:yaw});
-  for(const x of [-.13,.13])for(const z of [-.13,.13])box(s.x+x*Math.cos(yaw)+z*Math.sin(yaw),.1975,s.z-x*Math.sin(yaw)+z*Math.cos(yaw),.035,.395,.035,{seatId:s.seatId});
+  const c=Math.cos(yaw),sn=Math.sin(yaw);
+  const chairPart=(lx:number,ly:number,lz:number,w:number,h:number,d:number,extra:Partial<ModelPart>={})=>
+   box(s.x+lx*c+lz*sn,ly,s.z-lx*sn+lz*c,w,h,d,{rotationY:yaw,...extra});
+  // 坐垫与靠背保留稳定 seatId 及统一基准色阶，确保状态色与上方射线点选精确一致。
+  chairPart(0,.425,0,.35,.065,.34,{seatId:s.seatId});
+  chairPart(0,.685,.142,.33,.24,.045,{seatId:s.seatId});
+  // 椅架、靠背立柱与四腿保持深色金属质感，不改变席位业务色调。
+  chairPart(0,.38,0,.3,.025,.28,{color:'#475569',tone:.85});
+  for(const sx of [-.135,.135]){
+   chairPart(sx,.56,.14,.034,.27,.034,{color:'#475569',tone:.9});
+  }
+  for(const lx of [-.13,.13])for(const lz of [-.125,.125])chairPart(lx,.19,lz,.032,.38,.032,{color:'#475569',tone:.82});
  }
  return parts;
 }
