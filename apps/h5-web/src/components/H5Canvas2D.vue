@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Application, Container, Graphics } from "pixi.js";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { interpolateCamera2D, type CameraState2D } from "../lib/camera-tween";
 import {
   buildSeatSpatialGrid,
   gridStep,
@@ -66,6 +67,7 @@ let minimapCacheCanvas: HTMLCanvasElement | null = null;
 let minimapCacheKey = "";
 let resizeObserver: ResizeObserver | undefined;
 let drawQueued = 0;
+let cameraTweenRaf = 0;
 
 /** 触摸与鼠标指针追踪，支持单指拖动平移、双指捏合缩放和点击容差选座。 */
 const pointers = new Map<number, { x: number; y: number }>();
@@ -111,42 +113,83 @@ function visibleCenterY(): number {
   return Math.max(40, (height - inset) / 2);
 }
 
-function fitRoom() {
+function cancelCameraTween() {
+  if (!cameraTweenRaf) return;
+  cancelAnimationFrame(cameraTweenRaf);
+  cameraTweenRaf = 0;
+}
+
+/**
+ * 以 260ms 三次缓出平移动画切换 2D 视口（居中 + 对数缩放）；
+ * 初次加载、小地图拖拽或滚轮/捏合缩放传 smooth=false 立即生效，并在触控介入时立刻中断补间。
+ */
+function animateCameraTo(target: CameraState2D, smooth = true) {
+  cancelCameraTween();
+  const { width, height } = size.value;
+  if (!smooth || !width || !height) {
+    camera.value = target;
+    return;
+  }
+  const from = { ...camera.value };
+  const startMs = performance.now();
+  const durationMs = 260;
+
+  const tick = (now: number) => {
+    const elapsed = now - startMs;
+    const progress = elapsed / durationMs;
+    camera.value = interpolateCamera2D(from, target, progress, width, height);
+    if (progress < 1) {
+      cameraTweenRaf = requestAnimationFrame(tick);
+    } else {
+      cameraTweenRaf = 0;
+      camera.value = target;
+    }
+  };
+  cameraTweenRaf = requestAnimationFrame(tick);
+}
+
+function fitRoom(smooth = true) {
   const { width, height } = size.value;
   if (!width || !height) return;
   const scale = baseFitScale();
   const room = props.document.room;
-  camera.value = {
-    x: room.width / 2 - width / (2 * scale),
-    z: room.depth / 2 - visibleCenterY() / scale,
-    scale,
-  };
+  animateCameraTo(
+    {
+      x: room.width / 2 - width / (2 * scale),
+      z: room.depth / 2 - visibleCenterY() / scale,
+      scale,
+    },
+    smooth,
+  );
 }
 
-function focusWorldPoint(worldX: number, worldZ: number, targetScale?: number) {
+function focusWorldPoint(worldX: number, worldZ: number, targetScale?: number, smooth = true) {
   const { width, height } = size.value;
   if (!width || !height) return;
   const scale = clampScale(targetScale ?? Math.max(camera.value.scale, baseFitScale() * 2.8));
-  camera.value = {
-    x: worldX - width / (2 * scale),
-    z: worldZ - visibleCenterY() / scale,
-    scale,
-  };
+  animateCameraTo(
+    {
+      x: worldX - width / (2 * scale),
+      z: worldZ - visibleCenterY() / scale,
+      scale,
+    },
+    smooth,
+  );
 }
 
-function focusSeat(seatId: string) {
+function focusSeat(seatId: string, smooth = true) {
   const seat = props.seats.find(item => item.seatId === seatId);
   if (!seat) return;
   const targetScale = props.seats.length >= 2000
     ? Math.max(camera.value.scale, Math.max(baseFitScale() * 8, 18))
     : Math.max(camera.value.scale, Math.max(baseFitScale() * 3.2, 24));
-  focusWorldPoint(seat.x, seat.z, targetScale);
+  focusWorldPoint(seat.x, seat.z, targetScale, smooth);
 }
 
-function focusZone(featureId: string) {
+function focusZone(featureId: string, smooth = true) {
   const feature = props.document.features.find(item => item.featureId === featureId);
   if (!feature) {
-    fitRoom();
+    fitRoom(smooth);
     return;
   }
   const { width, height } = size.value;
@@ -156,10 +199,10 @@ function focusZone(featureId: string) {
     Math.max(width - 56, 120) / Math.max(1, feature.width),
     Math.max(height - inset - 56, 100) / Math.max(1, feature.depth),
   );
-  focusWorldPoint(feature.x, feature.z, fitScale);
+  focusWorldPoint(feature.x, feature.z, fitScale, smooth);
 }
 
-function zoomBy(factor: number, clientX?: number, clientY?: number) {
+function zoomBy(factor: number, clientX?: number, clientY?: number, smooth = clientX === undefined && clientY === undefined) {
   const rect = host.value?.getBoundingClientRect();
   const px = clientX !== undefined && rect ? clientX - rect.left : size.value.width / 2;
   const pz = clientY !== undefined && rect ? clientY - rect.top : size.value.height / 2;
@@ -167,11 +210,14 @@ function zoomBy(factor: number, clientX?: number, clientY?: number) {
   const worldX = old.x + px / old.scale;
   const worldZ = old.z + pz / old.scale;
   const nextScale = clampScale(old.scale * factor);
-  camera.value = {
-    x: worldX - px / nextScale,
-    z: worldZ - pz / nextScale,
-    scale: nextScale,
-  };
+  animateCameraTo(
+    {
+      x: worldX - px / nextScale,
+      z: worldZ - pz / nextScale,
+      scale: nextScale,
+    },
+    smooth,
+  );
 }
 
 function screenToWorld(clientX: number, clientY: number): { x: number; z: number } | null {
@@ -540,7 +586,7 @@ function jumpFromMinimap(event: PointerEvent) {
   const oy = (H - room.depth * k) / 2;
   const wx = (((event.clientX - rect.left) / rect.width) * W - ox) / k;
   const wz = (((event.clientY - rect.top) / rect.height) * H - oy) / k;
-  focusWorldPoint(wx, wz, camera.value.scale);
+  focusWorldPoint(wx, wz, camera.value.scale, false);
 }
 
 function scheduleDraw() {
@@ -622,6 +668,7 @@ function onPointerDown(event: PointerEvent) {
   if (target && target !== host.value && target !== pixiApp?.canvas && target !== fallbackCanvas) {
     return;
   }
+  cancelCameraTween();
   host.value?.setPointerCapture(event.pointerId);
   pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   if (pointers.size === 1) {
@@ -690,7 +737,8 @@ function onPointerUp(event: PointerEvent) {
 
 function onWheel(event: WheelEvent) {
   event.preventDefault();
-  zoomBy(event.deltaY < 0 ? 1.14 : 1 / 1.14, event.clientX, event.clientY);
+  cancelCameraTween();
+  zoomBy(event.deltaY < 0 ? 1.14 : 1 / 1.14, event.clientX, event.clientY, false);
 }
 
 onMounted(async () => {
@@ -705,7 +753,7 @@ onMounted(async () => {
     const first = !size.value.width || !size.value.height;
     size.value = { width: Math.max(1, box.width), height: Math.max(1, box.height) };
     pixiApp?.renderer.resize(size.value.width, size.value.height);
-    if (first) fitRoom();
+    if (first) fitRoom(false);
     scheduleDraw();
   });
   resizeObserver.observe(el);
@@ -747,11 +795,12 @@ onMounted(async () => {
     rendererKind.value = "fallback-2d";
   }
 
-  fitRoom();
+  fitRoom(false);
   scheduleDraw();
 });
 
 onBeforeUnmount(() => {
+  cancelCameraTween();
   resizeObserver?.disconnect();
   if (drawQueued) cancelAnimationFrame(drawQueued);
   pixiApp?.destroy(true);
@@ -780,7 +829,7 @@ watch(
 watch(
   () => `${props.document.sceneId}:${props.document.room.width}:${props.document.room.depth}`,
   () => {
-    fitRoom();
+    fitRoom(false);
     scheduleDraw();
   },
 );

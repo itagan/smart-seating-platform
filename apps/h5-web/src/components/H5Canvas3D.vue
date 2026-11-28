@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { stepCameraTween3D, type Vec3 } from "../lib/camera-tween";
 import {
   computeSeatElevationMeters,
   isVipPerson,
@@ -50,7 +51,7 @@ type Screen3DLabel = Readonly<{
   x: number;
   y: number;
   text: string;
-  kind: "stage" | "zone" | "entrance" | "mine";
+  kind: "stage" | "zone" | "entrance" | "table" | "mine";
   active?: boolean;
 }>;
 const screenLabels = ref<Screen3DLabel[]>([]);
@@ -66,6 +67,8 @@ let myPinGroup: THREE.Group | null = null;
 let selectedRingMesh: THREE.Mesh | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let rafId = 0;
+let cameraTransition: { pos: Vec3; target: Vec3 } | null = null;
+let lastAnimateMs = performance.now();
 let lastLabelSignature = "";
 let sceneDisposables: Array<{ dispose: () => void }> = [];
 let guideDisposables: Array<{ dispose: () => void }> = [];
@@ -402,11 +405,15 @@ function updateScreenLabels() {
   const height = renderer.domElement.clientHeight;
   if (!width || !height) return;
 
-  const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}|${controls?.target.x.toFixed(2)},${controls?.target.y.toFixed(2)},${controls?.target.z.toFixed(2)}|${width}x${height}|${props.mySeatId ?? ""}|${props.activeZoneId ?? ""}|${props.showZones}|${props.document.sceneId}`;
+  const camSig = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}|${controls?.target.x.toFixed(2)},${controls?.target.y.toFixed(2)},${controls?.target.z.toFixed(2)}|${width}x${height}|${props.mySeatId ?? ""}|${props.selectedSeatId ?? ""}|${props.activeZoneId ?? ""}|${props.showZones}|${props.document.sceneId}`;
   if (camSig === lastLabelSignature) return;
   lastLabelSignature = camSig;
 
   const candidates: Array<{ key: string; pos: THREE.Vector3; text: string; kind: Screen3DLabel["kind"]; active?: boolean }> = [];
+  let tableBadges = 0;
+  const selectedSeatEntityId = props.selectedSeatId
+    ? props.seats[seatIndexById.value.get(props.selectedSeatId) ?? -1]?.entityId
+    : undefined;
 
   for (const entity of props.document.entities) {
     if (entity.kind === "STAGE" || entity.kind === "SCREEN") {
@@ -416,6 +423,18 @@ function updateScreenLabels() {
         text: entity.name,
         kind: "stage",
       });
+    } else if (entity.anchors.length > 0 && tableBadges < 14) {
+      const dist = camera.position.distanceTo(new THREE.Vector3(entity.x, 0.7, entity.z));
+      if (entity.entityId === selectedSeatEntityId || dist < 24) {
+        candidates.push({
+          key: `tb:${entity.entityId}`,
+          pos: new THREE.Vector3(entity.x, 1.05, entity.z),
+          text: entity.name,
+          kind: "table",
+          active: entity.entityId === selectedSeatEntityId,
+        });
+        tableBadges += 1;
+      }
     }
   }
 
@@ -480,46 +499,68 @@ function updateScreenLabels() {
   screenLabels.value = nextLabels;
 }
 
-function fitRoom() {
+/**
+ * 设置 3D 相机平滑过渡目标；首次建场景时传 smooth=false 立即就位，交互跳转默认平滑阻尼飞行，
+ * 一旦用户触控拖拽 OrbitControls 立即交还控制权，防止与手势争抢视角。
+ */
+function setCameraGoal(pos: Vec3, target: Vec3, smooth = true) {
+  if (!camera || !controls) return;
+  if (!smooth) {
+    cameraTransition = null;
+    controls.target.set(target.x, target.y, target.z);
+    camera.position.set(pos.x, pos.y, pos.z);
+    controls.update();
+    return;
+  }
+  cameraTransition = { pos, target };
+}
+
+function fitRoom(smooth = true) {
   if (!camera || !controls) return;
   const { width, depth } = props.document.room;
   const cx = width / 2;
   const cz = depth / 2;
   const span = Math.max(width, depth, 20);
-  controls.target.set(cx, 0, cz);
-  camera.position.set(cx + span * 0.45, span * 0.46, cz + span * 0.65);
-  controls.update();
+  setCameraGoal(
+    { x: cx + span * 0.45, y: span * 0.46, z: cz + span * 0.65 },
+    { x: cx, y: 0, z: cz },
+    smooth,
+  );
   activeCameraMode.value = "overview";
 }
 
-function focusSeat(seatId: string) {
+function focusSeat(seatId: string, smooth = true) {
   if (!camera || !controls) return;
   const idx = seatIndexById.value.get(seatId);
   if (idx === undefined) return;
   const seat = props.seats[idx];
   const elev = seatElevation(seat);
   const bottomShift = props.bottomInset > 0 ? 1.4 : 0;
-  controls.target.set(seat.x, elev + 0.25, seat.z + bottomShift);
-  camera.position.set(seat.x + 4.8, elev + 5.2, seat.z + 7.2);
-  controls.update();
+  setCameraGoal(
+    { x: seat.x + 4.8, y: elev + 5.2, z: seat.z + 7.2 },
+    { x: seat.x, y: elev + 0.25, z: seat.z + bottomShift },
+    smooth,
+  );
   activeCameraMode.value = "seat";
 }
 
-function focusZone(zoneId: string) {
+function focusZone(zoneId: string, smooth = true) {
   if (!camera || !controls) return;
   const zone = props.document.features.find(item => item.featureId === zoneId && item.kind === "ZONE");
   if (!zone) return;
   const span = Math.max(zone.width, zone.depth, 14);
-  controls.target.set(zone.x, 0.8, zone.z);
-  camera.position.set(zone.x + span * 0.5, span * 0.55, zone.z + span * 0.72);
-  controls.update();
+  setCameraGoal(
+    { x: zone.x + span * 0.5, y: span * 0.55, z: zone.z + span * 0.72 },
+    { x: zone.x, y: 0.8, z: zone.z },
+    smooth,
+  );
   activeCameraMode.value = "overview";
 }
 
 /**
  * 第一人称“舞台视角”：从指定席位看台高度眺望主舞台或主屏幕方向，直观核验视线。
  */
-function stageView(seatId?: string | null) {
+function stageView(seatId?: string | null, smooth = true) {
   if (!camera || !controls) return;
   const targetId = seatId ?? props.selectedSeatId ?? props.mySeatId;
   const idx = targetId ? seatIndexById.value.get(targetId) : undefined;
@@ -529,24 +570,33 @@ function stageView(seatId?: string | null) {
     props.document.entities.find(entity => entity.kind === "SCREEN");
 
   if (!seat || !stage) {
-    fitRoom();
+    fitRoom(smooth);
     return;
   }
 
   const elev = seatElevation(seat);
-  camera.position.set(seat.x, elev + 1.35, seat.z);
-  controls.target.set(stage.x, Math.max(1.0, stage.height * 0.85), stage.z);
-  controls.update();
+  setCameraGoal(
+    { x: seat.x, y: elev + 1.35, z: seat.z },
+    { x: stage.x, y: Math.max(1.0, stage.height * 0.85), z: stage.z },
+    smooth,
+  );
   activeCameraMode.value = "stage";
 }
 
-function zoomBy(factor: number) {
+function zoomBy(factor: number, smooth = true) {
   if (!camera || !controls) return;
-  const offset = camera.position.clone().sub(controls.target);
+  const goalPosNow = cameraTransition?.pos ?? { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+  const goalTargetNow = cameraTransition?.target ?? { x: controls.target.x, y: controls.target.y, z: controls.target.z };
+  const targetVec = new THREE.Vector3(goalTargetNow.x, goalTargetNow.y, goalTargetNow.z);
+  const offset = new THREE.Vector3(goalPosNow.x, goalPosNow.y, goalPosNow.z).sub(targetVec);
   const nextDist = Math.max(controls.minDistance, Math.min(controls.maxDistance, offset.length() / factor));
   offset.setLength(nextDist);
-  camera.position.copy(controls.target).add(offset);
-  controls.update();
+  const nextPos = targetVec.clone().add(offset);
+  setCameraGoal(
+    { x: nextPos.x, y: nextPos.y, z: nextPos.z },
+    goalTargetNow,
+    smooth,
+  );
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -603,6 +653,9 @@ onMounted(() => {
     ctrl.minDistance = 3;
     ctrl.maxDistance = Math.max(160, Math.max(props.document.room.width, props.document.room.depth) * 1.9);
     ctrl.maxPolarAngle = Math.PI * 0.49;
+    ctrl.addEventListener("start", () => {
+      cameraTransition = null;
+    });
     controls = ctrl;
 
     const ambient = new THREE.AmbientLight(0xffffff, 0.88);
@@ -640,7 +693,7 @@ onMounted(() => {
 
     rebuildSceneGeometry();
     rebuildGuideLine();
-    fitRoom();
+    fitRoom(false);
 
     resizeObserver = new ResizeObserver(entries => {
       const box = entries[0]?.contentRect;
@@ -653,14 +706,30 @@ onMounted(() => {
     });
     resizeObserver.observe(el);
 
+    lastAnimateMs = performance.now();
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = (now - lastAnimateMs) / 1000;
+      lastAnimateMs = now;
+      if (cameraTransition && camera && controls) {
+        const next = stepCameraTween3D(
+          { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+          { x: controls.target.x, y: controls.target.y, z: controls.target.z },
+          cameraTransition.pos,
+          cameraTransition.target,
+          dt,
+        );
+        camera.position.set(next.pos.x, next.pos.y, next.pos.z);
+        controls.target.set(next.target.x, next.target.y, next.target.z);
+        if (next.done) cameraTransition = null;
+      }
       controls?.update();
       if (myPinGroup && myPinGroup.visible && props.mySeatId) {
         const idx = seatIndexById.value.get(props.mySeatId);
         if (idx !== undefined) {
           const baseY = seatElevation(props.seats[idx]) + 1.05;
-          myPinGroup.position.y = baseY + Math.sin(performance.now() * 0.005) * 0.16;
+          myPinGroup.position.y = baseY + Math.sin(now * 0.005) * 0.16;
         }
       }
       if (renderer && scene && camera) {
@@ -720,7 +789,7 @@ watch(
     if (controls) {
       controls.maxDistance = Math.max(160, Math.max(props.document.room.width, props.document.room.depth) * 1.9);
     }
-    fitRoom();
+    fitRoom(false);
   },
 );
 
@@ -838,6 +907,24 @@ defineExpose({
   background: rgba(236, 253, 245, 0.92);
   border: 1px solid #6ee7b7;
   color: #047857;
+}
+
+.h5-3d-label.table {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #cbd5e1;
+  color: #1e293b;
+  font-size: 10px;
+}
+
+.theme-dark .h5-3d-label.table {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: rgba(148, 163, 184, 0.45);
+  color: #e2e8f0;
+}
+
+.h5-3d-label.table.active {
+  border-color: #3b82f6;
+  color: #1d4ed8;
 }
 
 .theme-dark .h5-3d-label.entrance {

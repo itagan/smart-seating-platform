@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · H5 2D/3D 平滑镜头缓动与 3D 近景桌牌浮标
+
+- `apps/h5-web`：新增纯几何缓动工具 [camera-tween.ts](apps/h5-web/src/lib/camera-tween.ts)（`easeOutCubic`、世界居中 + 对数缩放插值 `interpolateCamera2D` 及帧率无关指数阻尼 `stepCameraTween3D`）。
+- `apps/h5-web`：[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 的 `fitRoom`、`focusSeat`、`focusZone`、`stageView` 与 `zoomBy` 改为平滑飞行过渡（首屏与换场保持立即就位，手动拖拽 `OrbitControls` 立即交还控制权），并在近景/选中时补充 `.h5-3d-label.table` 3D 桌牌悬浮标签（浅/深色自适应）；[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue) 的工具栏缩放、分区切换、聚焦 `📍我` 与自适应全景统一使用 260ms 平滑过渡（双指捏合、滚轮与小地图拖拽保持 1:1 跟手）。
+- **实测与限制**：`apps/h5-web` 执行 `npm run check`、`npm test`（2 文件 8/8 通过，含 [camera-tween.test.ts](apps/h5-web/tests/camera-tween.test.ts)）与 `npm run build` 通过；真实 Chrome `390×844` 移动端验收覆盖百人圆桌 2D 缩放/分区切换/点选（`T05-09`）、3D 聚焦 `📍我` 展示 `01号圆桌` `.h5-3d-label.table` 浮标、`🎭视角` 望向舞台、全景返回及万人体育馆 3D（10,000 席、8 枚地标浮标、`0` 横向溢出、`0` 控制台/HTTP 异常）。
+
 ### 2026-11-28 · PC 大规模 2D 空间网格加速、批量锁定/解锁与连续编号
 
 - `apps/admin-web`：新增 [venue-spatial-index.ts](apps/admin-web/src/venue/venue-spatial-index.ts)（`buildEntitySpatialGrid`、`queryEntitySpatialGrid`、`queryEntityAxisWindow`），在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 按确认实体集缓存 2D 空间网格索引，并将 [venue-picking.ts](apps/admin-web/src/venue/venue-picking.ts) 点选与 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts) 拖拽/放置磁吸对齐扫描从全量 `O(N)` 扫描重构为局部邻域与单轴带状查询（与全量基线保持数学一致）。
