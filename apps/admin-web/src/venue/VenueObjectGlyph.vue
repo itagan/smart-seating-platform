@@ -19,7 +19,7 @@ const props = defineProps<{
    * 显式确认候选使用蓝色包围框。指针试摆、拖动和未预览输入沿用临时反馈。
    */
   reviewCandidate?: boolean;
-  entityId?: string; selected?: boolean; secondary?: boolean; selectable?: boolean; movable?: boolean; muted?: boolean; removing?: boolean;
+  entityId?: string; selected?: boolean; secondary?: boolean; selectable?: boolean; movable?: boolean; locked?: boolean; muted?: boolean; removing?: boolean;
   /**
    * 读屏名称，由父层按业务语义提供。
    * 缺省或全空白时回退稳定 entityId，可交互图形始终有名称。
@@ -132,7 +132,8 @@ const outlineBox = computed(() => {
 <template>
   <!-- role/tabindex/aria-* 仅随可交互条件整组绑定；幽灵与不可选图形保持纯展示，不参与焦点。 -->
   <g :transform="`translate(${x} ${z}) rotate(${-(rotationY || 0) * 180 / Math.PI})`"
-     :data-venue-entity="entityId" :class="{ preview, reviewCandidate, equipment: !slots.length, selected, secondary, selectable, movable, muted, removing }"
+     :data-venue-entity="entityId" :data-locked="locked ? 'true' : undefined"
+     :class="{ preview, reviewCandidate, equipment: !slots.length, selected, secondary, selectable, movable, locked, muted, removing }"
      v-bind="access" @keydown="activateByKey">
     <ellipse v-if="kind === 'ROUND_TABLE'" :rx="width / 2" :ry="depth / 2" vector-effect="non-scaling-stroke" />
     <path v-if="kind === 'ROUND_TABLE' && width > 0.6 && depth > 0.6" class="table-inner-ring"
@@ -155,16 +156,23 @@ const outlineBox = computed(() => {
       aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-if="interactiveId" v-bind="focusBox" data-focus-ring class="focus-ring" aria-hidden="true"
       vector-effect="non-scaling-stroke" />
+    <text v-if="locked && !preview && !muted" class="object-lock-mark"
+          :x="width / 2 - 0.06" :y="-depth / 2 + 0.06"
+          :font-size="Math.min(0.28, Math.max(0.18, Math.min(width, depth) * 0.22))"
+          text-anchor="end" dominant-baseline="hanging" aria-hidden="true">已锁</text>
   </g>
 </template>
 
 <style scoped lang="less">
 g { fill:#eef2f7; stroke:#71849e; stroke-width:1.15; pointer-events:none; }
 g.selected { fill:#b4d3ff; stroke:#4167a5; stroke-width:1.5; }
+g.locked.selected { fill:#eceff5; stroke:#6b778c; }
 /* 次选仍参与选择与命中，只有视觉描边降一级。 */
 g.selected.secondary { fill:#e9f1fd; stroke:#6386bd; stroke-width:1.15; }
 g.selectable { pointer-events:visiblePainted; cursor:pointer; }
 g.movable { cursor:grab; }
+g.locked.selectable { cursor:default; }
+.object-lock-mark { fill:#925812; stroke:#ffffff; stroke-width:2px; paint-order:stroke; font-weight:600; pointer-events:none; vector-effect:non-scaling-stroke; }
 g.muted { opacity:.34; }
 g.preview { fill:#e9e6ff; stroke:#5b50bb; stroke-dasharray:3 2; }
 g.removing { fill:#fbe6e8; stroke:#a52a3b; stroke-dasharray:4 3; }
@@ -187,6 +195,7 @@ g.reviewCandidate:not(.removing) > circle { stroke:#7c91ac; stroke-width:1; }
  */
 g[data-venue-entity]:focus { outline:none; }
 .selection-outline { fill:none; stroke:#1769ed; stroke-width:1.5; stroke-dasharray:3 2; pointer-events:none; }
+g.locked > .selection-outline { stroke:#8a94a6; stroke-dasharray:4 3; }
 g.secondary > .selection-outline { stroke:#97accb; stroke-dasharray:2 2; }
 .focus-ring { display:none; fill:none; stroke:#17233d; stroke-width:2; pointer-events:none; }
 g:focus-visible > .focus-ring { display:block; }

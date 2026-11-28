@@ -436,6 +436,39 @@ function toggleFeatureLock(featureId: string) {
       : `已锁定「${target.name}」位置：画布上不可误拖，可随时在列表或属性栏解锁。`;
   }
 }
+
+/**
+ * 尝试拖动或键盘微调已锁定业务物品时，用温和提示替代刺眼红框报错，并提供就地解锁入口。
+ */
+const lockedDragNotice = ref<{ entityId?: string; name: string }>();
+let lockedDragTimer: number | undefined;
+function clearLockedDragNotice() {
+  lockedDragNotice.value = undefined;
+  if (lockedDragTimer !== undefined) {
+    window.clearTimeout(lockedDragTimer);
+    lockedDragTimer = undefined;
+  }
+}
+function handleCanvasReject(issue: string) {
+  if (issue.startsWith("物品已锁定：")) {
+    error.value = "";
+    const name = issue.slice("物品已锁定：".length);
+    const matched = selectedObjects.value.find(item => item.locked && item.name === name)
+      ?? entities.value.find(item => item.locked && item.name === name);
+    lockedDragNotice.value = { entityId: matched?.entityId, name };
+    if (lockedDragTimer !== undefined) window.clearTimeout(lockedDragTimer);
+    lockedDragTimer = window.setTimeout(() => { lockedDragNotice.value = undefined; lockedDragTimer = undefined; }, 5000);
+    return;
+  }
+  clearLockedDragNotice();
+  error.value = issue;
+}
+async function unlockEntityFromNotice(entityId: string) {
+  clearLockedDragNotice();
+  selectObject(entityId);
+  await nextTick();
+  await openShortcutBatch("unlock");
+}
 /*
  * 剪贴板只在当前工作台会话保留；切草稿时清空。
  * 本地快照只检查显示分类，真正粘贴内容由服务端按来源修订读取，
@@ -1567,7 +1600,7 @@ watch(featureForm, () => {
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :hide-help="floatingCandidate || !!visibleTransformProblem || !!pointerCopy || placementPaused" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
-                         @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
+                         @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="handleCanvasReject">
           <template v-if="(selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :all-locked="selectedAllLocked" :hidden="selectionHidden"
@@ -1652,6 +1685,14 @@ watch(featureForm, () => {
         </template>
         </VenueSceneViewport>
 
+        <div v-if="lockedDragNotice" class="locked-drag-notice" role="status">
+          <span>「{{ lockedDragNotice.name }}」位置已锁定，不可移动</span>
+          <div class="locked-drag-actions">
+            <ElButton v-if="lockedDragNotice.entityId && event?.canEdit" size="small" type="warning" plain
+                      @click="unlockEntityFromNotice(lockedDragNotice.entityId)">立即解锁</ElButton>
+            <ElButton size="small" text @click="clearLockedDragNotice">知道了</ElButton>
+          </div>
+        </div>
         <p v-if="error && !pointerCopy && !floatingCandidate && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
@@ -2416,4 +2457,6 @@ watch(featureForm, () => {
 @media (min-width:1600px) { .workbench { --resource-width:232px; --inspector-width:304px; } }
 .space-lock-toggle { display:inline-flex; align-items:center; gap:5px; }
 .space-lock-toggle.locked { background:#eef1ff; border-color:#8a9adb; color:#3a50aa; }
+.locked-drag-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border:1px solid #f0cf90; border-radius:10px; background:#fffbeb; color:#925812; font-size:13px; }
+.locked-drag-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; }
 </style>

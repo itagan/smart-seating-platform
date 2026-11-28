@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-11-28 · 已锁定业务物品画布标识、中性选框与就地解锁提示条
+
+- `apps/admin-web`：在 [VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue) 为 `locked` 业务物品新增画布右上角 `已锁` 角标、中性灰选中填充与虚线选框及默认光标（移除抓手手势）；在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 将拖动/微调已锁定物品时的红色 `error` 警告条降级为琥珀色轻量提示（`.gesture-note.locked` 与 `.locked-drag-notice`，5 秒自动收起），并附带 `立即解锁` 与 `知道了` 按钮支持就地直达解锁预览。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过。真实 Chrome `1440×900` `/venue` 验收完成 `02号长桌` 锁定（`已锁` 角标 + 中性虚线选框）、尝试拖拽零红框报错并弹出 `「02号长桌」位置已锁定，不可移动` 提示条，及点击 `立即解锁` 完成解锁保存（`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 空间底图画布锁、分区边框命中与单要素位置锁定
 
 - `apps/admin-web`：在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue) 与 [VenueFeatureList.vue](apps/admin-web/src/venue/VenueFeatureList.vue) 新增三层防误触保护：

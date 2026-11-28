@@ -785,6 +785,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                           @activate="(id, toggle) => emit('select', id, toggle)" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
                           :secondary="!!selectedIds?.includes(entity.entityId) && primaryEntityId !== entity.entityId"
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"
+                          :locked="entity.locked"
                           :removing="removing === entity.entityId || batch?.removedIds.includes(entity.entityId)"
                           :muted="tableGhost?.entity.entityId === entity.entityId || batchMoved.has(entity.entityId) || draggingIds.has(entity.entityId)" />
         <VenueObjectGlyph v-if="inputGhost" class="unpreviewed-pose" aria-hidden="true" data-unpreviewed-pose
@@ -885,7 +886,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         {{ measure.hint.value || (measure.result.value && measureLabel(measure.result.value)) }}<br>声明米 · 非实测核验，不写草稿历史
       </div>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
-      <div v-if="frame || drag" class="gesture-note" :class="{ blocked: drag?.issue }" role="status">
+      <div v-if="frame || drag" class="gesture-note"
+           :class="{ blocked: drag?.issue && !drag.issue.startsWith('物品已锁定：'), locked: drag?.issue?.startsWith('物品已锁定：') }"
+           role="status">
         {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
       </div>
       <!-- 帮助在画布右上角横向展开；已选中物品时收起空闲提示，保留操作帮助入口。 -->
@@ -965,6 +968,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .smart-guides text { fill:#0369a1; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
 .gesture-note { position:absolute; inset:auto auto 72px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
+.gesture-note.locked { color:#925812; border-color:#f0cf90; background:rgba(255, 251, 235, 0.96); }
 .nudge-note { position:absolute; inset:auto 12px 72px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b7c2f0; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .selection-dimensions { fill:#196b64; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; pointer-events:none; }
