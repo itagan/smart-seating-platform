@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { ObjectPreset } from "./venue-draft-api";
+import { SPACE_PRESETS, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
 
 /**
  * 正式会场“物品库”面板（V6G-T01）：以双列缩略图卡片呈现可放置预设，
@@ -22,6 +23,10 @@ const props = defineProps<{
    * 当前选中的预设稳定 ID（templateVersionId）；undefined 表示没有选中项。
    */
   selectedId?: string;
+  /**
+   * 当前正在画布放置的空间要素类型（用于“空间与动线”卡片选中态高亮）。
+   */
+  selectedFeatureKind?: FeatureKind;
   /**
    * 当前确认物品对应的目录版本，仅用于识别来源。主动放置优先展示。
    */
@@ -48,6 +53,10 @@ const emit = defineEmits<{
    * 请求选用某个预设：载荷是 props.presets 中的原对象引用，父级可直接比较引用。
    */
   select: [preset: ObjectPreset];
+  /**
+   * 请求在画布落点新增空间与动线要素。
+   */
+  selectFeature: [preset: SpaceFeaturePreset];
 }>();
 
 /**
@@ -82,7 +91,17 @@ const groups = computed(() => {
  * 搜索无结果提示：两组皆空（含目录本身尚未加载为空）时显示一句简短说明，
  * 不抛错、不阻塞输入，清空关键字即恢复全部卡片。
  */
-const searchEmpty = computed(() => groups.value.length === 0);
+const spaceItems = computed(() => {
+  const query = keyword.value.trim().toLowerCase();
+  return SPACE_PRESETS.filter(item => !query || item.label.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query));
+});
+
+const searchEmpty = computed(() => groups.value.length === 0 && spaceItems.value.length === 0);
+
+function chooseFeature(preset: SpaceFeaturePreset) {
+  if (props.disabled) return;
+  emit("selectFeature", preset);
+}
 
 /**
  * 选用预设的唯一出口。ElButton 已按 disabled 绑定原生禁用并在内部拦截点击，
@@ -121,6 +140,36 @@ function choose(preset: ObjectPreset) {
           <strong>{{ preset.name }}</strong>
           <small class="preset-size"><span>{{ preset.width }} × {{ preset.depth }}</span> <span>× {{ preset.height }} m</span></small>
           <small>{{ preset.slots.length ? `${preset.slots.length} 业务席位` : "不产生席位" }}</small>
+        </ElButton>
+      </div>
+    </template>
+    <template v-if="spaceItems.length">
+      <h3>空间与动线</h3>
+      <div class="preset-grid">
+        <ElButton
+          v-for="space in spaceItems" :key="space.kind" class="preset-card" native-type="button"
+          :aria-pressed="space.kind === selectedFeatureKind"
+          :aria-label="`空间要素：${space.label} ${space.width}×${space.depth}米`" :disabled="disabled"
+          @click="chooseFeature(space)">
+          <svg viewBox="0 0 90 52" aria-hidden="true">
+            <g v-if="space.kind === 'ENTRANCE'">
+              <rect x="16" y="18" width="58" height="16" rx="2" style="fill:#d1fae5;stroke:#10b981;stroke-width:1.6" />
+              <path d="M45 10 V42 M38 17 L45 10 L52 17" style="fill:none;stroke:#059669;stroke-width:1.8" />
+            </g>
+            <g v-else-if="space.kind === 'CHANNEL'">
+              <rect x="31" y="6" width="28" height="40" rx="2" style="fill:#fef3c7;stroke:#d97706;stroke-dasharray:4 2;stroke-width:1.5" />
+              <line x1="45" y1="10" x2="45" y2="42" style="stroke:#b45309;stroke-dasharray:3 3;stroke-width:1.4" />
+            </g>
+            <rect v-else-if="space.kind === 'COLUMN'" x="33" y="14" width="24" height="24" rx="2" style="fill:#94a3b8;stroke:#475569;stroke-width:1.6" />
+            <g v-else-if="space.kind === 'NO_PLACEMENT'">
+              <rect x="16" y="12" width="58" height="28" rx="2" style="fill:#fee2e2;stroke:#dc2626;stroke-dasharray:3 2;stroke-width:1.5" />
+              <line x1="16" y1="12" x2="74" y2="40" style="stroke:#dc2626;stroke-width:1.2" />
+            </g>
+            <rect v-else x="12" y="10" width="66" height="32" rx="3" style="fill:#dbeafe;stroke:#3b82f6;stroke-dasharray:4 2;stroke-width:1.5" />
+          </svg>
+          <strong>{{ space.label }}</strong>
+          <small class="preset-size"><span>{{ space.width }} × {{ space.depth }}</span> <span>米</span></small>
+          <small>{{ space.hint }}</small>
         </ElButton>
       </div>
     </template>

@@ -9,14 +9,13 @@ defineProps<{
    */
   hideLabel?: boolean;
 }>();
-const emit = defineEmits<{ select: [id: string] }>();
+const emit = defineEmits<{ select: [id: string]; dragStart: [id: string, event: PointerEvent] }>();
 </script>
 
 <template>
   <!-- 物理尺寸使用房间坐标；线宽保持屏幕像素，文字字号由父层统一按投影比例换算。 -->
   <g :data-feature-id="featureId" :class="['space-glyph', feature.kind.toLowerCase(), { selected, preview, removing, muted, selectable }]"
-     @pointerdown="event => { if (selectable) event.stopPropagation(); }"
-     @click.stop="() => { if (selectable && featureId) emit('select', featureId); }">
+     @pointerdown="event => { if (selectable && featureId) { event.stopPropagation(); emit('dragStart', featureId, event); } }">
     <title>{{ feature.name }}</title>
     <rect :x="feature.x - feature.width / 2" :y="feature.z - feature.depth / 2"
           :width="feature.width" :height="feature.depth" vector-effect="non-scaling-stroke" />

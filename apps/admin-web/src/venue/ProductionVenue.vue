@@ -39,7 +39,7 @@ import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import type { Viewport } from "../venue-viewport";
 import { featureBounds, intersects } from "../space-feature-rules";
-import { featureKinds, zoneMembership, type FeatureKind } from "./venue-features";
+import { buildFeatureFormFromPreset, featureForm as buildFeatureFormFromFeature, featureKinds, zoneMembership, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import { newBatchForm, type BatchForm } from "./venue-batch";
 import { VENUE_MAX_OBJECTS } from "./venue-scale";
@@ -806,7 +806,40 @@ async function openShortcutBatch(
   inspector.value?.querySelector<HTMLElement>('[data-batch-heading]')?.focus();
 }
 
+const placingFeature = ref<SpaceFeaturePreset>();
+
+async function selectFeaturePreset(preset: SpaceFeaturePreset) {
+  if (inspectorMode.value === "3d" || busy.value || candidate.value || phase.value !== "ready") return;
+  if (editMode.value && editMode.value !== "feature") cancelEdit();
+  placingFeature.value = preset;
+  featureLayers.value = [...new Set([...featureLayers.value, preset.kind])];
+  message.value = `在 2D 画布单击放置「${preset.label}」（${preset.width}×${preset.depth} 米），按 Esc 取消。`;
+}
+
+async function placeFeatureAtCanvas(x: number, z: number) {
+  const preset = placingFeature.value;
+  if (!preset || !event.value?.canEdit) return;
+  placingFeature.value = undefined;
+  features.start(true);
+  if (editMode.value !== "feature") return;
+  featureForm.value = buildFeatureFormFromPreset(preset, state.value?.document.features ?? [], x, z);
+  featureLayers.value = [...new Set([...featureLayers.value, preset.kind])];
+  await previewFeature();
+}
+
+async function commitFeatureMove(featureId: string, x: number, z: number) {
+  const target = state.value?.document.features.find(item => item.featureId === featureId);
+  if (!target || !event.value?.canEdit || lockedNavigation.value) return;
+  features.select(featureId);
+  features.start(false);
+  if (editMode.value !== "feature") return;
+  featureForm.value = { ...buildFeatureFormFromFeature(target), x, z };
+  await features.compare(false);
+  if (candidate.value) await submit();
+}
+
 async function startFeature(creating: boolean) {
+  placingFeature.value = undefined;
   if (!creating && selectedFeatureHidden.value) return;
   features.start(creating);
   if (editMode.value !== "feature") return;
@@ -816,7 +849,7 @@ async function startFeature(creating: boolean) {
 }
 function previewFeature() {
   featureLayers.value = [...new Set([...featureLayers.value, featureForm.value.kind])];
-  preview();
+  return preview();
 }
 
 /**
@@ -825,6 +858,7 @@ function previewFeature() {
  */
 async function selectPreset(preset: ObjectPreset) {
   if (inspectorMode.value === '3d') return;
+  placingFeature.value = undefined;
   /*
    * 放置前显示目标分类，之后候选期间冻结显隐，避免生成不可见候选。
    */
@@ -835,6 +869,7 @@ async function selectPreset(preset: ObjectPreset) {
 }
 
 function escapeEditor() {
+  if (placingFeature.value) { placingFeature.value = undefined; message.value = ""; return; }
   if (pointerCopy.value) { cancelPointerCopy(); return; }
   if (focused.value) { focused.value = false; return; }
   if (phase.value === "unknown") return;
@@ -1356,10 +1391,11 @@ watch(featureForm, () => {
             <div id="venue-library-placement" />
           </div>
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
+            :selected-feature-kind="placingFeature?.kind"
             :context-id="selectedEntity?.templateVersionId"
             :loading="busy && !presets.length"
             :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= VENUE_MAX_OBJECTS"
-            @select="selectPreset" />
+            @select="selectPreset" @select-feature="selectFeaturePreset" />
         </template>
         <template v-else>
           <h2>会场草稿</h2>
@@ -1453,8 +1489,9 @@ watch(featureForm, () => {
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :template-features="templateRoomCandidate?.features"
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
-                         :selected-feature-id="selectedFeatureId" :feature-selectable="active && showSpaces && !lockedNavigation"
-                         :visible-feature-kinds="featureLayers" @select-feature="features.select"
+                         :selected-feature-id="selectedFeatureId" :feature-selectable="active && !lockedNavigation && !toolbarModalOpen"
+                         :visible-feature-kinds="featureLayers" :feature-placement="active ? placingFeature : undefined"
+                         @select-feature="features.select" @place-feature="placeFeatureAtCanvas" @commit-feature-move="commitFeatureMove"
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :hide-help="floatingCandidate || !!visibleTransformProblem || !!pointerCopy || placementPaused" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"

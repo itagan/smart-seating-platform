@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-11-28 · 会场搭建支持空间与动线预设摆放及 2D 画布直接拖拽
+
+- `apps/admin-web`：在 [venue-features.ts](apps/admin-web/src/venue/venue-features.ts) 新增 `SPACE_PRESETS` 与 `buildFeatureFormFromPreset`（覆盖 `ENTRANCE` 入口、`CHANNEL` 主通道、`ZONE` 分区、`COLUMN` 柱体、`NO_PLACEMENT` 禁放区 5 类空间要素并自动递增编号），在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue) 左侧 `物品库` 新增 `空间与动线` 预设卡片区支持点选摆放；在 [VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 开放 2D 画布点选放置空间预览、直接点击选中与拖拽移动空间要素（含拖拽虚影预览、房间边界钳制与 `UpdateSpaceFeature` 修订锁定提交），且不再受限于切出 `物品库`。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过，含新增 [venue-features.test.ts](apps/admin-web/tests/venue-features.test.ts)）、`npm run build` 与 `npm run test:sites` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `入口`（含室内误点 `422` 边界校验拦截与下边界 `(10.0, 31.5)` 保存）、`主通道` 预览保存，以及 `入口 2` 画布直接拖拽移动至 `(16.1, 31.5)` 并保存（`已保存到服务端 · 修订 4`，`0` 控制台报错）。
+
 ### 2026-11-28 · 标准会议布局新增鱼骨斜排、错列观演宴会与扇形圆弧模板
 
 - `services/api` & `contracts/`：扩展 [VenueMeetingLayout.java](services/api/src/main/java/com/seating/venue/model/VenueMeetingLayout.java) 与 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json) 的 `MeetingLayoutInput.kind`，新增 `FISHBONE`（左右两翼 ±18° 斜向中轴大屏课桌）、`CRESCENT`（奇偶排半步距错列观演宴会圆桌）与 `ARENA_ARC`（以舞台为圆心放射状同心圆弧剧院席位），并修正 `orient` 使带旋转角配方自动适配东/南/西/北四向房间坐标。

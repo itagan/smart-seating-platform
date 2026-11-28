@@ -10,7 +10,7 @@ import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
 import type { LayoutGhost, TemplateFeature } from "./venue-templates";
 import type { ObjectPose, PlacementInput, RoomInput, TablePreview, VenueEntity } from "./venue-draft-api";
-import type { FeatureKind, FeaturePreview, VenueFeature } from "./venue-features";
+import type { FeatureKind, FeaturePreview, SpaceFeaturePreset, VenueFeature } from "./venue-features";
 import VenueFeatureGlyph from "./VenueFeatureGlyph.vue";
 import VenueSpatialMarkers from "./VenueSpatialMarkers.vue";
 import { useCanvasMeasure } from "./useCanvasMeasure";
@@ -55,6 +55,7 @@ const props = defineProps<{
   draftId?: string;
   features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
   featureSelectable?: boolean; visibleFeatureKinds?: readonly FeatureKind[];
+  featurePlacement?: SpaceFeaturePreset;
   reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
 }>();
 const emit = defineEmits<{
@@ -64,6 +65,8 @@ const emit = defineEmits<{
   selectMany: [ids: readonly string[]]; commitBatch: [base: GestureBase, ids: readonly string[], dx: number, dz: number];
   reject: [message: string];
   selectFeature: [id: string];
+  placeFeature: [x: number, z: number];
+  commitFeatureMove: [featureId: string, x: number, z: number];
 }>();
 const svg = ref<SVGSVGElement>();
 const stage = ref<HTMLElement>();
@@ -462,18 +465,130 @@ function locate(event: MouseEvent) {
 }
 
 function beginPan(event: PointerEvent) { viewport.down(event); }
+
+/** 空间要素的画布放置悬停位置与画布拖拽临时状态（仅投影，不写入确认草稿）。 */
+const featureHover = ref<{ x: number; z: number }>();
+const featureDragGhost = ref<VenueFeature>();
+let featurePlacePointerId: number | undefined;
+let featureDragSession: {
+  feature: VenueFeature;
+  pointerId: number;
+  startScreenX: number;
+  startScreenY: number;
+  startWorldX: number;
+  startWorldZ: number;
+  moved: boolean;
+} | undefined;
+
+function clampFeatureCenter(x: number, z: number, width: number, depth: number) {
+  const room = shown.value;
+  if (!room) return { x, z };
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  const cx = Math.max(width / 2, Math.min(room.width - width / 2, x));
+  const cz = Math.max(depth / 2, Math.min(room.depth - depth / 2, z));
+  return { x: round1(cx), z: round1(cz) };
+}
+
+function beginFeatureDrag(featureId: string, event: PointerEvent) {
+  if (event.button !== 0 || !props.featureSelectable || measure.active.value || panMode.value || props.featurePlacement || props.locating) return;
+  const feature = props.features?.find(item => item.featureId === featureId);
+  const start = pointer.world(event);
+  if (!feature || !start) return;
+  stage.value?.focus({ preventScroll: true });
+  featureDragSession = {
+    feature,
+    pointerId: event.pointerId,
+    startScreenX: event.clientX,
+    startScreenY: event.clientY,
+    startWorldX: start.x,
+    startWorldZ: start.z,
+    moved: false,
+  };
+  svg.value?.setPointerCapture(event.pointerId);
+}
+
+watch(() => props.featurePlacement, next => {
+  if (!next) { featureHover.value = undefined; featurePlacePointerId = undefined; }
+});
+
 /**
- * 平移优先，其次放置，最后既有对象手势；同一次事件只能有一个所有者。
+ * 平移优先，其次空间要素放置/拖拽，再交由既有放置或对象手势；同一次事件只能有一个所有者。
  */
-function move(event: PointerEvent) { if (!viewport.move(event) && !placing.move(event)) pointer.move(event); }
+function move(event: PointerEvent) {
+  if (viewport.move(event)) return;
+  if (featureDragSession && event.pointerId === featureDragSession.pointerId) {
+    const worldPt = pointer.world(event);
+    if (!worldPt) return;
+    if (!featureDragSession.moved && Math.hypot(event.clientX - featureDragSession.startScreenX, event.clientY - featureDragSession.startScreenY) >= 4) {
+      featureDragSession.moved = true;
+    }
+    if (featureDragSession.moved && props.editable) {
+      const dx = worldPt.x - featureDragSession.startWorldX;
+      const dz = worldPt.z - featureDragSession.startWorldZ;
+      const clamped = clampFeatureCenter(
+        featureDragSession.feature.x + dx,
+        featureDragSession.feature.z + dz,
+        featureDragSession.feature.width,
+        featureDragSession.feature.depth,
+      );
+      featureDragGhost.value = { ...featureDragSession.feature, x: clamped.x, z: clamped.z };
+    }
+    return;
+  }
+  if (props.featurePlacement && !panMode.value && !measure.active.value) {
+    const worldPt = pointer.world(event);
+    if (worldPt && shown.value && worldPt.x >= 0 && worldPt.z >= 0 && worldPt.x <= shown.value.width && worldPt.z <= shown.value.depth) {
+      featureHover.value = clampFeatureCenter(worldPt.x, worldPt.z, props.featurePlacement.width, props.featurePlacement.depth);
+    } else {
+      featureHover.value = undefined;
+    }
+    return;
+  }
+  if (!placing.move(event)) pointer.move(event);
+}
 /**
  * 松手交给真实所有者；放置已取消时不能回退为click创建。
  */
-function end(event: PointerEvent) { if (!viewport.end(event) && !placing.end(event)) pointer.end(event); }
+function end(event: PointerEvent) {
+  if (viewport.end(event)) return;
+  if (featureDragSession && event.pointerId === featureDragSession.pointerId) {
+    const session = featureDragSession;
+    const ghost = featureDragGhost.value;
+    featureDragSession = undefined;
+    featureDragGhost.value = undefined;
+    if (svg.value?.hasPointerCapture(event.pointerId)) svg.value.releasePointerCapture(event.pointerId);
+    if (session.moved && ghost && props.editable) {
+      if (ghost.x !== session.feature.x || ghost.z !== session.feature.z) {
+        emit('commitFeatureMove', session.feature.featureId, ghost.x, ghost.z);
+      }
+    } else {
+      emit('selectFeature', session.feature.featureId);
+    }
+    return;
+  }
+  if (props.featurePlacement && featurePlacePointerId === event.pointerId) {
+    featurePlacePointerId = undefined;
+    if (svg.value?.hasPointerCapture(event.pointerId)) svg.value.releasePointerCapture(event.pointerId);
+    const worldPt = pointer.world(event);
+    if (worldPt && shown.value && worldPt.x >= 0 && worldPt.z >= 0 && worldPt.x <= shown.value.width && worldPt.z <= shown.value.depth) {
+      const clamped = clampFeatureCenter(worldPt.x, worldPt.z, props.featurePlacement.width, props.featurePlacement.depth);
+      emit('placeFeature', clamped.x, clamped.z);
+    }
+    return;
+  }
+  if (!placing.end(event)) pointer.end(event);
+}
 /**
  * 各管理器按指针身份取消自身所有权，互不代替对方提交或恢复。
  */
-function interrupt(event: PointerEvent) { viewport.interrupt(event); placing.interrupt(event); pointer.interrupt(event); }
+function interrupt(event: PointerEvent) {
+  if (featureDragSession && event.pointerId === featureDragSession.pointerId) {
+    featureDragSession = undefined;
+    featureDragGhost.value = undefined;
+  }
+  if (featurePlacePointerId === event.pointerId) featurePlacePointerId = undefined;
+  viewport.interrupt(event); placing.interrupt(event); pointer.interrupt(event);
+}
 /**
  * 滚轮包括交还浏览器的原生缩放意图，都先使旧放置按下失效。
  */
@@ -482,6 +597,13 @@ function wheel(event: WheelEvent) { placing.cancel(); viewport.wheel(event); }
  * 焦点先交给画布；放置接纳按下后不再让对象手势消费同一次事件。
  */
 function begin(event: PointerEvent) {
+  if (props.featurePlacement && event.button === 0 && !panMode.value && !measure.active.value) {
+    featurePlacePointerId = event.pointerId;
+    svg.value?.setPointerCapture(event.pointerId);
+    stage.value?.focus({ preventScroll: true });
+    event.preventDefault();
+    return;
+  }
   if (placing.down(event)) return;
   if (props.selectable && event.button === 0) stage.value?.focus({ preventScroll: true });
   pointer.down(event);
@@ -612,7 +734,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
   <section ref="stage" class="room-canvas" aria-label="会场平面" tabindex="0" @keydown="escapeMeasure" @focusout="leaveMeasure">
     <template v-if="shown">
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
-           :class="{ locating: locating || measure.active.value, 'pan-mode': panMode, panning }" @wheel="wheel"
+           :class="{ locating: locating || !!featurePlacement || measure.active.value, 'pan-mode': panMode, panning }" @wheel="wheel"
            @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent @contextmenu="openObjectContext"
            @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined; placing.leave()"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
@@ -630,9 +752,13 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
         <VenueFeatureGlyph v-for="feature in features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))"
                            :key="feature.featureId" :feature="feature" :feature-id="feature.featureId"
-                           :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable && !measure.active.value"
-                           :muted="featurePreview?.featureId === feature.featureId" :label-size="featureLabelSize" hide-label
-                           @select="emit('selectFeature', $event)" />
+                           :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable && !measure.active.value && !featurePlacement"
+                           :muted="featurePreview?.featureId === feature.featureId || featureDragGhost?.featureId === feature.featureId" :label-size="featureLabelSize" hide-label
+                           @drag-start="beginFeatureDrag" />
+        <VenueFeatureGlyph v-if="featureDragGhost" :feature="featureDragGhost" :label-size="featureLabelSize" preview />
+        <VenueFeatureGlyph v-if="featurePlacement && featureHover"
+                           :feature="{ kind: featurePlacement.kind, name: featurePlacement.label, x: featureHover.x, z: featureHover.z, width: featurePlacement.width, depth: featurePlacement.depth }"
+                           :label-size="featureLabelSize" preview />
         <VenueFeatureGlyph v-if="featurePreview" :feature="featurePreview.feature" :label-size="featureLabelSize"
                            :removing="featurePreview.type === 'DeleteSpaceFeature'" preview />
         <VenueFeatureGlyph v-for="feature in templateFeatures" :key="feature.key" :feature="feature"
