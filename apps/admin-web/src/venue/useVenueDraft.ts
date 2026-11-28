@@ -1015,7 +1015,7 @@ export function useVenueDraft() {
     selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
     tableForm, tableCandidate, startTable, previewTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo,
-    batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
+    batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
     templates, templateRoomCandidate, useTemplate,
     features, spatial, reviews,

@@ -65,7 +65,7 @@ const {
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable, previewTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi,
-  batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
+  batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
@@ -889,8 +889,13 @@ async function openShortcutBatch(
   startBatch(mode);
   if (editMode.value !== 'batch' || !batchForm.value) return;
   if (rotation !== undefined) batchForm.value = { ...batchForm.value, yawDegrees:rotation };
-  if (rotation !== undefined || mode === 'delete' || mode === 'lock' || mode === 'unlock') {
-    preview();
+  if (rotation !== undefined || mode === 'lock' || mode === 'unlock') {
+    await previewBatch();
+    if (candidate.value) await submit();
+    return;
+  }
+  if (mode === 'delete') {
+    await previewBatch();
     return;
   }
   if (!inspectorVisible.value) togglePanel('inspector');
@@ -917,7 +922,8 @@ async function placeFeatureAtCanvas(x: number, z: number) {
   if (editMode.value !== "feature") return;
   featureForm.value = buildFeatureFormFromPreset(preset, state.value?.document.features ?? [], x, z);
   featureLayers.value = [...new Set([...featureLayers.value, preset.kind])];
-  await previewFeature();
+  await features.compare(false);
+  if (candidate.value) await submit();
 }
 
 async function commitFeatureMove(featureId: string, x: number, z: number) {

@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-11-28 · 空间要素画布落点、快捷锁定/解锁与多选旋转一步直存
+
+- `apps/admin-web`：在 [useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 减少高频低风险操作的二步确认打断：
+  1. 从左侧 `物品库 → 空间与动线` 在 2D 画布点击落点放置空间要素（`placeFeatureAtCanvas`）时，预览校验通过后直接提交保存（不再弹出 `确认空间要素 → 确认保存`）。
+  2. 快捷操作中的 `锁定物品`、`解锁物品`、提示条 `立即解锁` 与多选快捷旋转（`openShortcutBatch`）改为直接提交保存；破坏性 `删除` 操作仍保留预览确认。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `柱体` 画布一点直存、`02号长桌` 一键锁定、以及拖拽提示条 `立即解锁` 一键解锁（全程零确认弹窗，`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 精修左栏「按坐标精确放置」溢出裁切与「我的常用」通栏卡片布局
 
 - `apps/admin-web`：
