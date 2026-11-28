@@ -1599,7 +1599,7 @@ watch(featureForm, () => {
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="handleCanvasReject">
-          <template v-if="(selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
+          <template v-if="selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :all-locked="selectedAllLocked" :hidden="selectionHidden"
                 :pending-input="showProtectedSelection" :delete-issue="deleteIssue"
@@ -1615,10 +1615,6 @@ watch(featureForm, () => {
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
                 @rotate="openShortcutBatch('move', $event)" @batch="openShortcutBatch"
                 @inspect="inspectSelection" />
-            <div v-else class="empty-selection-note">
-              <strong>未选择物品</strong>
-              <span>{{ event?.canEdit ? '从左侧物品库手工放置，或用标准会议布局快速生成。' : '可从场景对象列表或画布选择物品查看。' }}</span>
-            </div>
           </template>
           <template #object-context="{ close }">
             <VenueObjectContextMenu :multiple="selectedObjects.length > 1" :editable="canTransform"
@@ -1648,7 +1644,8 @@ watch(featureForm, () => {
           <div class="three-selection-shortcut" role="group" aria-label="3D选中快捷操作">
             <strong>{{ selectedEntity?.name ?? `已选 ${selectedObjects.length} 件物品` }}</strong>
             <ElButton size="small" @click="locate('selected')">定位所选</ElButton>
-            <span>只读</span>
+            <ElButton v-if="event?.canEdit" size="small" @click="returnToObjectEditor">返回 2D 编辑</ElButton>
+            <span>{{ (selectedEntity?.locked || selectedHasLocks) ? '只读 · 已锁定' : '只读' }}</span>
           </div>
         </template>
         <template #overlay>
@@ -2126,7 +2123,7 @@ watch(featureForm, () => {
 </template>
 
 <style scoped>
-.venue-product { --product-header-height:54px; min-height:100dvh; background:#f6f8fc; color:#1c2840; font-size:14px; }
+.venue-product { --product-header-height:54px; height:100dvh; overflow:hidden; background:#f6f8fc; color:#1c2840; font-size:14px; }
 /*
  * 只读权限条与产品导航共用顶部占位，三栏和底部状态共享剩余高度。
  * 专注模式收起整个顶部区域，工作台仍提供退出与只读提示。
@@ -2464,7 +2461,7 @@ watch(featureForm, () => {
   .venue-product.readonly-workspace { --product-header-height:calc(46px + var(--readonly-notice-height)); }
   .product-header { height:46px; padding:0 12px; }
   .product-header strong { font-size:17px; }
-  .workbench { padding:4px 6px 0; column-gap:6px; row-gap:4px; grid-template-rows:minmax(0,1fr) 24px; }
+  .workbench { padding:4px 6px 0; column-gap:6px; row-gap:4px; grid-template-rows:minmax(0,1fr) 22px; }
   .draft-list,.inspector { padding:10px 11px; gap:9px; border-radius:12px; }
   .workspace :deep(.view-toolbar .el-button) { height:28px; min-height:28px; }
   .editor-action-row { min-height:26px; }

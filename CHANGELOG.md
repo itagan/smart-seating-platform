@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-11-28 · 消除 1280×720 整页滚动条、入口自动贴墙吸附与 3D 快捷返回
+
+- `apps/admin-web`：
+  1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：将 `.venue-product` 设为 `height: 100dvh; overflow: hidden;` 并微收窄笔记本底栏行高（`22px`），彻底消除 `1280×720` 笔记本视口下的页面级滚动条；移除画布底部空选态 `未选择物品` 遮挡白卡片；在 3D 选中快捷条（`.three-selection-shortcut`）同步展示 `只读 · 已锁定` 状态并新增 `返回 2D 编辑` 按钮。
+  2. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：`clampFeatureCenter` 新增 `ENTRANCE` 自动吸附最近房间墙边逻辑，画布悬停、放置与拖拽入口时自动贴齐四面墙边，避免误触室内触发 `422` 边界校验报错。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1280×720` 视口实测验证零页面滚动条（`1280×720` 严格贴合）、零空选白卡遮挡、室内点击 `入口` 自动贴齐下边界 `Z 31.5 米` 预览（`HTTP 200`）及 3D 快捷条 `返回 2D 编辑`（`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 鸟瞰小地图紧凑化与笔记本屏幕整页布局优化
 
 - `apps/admin-web`：

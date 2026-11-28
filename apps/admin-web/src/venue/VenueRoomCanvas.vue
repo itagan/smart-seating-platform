@@ -480,12 +480,31 @@ let featureDragSession: {
   moved: boolean;
 } | undefined;
 
-function clampFeatureCenter(x: number, z: number, width: number, depth: number) {
+function clampFeatureCenter(x: number, z: number, width: number, depth: number, kind?: FeatureKind) {
   const room = shown.value;
   if (!room) return { x, z };
   const round1 = (v: number) => Math.round(v * 10) / 10;
-  const cx = Math.max(width / 2, Math.min(room.width - width / 2, x));
-  const cz = Math.max(depth / 2, Math.min(room.depth - depth / 2, z));
+  const minX = width / 2;
+  const maxX = Math.max(minX, room.width - width / 2);
+  const minZ = depth / 2;
+  const maxZ = Math.max(minZ, room.depth - depth / 2);
+  let cx = Math.max(minX, Math.min(maxX, x));
+  let cz = Math.max(minZ, Math.min(maxZ, z));
+  if (kind === "ENTRANCE") {
+    // 入口须接触房间边界：自动吸附到距离最近的四面墙边，避免室内落点触发边界校验失败。
+    const dists = [
+      { edge: "left", d: Math.abs(cx - minX) },
+      { edge: "right", d: Math.abs(maxX - cx) },
+      { edge: "top", d: Math.abs(cz - minZ) },
+      { edge: "bottom", d: Math.abs(maxZ - cz) },
+    ];
+    dists.sort((a, b) => a.d - b.d);
+    const nearest = dists[0]?.edge;
+    if (nearest === "left") cx = minX;
+    else if (nearest === "right") cx = maxX;
+    else if (nearest === "top") cz = minZ;
+    else if (nearest === "bottom") cz = maxZ;
+  }
   return { x: round1(cx), z: round1(cz) };
 }
 
@@ -530,6 +549,7 @@ function move(event: PointerEvent) {
         featureDragSession.feature.z + dz,
         featureDragSession.feature.width,
         featureDragSession.feature.depth,
+        featureDragSession.feature.kind,
       );
       featureDragGhost.value = { ...featureDragSession.feature, x: clamped.x, z: clamped.z };
     }
@@ -538,7 +558,7 @@ function move(event: PointerEvent) {
   if (props.featurePlacement && !panMode.value && !measure.active.value) {
     const worldPt = pointer.world(event);
     if (worldPt && shown.value && worldPt.x >= 0 && worldPt.z >= 0 && worldPt.x <= shown.value.width && worldPt.z <= shown.value.depth) {
-      featureHover.value = clampFeatureCenter(worldPt.x, worldPt.z, props.featurePlacement.width, props.featurePlacement.depth);
+      featureHover.value = clampFeatureCenter(worldPt.x, worldPt.z, props.featurePlacement.width, props.featurePlacement.depth, props.featurePlacement.kind);
     } else {
       featureHover.value = undefined;
     }
@@ -571,7 +591,7 @@ function end(event: PointerEvent) {
     if (svg.value?.hasPointerCapture(event.pointerId)) svg.value.releasePointerCapture(event.pointerId);
     const worldPt = pointer.world(event);
     if (worldPt && shown.value && worldPt.x >= 0 && worldPt.z >= 0 && worldPt.x <= shown.value.width && worldPt.z <= shown.value.depth) {
-      const clamped = clampFeatureCenter(worldPt.x, worldPt.z, props.featurePlacement.width, props.featurePlacement.depth);
+      const clamped = clampFeatureCenter(worldPt.x, worldPt.z, props.featurePlacement.width, props.featurePlacement.depth, props.featurePlacement.kind);
       emit('placeFeature', clamped.x, clamped.z);
     }
     return;
