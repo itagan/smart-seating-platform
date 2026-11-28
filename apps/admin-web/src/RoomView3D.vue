@@ -346,6 +346,7 @@ function syncFeatures(){
   const featureStyle: Record<SpaceFeature["kind"], { color: string; opacity: number }> = {
     ZONE: { color: "#8bbdf0", opacity: 0.18 },
     ENTRANCE: { color: "#3fa97c", opacity: 0.35 },
+    EMERGENCY_EXIT: { color: "#15803d", opacity: 0.35 },
     COLUMN: { color: "#778194", opacity: 0.82 },
     NO_PLACEMENT: { color: "#d56373", opacity: 0.2 },
     CHANNEL: { color: "#e0b552", opacity: 0.2 },

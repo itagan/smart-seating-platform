@@ -23,7 +23,11 @@ export type ObjectKind =
   | "剧院式"
   | "舞台"
   | "大屏"
-  | "讲台";
+  | "讲台"
+  | "贵宾沙发"
+  | "音控台"
+  | "摄像机位"
+  | "签到台";
 export type TableConfiguration = {
   width: number; depth: number; seatsA: number; seatsB: number;
   numberPrefix: string; numberStart: number;
@@ -61,7 +65,8 @@ export type SpaceFeatureKind =
   | "ENTRANCE"
   | "COLUMN"
   | "NO_PLACEMENT"
-  | "CHANNEL";
+  | "CHANNEL"
+  | "EMERGENCY_EXIT";
 export type SpaceFeature = {
   featureId: string;
   kind: SpaceFeatureKind;

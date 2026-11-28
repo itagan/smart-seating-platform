@@ -108,7 +108,7 @@ function onPointerUp(event: PointerEvent) {
         <rect v-for="e in entities" :key="e.entityId"
               :x="e.x - Math.max(0.6, e.width) / 2" :y="e.z - Math.max(0.6, e.depth) / 2"
               :width="Math.max(0.6, e.width)" :height="Math.max(0.6, e.depth)"
-              :fill="selectedSet.has(e.entityId) ? '#1769ed' : (e.kind === 'STAGE' || e.kind === 'SCREEN' || e.kind === 'PODIUM') ? '#6366f1' : '#9fb1c8'"
+              :fill="selectedSet.has(e.entityId) ? '#1769ed' : (e.kind === 'STAGE' || e.kind === 'SCREEN' || e.kind === 'PODIUM' || e.kind === 'AV_BOOTH' || e.kind === 'CAMERA_SPOT' || e.kind === 'RECEPTION_DESK') ? '#6366f1' : '#9fb1c8'"
               shape-rendering="optimizeSpeed" pointer-events="none" />
         <rect class="minimap-view" :x="viewport.x" :y="viewport.z"
               :width="Math.max(0.5, viewport.width)" :height="Math.max(0.5, viewport.depth)"

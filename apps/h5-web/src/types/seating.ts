@@ -22,9 +22,13 @@ export type EntityKind =
   | "THEATER"
   | "STAGE"
   | "SCREEN"
-  | "PODIUM";
+  | "PODIUM"
+  | "VIP_SOFA"
+  | "AV_BOOTH"
+  | "CAMERA_SPOT"
+  | "RECEPTION_DESK";
 
-export type FeatureKind = "ZONE" | "ENTRANCE" | "COLUMN" | "NO_PLACEMENT" | "CHANNEL";
+export type FeatureKind = "ZONE" | "ENTRANCE" | "EMERGENCY_EXIT" | "COLUMN" | "NO_PLACEMENT" | "CHANNEL";
 
 export type VenueFeature = Readonly<{
   featureId: string;

@@ -148,7 +148,11 @@
             "THEATER",
             "STAGE",
             "SCREEN",
-            "PODIUM"
+            "PODIUM",
+            "VIP_SOFA",
+            "AV_BOOTH",
+            "CAMERA_SPOT",
+            "RECEPTION_DESK"
           ]
         },
         "name": {
@@ -236,7 +240,10 @@
             "enum": [
               "STAGE",
               "SCREEN",
-              "PODIUM"
+              "PODIUM",
+              "AV_BOOTH",
+              "CAMERA_SPOT",
+              "RECEPTION_DESK"
             ]
           }
         }
@@ -315,7 +322,8 @@
             "ENTRANCE",
             "COLUMN",
             "NO_PLACEMENT",
-            "CHANNEL"
+            "CHANNEL",
+            "EMERGENCY_EXIT"
           ]
         },
         "name": {

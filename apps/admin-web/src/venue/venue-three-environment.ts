@@ -51,7 +51,7 @@ export class VenueThreeEnvironment {
     for (const [key, value] of this.featureGroups) if (!wanted.has(key)) {
       this.features.remove(value.group); disposeRoomProjection(value.group); this.featureGroups.delete(key);
     }
-    const colors = { ZONE: '#8bbdf0', ENTRANCE: '#3fa97c', COLUMN: '#778194', NO_PLACEMENT: '#d56373', CHANNEL: '#e0b552' };
+    const colors = { ZONE: '#8bbdf0', ENTRANCE: '#3fa97c', EMERGENCY_EXIT: '#15803d', COLUMN: '#778194', NO_PLACEMENT: '#d56373', CHANNEL: '#e0b552' };
     for (const item of items) {
       const selected = item.businessId === selectedId;
       const signature = [item.kind, item.x, item.z, item.width, item.depth, room.height, selected, item.preview, item.muted, item.removing].join(':');

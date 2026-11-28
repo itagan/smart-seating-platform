@@ -63,7 +63,7 @@ function featureHistoryLabel(state: RoomState, command: SpaceFeatureCommand): st
   const feature = command.type === "DeleteSpaceFeature"
     ? state.features?.find((f) => f.featureId === command.featureId)
     : command.feature;
-  const kind = feature ? { ZONE: "分区", ENTRANCE: "入口", COLUMN: "柱体", NO_PLACEMENT: "禁放区", CHANNEL: "主通道" }[feature.kind] : "空间要素";
+  const kind = feature ? { ZONE: "分区", ENTRANCE: "入口", EMERGENCY_EXIT: "消防出口", COLUMN: "柱体", NO_PLACEMENT: "禁放区", CHANNEL: "主通道" }[feature.kind] : "空间要素";
   return `${action}${kind} ${feature?.name || ""}`.trimEnd();
 }
 

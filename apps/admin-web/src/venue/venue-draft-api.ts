@@ -21,7 +21,7 @@ export type VenueRoom = Omit<RoomInput, "source"> & {
   source: { kind: RoomInput["source"]["kind"] | "SURVEYED"; detail: string };
 };
 
-export type EntityKind = "ROUND_TABLE" | "LONG_TABLE" | "U_SHAPE" | "CLASSROOM" | "THEATER" | "STAGE" | "SCREEN" | "PODIUM";
+export type EntityKind = "ROUND_TABLE" | "LONG_TABLE" | "U_SHAPE" | "CLASSROOM" | "THEATER" | "STAGE" | "SCREEN" | "PODIUM" | "VIP_SOFA" | "AV_BOOTH" | "CAMERA_SPOT" | "RECEPTION_DESK";
 export type PresetSlot = Readonly<{ slot: string; code: string; x: number; z: number }>;
 export type ObjectPreset = Readonly<{
   templateVersionId: string; kind: EntityKind; name: string;

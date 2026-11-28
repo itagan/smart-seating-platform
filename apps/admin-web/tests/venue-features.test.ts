@@ -4,7 +4,7 @@ import { buildFeatureFormFromPreset, featureInputIssue, SPACE_PRESETS } from "..
 describe("space feature presets (canvas builder)", () => {
   it("provides presets for entrance, channel, zone, column and no-placement", () => {
     const kinds = SPACE_PRESETS.map(item => item.kind);
-    expect(kinds).toEqual(["ENTRANCE", "CHANNEL", "ZONE", "COLUMN", "NO_PLACEMENT"]);
+    expect(kinds).toEqual(["ENTRANCE", "EMERGENCY_EXIT", "CHANNEL", "ZONE", "COLUMN", "NO_PLACEMENT"]);
   });
 
   it("builds valid feature forms with sequential non-colliding names", () => {

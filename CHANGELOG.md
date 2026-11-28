@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · 扩充会场物品库多规格预设及音控台/摄像机位/贵宾沙发/签到台/消防出口
+
+- `contracts/` & `services/api`：在 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json)、[venue-scene-v2.schema.json](contracts/venue-scene-v2.schema.json)、[VenueSceneDocument.java](services/api/src/main/java/com/seating/venue/model/VenueSceneDocument.java) 与 [VenuePlacementCatalog.java](services/api/src/main/java/com/seating/venue/model/VenuePlacementCatalog.java) 扩充 `EntityKind`（新增 `VIP_SOFA` 贵宾沙发、`RECEPTION_DESK` 签到台、`AV_BOOTH` 音控台、`CAMERA_SPOT` 摄像机位）与 `FeatureKind`（新增 `EMERGENCY_EXIT` 消防出口，沿用房间边界校验与可达性规则）；内置物品目录由 8 个扩展至 **19 个预设**（含 `小圆桌` 6 席、`大宴会圆桌` 12 席、`单排嘉宾席` 4 席、`双人课桌` 2 席、`小型舞台`、`大型主舞台`、`超宽主屏` 等）。
+- `apps/admin-web` & `apps/h5-web`：在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)、[VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue)、[VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)（`消防出口` 自动贴墙吸附）、[venue-model.ts](apps/admin-web/src/venue-model.ts)、[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue) 与 [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 补齐双端 2D 缩略图/图元及 3D 立体造型。
+- **实测与限制**：`services/api` 隔离 MySQL 8.4 执行 `verify-mysql.sh`（**95/95** 通过，含更新后的 [VenueDraftIntegrationTest.java](services/api/src/test/java/com/seating/venue/draft/VenueDraftIntegrationTest.java) 19 预设校验）；`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`apps/h5-web` 执行 `npm run check`、`npm test`（4 文件 12/12 通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `贵宾沙发`（+3 席）、`音控台`、`消防出口`（自动贴齐右墙 `X=48m`）2D 落点保存及 3D 视图立体渲染（`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 消除 1280×720 整页滚动条、入口自动贴墙吸附与 3D 快捷返回
 
 - `apps/admin-web`：

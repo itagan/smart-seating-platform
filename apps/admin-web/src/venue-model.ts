@@ -38,6 +38,25 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
   box(e.width*.18,e.height-.03,-e.depth*.12,.022,.06,.022,{tone:.42});
   box(e.width*.12,e.height-.008,-e.depth*.04,.045,.016,.045,{tone:.38});
   box(0,.025,0,e.width*.94,.05,e.depth*.94,{tone:.58});
+ }else if(e.kind==='贵宾沙发'){
+  box(0,.22,0,e.width*.92,.36,e.depth*.78,{tone:.92});
+  box(0,.52,-e.depth*.34,e.width*.96,.48,.2,{tone:.8});
+  box(-e.width*.44,.38,0,.16,.44,e.depth*.84,{tone:.76});
+  box(e.width*.44,.38,0,.16,.44,e.depth*.84,{tone:.76});
+ }else if(e.kind==='签到台'){
+  const h=Math.max(.9,e.height);
+  box(0,h-.03,0,e.width,.06,e.depth);
+  box(0,(h-.06)/2,0,e.width*.92,h-.06,e.depth*.8,{tone:.78});
+  box(0,h*.62,e.depth*.42,e.width*.72,.06,.04,{color:'#6366f1'});
+ }else if(e.kind==='音控台'){
+  box(0,.42,0,e.width*.9, .78,e.depth*.82,{tone:.62});
+  box(0,.84,0,e.width,.06,e.depth*.88,{tone:.48});
+  box(-e.width*.24,1.04,-e.depth*.12,e.width*.28,.34,.06,{color:'#334155'});
+  box(e.width*.24,1.04,-e.depth*.12,e.width*.28,.34,.06,{color:'#334155'});
+ }else if(e.kind==='摄像机位'){
+  cylinder(.45,e.width*.32,.9,e.depth*.32,.46);
+  box(0,1.08,0,e.width*.38,.28,e.depth*.56,{tone:.42});
+  cylinder(1.08,.22,.32,undefined,.34);
  }else if(e.kind==='圆桌'){
   cylinder(e.height-.025,e.width,.05,e.depth);
   cylinder(e.height-.11,e.width*.94,.12,e.depth*.94,.86);

@@ -1,6 +1,6 @@
 import type { RoomInput, VenueEntity } from "./venue-draft-api";
 
-export const featureKinds = { ZONE: "分区", ENTRANCE: "入口", COLUMN: "柱体", NO_PLACEMENT: "禁放区", CHANNEL: "主通道" } as const;
+export const featureKinds = { ZONE: "分区", ENTRANCE: "入口", EMERGENCY_EXIT: "消防出口", COLUMN: "柱体", NO_PLACEMENT: "禁放区", CHANNEL: "主通道" } as const;
 export type FeatureKind = keyof typeof featureKinds;
 
 export type SpaceFeaturePreset = Readonly<{
@@ -28,6 +28,15 @@ export const SPACE_PRESETS: readonly SpaceFeaturePreset[] = [
     defaultName: "入口",
     hint: "导览与可达起点",
     sourceDetail: "会场搭建预设入口（待现场核验）",
+  },
+  {
+    kind: "EMERGENCY_EXIT",
+    label: "消防出口",
+    width: 2.4,
+    depth: 0.8,
+    defaultName: "消防出口",
+    hint: "疏散净距边界出口",
+    sourceDetail: "会场搭建预设消防出口（待现场核验）",
   },
   {
     kind: "CHANNEL",

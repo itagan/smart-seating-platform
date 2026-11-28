@@ -23,7 +23,7 @@ public final class VenueSpatialChecks {
         List<SpaceFeature> features = scene.features();
         List<SpaceFeature> blockers = features.stream().filter(f -> f.kind() == FeatureKind.COLUMN || f.kind() == FeatureKind.NO_PLACEMENT).toList();
         List<SpaceFeature> channels = features.stream().filter(f -> f.kind() == FeatureKind.CHANNEL).toList();
-        List<SpaceFeature> entrances = features.stream().filter(f -> f.kind() == FeatureKind.ENTRANCE).toList();
+        List<SpaceFeature> entrances = features.stream().filter(f -> f.kind() == FeatureKind.ENTRANCE || f.kind() == FeatureKind.EMERGENCY_EXIT).toList();
         List<SpaceFeature> zones = features.stream().filter(f -> f.kind() == FeatureKind.ZONE).toList();
         List<Proxy> objects = scene.entities().stream().map(e -> new Proxy(e, VenueFootprint.bounds(e.width(), e.depth(),
                 e.anchors().stream().map(a -> new VenueFootprint.SeatPoint(a.x(), a.z())).toList(), e.x(), e.z(), e.rotationY()))).toList();

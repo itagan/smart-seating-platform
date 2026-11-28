@@ -86,6 +86,7 @@ final class VenueFeatureEditing {
         switch (feature.kind()) {
             case ZONE: return "分区";
             case ENTRANCE: return "入口";
+            case EMERGENCY_EXIT: return "消防出口";
             case COLUMN: return "柱体";
             case NO_PLACEMENT: return "禁放区";
             default: return "主通道";

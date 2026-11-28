@@ -65,7 +65,7 @@ const emit = defineEmits<{
  * 目录演进时被错误归类；未列出的合法类型（含未来新增的 EntityKind）一律落入
  * 舞台设备组，配合缩略图的兜底矩形保证未知类型只降级、不报错。
  */
-const TABLE_KINDS: ReadonlySet<string> = new Set(["ROUND_TABLE", "LONG_TABLE", "U_SHAPE", "CLASSROOM", "THEATER"]);
+const TABLE_KINDS: ReadonlySet<string> = new Set(["ROUND_TABLE", "LONG_TABLE", "U_SHAPE", "CLASSROOM", "THEATER", "VIP_SOFA"]);
 
 /**
  * 搜索关键字由宿主会话持有：只影响视图过滤，不是草稿状态，也不调用服务；
@@ -149,6 +149,23 @@ function choose(preset: ObjectPreset) {
             <path v-else-if="preset.kind === 'U_SHAPE'" d="M20 8H30V35H60V8H70V44H20Z" />
             <rect v-else-if="preset.kind === 'PODIUM'" x="32" y="12" width="26" height="28" rx="2" />
             <rect v-else-if="preset.kind === 'SCREEN'" x="12" y="22" width="66" height="8" rx="2" />
+            <g v-else-if="preset.kind === 'VIP_SOFA'">
+              <rect x="14" y="14" width="62" height="24" rx="4" />
+              <path d="M18 14 V34 H72 V14" style="fill:none;stroke:#64748b;stroke-width:2" />
+            </g>
+            <g v-else-if="preset.kind === 'RECEPTION_DESK'">
+              <rect x="14" y="16" width="62" height="20" rx="2" />
+              <line x1="18" y1="36" x2="72" y2="36" style="stroke:#4167a5;stroke-width:2.4" />
+            </g>
+            <g v-else-if="preset.kind === 'AV_BOOTH'">
+              <rect x="14" y="12" width="62" height="28" rx="2" />
+              <rect x="22" y="18" width="18" height="10" rx="1" />
+              <rect x="50" y="18" width="18" height="10" rx="1" />
+            </g>
+            <g v-else-if="preset.kind === 'CAMERA_SPOT'">
+              <circle cx="45" cy="28" r="12" />
+              <path d="M35 16 L45 8 L55 16" style="fill:none;stroke:#4167a5;stroke-width:2" />
+            </g>
             <rect v-else x="12" y="12" width="66" height="28" rx="2" />
           </svg>
           <strong>{{ preset.name }}</strong>
@@ -169,6 +186,10 @@ function choose(preset: ObjectPreset) {
             <g v-if="space.kind === 'ENTRANCE'">
               <rect x="16" y="18" width="58" height="16" rx="2" style="fill:#d1fae5;stroke:#10b981;stroke-width:1.6" />
               <path d="M45 10 V42 M38 17 L45 10 L52 17" style="fill:none;stroke:#059669;stroke-width:1.8" />
+            </g>
+            <g v-else-if="space.kind === 'EMERGENCY_EXIT'">
+              <rect x="16" y="18" width="58" height="16" rx="2" style="fill:#dcfce7;stroke:#15803d;stroke-dasharray:4 2;stroke-width:1.6" />
+              <path d="M45 42 V10 M38 35 L45 42 L52 35" style="fill:none;stroke:#15803d;stroke-width:1.8" />
             </g>
             <g v-else-if="space.kind === 'CHANNEL'">
               <rect x="31" y="6" width="28" height="40" rx="2" style="fill:#fef3c7;stroke:#d97706;stroke-dasharray:4 2;stroke-width:1.5" />

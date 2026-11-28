@@ -221,6 +221,7 @@ const batchDelta = computed(() => {
 const featureVisual = {
   ZONE: { fill: "#dff0ff", stroke: "#5f8fb4", label: "分区" },
   ENTRANCE: { fill: "#e8f7ee", stroke: "#16835b", label: "入口" },
+  EMERGENCY_EXIT: { fill: "#dcfce7", stroke: "#15803d", label: "消防出口" },
   COLUMN: { fill: "#d8dce5", stroke: "#5b6473", label: "柱体" },
   NO_PLACEMENT: { fill: "#ffe9ec", stroke: "#c83242", label: "禁放" },
   CHANNEL: { fill: "#fff6dd", stroke: "#b7791f", label: "通道" },

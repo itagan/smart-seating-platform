@@ -141,7 +141,18 @@ const outlineBox = computed(() => {
           aria-hidden="true" vector-effect="non-scaling-stroke" />
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
-    <line v-if="kind === 'SCREEN'" class="screen-face-line" :x1="-width / 2 + 0.08" :y1="depth / 2 - 0.02" :x2="width / 2 - 0.08" :y2="depth / 2 - 0.02" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <line v-if="kind === 'SCREEN' || kind === 'RECEPTION_DESK'" class="screen-face-line" :x1="-width / 2 + 0.08" :y1="depth / 2 - 0.02" :x2="width / 2 - 0.08" :y2="depth / 2 - 0.02" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <path v-if="kind === 'VIP_SOFA'" class="sofa-backrest"
+          :d="`M ${-width / 2 + 0.12} ${depth / 2 - 0.12} V ${-depth / 2 + 0.14} H ${width / 2 - 0.12} V ${depth / 2 - 0.12}`"
+          aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <g v-if="kind === 'AV_BOOTH'" class="av-monitors" aria-hidden="true">
+      <rect :x="-width * 0.34" :y="-depth * 0.2" :width="width * 0.28" :height="depth * 0.28" rx=".04" vector-effect="non-scaling-stroke" />
+      <rect :x="width * 0.06" :y="-depth * 0.2" :width="width * 0.28" :height="depth * 0.28" rx=".04" vector-effect="non-scaling-stroke" />
+    </g>
+    <g v-if="kind === 'CAMERA_SPOT'" class="camera-cone" aria-hidden="true">
+      <circle cx="0" cy="0" :r="Math.min(width, depth) * 0.24" vector-effect="non-scaling-stroke" />
+      <path :d="`M ${-width * 0.2} ${-depth * 0.18} L 0 ${-depth * 0.45} L ${width * 0.2} ${-depth * 0.18}`" vector-effect="non-scaling-stroke" />
+    </g>
     <!-- 剧院式无桌面，淡色占地仅帮助辨认排布边界，不参与选中、碰撞或席位命中。 -->
     <rect v-if="kind === 'THEATER' && !preview" class="theater-footprint" :x="-width / 2" :y="-depth / 2"
           :width="width" :height="depth" rx=".08" aria-hidden="true" vector-effect="non-scaling-stroke" />
@@ -183,6 +194,9 @@ g:not(.selected,.preview,.removing) > circle { stroke:#7c91ac; stroke-width:1; }
 g.selected > .table-inner-ring { stroke:#8db9f8; }
 g.secondary > .table-inner-ring { stroke:#c3d6f2; }
 .screen-face-line { fill:none; stroke:#4167a5; stroke-width:1.8; stroke-linecap:round; pointer-events:none; }
+.sofa-backrest { fill:none; stroke:#475569; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.av-monitors rect { fill:#cbd5e1; stroke:#475569; stroke-width:1; pointer-events:none; }
+.camera-cone circle,.camera-cone path { fill:none; stroke:#4167a5; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
 .seat-backrests path { fill:none; stroke:#8da1bc; stroke-width:1.25; stroke-linecap:round; pointer-events:none; }
 g.selected > .seat-backrests path { stroke:#4167a5; }
 /* 只调整等待确认的投影色，失败和临时手势仍保留原有反馈。 */

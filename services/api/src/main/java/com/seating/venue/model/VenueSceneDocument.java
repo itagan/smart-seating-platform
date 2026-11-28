@@ -46,14 +46,16 @@ public record VenueSceneDocument(
     public enum SourceKind { SYNTHETIC, USER_UNVERIFIED, SURVEYED }
 
     public enum EntityKind {
-        ROUND_TABLE, LONG_TABLE, U_SHAPE, CLASSROOM, THEATER, STAGE, SCREEN, PODIUM;
+        ROUND_TABLE, LONG_TABLE, U_SHAPE, CLASSROOM, THEATER, STAGE, SCREEN, PODIUM,
+        VIP_SOFA, AV_BOOTH, CAMERA_SPOT, RECEPTION_DESK;
 
         public boolean isEquipment() {
-            return this == STAGE || this == SCREEN || this == PODIUM;
+            return this == STAGE || this == SCREEN || this == PODIUM
+                    || this == AV_BOOTH || this == CAMERA_SPOT || this == RECEPTION_DESK;
         }
     }
 
-    public enum FeatureKind { ZONE, ENTRANCE, COLUMN, NO_PLACEMENT, CHANNEL }
+    public enum FeatureKind { ZONE, ENTRANCE, COLUMN, NO_PLACEMENT, CHANNEL, EMERGENCY_EXIT }
 
     public record Source(SourceKind kind, String detail) { }
 

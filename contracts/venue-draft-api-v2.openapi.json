@@ -1559,7 +1559,11 @@
               "THEATER",
               "STAGE",
               "SCREEN",
-              "PODIUM"
+              "PODIUM",
+              "VIP_SOFA",
+              "AV_BOOTH",
+              "CAMERA_SPOT",
+              "RECEPTION_DESK"
             ]
           },
           "name": {
@@ -2426,7 +2430,11 @@
               "THEATER",
               "STAGE",
               "SCREEN",
-              "PODIUM"
+              "PODIUM",
+              "VIP_SOFA",
+              "AV_BOOTH",
+              "CAMERA_SPOT",
+              "RECEPTION_DESK"
             ]
           },
           "name": {
@@ -2833,7 +2841,11 @@
               "THEATER",
               "STAGE",
               "SCREEN",
-              "PODIUM"
+              "PODIUM",
+              "VIP_SOFA",
+              "AV_BOOTH",
+              "CAMERA_SPOT",
+              "RECEPTION_DESK"
             ]
           },
           "name": {
@@ -2953,7 +2965,8 @@
               "ENTRANCE",
               "COLUMN",
               "NO_PLACEMENT",
-              "CHANNEL"
+              "CHANNEL",
+              "EMERGENCY_EXIT"
             ]
           },
           "name": {
@@ -3289,7 +3302,11 @@
               "THEATER",
               "STAGE",
               "SCREEN",
-              "PODIUM"
+              "PODIUM",
+              "VIP_SOFA",
+              "AV_BOOTH",
+              "CAMERA_SPOT",
+              "RECEPTION_DESK"
             ]
           },
           "x": {
@@ -3397,7 +3414,8 @@
               "ENTRANCE",
               "COLUMN",
               "NO_PLACEMENT",
-              "CHANNEL"
+              "CHANNEL",
+              "EMERGENCY_EXIT"
             ]
           },
           "name": {

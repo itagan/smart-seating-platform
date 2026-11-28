@@ -299,6 +299,28 @@ function rebuildSceneGeometry() {
       addPart(group, unitBox, metalLegMat, 0.03, 0.14, 0.03, entity.width * 0.18, ph + 0.07, -entity.depth * 0.12);
       addPart(group, unitBox, metalLegMat, entity.width * 0.94, 0.06, entity.depth * 0.94, 0, 0.03, 0);
       worldGroup.add(group);
+    } else if (entity.kind === "VIP_SOFA") {
+      addPart(group, unitBox, longTopMat, entity.width * 0.92, 0.36, entity.depth * 0.78, 0, 0.22, 0);
+      addPart(group, unitBox, apronMat, entity.width * 0.96, 0.48, 0.2, 0, 0.52, -entity.depth * 0.34);
+      addPart(group, unitBox, apronMat, 0.16, 0.44, entity.depth * 0.84, -entity.width * 0.44, 0.38, 0);
+      addPart(group, unitBox, apronMat, 0.16, 0.44, entity.depth * 0.84, entity.width * 0.44, 0.38, 0);
+      worldGroup.add(group);
+    } else if (entity.kind === "RECEPTION_DESK") {
+      const rh = Math.max(0.9, entity.height || 1.05);
+      addPart(group, unitBox, longTopMat, entity.width, 0.06, entity.depth, 0, rh - 0.03, 0);
+      addPart(group, unitBox, stageRiserMat, entity.width * 0.92, rh - 0.06, entity.depth * 0.8, 0, (rh - 0.06) / 2, 0);
+      addPart(group, unitBox, stageTrimMat, entity.width * 0.72, 0.06, 0.04, 0, rh * 0.62, entity.depth * 0.42);
+      worldGroup.add(group);
+    } else if (entity.kind === "AV_BOOTH") {
+      addPart(group, unitBox, stageRiserMat, entity.width * 0.9, 0.78, entity.depth * 0.82, 0, 0.42, 0);
+      addPart(group, unitBox, metalLegMat, entity.width, 0.06, entity.depth * 0.88, 0, 0.84, 0);
+      addPart(group, unitBox, screenBodyMat, entity.width * 0.28, 0.34, 0.06, -entity.width * 0.24, 1.04, -entity.depth * 0.12);
+      addPart(group, unitBox, screenBodyMat, entity.width * 0.28, 0.34, 0.06, entity.width * 0.24, 1.04, -entity.depth * 0.12);
+      worldGroup.add(group);
+    } else if (entity.kind === "CAMERA_SPOT") {
+      addPart(group, unitCyl, metalLegMat, entity.width * 0.16, 0.9, entity.depth * 0.16, 0, 0.45, 0);
+      addPart(group, unitBox, screenBodyMat, entity.width * 0.38, 0.28, entity.depth * 0.56, 0, 1.08, 0);
+      worldGroup.add(group);
     } else if (entity.kind === "ROUND_TABLE") {
       const radius = Math.max(0.55, Math.min(entity.width, entity.depth) * 0.44);
       const th = Math.max(0.68, entity.height || 0.75);

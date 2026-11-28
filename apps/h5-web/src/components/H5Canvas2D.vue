@@ -358,7 +358,7 @@ function renderPixi() {
       sceneLayer.ellipse(center.x, center.y, (entity.width / 2) * scale, (entity.depth / 2) * scale);
       sceneLayer.fill({ color: isDark ? 0x263147 : 0xf1f5f9, alpha: 0.95 });
       sceneLayer.stroke({ color: isDark ? 0x475569 : 0x94a3b8, width: 1.1 });
-    } else if (entity.kind === "STAGE" || entity.kind === "SCREEN" || entity.kind === "PODIUM") {
+    } else if (entity.kind === "STAGE" || entity.kind === "SCREEN" || entity.kind === "PODIUM" || entity.kind === "AV_BOOTH" || entity.kind === "CAMERA_SPOT" || entity.kind === "RECEPTION_DESK") {
       drawRotatedBox(
         sceneLayer,
         entity.x,

@@ -81,7 +81,7 @@ public final class VenueFeatureRules {
                 }
                 zones.add(feature);
             }
-            if (feature.kind() == FeatureKind.ENTRANCE && Math.abs(left) > EDGE_DISTANCE
+            if ((feature.kind() == FeatureKind.ENTRANCE || feature.kind() == FeatureKind.EMERGENCY_EXIT) && Math.abs(left) > EDGE_DISTANCE
                     && Math.abs(right - room.width()) > EDGE_DISTANCE && Math.abs(front) > EDGE_DISTANCE
                     && Math.abs(back - room.depth()) > EDGE_DISTANCE) {
                 throw rejected("ENTRANCE_NOT_ON_EDGE", identity(feature) + "须接触房间边界；当前位置 X " + feature.x()

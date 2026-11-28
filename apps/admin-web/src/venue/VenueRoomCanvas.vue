@@ -490,7 +490,7 @@ function clampFeatureCenter(x: number, z: number, width: number, depth: number, 
   const maxZ = Math.max(minZ, room.depth - depth / 2);
   let cx = Math.max(minX, Math.min(maxX, x));
   let cz = Math.max(minZ, Math.min(maxZ, z));
-  if (kind === "ENTRANCE") {
+  if (kind === "ENTRANCE" || kind === "EMERGENCY_EXIT") {
     // 入口须接触房间边界：自动吸附到距离最近的四面墙边，避免室内落点触发边界校验失败。
     const dists = [
       { edge: "left", d: Math.abs(cx - minX) },

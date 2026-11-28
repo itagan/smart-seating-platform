@@ -150,7 +150,10 @@ class VenueDraftIntegrationTest {
         String presets = EVENTS + "/venue-event-a/object-presets";
         assertThat(get("outsider", presets).getStatusCode().value()).isEqualTo(403);
         assertThat(get("viewer", presets).getBody().findValuesAsText("kind"))
-                .containsExactly("ROUND_TABLE", "LONG_TABLE", "U_SHAPE", "CLASSROOM", "THEATER", "STAGE", "SCREEN", "PODIUM");
+                .containsExactly("ROUND_TABLE", "ROUND_TABLE", "ROUND_TABLE", "LONG_TABLE", "LONG_TABLE",
+                        "U_SHAPE", "CLASSROOM", "CLASSROOM", "THEATER", "VIP_SOFA",
+                        "STAGE", "STAGE", "STAGE", "SCREEN", "SCREEN", "PODIUM",
+                        "RECEPTION_DESK", "AV_BOOTH", "CAMERA_SPOT");
 
         PlaceObject round = new PlaceObject("PlaceObject", "place-round", 1L, "round-v1", 5.0, 5.0);
         ResponseEntity<JsonNode> placed = post("editor", path + "/commands", round.commandId(), round);

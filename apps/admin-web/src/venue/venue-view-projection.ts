@@ -28,6 +28,7 @@ export type VenueView = {
 export const venueKindLabels: Readonly<Record<EntityKind, RenderEntity['kind']>> = {
   ROUND_TABLE: '圆桌', LONG_TABLE: '长桌', U_SHAPE: 'U 型', CLASSROOM: '课桌式', THEATER: '剧院式',
   STAGE: '舞台', SCREEN: '大屏', PODIUM: '讲台',
+  VIP_SOFA: '贵宾沙发', AV_BOOTH: '音控台', CAMERA_SPOT: '摄像机位', RECEPTION_DESK: '签到台',
 };
 type Shape = { kind: EntityKind; name: string; x: number; z: number; rotationY: number; width: number; depth: number;
   height: number; templateVersionId: string; slots: readonly PresetSlot[] };
