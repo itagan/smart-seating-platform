@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-11-28 · 会场工作台顶栏、左栏卡片、悬浮条与检视器细节自查精修
+
+- `apps/admin-web`：
+  1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：放宽顶栏活动选择器宽度（`clamp(200px, 24vw, 320px)`）并增加 `当前活动` 标签顶部留白；修复空间要素副标题 `featureId` 截断尾部残留 `-` 的问题；提升右侧检视器禁用态警示按钮对比度。
+  2. [VenuePlacementForm.vue](apps/admin-web/src/venue/VenuePlacementForm.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：左栏放置区已有顶部 `取消` 时隐藏表单内重复的 `取消放置` 按钮。
+  3. [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：微调双列卡片标题字号、内边距与 `我的常用` 移除按钮 `×` 位置，减少窄栏断行与边框拥挤。
+  4. [VenueMinimap.vue](apps/admin-web/src/venue/VenueMinimap.vue) & [VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)：将 `.venue-minimap.with-bottom-tools` 样式内置到小地图组件并收紧快捷栏按钮间距，解决多选悬浮条与鸟瞰小地图重叠及 `1440×900` 孤立换行问题。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`、`npm run build`、`npm run test:sites` 与 `python3 docs/scripts/check_docs.py`；并经真实 Chrome `1440×900` 与 `1280×720` 复验。
+
 ### 2026-11-28 · 空间要素画布落点、快捷锁定/解锁与多选旋转一步直存
 
 - `apps/admin-web`：在 [useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 减少高频低风险操作的二步确认打断：

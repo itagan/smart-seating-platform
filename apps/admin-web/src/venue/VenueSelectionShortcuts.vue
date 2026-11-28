@@ -100,13 +100,13 @@ function onMenuFocusOut(event: FocusEvent) {
 </template>
 
 <style scoped>
-.selection-shortcuts { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:4px; min-width:0; font-size:12px; }
-.selection-shortcuts strong { min-width:0; max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.selection-shortcuts { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:2px; min-width:0; font-size:12px; }
+.selection-shortcuts strong { min-width:0; max-width:132px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /*
  * 快捷动作沿用原型的轻量按钮。展开菜单继续使用自身样式，
  * 悬停和键盘焦点通过底色与轮廓反馈，禁用状态沿用组件颜色。
  */
-.selection-shortcuts :deep(> .el-button) { height:30px; min-height:30px; padding-inline:7px; margin:0; border:0; border-radius:8px; background:transparent; }
+.selection-shortcuts :deep(> .el-button) { height:30px; min-height:30px; padding-inline:6px; margin:0; border:0; border-radius:8px; background:transparent; }
 .selection-shortcuts :deep(> .el-button:not(:disabled):hover),
 .selection-shortcuts summary:hover { background:#edf3ff; }
 .selection-shortcuts :deep(> .el-button:focus-visible),

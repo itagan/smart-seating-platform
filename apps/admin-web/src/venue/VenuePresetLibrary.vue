@@ -289,7 +289,7 @@ function choose(preset: ObjectPreset) {
   height: 100%;
 }
 .custom-remove-btn {
-  position: absolute; top: 3px; right: 3px; z-index: 2;
+  position: absolute; top: 5px; right: 5px; z-index: 2;
   width: 16px; height: 16px; padding: 0; border: 1px solid #e2e8f0; border-radius: 999px;
   background: rgba(255,255,255,0.95); color: #64748b; font-size: 12px; line-height: 1;
   cursor: pointer; display: grid; place-items: center;
@@ -339,7 +339,7 @@ function choose(preset: ObjectPreset) {
   height: auto;
   min-height: 116px;
   margin: 0;
-  padding: 8px;
+  padding: 7px;
   text-align: left;
   border: 1px solid #dce5f2;
   border-radius: 12px;
@@ -391,7 +391,7 @@ function choose(preset: ObjectPreset) {
 
 /* 名称不截断、不滚动，超长时折行；overflow-wrap 兜底无空格的长串命名。 */
 .preset-card strong {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;

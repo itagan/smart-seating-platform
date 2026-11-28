@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { PlacementInput } from "./venue-draft-api";
 
-const props = defineProps<{ placement: PlacementInput; disabled: boolean; canPreview: boolean }>();
+const props = defineProps<{ placement: PlacementInput; disabled: boolean; canPreview: boolean; hideCancel?: boolean }>();
 const emit = defineEmits<{ locate: [x: number, z: number]; preview: []; cancel: [] }>();
 
 // Empty input remains invalid until filled. Both fields write through the same path as canvas clicks.
@@ -30,7 +30,7 @@ const z = coordinate("z");
     </div>
     <div class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览放置</ElButton>
-      <ElButton :disabled="disabled" @click="emit('cancel')">取消放置</ElButton>
+      <ElButton v-if="!hideCancel" :disabled="disabled" @click="emit('cancel')">取消放置</ElButton>
     </div>
   </form>
 </template>

@@ -120,6 +120,7 @@ function onPointerUp(event: PointerEvent) {
 
 <style scoped>
 .venue-minimap { position:absolute; z-index:7; right:12px; bottom:12px; pointer-events:auto; }
+.venue-minimap.with-bottom-tools { bottom:62px; }
 .minimap-pill {
   display:inline-flex; align-items:center; gap:5px;
   height:30px; padding:0 10px;

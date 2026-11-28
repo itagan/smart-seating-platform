@@ -1973,6 +1973,7 @@ watch(featureForm, () => {
                 <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
                 <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
                 <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
+                                    :hide-cancel="placementInLibrary"
                                     @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
                 <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
               </details>
@@ -1995,7 +1996,7 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedFeature">
           <h2 class="object-title">{{ selectedFeature.name }}</h2>
-          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · {{ selectedFeature.featureId.slice(0, 6) }}{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
+          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · {{ selectedFeature.featureId.slice(0, 8).replace(/-+$/, '') }}{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
           <dl><div><dt>中心</dt><dd>X {{ selectedFeature.x }} / Z {{ selectedFeature.z }} 米</dd></div>
             <div><dt>宽深</dt><dd>{{ selectedFeature.width }} × {{ selectedFeature.depth }} 米</dd></div>
             <div><dt>来源</dt><dd>{{ selectedFeature.source.detail }}</dd></div></dl>
@@ -2433,13 +2434,14 @@ watch(featureForm, () => {
 .draft-list { grid-area:library; }
 .workspace { grid-area:canvas; }
 .inspector { grid-area:inspector; }
+.inspector :deep(.el-button.is-plain.is-disabled) { color:#a84952; border-color:#e8b9be; background-color:#fdf2f3; }
 .workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:14px; box-shadow:0 10px 28px rgba(15, 23, 42, 0.12); }
-.activity-switch { display:grid; gap:2px; width:180px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.activity-switch { display:grid; gap:1px; width:clamp(200px, 24vw, 320px); min-width:0; padding-top:2px; grid-template-columns:minmax(0,1fr); }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
  * 保持选择器在54px顶栏内，避免活动选择器覆盖工作台入口。
  */
-.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:10px; color:#52617b; }
+.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:12px; color:#52617b; }
 .activity-switch :deep(.el-select__wrapper) { min-height:30px; }
 /*
  * 统计行与绘图区留出和原型相同的分隔。画布上下边界只随工作区宽度和视图改变，
