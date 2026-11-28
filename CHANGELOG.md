@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-11-28 · PC-3 2D 矢量平面图导出与 H5 查座链接复制
+
+- `apps/admin-web`：新增 [venue-export.ts](apps/admin-web/src/venue/venue-export.ts)（`buildFloorplanSvg`、`downloadFloorplanSvg`），导出带房间尺寸、比例尺、空间要素、桌台轮廓、席位圆点与桌名的矢量 SVG 平面图；在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) `会场管理` 菜单补充「导出 2D 平面图」，并在「发布到 H5 预览」结果卡新增「复制 H5 查座链接」按钮及已复制状态反馈。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（53 文件 370/370 通过，含 [venue-export.test.ts](apps/admin-web/tests/venue-export.test.ts)）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `百人圆桌宴会厅` 导出提示（`已导出 2D 平面图：floorplan-百人圆桌宴会厅.svg`，受无头沙箱策略限制仅阻止 `.svg` 落盘）、发布 H5 `v2`（带入 108 人）及 `复制 H5 查座链接`（`已复制 H5 链接`），`0` 控制台与 HTTP 报错。
+
 ### 2026-11-28 · H5-2 参会人离线座位导览卡 PNG 导出
 
 - `apps/h5-web`：新增 [seat-card-export.ts](apps/h5-web/src/lib/seat-card-export.ts)（`buildSeatCardModel`、`exportSeatCardPng`），支持在纯客户端离线绘制 `720×960` 高清座位导览卡（含席位号、参会人身份、所在区桌、进场路线指引与 ISO-18004 分享二维码）并触发 `seat-guide-<code>.png` 下载；接入 [H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue) 参会人「保存导览卡」入口。

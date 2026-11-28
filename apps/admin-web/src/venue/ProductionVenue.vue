@@ -24,6 +24,7 @@ import VenueObjectForm from "./VenueObjectForm.vue";
 import VenueTableForm from "./VenueTableForm.vue";
 import VenueBatchForm from "./VenueBatchForm.vue";
 import VenueBatchImpact from "./VenueBatchImpact.vue";
+import { downloadFloorplanSvg } from "./venue-export";
 import VenueMeetingDialog from "./VenueMeetingDialog.vue";
 import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
 import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
@@ -107,6 +108,7 @@ const h5PublishName = ref("");
 const h5CarryOverAssignments = ref(true);
 const h5PublishBusy = ref(false);
 const h5PublishError = ref("");
+const h5ShareCopied = ref(false);
 const h5PublishedResult = ref<{
   eventId: string;
   planName: string;
@@ -131,9 +133,29 @@ const h5PreviewUrl = computed(() => {
   return targetEventId ? `${base}#event=${encodeURIComponent(targetEventId)}` : base;
 });
 
+function exportFloorplan() {
+  if (!room.value) return;
+  const fileName = downloadFloorplanSvg(room.value, entities.value, state.value?.document.features ?? []);
+  closeSceneManagement();
+  message.value = `已导出 2D 平面图：${fileName}`;
+}
+
+async function copyH5ShareLink() {
+  h5ShareCopied.value = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(h5PreviewUrl.value);
+      h5ShareCopied.value = true;
+    }
+  } catch {
+    h5ShareCopied.value = false;
+  }
+}
+
 function openH5PublishDialog() {
   closeSceneManagement();
   h5PublishError.value = "";
+  h5ShareCopied.value = false;
   h5PublishedResult.value = null;
   h5CarryOverAssignments.value = true;
   const roomTitle = room.value?.name || event.value?.name || "会场";
@@ -1278,6 +1300,8 @@ watch(featureForm, () => {
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
         <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
                   @click="openH5PublishDialog">发布到 H5 预览</ElButton>
+        <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
+                  @click="exportFloorplan">导出 2D 平面图</ElButton>
           </div>
         </details>
         </div>
@@ -1934,7 +1958,10 @@ watch(featureForm, () => {
             来源方案「{{ h5PublishedResult.planName }}」· 共 {{ h5PublishedResult.seatCount.toLocaleString() }} 席 · 已带入
             {{ h5PublishedResult.assignedCount.toLocaleString() }} 人
           </span>
-          <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
+            <ElButton size="small" @click="copyH5ShareLink">{{ h5ShareCopied ? "已复制 H5 链接" : "复制 H5 查座链接" }}</ElButton>
+          </div>
         </div>
       </div>
       <template #footer>
