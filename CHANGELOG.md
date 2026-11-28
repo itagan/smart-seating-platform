@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-11-28 · 收折左侧物品库「按坐标精确放置」表单，避免选卡时挤占物品区
+
+- `apps/admin-web`：在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 将左侧 `#venue-library-placement` 的数值放置表单收折为紧凑状态条（`放置：<名称>` + `取消` 按钮）与默认折叠的 `▸ 按坐标精确放置`（`<details>`），选卡时不再顶下下方分类页签与物品卡片，同时保留键盘与精准坐标录入及冲突自动展开兜底。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收确认点选物品卡后左栏保持紧凑不跳动，展开 `按坐标精确放置` 可正常输入并取消（`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 扩展课桌/贵宾沙发动态席位配置与「存为常用物品」自定义物品库
 
 - `services/api`：在 [VenueTableLayout.java](services/api/src/main/java/com/seating/venue/model/VenueTableLayout.java) 将 `ConfigureTable` 支持范围由 `ROUND_TABLE / LONG_TABLE` 扩展至 `CLASSROOM`（课桌式）、`VIP_SOFA`（贵宾沙发，1–8 席）并允许 `LONG_TABLE / CLASSROOM` 的 `B 侧席数` 为 `0`（原生兼容 `单排嘉宾席` 与 `双人课桌` 调节）。

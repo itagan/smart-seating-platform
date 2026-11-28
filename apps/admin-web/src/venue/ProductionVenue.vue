@@ -960,7 +960,8 @@ async function selectPreset(preset: ObjectPreset) {
   changeLayer(preset.slots.length ? 'tables' : 'equipment', true);
   startPlacement(preset);
   await nextTick();
-  document.getElementById("venue-placement-x")?.focus();
+  const xInput = document.getElementById("venue-placement-x");
+  if (xInput && xInput.offsetParent !== null) xInput.focus();
 }
 
 const customPresets = ref<CustomObjectPreset[]>(loadCustomPresets());
@@ -1957,12 +1958,18 @@ watch(featureForm, () => {
           <p v-else class="hint">{{ placement.preset.slots.length }} 席 · 2D画布单击创建；坐标输入后预览确认</p>
           <Teleport v-if="inspectorMode === '2d'" to="#venue-library-placement" :disabled="!placementInLibrary">
             <div class="numeric-placement" aria-label="数值放置" role="group">
-              <h3 v-if="placementInLibrary">按坐标放置{{ placement.preset.name }}</h3>
-              <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-              <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
-              <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
-                                  @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
-              <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
+              <div v-if="placementInLibrary" class="numeric-placement-bar">
+                <span class="numeric-placement-title" :title="placingCustomPreset?.name ?? placement.preset.name">放置：{{ placingCustomPreset?.name ?? placement.preset.name }}</span>
+                <ElButton size="small" :disabled="busy" @click="cancelEdit">取消</ElButton>
+              </div>
+              <details class="numeric-placement-details" :open="phase === 'conflict' || !placementInLibrary">
+                <summary v-if="placementInLibrary">按坐标精确放置</summary>
+                <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+                <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+                <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
+                                    @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
+                <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
+              </details>
             </div>
           </Teleport>
         </template>
@@ -2320,9 +2327,13 @@ watch(featureForm, () => {
 /* 可编辑坐标由字段承载，尺寸和席位仍取确认文档。 */
 .object-dimensions { color:#52617b; font-size:12px; margin:0 0 4px; }
 #venue-library-placement:empty { display:none; }
-.numeric-placement { display:grid; gap:8px; min-width:0; }
+.numeric-placement { display:grid; gap:6px; min-width:0; }
+.numeric-placement-bar { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.numeric-placement-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; color:#17233d; }
+.numeric-placement-details { display:grid; gap:6px; }
+.numeric-placement-details summary { font-size:11px; color:#52617b; cursor:pointer; }
 .numeric-placement h3,.numeric-placement p { margin:0; font-size:12px; }
-#venue-library-placement .numeric-placement { padding:8px; border:1px solid #dbe6f5; border-radius:6px; background:#f6f9fd; }
+#venue-library-placement .numeric-placement { padding:6px 8px; border:1px solid #dbe6f5; border-radius:8px; background:#f6f9fd; }
 /* 左栏宽度固定；去掉通用表单外边距，保留物品卡和完成放置动作的可见空间。 */
 #venue-library-placement :deep(.placement-form) { gap:8px; }
 #venue-library-placement :deep(.coordinates label) { margin:0; }
