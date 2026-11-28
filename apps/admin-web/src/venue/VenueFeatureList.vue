@@ -4,7 +4,7 @@ import { featureKinds, zoneMembership, type FeatureKind, type VenueFeature } fro
 import type { VenueEntity } from "./venue-draft-api";
 const props = defineProps<{
   features: readonly VenueFeature[]; entities: readonly VenueEntity[]; selectedId?: string;
-  visibleKinds: readonly FeatureKind[]; disabled: boolean; canEdit: boolean;
+  visibleKinds: readonly FeatureKind[]; lockedIds?: readonly string[]; disabled: boolean; canEdit: boolean;
 }>();
 const emit = defineEmits<{ select: [id: string]; create: []; toggle: [kind: FeatureKind, visible: boolean] }>();
 const membership = (feature: VenueFeature) => zoneMembership(feature, props.entities);
@@ -22,7 +22,7 @@ const membership = (feature: VenueFeature) => zoneMembership(feature, props.enti
   <ul v-else class="feature-list" aria-label="空间要素列表">
     <li v-for="feature in features" :key="feature.featureId">
       <ElButton :aria-pressed="selectedId === feature.featureId" :disabled="disabled" @click="emit('select', feature.featureId)">
-        <span><strong>{{ feature.name }}<template v-if="!visibleKinds.includes(feature.kind)"> · 已隐藏</template></strong>
+        <span><strong>{{ feature.name }}<template v-if="lockedIds?.includes(feature.featureId)"> · 已锁定</template><template v-if="!visibleKinds.includes(feature.kind)"> · 已隐藏</template></strong>
           <small>{{ featureKinds[feature.kind] }} · {{ feature.width }}×{{ feature.depth }} 米</small>
           <small v-if="membership(feature)">对象 {{ membership(feature)!.objects }} · 席位 {{ membership(feature)!.seats }}</small>
         </span>

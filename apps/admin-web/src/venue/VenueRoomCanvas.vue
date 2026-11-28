@@ -54,7 +54,7 @@ const props = defineProps<{
   templateFeatures?: readonly TemplateFeature[];
   draftId?: string;
   features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
-  featureSelectable?: boolean; visibleFeatureKinds?: readonly FeatureKind[];
+  featureSelectable?: boolean; lockedFeatureIds?: readonly string[]; visibleFeatureKinds?: readonly FeatureKind[];
   featurePlacement?: SpaceFeaturePreset;
   reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
 }>();
@@ -490,7 +490,7 @@ function clampFeatureCenter(x: number, z: number, width: number, depth: number) 
 }
 
 function beginFeatureDrag(featureId: string, event: PointerEvent) {
-  if (event.button !== 0 || !props.featureSelectable || measure.active.value || panMode.value || props.featurePlacement || props.locating) return;
+  if (event.button !== 0 || !props.featureSelectable || props.lockedFeatureIds?.includes(featureId) || measure.active.value || panMode.value || props.featurePlacement || props.locating) return;
   const feature = props.features?.find(item => item.featureId === featureId);
   const start = pointer.world(event);
   if (!feature || !start) return;
@@ -752,7 +752,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
               stroke="#53668a" stroke-width="2" vector-effect="non-scaling-stroke" />
         <VenueFeatureGlyph v-for="feature in features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))"
                            :key="feature.featureId" :feature="feature" :feature-id="feature.featureId"
-                           :selected="selectedFeatureId === feature.featureId" :selectable="featureSelectable && !measure.active.value && !featurePlacement"
+                           :selected="selectedFeatureId === feature.featureId"
+                           :locked="lockedFeatureIds?.includes(feature.featureId)"
+                           :selectable="featureSelectable && !measure.active.value && !featurePlacement && !lockedFeatureIds?.includes(feature.featureId)"
                            :muted="featurePreview?.featureId === feature.featureId || featureDragGhost?.featureId === feature.featureId" :label-size="featureLabelSize" hide-label
                            @drag-start="beginFeatureDrag" />
         <VenueFeatureGlyph v-if="featureDragGhost" :feature="featureDragGhost" :label-size="featureLabelSize" preview />

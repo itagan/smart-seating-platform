@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-11-28 · 空间底图画布锁、分区边框命中与单要素位置锁定
+
+- `apps/admin-web`：在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue) 与 [VenueFeatureList.vue](apps/admin-web/src/venue/VenueFeatureList.vue) 新增三层防误触保护：
+  1. 工具栏新增「底图已锁 / 底图可拖」开关（默认锁定、本地持久化），锁定后空间要素保持可见参考线但鼠标直接穿透；从 `物品库 → 空间与动线` 点选放置或新建空间要素时自动解锁。
+  2. 大面积 `分区（ZONE）` 与 `禁放区（NO_PLACEMENT）` 改为仅边框 12px 命中带响应选中与拖拽，内部填充区域始终鼠标穿透，防止在分区内框选/拖动桌椅时误拖分区。
+  3. 右侧属性栏新增单要素「锁定位置 / 解锁位置」（按活动本地持久化），锁定后画布显示「已锁」角标且禁止画布拖拽与编辑/删除，并可在左侧 `空间要素` 列表随时选中解锁。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成默认 `底图已锁` 穿透、切换 `底图可拖` 后 `前区嘉宾区` 内部穿透/边框选中、以及 `主通道 1` 单要素锁定/列表解锁全流程（`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 会场搭建支持空间与动线预设摆放及 2D 画布直接拖拽
 
 - `apps/admin-web`：在 [venue-features.ts](apps/admin-web/src/venue/venue-features.ts) 新增 `SPACE_PRESETS` 与 `buildFeatureFormFromPreset`（覆盖 `ENTRANCE` 入口、`CHANNEL` 主通道、`ZONE` 分区、`COLUMN` 柱体、`NO_PLACEMENT` 禁放区 5 类空间要素并自动递增编号），在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue) 左侧 `物品库` 新增 `空间与动线` 预设卡片区支持点选摆放；在 [VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 开放 2D 画布点选放置空间预览、直接点击选中与拖拽移动空间要素（含拖拽虚影预览、房间边界钳制与 `UpdateSpaceFeature` 修订锁定提交），且不再受限于切出 `物品库`。

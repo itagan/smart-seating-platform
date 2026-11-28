@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
-import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconInfoCircle, IconKeyboard } from '@tabler/icons-vue';
+import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconInfoCircle, IconKeyboard, IconLock, IconLockOpen } from '@tabler/icons-vue';
 import VenueSelectionSummary from "./VenueSelectionSummary.vue";
 import VenueObjectContextMenu from "./VenueObjectContextMenu.vue";
 import VenueSelectionShortcuts from "./VenueSelectionShortcuts.vue";
@@ -378,6 +378,64 @@ const featureLayers = computed<FeatureKind[]>({
 });
 const selectedFeatureHidden = computed(() => !!selectedFeature.value && !featureLayers.value.includes(selectedFeature.value.kind));
 const featureMembership = computed(() => selectedFeature.value && zoneMembership(selectedFeature.value, entities.value));
+
+const SPACE_CANVAS_LOCK_KEY = "seating:venue:space-canvas-locked";
+function readSpaceCanvasLock(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SPACE_CANVAS_LOCK_KEY);
+    return raw === null ? true : raw === "1";
+  } catch {
+    return true;
+  }
+}
+/**
+ * 空间底图画布锁：默认锁定以防摆桌时误拖分区/入口/通道；
+ * 仅控制 2D 画布点选与拖拽穿透，不影响列表选中与右侧属性编辑。
+ */
+const spaceCanvasLocked = ref<boolean>(readSpaceCanvasLock());
+function setSpaceCanvasLocked(locked: boolean) {
+  spaceCanvasLocked.value = locked;
+  try { window.localStorage.setItem(SPACE_CANVAS_LOCK_KEY, locked ? "1" : "0"); } catch {}
+}
+function toggleSpaceCanvasLock() {
+  setSpaceCanvasLocked(!spaceCanvasLocked.value);
+  message.value = spaceCanvasLocked.value
+    ? "已锁定空间底图：入口/通道/分区仅作参考，鼠标穿透防误拖。"
+    : "已解锁空间底图：可在画布点选与拖拽空间要素（分区与禁放区请拖动边框）。";
+}
+
+function lockedFeatureStorageKey(eventId?: string) {
+  return `seating:venue:locked-features:${eventId || "default"}`;
+}
+function readLockedFeatureIds(eventId?: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(lockedFeatureStorageKey(eventId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+/**
+ * 单要素位置锁（按活动 ID 本地持久化）：支持对已定稿的单个入口、柱体或分区单独防误拖。
+ */
+const lockedFeatureIds = ref<string[]>(readLockedFeatureIds(event.value?.eventId));
+watch(() => event.value?.eventId, nextId => {
+  lockedFeatureIds.value = readLockedFeatureIds(nextId);
+});
+const selectedFeatureLocked = computed(() => !!selectedFeature.value && lockedFeatureIds.value.includes(selectedFeature.value.featureId));
+function toggleFeatureLock(featureId: string) {
+  const target = state.value?.document.features.find(item => item.featureId === featureId);
+  const exists = lockedFeatureIds.value.includes(featureId);
+  const next = exists ? lockedFeatureIds.value.filter(id => id !== featureId) : [...lockedFeatureIds.value, featureId];
+  lockedFeatureIds.value = next;
+  try { window.localStorage.setItem(lockedFeatureStorageKey(event.value?.eventId), JSON.stringify(next)); } catch {}
+  if (target) {
+    message.value = exists
+      ? `已解锁「${target.name}」位置，可继续拖拽或编辑。`
+      : `已锁定「${target.name}」位置：画布上不可误拖，可随时在列表或属性栏解锁。`;
+  }
+}
 /*
  * 剪贴板只在当前工作台会话保留；切草稿时清空。
  * 本地快照只检查显示分类，真正粘贴内容由服务端按来源修订读取，
@@ -811,6 +869,7 @@ const placingFeature = ref<SpaceFeaturePreset>();
 async function selectFeaturePreset(preset: SpaceFeaturePreset) {
   if (inspectorMode.value === "3d" || busy.value || candidate.value || phase.value !== "ready") return;
   if (editMode.value && editMode.value !== "feature") cancelEdit();
+  setSpaceCanvasLocked(false);
   placingFeature.value = preset;
   featureLayers.value = [...new Set([...featureLayers.value, preset.kind])];
   message.value = `在 2D 画布单击放置「${preset.label}」（${preset.width}×${preset.depth} 米），按 Esc 取消。`;
@@ -829,7 +888,7 @@ async function placeFeatureAtCanvas(x: number, z: number) {
 
 async function commitFeatureMove(featureId: string, x: number, z: number) {
   const target = state.value?.document.features.find(item => item.featureId === featureId);
-  if (!target || !event.value?.canEdit || lockedNavigation.value) return;
+  if (!target || !event.value?.canEdit || lockedNavigation.value || spaceCanvasLocked.value || lockedFeatureIds.value.includes(featureId)) return;
   features.select(featureId);
   features.start(false);
   if (editMode.value !== "feature") return;
@@ -840,7 +899,8 @@ async function commitFeatureMove(featureId: string, x: number, z: number) {
 
 async function startFeature(creating: boolean) {
   placingFeature.value = undefined;
-  if (!creating && selectedFeatureHidden.value) return;
+  if (!creating && (selectedFeatureHidden.value || selectedFeatureLocked.value)) return;
+  if (creating) setSpaceCanvasLocked(false);
   features.start(creating);
   if (editMode.value !== "feature") return;
   featureLayers.value = [...new Set([...featureLayers.value, featureForm.value.kind])];
@@ -1341,8 +1401,9 @@ watch(featureForm, () => {
         </details>
         </div>
         <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
-                          :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :disabled="lockedNavigation"
-                          :can-edit="!!event?.canEdit" @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
+                          :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :locked-ids="lockedFeatureIds"
+                          :disabled="lockedNavigation" :can-edit="!!event?.canEdit"
+                          @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
         <template v-else-if="showObjects && room">
           <h2>场景对象 · {{ entities.length }}</h2>
           <div class="resource-search object-zone-filter">
@@ -1477,6 +1538,15 @@ watch(featureForm, () => {
           <div id="production-observation-tools" v-show="mode === '2d'" />
         </template>
         <template #display="{ mode }">
+          <ElButton v-if="mode === '2d' && (room || roomCandidate) && event?.canEdit" size="small"
+                    class="space-lock-toggle" :class="{ locked: spaceCanvasLocked }"
+                    :aria-pressed="spaceCanvasLocked" :disabled="lockedNavigation"
+                    :title="spaceCanvasLocked ? '空间底图已锁定（仅作参考线，鼠标穿透防误拖）；点击解锁以在画布拖拽空间要素' : '空间底图已解锁（可在画布点选与拖拽空间要素；分区与禁放区请拖动边框）；点击锁定防误触'"
+                    @click="toggleSpaceCanvasLock">
+            <IconLock v-if="spaceCanvasLocked" :size="15" aria-hidden="true" />
+            <IconLockOpen v-else :size="15" aria-hidden="true" />
+            <span>{{ spaceCanvasLocked ? '底图已锁' : '底图可拖' }}</span>
+          </ElButton>
           <VenueDisplayMenu v-if="room || roomCandidate" :display="canvasDisplay" :layers="displayLayers" :view="mode"
             :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
         </template>
@@ -1489,7 +1559,9 @@ watch(featureForm, () => {
                          :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
                          :template-features="templateRoomCandidate?.features"
                          :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
-                         :selected-feature-id="selectedFeatureId" :feature-selectable="active && !lockedNavigation && !toolbarModalOpen"
+                         :selected-feature-id="selectedFeatureId"
+                         :feature-selectable="active && !lockedNavigation && !toolbarModalOpen && !spaceCanvasLocked"
+                         :locked-feature-ids="lockedFeatureIds"
                          :visible-feature-kinds="featureLayers" :feature-placement="active ? placingFeature : undefined"
                          @select-feature="features.select" @place-feature="placeFeatureAtCanvas" @commit-feature-move="commitFeatureMove"
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :hide-help="floatingCandidate || !!visibleTransformProblem || !!pointerCopy || placementPaused" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
@@ -1808,15 +1880,17 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedFeature">
           <h2 class="object-title">{{ selectedFeature.name }}</h2>
-          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · {{ selectedFeature.featureId.slice(0, 6) }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
+          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · {{ selectedFeature.featureId.slice(0, 6) }}{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
           <dl><div><dt>中心</dt><dd>X {{ selectedFeature.x }} / Z {{ selectedFeature.z }} 米</dd></div>
             <div><dt>宽深</dt><dd>{{ selectedFeature.width }} × {{ selectedFeature.depth }} 米</dd></div>
             <div><dt>来源</dt><dd>{{ selectedFeature.source.detail }}</dd></div></dl>
           <p v-if="featureMembership" class="hint">分区内 {{ featureMembership.objects }} 件物品 · {{ featureMembership.seats }} 席</p>
           <p v-if="selectedFeature.channelThreshold" class="hint">阈值 {{ selectedFeature.channelThreshold.minimumWidth }} 米 · {{ selectedFeature.channelThreshold.sourceDetail }}</p>
+          <p v-if="selectedFeatureLocked" class="hint">位置已锁定，解锁后可拖拽或编辑。</p>
           <ElButton v-if="selectedFeatureHidden" @click="toggleFeatureLayer(selectedFeature.kind, true)">显示所选要素分类</ElButton>
-          <ElButton v-if="event?.canEdit" type="primary" :disabled="selectedFeatureHidden" @click="startFeature(false)">编辑空间要素</ElButton>
-          <ElButton v-if="event?.canEdit" type="danger" plain :disabled="selectedFeatureHidden" @click="features.compare(true)">预览删除要素</ElButton>
+          <ElButton v-if="event?.canEdit" @click="toggleFeatureLock(selectedFeature.featureId)">{{ selectedFeatureLocked ? '解锁位置' : '锁定位置' }}</ElButton>
+          <ElButton v-if="event?.canEdit" type="primary" :disabled="selectedFeatureHidden || selectedFeatureLocked" @click="startFeature(false)">编辑空间要素</ElButton>
+          <ElButton v-if="event?.canEdit" type="danger" plain :disabled="selectedFeatureHidden || selectedFeatureLocked" @click="features.compare(true)">预览删除要素</ElButton>
           <p class="hint">空间检查：{{ spatialSummary }}。</p>
           <ElButton @click="features.select()">返回房间属性</ElButton>
         </template>
@@ -2340,4 +2414,6 @@ watch(featureForm, () => {
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
 @media (min-width:1600px) { .workbench { --resource-width:232px; --inspector-width:304px; } }
+.space-lock-toggle { display:inline-flex; align-items:center; gap:5px; }
+.space-lock-toggle.locked { background:#eef1ff; border-color:#8a9adb; color:#3a50aa; }
 </style>
