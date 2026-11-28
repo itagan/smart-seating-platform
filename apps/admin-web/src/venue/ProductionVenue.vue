@@ -2457,4 +2457,23 @@ watch(featureForm, () => {
 .space-lock-toggle.locked { background:#eef1ff; border-color:#8a9adb; color:#3a50aa; }
 .locked-drag-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border:1px solid #f0cf90; border-radius:10px; background:#fffbeb; color:#925812; font-size:13px; }
 .locked-drag-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; }
+
+/* 笔记本视口紧凑适配：压缩顶栏、工具条与侧栏内边距，优先留出中间画布可视高度与宽度。 */
+@media (max-width: 1440px), (max-height: 820px) {
+  .venue-product { --product-header-height:46px; }
+  .venue-product.readonly-workspace { --product-header-height:calc(46px + var(--readonly-notice-height)); }
+  .product-header { height:46px; padding:0 12px; }
+  .product-header strong { font-size:17px; }
+  .workbench { padding:4px 6px 0; column-gap:6px; row-gap:4px; grid-template-rows:minmax(0,1fr) 24px; }
+  .draft-list,.inspector { padding:10px 11px; gap:9px; border-radius:12px; }
+  .workspace :deep(.view-toolbar .el-button) { height:28px; min-height:28px; }
+  .editor-action-row { min-height:26px; }
+  .editor-action-row :deep(.el-button),
+  .history-actions :deep(.el-button) { height:26px; min-height:26px; }
+  .history-actions :deep(.el-button) { width:26px; }
+  .workspace-heading { min-height:24px; padding:1px 6px; }
+}
+@media (max-width: 1380px) {
+  .workbench { --resource-width:192px; --inspector-width:248px; }
+}
 </style>

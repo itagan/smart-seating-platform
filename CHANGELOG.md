@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-11-28 · 鸟瞰小地图紧凑化与笔记本屏幕整页布局优化
+
+- `apps/admin-web`：
+  1. [VenueMinimap.vue](apps/admin-web/src/venue/VenueMinimap.vue)：收紧小地图卡片内边距（`4px 5px`）、标题栏高度（`18px`、`10px` 字号）及缩略图最大尺寸（`148×88px`），显著减少对画布右下角的遮挡。
+  2. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：新增笔记本视口（`max-width: 1440px` / `max-height: 820px` 与 `max-width: 1380px`）自适应紧凑规则，将顶栏高度由 `54px` 收紧至 `46px`、工具栏按钮高度由 `32px` 收紧至 `28px`、二级行与摘要条高度分别收紧至 `26px` / `24px`，并在窄屏笔记本下将左右侧栏由 `208px / 272px` 收窄至 `192px / 248px`，为中间画布释放更多可用宽高。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1280×720` 笔记本视口实测验证顶栏 `46px`、小地图标题 `18px`、侧栏 `192px / 248px`、画布区 `808×531px`、20 个工具按钮零重叠、零横向溢出及 `0` 控制台/HTTP 报错。
+
 ### 2026-11-28 · 会场搭建工具栏排版、分区左上角标签、物品库分类页签与候选标题修正
 
 - `apps/admin-web`：

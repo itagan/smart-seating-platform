@@ -29,14 +29,14 @@ let dragging = false;
 
 const selectedSet = computed(() => new Set(props.selectedIds ?? []));
 
-/** 按房间长宽比计算缩略画布尺寸，保持空间方位一致且不超过 168 × 104 px。 */
+/** 按房间长宽比计算缩略画布尺寸，保持空间方位一致且不超过 148 × 88 px。 */
 const mapSize = computed(() => {
-  const maxW = 168;
-  const maxH = 104;
+  const maxW = 148;
+  const maxH = 88;
   const w = Math.max(1, props.roomWidth);
   const d = Math.max(1, props.roomDepth);
   const scale = Math.min(maxW / w, maxH / d);
-  return { width: Math.max(72, Math.round(w * scale)), height: Math.max(52, Math.round(d * scale)) };
+  return { width: Math.max(68, Math.round(w * scale)), height: Math.max(46, Math.round(d * scale)) };
 });
 
 /** 将指针在缩略 SVG 上的屏幕坐标换算为会场世界坐标（米）。 */
@@ -130,16 +130,16 @@ function onPointerUp(event: PointerEvent) {
 }
 .minimap-pill:hover:not(:disabled) { border-color:#9ebff0; color:var(--blue, #1769ed); background:#f4f8ff; }
 .minimap-card {
-  display:grid; gap:6px; padding:7px;
-  border:1px solid #dce5f2; border-radius:12px;
+  display:grid; gap:3px; padding:4px 5px;
+  border:1px solid #dce5f2; border-radius:10px;
   background:rgba(255,255,255,0.94); backdrop-filter:blur(10px);
-  box-shadow:0 8px 24px rgba(15, 23, 42, 0.12);
+  box-shadow:0 6px 18px rgba(15, 23, 42, 0.11);
 }
-.minimap-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:#52617b; }
+.minimap-head { display:flex; align-items:center; justify-content:space-between; gap:6px; height:18px; padding:0 2px; font-size:10px; line-height:1; color:#52617b; }
 .minimap-actions { display:flex; align-items:center; gap:2px; }
 .minimap-icon-btn {
-  display:grid; place-items:center; width:20px; height:20px; padding:0;
-  border:0; border-radius:5px; background:transparent; color:#52617b; cursor:pointer;
+  display:grid; place-items:center; width:18px; height:18px; padding:0;
+  border:0; border-radius:4px; background:transparent; color:#52617b; cursor:pointer;
 }
 .minimap-icon-btn:hover:not(:disabled) { background:#edf3ff; color:var(--blue, #1769ed); }
 .minimap-svg { display:block; cursor:crosshair; border-radius:6px; touch-action:none; }
