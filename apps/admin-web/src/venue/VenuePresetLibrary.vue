@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { ObjectPreset } from "./venue-draft-api";
 import { SPACE_PRESETS, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
+import type { CustomObjectPreset } from "./venue-custom-presets";
 
 /**
  * 正式会场“物品库”面板（V6G-T01）：以双列缩略图卡片呈现可放置预设，
@@ -27,6 +28,11 @@ const props = defineProps<{
    * 当前正在画布放置的空间要素类型（用于“空间与动线”卡片选中态高亮）。
    */
   selectedFeatureKind?: FeatureKind;
+  /**
+   * 用户保存的常用自定义物品配方。
+   */
+  customPresets?: readonly CustomObjectPreset[];
+  selectedCustomId?: string;
   /**
    * 当前确认物品对应的目录版本，仅用于识别来源。主动放置优先展示。
    */
@@ -57,6 +63,8 @@ const emit = defineEmits<{
    * 请求在画布落点新增空间与动线要素。
    */
   selectFeature: [preset: SpaceFeaturePreset];
+  selectCustom: [preset: CustomObjectPreset];
+  removeCustom: [id: string];
 }>();
 
 /**
@@ -78,12 +86,13 @@ const keyword = defineModel<string>('keyword', { default: '' });
  * 过滤后的空组直接剔除（标题不渲染）。名称匹配忽略大小写并去除首尾空白，
  * 对中文名称零影响，同时兼容英文命名的目录。
  */
-const category = ref<"all" | "tables" | "equipment" | "space">("all");
+const category = ref<"all" | "tables" | "equipment" | "space" | "custom">("all");
 const categoryTabs = [
   { key: "all", label: "全部" },
   { key: "tables", label: "桌椅" },
   { key: "equipment", label: "舞台" },
   { key: "space", label: "空间" },
+  { key: "custom", label: "常用" },
 ] as const;
 
 const groups = computed(() => {
@@ -105,7 +114,18 @@ const spaceItems = computed(() => {
   return SPACE_PRESETS.filter(item => !query || item.label.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query));
 });
 
-const searchEmpty = computed(() => groups.value.length === 0 && spaceItems.value.length === 0);
+const customItems = computed(() => {
+  if (category.value !== "all" && category.value !== "custom") return [];
+  const query = keyword.value.trim().toLowerCase();
+  return (props.customPresets ?? []).filter(item => !query || item.name.toLowerCase().includes(query));
+});
+
+const searchEmpty = computed(() => groups.value.length === 0 && spaceItems.value.length === 0 && customItems.value.length === 0);
+
+function chooseCustom(preset: CustomObjectPreset) {
+  if (props.disabled) return;
+  emit("selectCustom", preset);
+}
 
 function chooseFeature(preset: SpaceFeaturePreset) {
   if (props.disabled) return;
@@ -131,6 +151,32 @@ function choose(preset: ObjectPreset) {
               :aria-selected="category === tab.key" :class="{ active: category === tab.key }"
               @click="category = tab.key">{{ tab.label }}</button>
     </div>
+    <template v-if="customItems.length || category === 'custom'">
+      <h3>我的常用</h3>
+      <p v-if="!customItems.length" class="preset-empty">在右侧选中已调好的桌椅或设备，点击「存为常用物品」即可在此复用。</p>
+      <div v-else class="preset-grid">
+        <div v-for="custom in customItems" :key="custom.id" class="custom-card-wrap">
+          <ElButton
+            class="preset-card" native-type="button"
+            :aria-pressed="custom.id === selectedCustomId"
+            :aria-label="`常用：${custom.name}`" :disabled="disabled" @click="chooseCustom(custom)">
+            <svg viewBox="0 0 90 52" aria-hidden="true">
+              <ellipse v-if="custom.kind === 'ROUND_TABLE'" cx="45" cy="26" rx="20" ry="20" />
+              <path v-else-if="custom.kind === 'U_SHAPE'" d="M20 8H30V35H60V8H70V44H20Z" />
+              <rect v-else-if="custom.kind === 'PODIUM'" x="32" y="12" width="26" height="28" rx="2" />
+              <rect v-else-if="custom.kind === 'SCREEN'" x="12" y="22" width="66" height="8" rx="2" />
+              <rect v-else x="12" y="12" width="66" height="28" rx="2" />
+            </svg>
+            <strong>{{ custom.name }}</strong>
+            <small class="preset-size"><span>{{ custom.width }} × {{ custom.depth }}</span> <span>× {{ custom.height }} m</span></small>
+            <small>{{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 业务席位` : "不产生席位" }}</small>
+          </ElButton>
+          <button type="button" class="custom-remove-btn" :disabled="disabled"
+                  :aria-label="`删除常用物品：${custom.name}`" title="从我的常用移除"
+                  @click.stop="emit('removeCustom', custom.id)">×</button>
+        </div>
+      </div>
+    </template>
     <template v-for="group in groups" :key="group.key">
       <h3>{{ group.title }}</h3>
       <div class="preset-grid">
@@ -227,13 +273,21 @@ function choose(preset: ObjectPreset) {
 
 .preset-category-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
   padding: 2px;
   margin: 0 0 10px;
   border-radius: 8px;
   background: #f1f5fa;
 }
+.custom-card-wrap { position: relative; }
+.custom-remove-btn {
+  position: absolute; top: 4px; right: 4px; z-index: 2;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: 999px;
+  background: rgba(255,255,255,0.92); color: #64748b; font-size: 13px; line-height: 1;
+  cursor: pointer; display: grid; place-items: center;
+}
+.custom-remove-btn:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; }
 .preset-category-tabs button {
   height: 24px;
   padding: 0 4px;

@@ -48,7 +48,8 @@ public final class VenueTableLayout {
     }
 
     public static boolean supports(EntityKind kind) {
-        return kind == EntityKind.ROUND_TABLE || kind == EntityKind.LONG_TABLE;
+        return kind == EntityKind.ROUND_TABLE || kind == EntityKind.LONG_TABLE
+                || kind == EntityKind.CLASSROOM || kind == EntityKind.VIP_SOFA;
     }
 
     public static Plan plan(Entity entity, Input input) {
@@ -69,7 +70,13 @@ public final class VenueTableLayout {
                 double angle = i * 2 * Math.PI / input.seatsA();
                 add(slots, input, "ring-" + (i + 1), Math.cos(angle) * radius, Math.sin(angle) * radius);
             }
-        } else {
+        } else if (entity.kind() == EntityKind.VIP_SOFA) {
+            double offset = (input.seatsA() - 1) / 2.0;
+            double spacing = input.seatsA() <= 1 ? 0 : Math.min(0.85, (input.width() - 0.5) / input.seatsA());
+            for (int i = 0; i < input.seatsA(); i++) {
+                add(slots, input, "A-" + (i + 1), (i - offset) * spacing, 0);
+            }
+        } else if (!entity.kind().isEquipment()) {
             addSide(slots, input, "A", input.seatsA(), 1);
             addSide(slots, input, "B", input.seatsB(), -1);
         }
@@ -88,8 +95,16 @@ public final class VenueTableLayout {
             return range(input.width(), 0.8, 4) && input.width().equals(input.depth())
                     && count(input.seatsA(), 2, 24) && count(input.seatsB(), 0, 0);
         }
-        return range(input.width(), 1, 8) && range(input.depth(), 0.6, 2)
-                && count(input.seatsA(), 1, 12) && count(input.seatsB(), 1, 12);
+        if (kind == EntityKind.VIP_SOFA) {
+            return range(input.width(), 0.8, 6) && range(input.depth(), 0.6, 1.8)
+                    && count(input.seatsA(), 1, 8) && count(input.seatsB(), 0, 0);
+        }
+        if (kind.isEquipment()) {
+            return range(input.width(), 0.4, 24) && range(input.depth(), 0.2, 12)
+                    && count(input.seatsA(), 0, 0) && count(input.seatsB(), 0, 0);
+        }
+        return range(input.width(), 1, 8) && range(input.depth(), 0.6, 2.4)
+                && count(input.seatsA(), 1, 12) && count(input.seatsB(), 0, 12);
     }
 
     static boolean validNumbering(String prefix, Integer start) {
@@ -108,7 +123,7 @@ public final class VenueTableLayout {
     /** The initial immutable presets used explicit anchor ordinals, never array positions. */
     private static String semanticSlot(EntityKind kind, String stored) {
         if (kind == EntityKind.ROUND_TABLE && stored.matches("ring-([1-9]|1[0-9]|2[0-4])")
-                || kind == EntityKind.LONG_TABLE && stored.matches("[AB]-([1-9]|1[0-2])")) {
+                || (kind != EntityKind.ROUND_TABLE && stored.matches("[AB]-([1-9]|1[0-2])"))) {
             return stored;
         }
         int limit = kind == EntityKind.ROUND_TABLE ? 10 : 8;

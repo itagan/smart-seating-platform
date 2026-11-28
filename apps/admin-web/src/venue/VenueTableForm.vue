@@ -4,7 +4,7 @@ import { ElButton, ElInput } from "../ep";
 import type { TableInput } from "./venue-draft-api";
 
 const model = defineModel<TableInput>({ required: true });
-const props = defineProps<{ round: boolean; disabled: boolean; busy: boolean; dirty: boolean; frozen?: boolean; canPreview: boolean }>();
+const props = defineProps<{ round: boolean; equipment?: boolean; singleRow?: boolean; disabled: boolean; busy: boolean; dirty: boolean; frozen?: boolean; canPreview: boolean }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 type NumberField = "width" | "depth" | "seatsA" | "seatsB" | "numberStart";
@@ -42,20 +42,20 @@ const prefix = computed({
         <label for="venue-table-depth">宽（米）</label>
         <ElInput id="venue-table-depth" v-model.number="depth" type="number" step="0.01" :disabled="disabled" />
       </div>
-      <div>
-        <label for="venue-table-seats-a">{{ round ? '圆桌席数' : 'A 侧席数' }}</label>
+      <div v-if="!equipment">
+        <label for="venue-table-seats-a">{{ round ? '圆桌席数' : singleRow ? '席位数量' : 'A 侧席数' }}</label>
         <ElInput id="venue-table-seats-a" v-model.number="seatsA" type="number" step="1" :disabled="disabled" />
       </div>
-      <div v-if="!round">
+      <div v-if="!round && !equipment && !singleRow">
         <label for="venue-table-seats-b">B 侧席数</label>
         <ElInput id="venue-table-seats-b" v-model.number="seatsB" type="number" step="1" :disabled="disabled" />
       </div>
-      <div><label for="venue-table-prefix">席号前缀</label><ElInput id="venue-table-prefix" v-model="prefix" :disabled="disabled" /></div>
-      <div><label for="venue-table-start">起始编号</label><ElInput id="venue-table-start" v-model.number="start" type="number" step="1" :disabled="disabled" /></div>
+      <div v-if="!equipment"><label for="venue-table-prefix">席号前缀</label><ElInput id="venue-table-prefix" v-model="prefix" :disabled="disabled" /></div>
+      <div v-if="!equipment"><label for="venue-table-start">起始编号</label><ElInput id="venue-table-start" v-model.number="start" type="number" step="1" :disabled="disabled" /></div>
     </div>
     <div v-if="!frozen" class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview">{{ busy ? '正在预览…' : '预览席位配置' }}</ElButton>
-      <ElButton :disabled="busy || !dirty" @click="emit('cancel')">还原席位配置</ElButton>
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview">{{ busy ? '正在预览…' : equipment ? '预览尺寸修改' : '预览席位配置' }}</ElButton>
+      <ElButton :disabled="busy || !dirty" @click="emit('cancel')">{{ equipment ? '还原尺寸' : '还原席位配置' }}</ElButton>
     </div>
   </form>
 </template>

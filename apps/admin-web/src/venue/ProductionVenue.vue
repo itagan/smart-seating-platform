@@ -47,7 +47,8 @@ import type { ObjectPose, ObjectPreset, PlacementInput, ShowcaseCase } from "./v
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw, footprintBounds } from "./venue-footprint";
-import { canConfigureTable, tableInputs } from "./venue-table-form";
+import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-form";
+import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
@@ -62,7 +63,7 @@ const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
   presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
-  tableForm, tableCandidate, startTable,
+  tableForm, tableCandidate, startTable, previewTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi,
   batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
@@ -952,6 +953,7 @@ function previewFeature() {
 async function selectPreset(preset: ObjectPreset) {
   if (inspectorMode.value === '3d') return;
   placingFeature.value = undefined;
+  placingCustomPreset.value = undefined;
   /*
    * 放置前显示目标分类，之后候选期间冻结显隐，避免生成不可见候选。
    */
@@ -959,6 +961,39 @@ async function selectPreset(preset: ObjectPreset) {
   startPlacement(preset);
   await nextTick();
   document.getElementById("venue-placement-x")?.focus();
+}
+
+const customPresets = ref<CustomObjectPreset[]>(loadCustomPresets());
+const placingCustomPreset = ref<CustomObjectPreset>();
+
+async function selectCustomPreset(custom: CustomObjectPreset) {
+  if (inspectorMode.value === "3d") return;
+  const base = presets.value.find(item => item.templateVersionId === custom.baseTemplateVersionId)
+    ?? presets.value.find(item => item.kind === custom.kind);
+  if (!base) {
+    error.value = `未找到「${custom.name}」对应的基础模板，无法放置。`;
+    return;
+  }
+  await selectPreset(base);
+  placingCustomPreset.value = custom;
+  message.value = `在 2D 画布单击放置常用物品「${custom.name}」（${custom.width}×${custom.depth} 米）。`;
+}
+
+function saveSelectedAsCustomPreset() {
+  const target = selectedEntity.value;
+  if (!target) return;
+  const created = buildCustomPresetFromEntity(target, customPresets.value);
+  const next = [created, ...customPresets.value];
+  customPresets.value = next;
+  persistCustomPresets(next);
+  message.value = `已将「${created.name}」存为常用物品，可在左侧物品库「常用」分类直接放置。`;
+}
+
+function removeCustomPresetItem(id: string) {
+  if (placingCustomPreset.value?.id === id) placingCustomPreset.value = undefined;
+  const next = customPresets.value.filter(item => item.id !== id);
+  customPresets.value = next;
+  persistCustomPresets(next);
 }
 
 function escapeEditor() {
@@ -1331,8 +1366,36 @@ async function canvasPlacement(base: GestureBase, x: number, z: number) {
     await commitBatchGesture({ ...base, copy:true }, [copy.entityId], x - copy.source.x, z - copy.source.z);
     return;
   }
+  const custom = placingCustomPreset.value;
+  const beforeIds = custom ? new Set(entities.value.map(item => item.entityId)) : undefined;
   await placeOnCanvas(base, x, z);
   await nextTick();
+  const placed = beforeIds ? entities.value.find(item => !beforeIds.has(item.entityId)) : undefined;
+  if (custom && placed && !error.value && phase.value === "ready") {
+    if (!continuousPlacement.value) placingCustomPreset.value = undefined;
+    selectObject(placed.entityId);
+    await nextTick();
+    const matchesBase = placed.width === custom.width && placed.depth === custom.depth
+      && placed.anchors.length === custom.seatsA + custom.seatsB
+      && (placed.numbering?.prefix ?? "") === custom.numberPrefix
+      && (placed.numbering?.start ?? 1) === custom.numberStart;
+    if (!matchesBase && canConfigureTable(placed)) {
+      startTable();
+      tableForm.value = {
+        width: custom.width,
+        depth: custom.depth,
+        seatsA: custom.seatsA,
+        seatsB: custom.seatsB,
+        numberPrefix: custom.numberPrefix,
+        numberStart: custom.numberStart,
+      };
+      await nextTick();
+      if (editMode.value === "table" && !previewIssue.value) {
+        await previewTable();
+        if (candidate.value) await submit();
+      }
+    }
+  }
   if (state.value?.draftId === base.draftId && editMode.value === 'place' && phase.value === 'ready' && !error.value) {
     roomCanvas.value?.focusPlacement();
   }
@@ -1486,10 +1549,12 @@ watch(featureForm, () => {
           </div>
           <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :selected-feature-kind="placingFeature?.kind"
+            :custom-presets="customPresets" :selected-custom-id="placingCustomPreset?.id"
             :context-id="selectedEntity?.templateVersionId"
             :loading="busy && !presets.length"
             :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= VENUE_MAX_OBJECTS"
-            @select="selectPreset" @select-feature="selectFeaturePreset" />
+            @select="selectPreset" @select-feature="selectFeaturePreset"
+            @select-custom="selectCustomPreset" @remove-custom="removeCustomPresetItem" />
         </template>
         <template v-else>
           <h2>会场草稿</h2>
@@ -1812,8 +1877,9 @@ watch(featureForm, () => {
             </template>
           </VenueObjectForm>
           <details v-if="frozenCandidateTable" class="inline-table" open>
-            <summary>桌型、席位与编号</summary>
+            <summary>{{ isEquipmentKind(selectedEntity?.kind) ? '设备尺寸配置' : '桌型、席位与编号' }}</summary>
             <VenueTableForm :model-value="frozenCandidateTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
+                            :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
                             disabled frozen :busy="busy" :dirty="false" :can-preview="false" />
           </details>
           <!-- 3D 对照只读服务的确认物品和冻结候选；返回 2D、取消或确认仍走原有路径。 -->
@@ -1967,8 +2033,9 @@ watch(featureForm, () => {
             </template>
           </VenueObjectForm>
           <details v-if="inspectorTable" :key="selectedId" class="inline-table" open>
-            <summary>桌型、席位与编号</summary>
+            <summary>{{ isEquipmentKind(selectedEntity?.kind) ? '设备尺寸配置' : '桌型、席位与编号' }}</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
+                            :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
                             :busy="busy" :disabled="busy || phase !== 'ready' || editMode === 'transform' || !selectedEntity || selectedEntity.locked"
                             :dirty="editMode === 'table'" :can-preview="editMode === 'table' && canPreview"
                             @update:model-value="inspectorTable = $event" @preview="preview" @cancel="cancelEdit" />
@@ -1989,6 +2056,7 @@ watch(featureForm, () => {
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
             <ElButton v-if="event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
             <ElButton v-else-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
+            <ElButton v-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="saveSelectedAsCustomPreset">存为常用物品</ElButton>
             <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>

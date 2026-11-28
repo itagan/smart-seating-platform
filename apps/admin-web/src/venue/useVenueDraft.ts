@@ -190,7 +190,7 @@ export function useVenueDraft() {
       if (!selectedEntity.value || selectedEntity.value.locked || !canConfigureTable(selectedEntity.value)) {
         return "最新草稿中此桌型不可调整，请结束编辑。";
       }
-      return tableInputIssue(tableForm.value, selectedEntity.value.kind === "ROUND_TABLE");
+      return tableInputIssue(tableForm.value, selectedEntity.value.kind === "ROUND_TABLE", selectedEntity.value.kind);
     }
     if (editMode.value === "transform" && transformForm.value) return transformInputProblem.value?.message ?? "";
     if (editMode.value !== "place") return roomInputIssue(form.value);
@@ -1013,7 +1013,7 @@ export function useVenueDraft() {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
     selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
-    tableForm, tableCandidate, startTable,
+    tableForm, tableCandidate, startTable, previewTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo,
     batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, commitBatchGesture,
     meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,

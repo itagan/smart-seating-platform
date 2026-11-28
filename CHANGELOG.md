@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-11-28 · 扩展课桌/贵宾沙发动态席位配置与「存为常用物品」自定义物品库
+
+- `services/api`：在 [VenueTableLayout.java](services/api/src/main/java/com/seating/venue/model/VenueTableLayout.java) 将 `ConfigureTable` 支持范围由 `ROUND_TABLE / LONG_TABLE` 扩展至 `CLASSROOM`（课桌式）、`VIP_SOFA`（贵宾沙发，1–8 席）并允许 `LONG_TABLE / CLASSROOM` 的 `B 侧席数` 为 `0`（原生兼容 `单排嘉宾席` 与 `双人课桌` 调节）。
+- `apps/admin-web`：
+  1. [venue-table-form.ts](apps/admin-web/src/venue/venue-table-form.ts) & [VenueTableForm.vue](apps/admin-web/src/venue/VenueTableForm.vue)：适配 `CLASSROOM` 与 `VIP_SOFA` 的席位/尺寸配置表单。
+  2. 新增 [venue-custom-presets.ts](apps/admin-web/src/venue/venue-custom-presets.ts)，并在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)、[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 实现右侧「存为常用物品」及左侧 `物品库 → 常用` 页签（本地持久化、支持删除、点选落位后自动衔接 `ConfigureTable` 应用自定义尺寸/席数/编号）。
+- **实测与限制**：`services/api` 隔离 MySQL 8.4 执行 `verify-mysql.sh`（**95/95** 通过）；`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `贵宾沙发` 动态改配 `3.2×0.95m / 5 席`、`存为常用物品`，以及从 `常用` 页签点选落位后自动应用 `3.2×0.95m / 5 席`（总席位 `+5`，`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 扩充会场物品库多规格预设及音控台/摄像机位/贵宾沙发/签到台/消防出口
 
 - `contracts/` & `services/api`：在 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json)、[venue-scene-v2.schema.json](contracts/venue-scene-v2.schema.json)、[VenueSceneDocument.java](services/api/src/main/java/com/seating/venue/model/VenueSceneDocument.java) 与 [VenuePlacementCatalog.java](services/api/src/main/java/com/seating/venue/model/VenuePlacementCatalog.java) 扩充 `EntityKind`（新增 `VIP_SOFA` 贵宾沙发、`RECEPTION_DESK` 签到台、`AV_BOOTH` 音控台、`CAMERA_SPOT` 摄像机位）与 `FeatureKind`（新增 `EMERGENCY_EXIT` 消防出口，沿用房间边界校验与可达性规则）；内置物品目录由 8 个扩展至 **19 个预设**（含 `小圆桌` 6 席、`大宴会圆桌` 12 席、`单排嘉宾席` 4 席、`双人课桌` 2 席、`小型舞台`、`大型主舞台`、`超宽主屏` 等）。
