@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-11-28 · H5-2 参会人离线座位导览卡 PNG 导出
+
+- `apps/h5-web`：新增 [seat-card-export.ts](apps/h5-web/src/lib/seat-card-export.ts)（`buildSeatCardModel`、`exportSeatCardPng`），支持在纯客户端离线绘制 `720×960` 高清座位导览卡（含席位号、参会人身份、所在区桌、进场路线指引与 ISO-18004 分享二维码）并触发 `seat-guide-<code>.png` 下载；接入 [H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue) 参会人「保存导览卡」入口。
+- **实测与限制**：`apps/h5-web` 执行 `npm run check`、`npm test`（4 文件 12/12 通过，含 [seat-card-export.test.ts](apps/h5-web/tests/seat-card-export.test.ts)）与 `npm run build` 通过；真实 Chrome `390×844` 验收完成 `T01-03` 二维码展开与 `seat-guide-T01-03.png`（221,866 字节）导出下载（`0` 控制台/HTTP 报错）。
+
 ### 2026-11-28 · PC-2 画布 Shift 加减选与扇形/圆弧阵列
 
 - `apps/admin-web`：[useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 分离 `toggleSelect`（支持 `Shift+Click`、`Ctrl+Click`、`Meta+Click` 加选/减选）与框选 `crossing`；[venue-batch.ts](apps/admin-web/src/venue/venue-batch.ts) 与 [VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue) 新增 `扇形`（`arc_array`）输入与校验。

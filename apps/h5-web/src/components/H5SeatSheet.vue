@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { ElAlert, ElButton, ElInput, ElTag } from "../lib/ep";
 import { renderQrSvg } from "../lib/qrcode";
+import { exportSeatCardPng } from "../lib/seat-card-export";
 import {
   formatSeatRoute,
   isVipPerson,
@@ -59,6 +60,20 @@ const pickingPerson = ref(false);
 const personKeyword = ref("");
 const qrOpen = ref(false);
 const copyHint = ref("");
+const savingCard = ref(false);
+
+async function saveSeatCard() {
+  if (!props.seat || savingCard.value) return;
+  savingCard.value = true;
+  try {
+    const file = await exportSeatCardPng(props.seat, routeText.value, props.shareUrl);
+    copyHint.value = `已导出离线导览卡：${file}`;
+  } catch {
+    copyHint.value = "当前浏览器不支持图片导出，可截屏保存二维码";
+  } finally {
+    savingCard.value = false;
+  }
+}
 
 watch(
   () => props.seat?.seatId,
@@ -274,6 +289,14 @@ async function copyShareLink() {
             @click="qrOpen = !qrOpen"
           >
             {{ qrOpen ? "收起分享二维码" : "生成分享二维码" }}
+          </ElButton>
+          <ElButton
+            v-if="seat.person || isMySeat"
+            size="small"
+            :loading="savingCard"
+            @click="saveSeatCard"
+          >
+            保存导览卡
           </ElButton>
           <ElButton v-if="qrOpen" size="small" @click="copyShareLink">复制直达链接</ElButton>
         </div>
