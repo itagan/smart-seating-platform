@@ -2249,7 +2249,7 @@ watch(featureForm, () => {
 .workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; grid-template-areas:"library canvas inspector"; column-gap:8px; row-gap:6px; padding:6px 8px 0; box-sizing:border-box; background:#f3f6fb; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
 .draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:14px; background:#ffffff; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.05); height:100%; min-height:0; box-sizing:border-box; overflow:auto; }
 .library-nav { display:flex; flex-wrap:wrap; gap:8px; }
-.draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; }
+.draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; padding-inline-end:4px; }
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector h2 { font-size:16px; }
@@ -2287,10 +2287,10 @@ watch(featureForm, () => {
  * 选中标记只反映按钮状态，整行仍是单一点击/键盘目标。
  * 主选强调边缘，次选保持淡底，文字同时表明两者角色。
  */
-.placed-options .placed-option { gap:8px; padding:5px 7px; min-height:38px; border-inline-start:2px solid transparent; border-radius:4px; }
+.placed-options .placed-option { gap:8px; padding:5px 7px; min-height:38px; border-radius:4px; }
 .placed-options .placed-option :deep(> span) { display:flex; align-items:center; gap:8px; min-width:0; }
 .placed-options .placed-option[aria-pressed="true"] { background:#eef5ff; color:#263857; }
-.placed-options .placed-option.primary-object { border-inline-start-color:var(--blue); background:#e7f0ff; }
+.placed-options .placed-option.primary-object { border-inline-start:2px solid var(--blue); background:#e7f0ff; }
 .placed-check { flex:none; display:grid; place-items:center; width:14px; height:14px; border:1px solid #a9bad3; border-radius:3px; font-size:11px; }
 .placed-option[aria-pressed="true"] .placed-check { background:var(--blue); border-color:var(--blue); color:#fff; }
 .placed-role { color:#305a9d; }
