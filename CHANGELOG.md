@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · PC 大规模 2D 空间网格加速、批量锁定/解锁与连续编号
+
+- `apps/admin-web`：新增 [venue-spatial-index.ts](apps/admin-web/src/venue/venue-spatial-index.ts)（`buildEntitySpatialGrid`、`queryEntitySpatialGrid`、`queryEntityAxisWindow`），在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 按确认实体集缓存 2D 空间网格索引，并将 [venue-picking.ts](apps/admin-web/src/venue/venue-picking.ts) 点选与 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts) 拖拽/放置磁吸对齐扫描从全量 `O(N)` 扫描重构为局部邻域与单轴带状查询（与全量基线保持数学一致）。
+- `services/api`、`contracts/` & `apps/admin-web`：扩展 [VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java) 与 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json) 的 `BatchObjects` 支持 `LOCK`、`UNLOCK` 与 `NUMBERING`（附加可选 `prefix`/`start`，[VenueDraftController.java](services/api/src/main/java/com/seating/venue/draft/VenueDraftController.java) 为缺省可选字段补 `NULL` 并配合 `@JsonInclude(NON_NULL)` 保持旧命令幂等摘要不变）；`NUMBERING` 按空间前排左→右分配连续桌名及 `-01` 席号前缀并严格保留既有 `entityId`/`seatId`/`anchorId`/`slot`/坐标；[VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue)、[VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)、[VenueObjectContextMenu.vue](apps/admin-web/src/venue/VenueObjectContextMenu.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 补充 3×3 批量模式网格及单/多选快捷加解锁、连续编号入口。
+- **实测与限制**：`services/api` 在隔离 MySQL 8.4 执行 `verify-mysql.sh`（**94/94** 通过，含 `VenueBatchLayoutTest` 与 `VenueDraftIntegrationTest` 批量编号/加解锁端到端及旧摘要回归校验）；`apps/admin-web` 执行 `npm run check`、`npm test`（52 文件 368 测试通过，含 [venue-spatial-index.test.ts](apps/admin-web/tests/venue-spatial-index.test.ts) 千桌万座基线一致单测与 [venue-batch.test.ts](apps/admin-web/tests/venue-batch.test.ts)）、`npm run build` 与 `npm run test:sites`（4/4）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成拉框多选、拖拽参考线保存、`连续编号（VIP01/VIP02）` 预览确认与持久化、`锁定所选`/`解锁所选` 状态保护闭环及 `1,008` 席/`10,000` 席案例渲染点选（`0` 控制台报错与 `0` HTTP 异常）。
+
 ### 2026-11-28 · PC 会场搭建 2D 磁吸参考线、居中/同类全选与空场引导
 
 - `apps/admin-web`：新增纯几何模块 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts)（支持 `computeDragSnapAndGuides` 与 `computePointSnapAndGuides`），为 [useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 拖拽/复制及 [useVenuePlacementPointer.ts](apps/admin-web/src/venue/useVenuePlacementPointer.ts) 悬停放置提供实时 CAD 蓝色虚线辅助参考线（会场中线、邻近物品中心/外缘），并在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 工具栏新增默认关闭的「吸附」开关（开启后可磁吸至中线、邻近中心/边沿及 `0.5` 米网格，关闭时完全保留原始坐标语义）。

@@ -1,10 +1,12 @@
 package com.seating.venue.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.seating.venue.model.VenueFootprint.Bounds;
 import com.seating.venue.model.VenueFootprint.SeatPoint;
 import com.seating.venue.model.VenueSceneDocument.Entity;
 import com.seating.venue.model.VenueSceneDocument.Room;
 import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
+import com.seating.venue.model.VenueSceneDocument.SeatNumbering;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -24,16 +27,39 @@ public final class VenueBatchLayout {
 
     private VenueBatchLayout() { }
 
-    public enum Mode { MOVE, COPY, ARRAY, ALIGN, DISTRIBUTE, DELETE }
+    public enum Mode { MOVE, COPY, ARRAY, ALIGN, DISTRIBUTE, DELETE, LOCK, UNLOCK, NUMBERING }
     public enum Edge { LEFT, RIGHT, FRONT, BACK, CENTER_X, CENTER_Z }
     public enum Axis { X, Z }
 
-    /** Positions/spacing in metres, and a relative rotation in degrees for MOVE. */
+    /**
+     * 批量布局与属性修改输入。
+     * 新增可选 prefix/start 字段时省略 NULL 序列化，以保持既有命令的幂等请求摘要不变。
+     */
     public record Input(Mode mode, List<String> entityIds, Double dx, Double dz, Double yawDegrees,
-                        Integer rows, Integer columns, Double spacingX, Double spacingZ, Edge edge, Axis axis) { }
+                        Integer rows, Integer columns, Double spacingX, Double spacingZ, Edge edge, Axis axis,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) String prefix,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer start) {
+        /** 保留原有 11 参数构造，避免破坏既有位移、阵列、对齐及删除测试调用。 */
+        public Input(Mode mode, List<String> entityIds, Double dx, Double dz, Double yawDegrees,
+                     Integer rows, Integer columns, Double spacingX, Double spacingZ, Edge edge, Axis axis) {
+            this(mode, entityIds, dx, dz, yawDegrees, rows, columns, spacingX, spacingZ, edge, axis, null, null);
+        }
+    }
 
-    /** Source geometry always stays intact until a whole valid plan is applied. */
-    public record Item(Entity source, double x, double z, double yaw, boolean copy) { }
+    /**
+     * Source geometry always stays intact until a whole valid plan is applied.
+     * 扩展承载锁定状态与连续编号后的目标名称、席位编码及编号规格。
+     */
+    public record Item(Entity source, double x, double z, double yaw, boolean copy,
+                       String name, boolean locked, List<SeatAnchor> anchors, SeatNumbering numbering) {
+        public Item(Entity source, double x, double z, double yaw, boolean copy) {
+            this(source, x, z, yaw, copy,
+                    copy ? copyName(source.name()) : source.name(),
+                    !copy && source.locked(),
+                    source.anchors(),
+                    source.numbering());
+        }
+    }
 
     public record Plan(Mode mode, List<Item> items, List<Entity> removed) {
         public Plan {
@@ -62,10 +88,10 @@ public final class VenueBatchLayout {
                     List<SeatAnchor> seats = original.anchors().stream()
                             .map(seat -> new SeatAnchor(identity.get(), identity.get(), seat.slot(), seat.code(),
                                     seat.x(), seat.z(), false)).toList();
-                    copies.add(entityAt(item, identity.get(), copyName(original.name()), false, seats));
+                    copies.add(entityAt(item, identity.get(), copyName(original.name()), false, seats, original.numbering()));
                 } else {
                     changed.put(original.entityId(), entityAt(item, original.entityId(),
-                            original.name(), original.locked(), original.anchors()));
+                            item.name(), item.locked(), item.anchors(), item.numbering()));
                 }
             }
             List<Entity> next = new ArrayList<>();
@@ -110,7 +136,7 @@ public final class VenueBatchLayout {
             if (id == null || !ID.matcher(id).matches() || !distinct.add(id)) throw invalid("所选物品身份无效或重复");
             Entity entity = byId.get(id);
             if (entity == null) throw new Rejected("OBJECT_NOT_FOUND", "物品已不在当前草稿：" + id);
-            if (entity.locked() && input.mode() != Mode.COPY) {
+            if (entity.locked() && input.mode() != Mode.COPY && input.mode() != Mode.LOCK && input.mode() != Mode.UNLOCK) {
                 throw new Rejected("OBJECT_LOCKED", "物品已锁定：" + entity.name());
             }
             selected.add(entity);
@@ -170,14 +196,32 @@ public final class VenueBatchLayout {
                 }
                 removed = selected;
                 break;
+            case LOCK:
+                for (Entity entity : selected) {
+                    items.add(new Item(entity, entity.x(), entity.z(), entity.rotationY(), false,
+                            entity.name(), true, entity.anchors(), entity.numbering()));
+                }
+                break;
+            case UNLOCK:
+                for (Entity entity : selected) {
+                    items.add(new Item(entity, entity.x(), entity.z(), entity.rotationY(), false,
+                            entity.name(), false, entity.anchors(), entity.numbering()));
+                }
+                break;
+            case NUMBERING:
+                items.addAll(renumber(selected, input.prefix(), input.start()));
+                break;
             default:
                 throw invalid("不支持的批量操作");
         }
         items.removeIf(item -> !item.copy() && unchanged(item));
         if (items.isEmpty() && removed.isEmpty()) throw new Rejected("NO_CHANGE", "没有需要保存的变化");
-        for (Item item : items) {
-            if (!fits(document.room(), item)) {
-                throw new Rejected("PLACEMENT_OUT_OF_ROOM", "物品或座位超出房间：" + item.source().name());
+        boolean checkBounds = input.mode() != Mode.LOCK && input.mode() != Mode.UNLOCK && input.mode() != Mode.NUMBERING;
+        if (checkBounds) {
+            for (Item item : items) {
+                if (!fits(document.room(), item)) {
+                    throw new Rejected("PLACEMENT_OUT_OF_ROOM", "物品或座位超出房间：" + item.source().name());
+                }
             }
         }
         return new Plan(input.mode(), items, removed);
@@ -246,10 +290,60 @@ public final class VenueBatchLayout {
                 item.x(), item.z(), item.yaw());
     }
 
-    private static Entity entityAt(Item item, String id, String name, boolean locked, List<SeatAnchor> seats) {
+    /**
+     * 按空间从前到后、从左到右为所选物品分配连续名称，并同步重写非锁定或已有席位的展示编号前缀；
+     * 严禁改写 seatId / anchorId / slot / locked / 几何坐标，也不为非桌型物品注入 numbering 字段。
+     */
+    private static List<Item> renumber(List<Entity> selected, String rawPrefix, Integer start) {
+        String prefix = rawPrefix == null ? "" : rawPrefix.trim();
+        if (prefix.isEmpty() || !VenueTableLayout.validNumbering(prefix, start)
+                || prefix.codePointCount(0, prefix.length()) > 8) {
+            throw invalid("连续编号前缀需为 1–8 个字符，起始序号为 1–9999");
+        }
+        List<Entity> ordered = selected.stream()
+                .sorted(Comparator
+                        .comparingLong((Entity e) -> Math.round(e.z() * 2.0))
+                        .thenComparingDouble(Entity::x)
+                        .thenComparing(Entity::entityId))
+                .toList();
+        List<Item> result = new ArrayList<>(ordered.size());
+        for (int i = 0; i < ordered.size(); i++) {
+            Entity entity = ordered.get(i);
+            int seq = start + i;
+            if (seq > 9999) {
+                throw invalid("连续编号序号超出 9999 上限，请调小起始值");
+            }
+            String tag = prefix + (seq < 10 ? "0" + seq : String.valueOf(seq));
+            String seatPrefix = tag + "-";
+            if (VenueTableLayout.supports(entity.kind()) && !VenueTableLayout.validNumbering(seatPrefix, 1)) {
+                throw invalid("连续编号前缀与序号组合过长，请缩短前缀至 7 个字符以内");
+            }
+            List<SeatAnchor> nextAnchors = entity.anchors();
+            if (!entity.anchors().isEmpty()) {
+                List<SeatAnchor> renumbered = new ArrayList<>(entity.anchors().size());
+                for (int k = 0; k < entity.anchors().size(); k++) {
+                    SeatAnchor seat = entity.anchors().get(k);
+                    int seatNo = k + 1;
+                    String code = seatPrefix + (seatNo < 10 ? "0" + seatNo : String.valueOf(seatNo));
+                    renumbered.add(new SeatAnchor(seat.seatId(), seat.anchorId(), seat.slot(), code,
+                            seat.x(), seat.z(), seat.locked()));
+                }
+                nextAnchors = List.copyOf(renumbered);
+            }
+            SeatNumbering nextNumbering = VenueTableLayout.supports(entity.kind())
+                    ? new SeatNumbering(seatPrefix, 1)
+                    : entity.numbering();
+            result.add(new Item(entity, entity.x(), entity.z(), entity.rotationY(), false,
+                    tag, entity.locked(), nextAnchors, nextNumbering));
+        }
+        return result;
+    }
+
+    private static Entity entityAt(Item item, String id, String name, boolean locked,
+                                   List<SeatAnchor> seats, SeatNumbering numbering) {
         Entity source = item.source();
         return new Entity(id, source.kind(), name, item.x(), item.z(), item.yaw(), source.width(), source.depth(),
-                source.height(), source.templateVersionId(), source.assetVersionId(), locked, seats, source.numbering());
+                source.height(), source.templateVersionId(), source.assetVersionId(), locked, seats, numbering);
     }
 
     public static String copyName(String original) {
@@ -260,7 +354,11 @@ public final class VenueBatchLayout {
     private static boolean unchanged(Item item) {
         Entity original = item.source();
         return Math.abs(item.x() - original.x()) < EPSILON && Math.abs(item.z() - original.z()) < EPSILON
-                && Math.abs(item.yaw() - original.rotationY()) < EPSILON;
+                && Math.abs(item.yaw() - original.rotationY()) < EPSILON
+                && Objects.equals(item.name(), original.name())
+                && item.locked() == original.locked()
+                && Objects.equals(item.numbering(), original.numbering())
+                && Objects.equals(item.anchors(), original.anchors());
     }
 
     private static double normalizeYaw(double original, double deltaDegrees) {

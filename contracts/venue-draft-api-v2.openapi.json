@@ -1893,7 +1893,10 @@
                   "ARRAY",
                   "ALIGN",
                   "DISTRIBUTE",
-                  "DELETE"
+                  "DELETE",
+                  "LOCK",
+                  "UNLOCK",
+                  "NUMBERING"
                 ]
               },
               "entityIds": {
@@ -2005,6 +2008,30 @@
                       "X",
                       "Z"
                     ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prefix": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "start": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9999
                   },
                   {
                     "type": "null"

@@ -635,6 +635,7 @@ const selectedProtection = computed(() => ({
   seats: selectedObjects.value.reduce((total, entity) => total + entity.anchors.filter(seat => seat.locked).length, 0),
 }));
 const selectedHasLocks = computed(() => selectedProtection.value.objects > 0);
+const selectedAllLocked = computed(() => selectedObjects.value.length > 0 && selectedProtection.value.objects === selectedObjects.value.length);
 const batchDeleteIssue = computed(() => selectedHasLocks.value || selectedProtection.value.seats > 0
   ? '选择中包含锁定物品或席位' : '');
 /**
@@ -759,12 +760,22 @@ async function inspectSelection() {
  * 批量快捷动作沿用稳定选择及服务预览。旋转和删除直接比较，其他动作展开参数区。
  * 所有候选均由现有批量命令确认；折叠不丢输入或候选。
  */
-async function openShortcutBatch(mode: 'array' | 'move' | 'align' | 'delete', rotation?: number) {
-  if (!canTransform.value || selectedHasLocks.value) return;
+async function openShortcutBatch(
+  mode: 'array' | 'move' | 'align' | 'delete' | 'numbering' | 'lock' | 'unlock',
+  rotation?: number,
+) {
+  if (!canTransform.value) return;
+  if (mode === 'lock') {
+    if (selectedAllLocked.value) return;
+  } else if (mode === 'unlock') {
+    if (!selectedHasLocks.value) return;
+  } else if (selectedHasLocks.value) {
+    return;
+  }
   startBatch(mode);
   if (editMode.value !== 'batch' || !batchForm.value) return;
   if (rotation !== undefined) batchForm.value = { ...batchForm.value, yawDegrees:rotation };
-  if (rotation !== undefined || mode === 'delete') {
+  if (rotation !== undefined || mode === 'delete' || mode === 'lock' || mode === 'unlock') {
     preview();
     return;
   }
@@ -1426,15 +1437,16 @@ watch(featureForm, () => {
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="error = $event">
           <template v-if="(selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy) || (room && !selectedIds.length && !selectedFeature && !editMode && !candidate)" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
-                :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden"
+                :editable="!!event?.canEdit" :locked="selectedEntity.locked" :all-locked="selectedAllLocked" :hidden="selectionHidden"
                 :pending-input="showProtectedSelection" :delete-issue="deleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
                 @rotate="rotateSelected" @copy="startPointerCopy" @center="centerSelectedHorizontally"
                 @select-same="selectSameKindEntities" @array="openShortcutBatch('array')"
+                @batch="openShortcutBatch"
                 @inspect="inspectSelection" @remove="previewDelete" />
             <VenueSelectionShortcuts v-else-if="selectedObjects.length > 1" multiple
                 :name="`已选 ${selectedObjects.length} 件物品`" :editable="!!event?.canEdit"
-                :locked="selectedHasLocks" :hidden="selectionHidden"
+                :locked="selectedHasLocks" :all-locked="selectedAllLocked" :hidden="selectionHidden"
                 :delete-issue="batchDeleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
                 @rotate="openShortcutBatch('move', $event)" @batch="openShortcutBatch"
@@ -1446,11 +1458,13 @@ watch(featureForm, () => {
           </template>
           <template #object-context="{ close }">
             <VenueObjectContextMenu :multiple="selectedObjects.length > 1" :editable="canTransform"
-                :locked="selectedHasLocks" :delete-issue="selectedObjects.length > 1 ? batchDeleteIssue : deleteIssue"
+                :locked="selectedHasLocks" :all-locked="selectedAllLocked" :delete-issue="selectedObjects.length > 1 ? batchDeleteIssue : deleteIssue"
                 @copy="close(); startPointerCopy()" @rotate="angle => { close(); rotateSelected(angle); }"
                 @center="close(); centerSelectedHorizontally()" @select-same="close(); selectSameKindEntities()"
                 @remove="close(); previewDelete()" @remove-many="close(); openShortcutBatch('delete')"
-                @arrange="close(); openShortcutBatch('align')" @inspect="close(); inspectSelection()" />
+                @arrange="close(); openShortcutBatch('align')" @numbering="close(); openShortcutBatch('numbering')"
+                @lock="close(); openShortcutBatch('lock')" @unlock="close(); openShortcutBatch('unlock')"
+                @inspect="close(); inspectSelection()" />
           </template>
           <template #empty>
             <div v-if="event && !creatingRoom" class="empty-canvas-guide">
@@ -1802,6 +1816,8 @@ watch(featureForm, () => {
             <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
                       :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
+            <ElButton v-if="event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
+            <ElButton v-else-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
             <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>
@@ -1816,6 +1832,7 @@ watch(featureForm, () => {
           <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
           <VenueSelectionSummary :inventory="selectedInventory" :objects="selectedObjects"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />
+          <ElButton v-if="event?.canEdit && selectedHasLocks" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">批量解锁所选</ElButton>
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">

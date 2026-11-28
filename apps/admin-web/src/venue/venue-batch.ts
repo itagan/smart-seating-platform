@@ -1,16 +1,19 @@
 import type { VenueEntity } from "./venue-draft-api";
 /** UI parameters are separate from selection and the versioned command envelope. */
 export type BatchForm = {
-  mode: "move" | "copy" | "array" | "align" | "distribute" | "delete";
+  mode: "move" | "copy" | "array" | "align" | "distribute" | "delete" | "numbering" | "lock" | "unlock";
   dx: number; dz: number; yawDegrees: number;
   rows: number; columns: number; spacingX: number; spacingZ: number;
   edge: "left" | "right" | "front" | "back" | "centerX" | "centerZ";
   axis: "x" | "z";
+  prefix: string;
+  start: number;
 };
 
 export const newBatchForm = (mode: BatchForm["mode"] = "move"): BatchForm => ({
   mode, dx: mode === "copy" ? 1 : 0, dz: mode === "copy" ? 1 : 0, yawDegrees: 0,
   rows: 2, columns: 2, spacingX: 3, spacingZ: 3, edge: "left", axis: "x",
+  prefix: "T", start: 1,
 });
 
 export type BatchPreview = Readonly<{
@@ -28,6 +31,7 @@ export type BatchPreview = Readonly<{
 export function batchInput(form: BatchForm, entityIds: readonly string[]) {
   const offset = form.mode === "move" || form.mode === "copy";
   const array = form.mode === "array";
+  const numbering = form.mode === "numbering";
   return {
     mode: form.mode.toUpperCase(), entityIds,
     dx: offset ? form.dx : null, dz: offset ? form.dz : null,
@@ -36,6 +40,7 @@ export function batchInput(form: BatchForm, entityIds: readonly string[]) {
     spacingX: array ? form.spacingX : null, spacingZ: array ? form.spacingZ : null,
     edge: form.mode === "align" ? form.edge.replace(/([XZ])$/, "_$1").toUpperCase() : null,
     axis: form.mode === "distribute" ? form.axis.toUpperCase() : null,
+    ...(numbering ? { prefix: form.prefix.trim(), start: form.start } : {}),
   };
 }
 
@@ -54,5 +59,18 @@ export function batchIssue(form: BatchForm, count: number) {
   }
   if (form.mode === "align" && count < 2) return "对齐需至少选择两个物品。";
   if (form.mode === "distribute" && count < 3) return "等距分布需至少选择三个物品。";
+  if (form.mode === "numbering") {
+    const trimmed = form.prefix.trim();
+    const charLen = [...trimmed].length;
+    if (!trimmed || charLen > 8 || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+      return "请填写 1–8 个字符的有效编号前缀。";
+    }
+    if (!Number.isInteger(form.start) || form.start < 1 || form.start > 9999) {
+      return "起始序号须为 1–9999 的整数。";
+    }
+    if (form.start + count - 1 > 9999) {
+      return "连续编号上限为 9999，请调小起始序号。";
+    }
+  }
   return "";
 }

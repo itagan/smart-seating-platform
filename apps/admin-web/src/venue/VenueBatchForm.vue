@@ -9,7 +9,14 @@ import type { BatchForm } from "./venue-batch";
  * 是否允许预览(disabled/canPreview)及命令解释全部归父级。
  */
 const model = defineModel<BatchForm>({ required: true });
-const props = defineProps<{ copyOnly?: boolean; snapshotCopy?: boolean; pristine?: boolean; selectedCount: number; disabled: boolean; canPreview: boolean }>();
+const props = defineProps<{
+  copyOnly?: boolean;
+  snapshotCopy?: boolean;
+  pristine?: boolean;
+  selectedCount: number;
+  disabled: boolean;
+  canPreview: boolean;
+}>();
 const emit = defineEmits<{ preview: []; cancel: []; align: [BatchForm["edge"]]; distribute: [BatchForm["axis"]] }>();
 
 // useId 保证同页多份检查器实例的控件 id 不冲突,label 依赖它关联输入。
@@ -17,7 +24,7 @@ const formId = useId();
 const fieldId = (field: string) => `${formId}-${field}`;
 
 /**
- * 第一行是调整现有布局的操作，第二行是增减物品的操作。
+ * 3x3 紧凑排列：布局变换（移动/对齐/分布）、扩展重排（复制/阵列/编号）与保护删除（锁定/解锁/删除）。
  * 选择模式只更新表单，预览与保存仍由现有命令处理。
  */
 const modeOptions: { value: BatchForm["mode"]; label: string }[] = [
@@ -26,6 +33,9 @@ const modeOptions: { value: BatchForm["mode"]; label: string }[] = [
   { value: "distribute", label: "分布" },
   { value: "copy", label: "复制" },
   { value: "array", label: "阵列" },
+  { value: "numbering", label: "编号" },
+  { value: "lock", label: "锁定" },
+  { value: "unlock", label: "解锁" },
   { value: "delete", label: "删除" },
 ];
 const edgeOptions: { value: BatchForm["edge"]; label: string }[] = [
@@ -41,20 +51,33 @@ const axisOptions: { value: BatchForm["axis"]; label: string }[] = [
   { value: "z", label: "Z 轴" },
 ];
 
-/** 各模式的用途说明;删除模式只说明显式复核,不提供数值输入。 */
+/** 各模式的用途说明;删除与锁定只说明显式复核,不提供额外坐标输入。 */
 const modeHints: Record<BatchForm["mode"], string> = {
   move: "按同一偏移和角度调整所选物品。",
   copy: "以相同偏移复制所选物品，保留原件。",
   array: "从选中物品起，沿 X 排列各列，沿 Z 排列各行。",
   align: "按占地外缘或中心线对齐所选物品。",
   distribute: "沿所选轴将物品起始边等距排列。",
+  numbering: "按前排左到右连续命名所选物品并更新席号前缀，保留稳定身份。",
+  lock: "锁定所选物品以防止误移动或误调整；仅改保护状态。",
+  unlock: "解除所选物品的布局锁定，保留原有几何与席位分配。",
   delete: "先核对将移除的物品和席位，再确认删除。",
 };
+
+function modeAllowed(value: BatchForm["mode"]) {
+  if (!props.copyOnly) return true;
+  if (props.snapshotCopy) return value === "copy";
+  return value === "copy" || value === "lock" || value === "unlock";
+}
 
 // 枚举字段整体替换模型并保留其余字段值,来回切换模式不丢已输入内容。
 const mode = computed({
   get: () => model.value.mode,
-  set: (value: BatchForm["mode"]) => { if (props.copyOnly) return; model.value = { ...model.value, mode: value }; },
+  set: (value: BatchForm["mode"]) => { if (!modeAllowed(value)) return; model.value = { ...model.value, mode: value }; },
+});
+const prefix = computed({
+  get: () => model.value.prefix,
+  set: (value: string) => { model.value = { ...model.value, prefix: value }; },
 });
 const edge = computed({
   get: () => model.value.edge,
@@ -67,7 +90,7 @@ const axis = computed({
 
 // 数值字段只在表单边界转换空值:清空记为 NaN 交给父级裁决,渲染时 NaN 显示为空串。
 // 永不原地修改模型,始终以展开替换传播更新。
-type NumberField = "dx" | "dz" | "yawDegrees" | "rows" | "columns" | "spacingX" | "spacingZ";
+type NumberField = "dx" | "dz" | "yawDegrees" | "rows" | "columns" | "spacingX" | "spacingZ" | "start";
 function numeric(field: NumberField) {
   return computed<number | "">({
     get: () => Number.isFinite(model.value[field]) ? model.value[field] : "",
@@ -81,6 +104,7 @@ const rows = numeric("rows");
 const columns = numeric("columns");
 const spacingX = numeric("spacingX");
 const spacingZ = numeric("spacingZ");
+const start = numeric("start");
 
 /**
  * 多选移动省略重复的数量和模式提示。字段在进入编辑会话后继续使用相同的排列。
@@ -145,6 +169,17 @@ function submitForm() {
       </div>
     </div>
 
+    <div v-else-if="model.mode === 'numbering'" class="fields">
+      <div>
+        <label :for="fieldId('prefix')">编号前缀</label>
+        <ElInput :id="fieldId('prefix')" v-model="prefix" type="text" maxlength="8" placeholder="如 T 或 VIP" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('start')">起始序号</label>
+        <ElInput :id="fieldId('start')" v-model.number="start" type="number" step="1" :disabled="disabled" />
+      </div>
+    </div>
+
     <div v-if="pristine || model.mode === 'align'" class="field">
       <span v-if="pristine" class="summary">对齐物品</span>
       <div class="batch-modes direction-options" role="group" aria-label="对齐目标">
@@ -168,9 +203,10 @@ function submitForm() {
       <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
       <ElButton v-if="!pristine" native-type="button" @click="emit('cancel')">取消</ElButton>
     </div>
-    <div v-if="!copyOnly && !pristine" class="batch-modes" role="group" aria-label="批量模式">
+    <div v-if="!snapshotCopy && !pristine" class="batch-modes" role="group" aria-label="批量模式">
       <ElButton v-for="option in modeOptions" :key="option.value" native-type="button" size="small"
-                :aria-pressed="mode === option.value" :disabled="disabled" @click="mode = option.value">{{ option.label }}</ElButton>
+                :aria-pressed="mode === option.value" :disabled="disabled || !modeAllowed(option.value)"
+                @click="mode = option.value">{{ option.label }}</ElButton>
     </div>
   </form>
 </template>

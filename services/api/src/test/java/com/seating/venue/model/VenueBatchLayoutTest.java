@@ -111,6 +111,46 @@ class VenueBatchLayoutTest {
         assertThat(result.binding().keys().entities()).isEqualTo(captured.sourceKeys().entities());
     }
 
+    @Test
+    void batchLockUnlockAndSequentialNumberingPreserveStableIdentities() {
+        VenueSceneDocument.SeatAnchor seatA = new VenueSceneDocument.SeatAnchor(
+                "seat-1", "anchor-1", "ring-1", "OLD-01", 1.2, 0.0, false);
+        VenueSceneDocument.SeatAnchor seatB = new VenueSceneDocument.SeatAnchor(
+                "seat-2", "anchor-2", "ring-2", "OLD-02", -1.2, 0.0, false);
+        Entity rightFront = new Entity("e-right", VenueSceneDocument.EntityKind.ROUND_TABLE, "旧右侧桌",
+                12.0, 5.0, 0, 1.8, 1.8, 0.75, "round-v1", null, false, List.of(seatA), null);
+        Entity leftFront = new Entity("e-left", VenueSceneDocument.EntityKind.ROUND_TABLE, "旧左侧桌",
+                4.0, 5.1, 0, 1.8, 1.8, 0.75, "round-v1", null, false, List.of(seatB), null);
+        VenueSceneDocument doc = scene(List.of(rightFront, leftFront));
+
+        // 连续编号按空间前排左->右排序，同时完整保留 seatId 与 anchorId。
+        VenueBatchLayout.Plan numbered = VenueBatchLayout.plan(doc, new Input(
+                Mode.NUMBERING, List.of("e-right", "e-left"), null, null, null, null, null, null, null, null, null, "VIP", 1));
+        VenueSceneDocument afterNumbering = numbered.apply(doc, () -> "unexpected-id");
+        Entity updatedRight = afterNumbering.entities().get(0);
+        Entity updatedLeft = afterNumbering.entities().get(1);
+        assertThat(updatedLeft.name()).isEqualTo("VIP01");
+        assertThat(updatedLeft.anchors().get(0).code()).isEqualTo("VIP01-01");
+        assertThat(updatedLeft.anchors().get(0).seatId()).isEqualTo("seat-2");
+        assertThat(updatedRight.name()).isEqualTo("VIP02");
+        assertThat(updatedRight.anchors().get(0).code()).isEqualTo("VIP02-01");
+        assertThat(updatedRight.anchors().get(0).seatId()).isEqualTo("seat-1");
+
+        // 批量锁定与解锁应保持几何、席位与前缀完全不变。
+        VenueBatchLayout.Plan lockPlan = VenueBatchLayout.plan(afterNumbering, new Input(
+                Mode.LOCK, List.of("e-right", "e-left"), null, null, null, null, null, null, null, null, null));
+        VenueSceneDocument lockedDoc = lockPlan.apply(afterNumbering, () -> "unexpected-id");
+        assertThat(lockedDoc.entities()).allMatch(Entity::locked);
+        assertThatThrownBy(() -> VenueBatchLayout.plan(lockedDoc, new Input(
+                Mode.MOVE, List.of("e-left"), 1.0, 0.0, 0.0, null, null, null, null, null, null)))
+                .isInstanceOf(VenueBatchLayout.Rejected.class).hasMessageContaining("锁定");
+
+        VenueBatchLayout.Plan unlockPlan = VenueBatchLayout.plan(lockedDoc, new Input(
+                Mode.UNLOCK, List.of("e-right", "e-left"), null, null, null, null, null, null, null, null, null));
+        VenueSceneDocument unlockedDoc = unlockPlan.apply(lockedDoc, () -> "unexpected-id");
+        assertThat(unlockedDoc.entities()).noneMatch(Entity::locked);
+    }
+
     private static VenueSceneDocument scene(List<Entity> entities) {
         return new VenueSceneDocument(2, "scene", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
                 VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "会议厅",

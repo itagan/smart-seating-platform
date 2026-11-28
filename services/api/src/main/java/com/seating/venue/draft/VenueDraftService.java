@@ -390,7 +390,7 @@ class VenueDraftService {
         VenueBatchLayout.Plan plan = batchPlan(before, source, request, row.revision());
         List<String> names = new ArrayList<>();
         List<BatchGhost> ghosts = plan.items().stream().map(item -> {
-            names.add(item.copy() ? VenueBatchLayout.copyName(item.source().name()) : item.source().name());
+            names.add(item.name());
             return new BatchGhost(item.source().entityId(), item.x(), item.z(), item.yaw(), item.copy());
         }).toList();
         plan.removed().forEach(entity -> names.add(entity.name()));
@@ -444,6 +444,9 @@ class VenueDraftService {
             case ALIGN -> "对齐物品";
             case DISTRIBUTE -> "等距分布";
             case DELETE -> "批量删除";
+            case LOCK -> "锁定物品";
+            case UNLOCK -> "解锁物品";
+            case NUMBERING -> "连续编号";
         };
     }
 

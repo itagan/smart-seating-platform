@@ -11,6 +11,7 @@ defineProps<{
   pendingInput?: boolean;
   editable: boolean;
   locked: boolean;
+  allLocked?: boolean;
   hidden: boolean;
   deleteIssue: string;
 }>();
@@ -21,7 +22,7 @@ const emit = defineEmits<{
   copy: [];
   center: [];
   selectSame: [];
-  batch: [mode: "move" | "align" | "delete"];
+  batch: [mode: "move" | "align" | "delete" | "numbering" | "lock" | "unlock"];
   array: [];
   remove: [];
   inspect: [];
@@ -64,6 +65,9 @@ function onMenuFocusOut(event: FocusEvent) {
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
       <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'align')">排列</ElButton>
+      <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'numbering')">连续编号</ElButton>
+      <ElButton v-if="!allLocked" size="small" :disabled="hidden" @click="emit('batch', 'lock')">锁定所选</ElButton>
+      <ElButton v-if="locked" size="small" :disabled="hidden" @click="emit('batch', 'unlock')">解锁所选</ElButton>
       <ElButton size="small" :disabled="hidden || !!deleteIssue" :title="deleteIssue" @click="emit('batch', 'delete')">批量删除预览</ElButton>
     </template>
     <template v-if="editable && !multiple">
@@ -81,6 +85,10 @@ function onMenuFocusOut(event: FocusEvent) {
         <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || locked"
                   @click="closeMenu(false); emit('center')">水平居中到会场中线</ElButton>
         <ElButton size="small" :disabled="pendingInput" @click="closeMenu(false); emit('selectSame')">选中全部同类物品</ElButton>
+        <ElButton v-if="editable && !locked" size="small" :disabled="pendingInput || hidden"
+                  @click="closeMenu(false); emit('batch', 'lock')">锁定物品</ElButton>
+        <ElButton v-else-if="editable && locked" size="small" :disabled="pendingInput || hidden"
+                  @click="closeMenu(false); emit('batch', 'unlock')">解锁物品</ElButton>
         <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || !!deleteIssue"
                   :title="pendingInput ? '请先预览或还原输入' : deleteIssue" @click="closeMenu(false); emit('remove')">删除预览</ElButton>
         <small v-if="editable">{{ pendingInput ? '请先预览或还原输入。' : deleteIssue || '确认前不会删除物品。' }}</small>

@@ -1,5 +1,6 @@
 import type { VenueEntity } from "./venue-draft-api";
 import { footprintBounds, type RoomBounds } from "./venue-footprint";
+import { buildEntitySpatialGrid, queryEntityAxisWindow, type EntitySpatialGrid } from "./venue-spatial-index";
 
 /**
  * 2D 搭建辅助对齐参考线（仅用于画布视觉引导，不写入草稿或修订）。
@@ -158,7 +159,9 @@ export function computeDragSnapAndGuides(params: {
   movingCenter: { x: number; z: number };
   rawDx: number;
   rawDz: number;
-  stationaryEntities: readonly VenueEntity[];
+  stationaryEntities?: readonly VenueEntity[];
+  entityGrid?: EntitySpatialGrid;
+  excludeIds?: ReadonlySet<string>;
   snapEnabled: boolean;
   gridStepMeters?: number;
   snapToleranceMeters?: number;
@@ -167,11 +170,9 @@ export function computeDragSnapAndGuides(params: {
   const gridStep = params.gridStepMeters ?? 0.5;
   const snapTol = params.snapToleranceMeters ?? 0.25;
   const guideTol = params.guideToleranceMeters ?? 0.12;
+  const searchMargin = snapTol * 2 + guideTol + 0.05;
 
-  const stationary = params.stationaryEntities.map(entity => ({
-    entity,
-    bounds: footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY),
-  }));
+  const grid = params.entityGrid ?? buildEntitySpatialGrid(params.stationaryEntities ?? []);
 
   const xAnchors = [
     { value: params.movingCenter.x, edgeLabel: "中线" },
@@ -184,8 +185,16 @@ export function computeDragSnapAndGuides(params: {
     { value: params.movingBounds.maxZ, edgeLabel: "后" },
   ];
 
-  const xTargets = collectAxisTargets("x", params.roomWidth, params.roomDepth, stationary);
-  const zTargets = collectAxisTargets("z", params.roomDepth, params.roomWidth, stationary);
+  const xWindowMin = Math.min(params.movingCenter.x, params.movingBounds.minX) + params.rawDx - searchMargin;
+  const xWindowMax = Math.max(params.movingCenter.x, params.movingBounds.maxX) + params.rawDx + searchMargin;
+  const zWindowMin = Math.min(params.movingCenter.z, params.movingBounds.minZ) + params.rawDz - searchMargin;
+  const zWindowMax = Math.max(params.movingCenter.z, params.movingBounds.maxZ) + params.rawDz + searchMargin;
+
+  const xStationary = queryEntityAxisWindow(grid, "x", xWindowMin, xWindowMax, params.excludeIds);
+  const zStationary = queryEntityAxisWindow(grid, "z", zWindowMin, zWindowMax, params.excludeIds);
+
+  const xTargets = collectAxisTargets("x", params.roomWidth, params.roomDepth, xStationary);
+  const zTargets = collectAxisTargets("z", params.roomDepth, params.roomWidth, zStationary);
 
   const resolvedX = resolveAxisAlignment(
     "x",
@@ -229,7 +238,9 @@ export function computePointSnapAndGuides(params: {
   rawX: number;
   rawZ: number;
   rotationY?: number;
-  stationaryEntities: readonly VenueEntity[];
+  stationaryEntities?: readonly VenueEntity[];
+  entityGrid?: EntitySpatialGrid;
+  excludeIds?: ReadonlySet<string>;
   snapEnabled: boolean;
   gridStepMeters?: number;
 }): PointSnapResult {
@@ -248,6 +259,8 @@ export function computePointSnapAndGuides(params: {
     rawDx: 0,
     rawDz: 0,
     stationaryEntities: params.stationaryEntities,
+    entityGrid: params.entityGrid,
+    excludeIds: params.excludeIds,
     snapEnabled: params.snapEnabled,
     gridStepMeters: params.gridStepMeters,
   });

@@ -3,6 +3,7 @@ import type { ObjectPose, VenueEntity } from "./venue-draft-api";
 import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, type RoomPoint } from "./venue-footprint";
 
 import { pickVenueEntity } from './venue-picking';
+import type { EntitySpatialGrid } from './venue-spatial-index';
 import { normalizeAngle, pointerRotation } from '../venue-rotation';
 import type { AlignmentGuideLine, DragSnapResult } from './venue-guides';
 
@@ -29,6 +30,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   selectable: () => boolean;
   editable: () => boolean;
   entities: () => readonly VenueEntity[];
+  pickGrid?: () => EntitySpatialGrid;
   selection: () => readonly string[];
   select: (id?: string, toggle?: boolean) => void;
   selectMany: (ids: readonly string[]) => void;
@@ -62,7 +64,13 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
    * 点选和右键均按确认轮廓命中，使用同一屏幕像素容差和稳定 ID。
    */
   function pick(point: RoomPoint, matrix: DOMMatrix) {
-    return pickVenueEntity(options.entities(), point, Math.hypot(matrix.a, matrix.b), options.selection()[0]);
+    return pickVenueEntity(
+      options.entities(),
+      point,
+      Math.hypot(matrix.a, matrix.b),
+      options.selection()[0],
+      options.pickGrid?.(),
+    );
   }
   function objectAt(event: MouseEvent) {
     const point = world(event), matrix = svg.value?.getScreenCTM();

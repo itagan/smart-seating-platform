@@ -1,5 +1,6 @@
 import type { VenueEntity } from './venue-draft-api';
 import type { RoomPoint } from './venue-footprint';
+import { buildEntitySpatialGrid, queryEntitySpatialGrid, type EntitySpatialGrid } from './venue-spatial-index';
 
 /**
  * 命中只消费确认几何，不扩大占地、不产生身份。
@@ -73,10 +74,25 @@ export function venueHitDistance(entity: VenueEntity, world: RoomPoint) {
 /**
  * 将世界距离换算为CSS像素，只保留容差内的候选。
  * 优先实形、再比较距离；平局保留当前主选，最后按稳定ID排序。
+ * 支持复用 2D 空间网格，在大规模会场下只检测指针容差窗口内的实体。
  */
-export function pickVenueEntity(entities: readonly VenueEntity[], point: RoomPoint, pixelsPerWorld: number, selected?: string) {
-  if (!Number.isFinite(pixelsPerWorld) || pixelsPerWorld <= 0) return undefined;
-  return entities.map(entity => ({ id: entity.entityId, distance: venueHitDistance(entity, point) * pixelsPerWorld }))
+export function pickVenueEntity(
+  entities: readonly VenueEntity[],
+  point: RoomPoint,
+  pixelsPerWorld: number,
+  selected?: string,
+  grid?: EntitySpatialGrid,
+) {
+  if (!Number.isFinite(pixelsPerWorld) || pixelsPerWorld <= 0 || entities.length === 0) return undefined;
+  const radius = HIT_RADIUS_PX / pixelsPerWorld;
+  const resolvedGrid = grid ?? buildEntitySpatialGrid(entities);
+  const candidates = queryEntitySpatialGrid(resolvedGrid, {
+    minX: point.x - radius,
+    maxX: point.x + radius,
+    minZ: point.z - radius,
+    maxZ: point.z + radius,
+  }).map(entry => entry.entity);
+  return candidates.map(entity => ({ id: entity.entityId, distance: venueHitDistance(entity, point) * pixelsPerWorld }))
     .filter(hit => hit.distance <= HIT_RADIUS_PX)
     .sort((a, b) => Number(a.distance > 0) - Number(b.distance > 0) || a.distance - b.distance ||
       Number(b.id === selected) - Number(a.id === selected) || a.id.localeCompare(b.id))[0]?.id;

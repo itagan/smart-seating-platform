@@ -5,6 +5,7 @@ import VenueMinimap from "./VenueMinimap.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom, footprintBounds, rotationHandleGeometry, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import { computeDragSnapAndGuides, computePointSnapAndGuides } from "./venue-guides";
+import { buildEntitySpatialGrid } from "./venue-spatial-index";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
 import type { LayoutGhost, TemplateFeature } from "./venue-templates";
@@ -142,12 +143,18 @@ const viewport = useVenueViewport(svg, stage, {
   maxZoom: () => maxZoom.value,
 });
 const { viewBox, zoom, maxZoomPercent, panTool, panMode, panning } = viewport;
+/**
+ * 2D 空间网格按已确认可见实体集合缓存，供点选、框选命中及拖拽参考线共享，
+ * 避免千桌/万人场在指针移动时重复执行全量扫描。
+ */
+const entityGrid = computed(() => buildEntitySpatialGrid(props.entities ?? []));
 const pointer = useVenuePointer(svg, {
   draftId: () => props.draftId,
   revision: () => props.revision,
   selectable: () => !!props.selectable && !measure.active.value && !panMode.value,
   editable: () => !!props.editable && !measure.active.value && !panMode.value,
   entities: () => props.entities ?? [],
+  pickGrid: () => entityGrid.value,
   selection: () => props.selectedIds ?? [],
   select: (id, toggle) => emit("select", id, toggle),
   commit: (id, revision, pose) => emit("commit", id, revision, pose),
@@ -167,7 +174,6 @@ const pointer = useVenuePointer(svg, {
     };
     const cx = moving.length === 1 ? moving[0]!.x : (movingBounds.minX + movingBounds.maxX) / 2;
     const cz = moving.length === 1 ? moving[0]!.z : (movingBounds.minZ + movingBounds.maxZ) / 2;
-    const stationaryEntities = (props.entities ?? []).filter(item => !movingIds.has(item.entityId));
     return computeDragSnapAndGuides({
       roomWidth: shown.value.width,
       roomDepth: shown.value.depth,
@@ -175,7 +181,8 @@ const pointer = useVenuePointer(svg, {
       movingCenter: { x: cx, z: cz },
       rawDx,
       rawDz,
-      stationaryEntities,
+      entityGrid: entityGrid.value,
+      excludeIds: movingIds,
       snapEnabled: snapEnabled.value,
     });
   },
@@ -201,7 +208,7 @@ const placing = useVenuePlacementPointer(svg, stage, {
       rawX,
       rawZ,
       rotationY: source.rotationY ?? 0,
-      stationaryEntities: props.entities ?? [],
+      entityGrid: entityGrid.value,
       snapEnabled: snapEnabled.value,
     });
   },

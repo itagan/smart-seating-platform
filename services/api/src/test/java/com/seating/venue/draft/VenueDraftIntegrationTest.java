@@ -519,6 +519,28 @@ class VenueDraftIntegrationTest {
         ObjectMapper mapper = new ObjectMapper();
         assertThat(mapper.writeValueAsString(legacy)).isEqualTo(mapper.writeValueAsString(
                 new LegacyBatch(legacy.type(), legacy.commandId(), legacy.baseRevision(), legacy.batch())));
+
+        // 批量连续编号与批量锁定/解锁端到端写入及持久化。
+        List<String> allIds = List.of(
+                repeated.at("/document/entities/0/entityId").asText(),
+                repeated.at("/document/entities/1/entityId").asText());
+        BatchObjects numbering = new BatchObjects("BatchObjects", "num-1", 8L, new VenueBatchLayout.Input(
+                Mode.NUMBERING, allIds, null, null, null, null, null, null, null, null, null, "A", 1));
+        JsonNode numberedState = post("editor", commands, "num-1", numbering).getBody().path("state");
+        assertThat(numberedState.path("revision").asLong()).isEqualTo(9);
+        assertThat(numberedState.at("/document/entities/0/name").asText()).startsWith("A0");
+
+        BatchObjects lockBatch = new BatchObjects("BatchObjects", "lock-1", 9L, new VenueBatchLayout.Input(
+                Mode.LOCK, allIds, null, null, null, null, null, null, null, null, null));
+        JsonNode lockedState = post("editor", commands, "lock-1", lockBatch).getBody().path("state");
+        assertThat(lockedState.at("/document/entities/0/locked").asBoolean()).isTrue();
+        assertThat(lockedState.at("/document/entities/1/locked").asBoolean()).isTrue();
+
+        BatchObjects unlockBatch = new BatchObjects("BatchObjects", "unlock-1", 10L, new VenueBatchLayout.Input(
+                Mode.UNLOCK, allIds, null, null, null, null, null, null, null, null, null));
+        JsonNode unlockedState = post("editor", commands, "unlock-1", unlockBatch).getBody().path("state");
+        assertThat(unlockedState.at("/document/entities/0/locked").asBoolean()).isFalse();
+        assertThat(unlockedState.at("/document/entities/1/locked").asBoolean()).isFalse();
     }
 
     @Test
