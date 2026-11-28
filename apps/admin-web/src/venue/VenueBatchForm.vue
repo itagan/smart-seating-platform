@@ -33,6 +33,7 @@ const modeOptions: { value: BatchForm["mode"]; label: string }[] = [
   { value: "distribute", label: "分布" },
   { value: "copy", label: "复制" },
   { value: "array", label: "阵列" },
+  { value: "arc_array", label: "扇形" },
   { value: "numbering", label: "编号" },
   { value: "lock", label: "锁定" },
   { value: "unlock", label: "解锁" },
@@ -56,6 +57,7 @@ const modeHints: Record<BatchForm["mode"], string> = {
   move: "按同一偏移和角度调整所选物品。",
   copy: "以相同偏移复制所选物品，保留原件。",
   array: "从选中物品起，沿 X 排列各列，沿 Z 排列各行。",
+  arc_array: "以指定圆心与半径生成扇形/圆弧排布，并自动向心朝向。",
   align: "按占地外缘或中心线对齐所选物品。",
   distribute: "沿所选轴将物品起始边等距排列。",
   numbering: "按前排左到右连续命名所选物品并更新席号前缀，保留稳定身份。",
@@ -166,6 +168,33 @@ function submitForm() {
       <div>
         <label :for="fieldId('spacing-z')">Z 间距（米）</label>
         <ElInput :id="fieldId('spacing-z')" v-model.number="spacingZ" type="number" step="0.1" :disabled="disabled" />
+      </div>
+    </div>
+
+    <div v-else-if="model.mode === 'arc_array'" class="fields">
+      <div>
+        <label :for="fieldId('arc-cx')">圆心 X（米）</label>
+        <ElInput :id="fieldId('arc-cx')" v-model.number="dx" type="number" step="0.5" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('arc-cz')">圆心 Z（米）</label>
+        <ElInput :id="fieldId('arc-cz')" v-model.number="dz" type="number" step="0.5" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('arc-radius')">半径（米）</label>
+        <ElInput :id="fieldId('arc-radius')" v-model.number="spacingX" type="number" step="0.5" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('arc-count')">数量（个）</label>
+        <ElInput :id="fieldId('arc-count')" v-model.number="rows" type="number" step="1" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('arc-start')">起始角（°）</label>
+        <ElInput :id="fieldId('arc-start')" v-model.number="spacingZ" type="number" step="5" :disabled="disabled" />
+      </div>
+      <div>
+        <label :for="fieldId('arc-sweep')">扫掠角（°）</label>
+        <ElInput :id="fieldId('arc-sweep')" v-model.number="yaw" type="number" step="5" :disabled="disabled" />
       </div>
     </div>
 

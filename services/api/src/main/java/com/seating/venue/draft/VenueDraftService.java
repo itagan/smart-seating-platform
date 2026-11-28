@@ -441,6 +441,7 @@ class VenueDraftService {
             case MOVE -> "批量变换";
             case COPY -> "复制物品";
             case ARRAY -> "生成阵列";
+            case ARC_ARRAY -> "圆弧阵列";
             case ALIGN -> "对齐物品";
             case DISTRIBUTE -> "等距分布";
             case DELETE -> "批量删除";

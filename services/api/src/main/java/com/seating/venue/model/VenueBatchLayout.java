@@ -27,7 +27,7 @@ public final class VenueBatchLayout {
 
     private VenueBatchLayout() { }
 
-    public enum Mode { MOVE, COPY, ARRAY, ALIGN, DISTRIBUTE, DELETE, LOCK, UNLOCK, NUMBERING }
+    public enum Mode { MOVE, COPY, ARRAY, ARC_ARRAY, ALIGN, DISTRIBUTE, DELETE, LOCK, UNLOCK, NUMBERING }
     public enum Edge { LEFT, RIGHT, FRONT, BACK, CENTER_X, CENTER_Z }
     public enum Axis { X, Z }
 
@@ -180,6 +180,30 @@ public final class VenueBatchLayout {
                         if (row != 0 || column != 0) items.add(new Item(source, source.x() + column * sx,
                                 source.z() + row * sz, source.rotationY(), true));
                     }
+                }
+                break;
+            case ARC_ARRAY:
+                if (selected.size() != 1 || input.rows() == null || input.rows() < 2 || input.rows() > MAX_OBJECTS) {
+                    throw invalid("扇形阵列需选择一个来源，数量为 2–" + MAX_OBJECTS);
+                }
+                double cx = finite(input.dx());
+                double cz = finite(input.dz());
+                double radius = finite(input.spacingX());
+                double startDeg = finite(input.spacingZ());
+                double sweepDeg = finite(input.yawDegrees());
+                if (radius < 0.5) throw invalid("扇形半径不能小于 0.5 米");
+                if (Math.abs(sweepDeg) < 1 || Math.abs(sweepDeg) > 360) throw invalid("扫掠角度须为 ±1° 到 ±360°");
+                capacity(document, input.rows());
+                Entity arcSource = selected.get(0);
+                int count = input.rows();
+                boolean fullCircle = Math.abs(sweepDeg) >= 359.99;
+                for (int i = 0; i < count; i++) {
+                    double frac = fullCircle ? (double) i / count : (double) i / (count - 1);
+                    double rad = Math.toRadians(startDeg + sweepDeg * frac);
+                    double ax = cx + Math.sin(rad) * radius;
+                    double az = cz - Math.cos(rad) * radius;
+                    double yaw = Math.atan2(Math.sin(-rad), Math.cos(-rad));
+                    items.add(new Item(arcSource, ax, az, yaw, true));
                 }
                 break;
             case ALIGN:

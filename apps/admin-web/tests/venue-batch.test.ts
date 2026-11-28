@@ -30,4 +30,20 @@ describe("venue-batch helpers (PC-1b)", () => {
     expect(batchInput(newBatchForm("lock"), ["e1"]).mode).toBe("LOCK");
     expect(batchInput(newBatchForm("unlock"), ["e1"]).mode).toBe("UNLOCK");
   });
+
+  it("serializes arc_array center, radius, count and sweep cleanly", () => {
+    const arc = newBatchForm("arc_array");
+    expect(batchIssue(arc, 1)).toBe("");
+    expect(batchIssue(arc, 2)).toContain("一个");
+    expect(batchInput(arc, ["e1"])).toMatchObject({
+      mode: "ARC_ARRAY",
+      entityIds: ["e1"],
+      dx: 19,
+      dz: 6,
+      rows: 6,
+      spacingX: 10,
+      spacingZ: 120,
+      yawDegrees: 120,
+    });
+  });
 });

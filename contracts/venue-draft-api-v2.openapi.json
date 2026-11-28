@@ -1891,6 +1891,7 @@
                   "MOVE",
                   "COPY",
                   "ARRAY",
+                  "ARC_ARRAY",
                   "ALIGN",
                   "DISTRIBUTE",
                   "DELETE",

@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-11-28 · PC-2 画布 Shift 加减选与扇形/圆弧阵列
+
+- `apps/admin-web`：[useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 分离 `toggleSelect`（支持 `Shift+Click`、`Ctrl+Click`、`Meta+Click` 加选/减选）与框选 `crossing`；[venue-batch.ts](apps/admin-web/src/venue/venue-batch.ts) 与 [VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue) 新增 `扇形`（`arc_array`）输入与校验。
+- `services/api` & `contracts/`：[VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java)、[VenueDraftService.java](services/api/src/main/java/com/seating/venue/draft/VenueDraftService.java) 及 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json) 新增 `ARC_ARRAY` 模式（按圆心、半径、数量、起始角与扫掠角生成向心圆弧布局并规整朝向至 `[-π, π]`），分配全新 `entityId` / `seatId`。
+- **实测与限制**：`services/api` 隔离 MySQL 8.4 执行 `verify-mysql.sh`（**95/95** 通过）；`apps/admin-web` 执行 `npm run check`、`npm test`（52 文件 369/369 通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `Shift+Click` 加减选与 `扇形` 圆弧阵列预览、保存（`修订 2 · 15 件物品 · 143 席`）及 `0` 报错验证。
+
 ### 2026-11-28 · PC 与 H5 双端 3D 物品拟真度与光照质感升级
 
 - `apps/admin-web`：升级 [venue-model.ts](apps/admin-web/src/venue-model.ts)（沿用 `venue-lowpoly-v2` 与严格占地外包络契约）以细化舞台台裙/双侧梯步/前缘霓虹饰条、大屏桁架背框与落地底座、讲台立柱/台面斜坡/鹅颈麦、圆桌斜边台布/褶裙/中心转盘/立柱圆盘底座、长桌/课桌挡板与横梁、及带坐垫/曲面靠背立柱/深色金属椅架与四腿的立体座椅；升级 [room-object-projection.ts](apps/admin-web/src/room-object-projection.ts) 为 `MeshStandardMaterial` 并在 [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts) 与 [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts) 引入 `ACESFilmicToneMapping`、冷暖三点布光、房间 2 米地格参考线及方柱底座/入口门槛标识。

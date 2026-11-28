@@ -151,6 +151,25 @@ class VenueBatchLayoutTest {
         assertThat(unlockedDoc.entities()).noneMatch(Entity::locked);
     }
 
+    @Test
+    void arcArrayPlacesRadialCopiesInsideRoomAndRejectsInvalidSweepOrBounds() {
+        VenueSceneDocument scene = new VenueSceneDocument(2, "arc", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
+                VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "弧形厅",
+                40, 32, 8, new VenueSceneDocument.Source(VenueSceneDocument.SourceKind.SYNTHETIC, "测试")),
+                List.of(podium("src", 20, 16, 0)), List.of());
+
+        VenueBatchLayout.Plan plan = VenueBatchLayout.plan(scene, new Input(
+                Mode.ARC_ARRAY, List.of("src"), 20.0, 12.0, 120.0, 5, null, 8.0, 120.0, null, null));
+        assertThat(plan.objectDelta()).isEqualTo(5);
+        AtomicInteger seq = new AtomicInteger();
+        VenueSceneDocument applied = plan.apply(scene, () -> "arc-" + seq.incrementAndGet());
+        assertThat(applied.entities()).hasSize(6);
+
+        assertThatThrownBy(() -> VenueBatchLayout.plan(scene, new Input(
+                Mode.ARC_ARRAY, List.of("src"), 20.0, 12.0, 0.0, 4, null, 8.0, 90.0, null, null)))
+                .isInstanceOf(VenueBatchLayout.Rejected.class).hasMessageContaining("扫掠角度");
+    }
+
     private static VenueSceneDocument scene(List<Entity> entities) {
         return new VenueSceneDocument(2, "scene", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
                 VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "会议厅",
