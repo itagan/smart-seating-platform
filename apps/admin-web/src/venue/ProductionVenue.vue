@@ -2326,11 +2326,12 @@ watch(featureForm, () => {
 .entity-list :deep(button) { height:auto; min-height:32px; justify-content:flex-start; text-align:left; white-space:normal; overflow-wrap:anywhere; }
 /* 可编辑坐标由字段承载，尺寸和席位仍取确认文档。 */
 .object-dimensions { color:#52617b; font-size:12px; margin:0 0 4px; }
+#venue-library-placement { min-width:0; max-width:100%; }
 #venue-library-placement:empty { display:none; }
-.numeric-placement { display:grid; gap:6px; min-width:0; }
-.numeric-placement-bar { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.numeric-placement { display:grid; gap:6px; min-width:0; max-width:100%; box-sizing:border-box; overflow:hidden; }
+.numeric-placement-bar { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; min-width:0; }
 .numeric-placement-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; color:#17233d; }
-.numeric-placement-details { display:grid; gap:6px; }
+.numeric-placement-details { display:grid; gap:6px; min-width:0; }
 .numeric-placement-details summary { font-size:11px; color:#52617b; cursor:pointer; }
 .numeric-placement h3,.numeric-placement p { margin:0; font-size:12px; }
 #venue-library-placement .numeric-placement { padding:6px 8px; border:1px solid #dbe6f5; border-radius:8px; background:#f6f9fd; }
@@ -2460,7 +2461,7 @@ watch(featureForm, () => {
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。
  */
-.library-placement-controls { display:grid; gap:6px; }
+.library-placement-controls { display:grid; gap:6px; min-width:0; max-width:100%; }
 #venue-library-placement:empty { display:none; }
 .library-guidance { margin:0; color:#52617b; font-size:12px; line-height:1.5; }
 .library-guidance small { font-size:10px; }

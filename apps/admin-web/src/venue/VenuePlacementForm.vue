@@ -36,8 +36,12 @@ const z = coordinate("z");
 </template>
 
 <style scoped>
-.placement-form { display:grid; gap:14px; }
-.coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; }
-.coordinates label { color:#485770; font-size:13px; }
-.actions { display:flex; gap:8px; flex-wrap:wrap; }
+.placement-form { display:grid; gap:10px; min-width:0; max-width:100%; }
+.coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 6px; min-width:0; }
+.coordinates label { color:#485770; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.coordinates :deep(.el-input) { width:100%; min-width:0; }
+.coordinates :deep(.el-input__wrapper) { min-height:28px; padding:0 6px; }
+.coordinates :deep(.el-input__inner) { height:26px; font-size:12px; }
+.actions { display:flex; gap:6px; flex-wrap:wrap; }
+.actions :deep(.el-button) { flex:1 1 auto; min-width:0; padding:0 8px; }
 </style>

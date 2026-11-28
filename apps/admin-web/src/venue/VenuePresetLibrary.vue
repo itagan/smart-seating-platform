@@ -154,10 +154,10 @@ function choose(preset: ObjectPreset) {
     <template v-if="customItems.length || category === 'custom'">
       <h3>我的常用</h3>
       <p v-if="!customItems.length" class="preset-empty">在右侧选中已调好的桌椅或设备，点击「存为常用物品」即可在此复用。</p>
-      <div v-else class="preset-grid">
+      <div v-else class="custom-preset-list">
         <div v-for="custom in customItems" :key="custom.id" class="custom-card-wrap">
           <ElButton
-            class="preset-card" native-type="button"
+            class="preset-card custom-preset-card" native-type="button"
             :aria-pressed="custom.id === selectedCustomId"
             :aria-label="`常用：${custom.name}`" :disabled="disabled" @click="chooseCustom(custom)">
             <svg viewBox="0 0 90 52" aria-hidden="true">
@@ -167,9 +167,10 @@ function choose(preset: ObjectPreset) {
               <rect v-else-if="custom.kind === 'SCREEN'" x="12" y="22" width="66" height="8" rx="2" />
               <rect v-else x="12" y="12" width="66" height="28" rx="2" />
             </svg>
-            <strong>{{ custom.name }}</strong>
-            <small class="preset-size"><span>{{ custom.width }} × {{ custom.depth }}</span> <span>× {{ custom.height }} m</span></small>
-            <small>{{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 业务席位` : "不产生席位" }}</small>
+            <span class="custom-card-meta">
+              <strong>{{ custom.name }}</strong>
+              <small>{{ custom.width }}×{{ custom.depth }}m · {{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 席` : "无席位" }}</small>
+            </span>
           </ElButton>
           <button type="button" class="custom-remove-btn" :disabled="disabled"
                   :aria-label="`删除常用物品：${custom.name}`" title="从我的常用移除"
@@ -280,11 +281,48 @@ function choose(preset: ObjectPreset) {
   border-radius: 8px;
   background: #f1f5fa;
 }
-.custom-card-wrap { position: relative; }
+.custom-preset-list {
+  display: grid;
+  gap: 8px;
+}
+.custom-card-wrap {
+  position: relative;
+  min-width: 0;
+}
+.custom-preset-card {
+  min-height: 0;
+  padding: 7px 24px 7px 8px;
+}
+.custom-preset-card :deep(> span) {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.custom-preset-card svg {
+  width: 40px;
+  height: 26px;
+  margin-bottom: 0;
+}
+.custom-card-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.custom-card-meta strong {
+  font-size: 12px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.custom-card-meta small {
+  font-size: 11px;
+  color: #52617b;
+}
 .custom-remove-btn {
-  position: absolute; top: 4px; right: 4px; z-index: 2;
+  position: absolute; top: 6px; right: 6px; z-index: 2;
   width: 18px; height: 18px; padding: 0; border: 0; border-radius: 999px;
-  background: rgba(255,255,255,0.92); color: #64748b; font-size: 13px; line-height: 1;
+  background: transparent; color: #64748b; font-size: 14px; line-height: 1;
   cursor: pointer; display: grid; place-items: center;
 }
 .custom-remove-btn:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; }
