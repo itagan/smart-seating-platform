@@ -6,7 +6,7 @@
 
 - `apps/admin-web`：
   1. [VenuePlacementForm.vue](apps/admin-web/src/venue/VenuePlacementForm.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：为 `.library-placement-controls`、`#venue-library-placement`、`.numeric-placement`、`.numeric-placement-bar` 与 `.coordinates` 补齐 `min-width: 0`、`max-width: 100%` 及紧凑输入框内边距，修复窄屏左栏下长标题顶出 `取消` 按钮与 `Z 坐标（米）` 右半边被裁切的问题。
-  2. [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：将 `我的常用` 改为通栏横向卡片（`40×26` 缩略图 + 名称/规格摘要 + 右侧独立 `×` 删除按钮），消除单张卡片右侧留白及 `×` 遮挡缩略图的问题。
+  2. [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：保持 `我的常用` 与 `桌椅 / 舞台 / 空间` 一致的双列 `.preset-grid` 卡片规范（同步等高与右上角描边 `×` 删除角标），视觉层级统一。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1280×720` 笔记本窄左栏（`192px`）实测确认展开 `按坐标精确放置` 后 `取消`、`X/Z` 输入框与 `我的常用` 卡片均零裁切溢出（`0` 控制台与 HTTP 报错）。
 
 ### 2026-11-28 · 收折左侧物品库「按坐标精确放置」表单，避免选卡时挤占物品区
