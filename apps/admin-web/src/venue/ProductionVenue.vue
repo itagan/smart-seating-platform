@@ -1522,12 +1522,10 @@ watch(featureForm, () => {
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
-        <template #commands>
-          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
-                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
-        </template>
         <template #secondary>
           <div class="editor-action-row">
+          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
+                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
           <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
             @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused">
             <ElButton ref="shortcutButton" size="small" aria-label="快捷键" title="快捷键" aria-haspopup="dialog"
@@ -1796,7 +1794,7 @@ watch(featureForm, () => {
           </section>
         </Teleport>
         <template v-if="floatingCandidate">
-          <h2>{{ selectedEntity?.name ?? placementCandidate?.preset.name ?? selectedFeature?.name ?? featurePreview?.feature.name ?? room?.name ?? '物品属性' }}</h2>
+          <h2>{{ featurePreview?.feature.name ?? placementCandidate?.preset.name ?? selectedEntity?.name ?? selectedFeature?.name ?? room?.name ?? '物品属性' }}</h2>
           <VenueSelectionSummary v-if="selectedObjects.length > 1 || (selectedObjects.length && inspectorMode === '3d')" :inventory="selectedInventory"
                                  :objects="inspectorMode === '2d' ? selectedObjects : undefined"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />

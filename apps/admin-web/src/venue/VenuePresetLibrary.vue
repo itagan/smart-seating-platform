@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { ObjectPreset } from "./venue-draft-api";
 import { SPACE_PRESETS, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
@@ -78,13 +78,21 @@ const keyword = defineModel<string>('keyword', { default: '' });
  * 过滤后的空组直接剔除（标题不渲染）。名称匹配忽略大小写并去除首尾空白，
  * 对中文名称零影响，同时兼容英文命名的目录。
  */
+const category = ref<"all" | "tables" | "equipment" | "space">("all");
+const categoryTabs = [
+  { key: "all", label: "全部" },
+  { key: "tables", label: "桌椅" },
+  { key: "equipment", label: "舞台" },
+  { key: "space", label: "空间" },
+] as const;
+
 const groups = computed(() => {
   const query = keyword.value.trim().toLowerCase();
   const hit = (preset: ObjectPreset) => !query || preset.name.toLowerCase().includes(query);
   return [
     { key: "tables", title: "桌椅", items: props.presets.filter((preset) => TABLE_KINDS.has(preset.kind) && hit(preset)) },
     { key: "equipment", title: "舞台设备", items: props.presets.filter((preset) => !TABLE_KINDS.has(preset.kind) && hit(preset)) },
-  ].filter((group) => group.items.length > 0);
+  ].filter((group) => group.items.length > 0 && (category.value === "all" || category.value === group.key));
 });
 
 /**
@@ -92,6 +100,7 @@ const groups = computed(() => {
  * 不抛错、不阻塞输入，清空关键字即恢复全部卡片。
  */
 const spaceItems = computed(() => {
+  if (category.value !== "all" && category.value !== "space") return [];
   const query = keyword.value.trim().toLowerCase();
   return SPACE_PRESETS.filter(item => !query || item.label.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query));
 });
@@ -117,6 +126,11 @@ function choose(preset: ObjectPreset) {
 <template>
   <section class="preset-library" aria-label="物品库预设">
     <ElInput v-if="!hideSearch" v-model="keyword" class="preset-search" aria-label="搜索物品" placeholder="搜索名称" />
+    <div class="preset-category-tabs" role="tablist" aria-label="物品分类筛选">
+      <button v-for="tab in categoryTabs" :key="tab.key" type="button" role="tab"
+              :aria-selected="category === tab.key" :class="{ active: category === tab.key }"
+              @click="category = tab.key">{{ tab.label }}</button>
+    </div>
     <template v-for="group in groups" :key="group.key">
       <h3>{{ group.title }}</h3>
       <div class="preset-grid">
@@ -187,7 +201,35 @@ function choose(preset: ObjectPreset) {
 /* 名称搜索：本地视图过滤不属于业务动作，disabled 只约束选卡与 select，搜索保持可用。 */
 .preset-search {
   width: 100%;
-  margin: 0 0 4px;
+  margin: 0 0 6px;
+}
+
+.preset-category-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 2px;
+  margin: 0 0 10px;
+  border-radius: 8px;
+  background: #f1f5fa;
+}
+.preset-category-tabs button {
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #52617b;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.preset-category-tabs button.active {
+  background: #ffffff;
+  color: var(--blue, #1769ed);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 /* 分组标题沿用原型“桌椅 / 舞台设备”文案与层级。 */

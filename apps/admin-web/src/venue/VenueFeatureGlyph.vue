@@ -30,8 +30,8 @@ const emit = defineEmits<{ select: [id: string]; dragStart: [id: string, event: 
       + ' L ' + (feature.x + feature.width / 2) + ' ' + (feature.z + feature.depth / 2)"
           vector-effect="non-scaling-stroke" />
     <text v-if="!hideLabel" :x="feature.x" :y="feature.z" :font-size="labelSize" text-anchor="middle" dominant-baseline="central">{{ feature.name }}</text>
-    <text v-if="locked" class="lock-mark" :x="feature.x + feature.width / 2" :y="feature.z - feature.depth / 2"
-          :font-size="labelSize * 0.85" text-anchor="end" dominant-baseline="hanging">已锁</text>
+    <text v-if="locked" class="lock-mark" :x="feature.x + feature.width / 2 - 0.15" :y="feature.z - feature.depth / 2 + 0.15"
+          :font-size="labelSize * 0.8" text-anchor="end" dominant-baseline="hanging">已锁</text>
   </g>
 </template>
 

@@ -781,7 +781,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                           :hide-seats="drawnEntities.length > 80 && !seatDetail && !keepVisibleIds.has(entity.entityId)"
                           :entity-id="transformGhost?.entity.entityId === entity.entityId ? undefined : entity.entityId"
                           :preview="transformGhost?.entity.entityId === entity.entityId"
-                          :review-candidate="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席`"
+                          :review-candidate="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席${entity.locked ? '，已锁定' : ''}`"
                           @activate="(id, toggle) => emit('select', id, toggle)" :selected="selectedIds?.includes(entity.entityId) || selectedId === entity.entityId"
                           :secondary="!!selectedIds?.includes(entity.entityId) && primaryEntityId !== entity.entityId"
                           :selectable="selectable && !inactive && !measure.active.value && !panMode" :movable="editable && !entity.locked && !measure.active.value"

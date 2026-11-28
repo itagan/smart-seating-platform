@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-11-28 · 会场搭建工具栏排版、分区左上角标签、物品库分类页签与候选标题修正
+
+- `apps/admin-web`：
+  1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：将 `标准会议布局` 移入二级动作条左端，消除 `1440×900` 下主工具栏折行；将右侧属性栏 `<h2>` 候选名称（`featurePreview` / `placementCandidate`）置于旧选区名称之前，修正预览新要素时标题仍残留旧对象名的问题。
+  2. [VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue) & [VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)：将 `分区（ZONE）` 名称改为左上角内侧对齐（`text-anchor="start"`），避开分区中央桌台标签重叠；内缩空间要素 `已锁` 角标位置避免压线。
+  3. [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：新增 `全部 / 桌椅 / 舞台 / 空间` 分类筛选页签，一键直达 `空间与动线` 预设。
+  4. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：在画布物品 `accessibleLabel` 中补充 `，已锁定` 状态播报。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成工具栏零折行、分区左上角防重叠标注、`空间` 页签直达及预览 `结构柱 1` 标题即时更新（`0` 控制台与 HTTP 报错）。
+
 ### 2026-11-28 · 已锁定业务物品画布标识、中性选框与就地解锁提示条
 
 - `apps/admin-web`：在 [VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue) 为 `locked` 业务物品新增画布右上角 `已锁` 角标、中性灰选中填充与虚线选框及默认光标（移除抓手手势）；在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 将拖动/微调已锁定物品时的红色 `error` 警告条降级为琥珀色轻量提示（`.gesture-note.locked` 与 `.locked-drag-notice`，5 秒自动收起），并附带 `立即解锁` 与 `知道了` 按钮支持就地直达解锁预览。

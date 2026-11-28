@@ -12,7 +12,7 @@ type LabelEntity = Pick<VenueEntity, 'entityId' | 'name' | 'width' | 'x' | 'z' |
   anchors: readonly Pick<VenueEntity['anchors'][number], 'seatId' | 'code' | 'x' | 'z'>[];
 };
 type DisplayLabel = { key: string; kind: 'name' | 'seat'; text: string; title: string; x: number; z: number;
-  entity?: LabelEntity; featureId?: string; compact?: string };
+  entity?: LabelEntity; featureId?: string; compact?: string; anchor?: 'start' | 'middle' };
 
 /**
  * 标签是已确认或冻结候选几何的只读投影；视口尺寸、选择与显示偏好都不是业务修订。
@@ -64,8 +64,16 @@ const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<Display
       title: entity.name, x: entity.x, z: entity.z, entity },
     ...seatLabels,
   ];
-}), ...(props.features ?? []).map(feature => ({ key: `${feature.featureId}:name`, kind: 'name' as const,
-  text: shortLabel(feature.name), title: feature.name, x: feature.x, z: feature.z, featureId: feature.featureId }))]);
+}), ...(props.features ?? []).map(feature => ({
+  key: `${feature.featureId}:name`,
+  kind: 'name' as const,
+  text: shortLabel(feature.name),
+  title: feature.name,
+  x: feature.kind === 'ZONE' ? feature.x - feature.width / 2 + 0.5 : feature.x,
+  z: feature.kind === 'ZONE' ? feature.z - feature.depth / 2 + 0.45 : feature.z,
+  featureId: feature.featureId,
+  anchor: (feature.kind === 'ZONE' ? 'start' : 'middle') as 'start' | 'middle',
+}))]);
 /**
  * 完整文字保持 11 CSS 像素。椅圈直径达到 22 CSS 像素时，
  * 两位短标注沿用完整字号；更长的短标注与小椅圈统一用 8 CSS 像素。
@@ -167,8 +175,9 @@ onBeforeUnmount(() => cancelAnimationFrame(pendingFrame));
 <template>
   <g ref="root" class="canvas-labels" aria-hidden="true" :font-size="fontSize" :stroke-width="3 / pixelsPerWorld" :data-visible-labels="visible.size">
     <text v-for="label in labels" :key="label.key" :x="label.x" :y="label.z" :data-label-key="label.key" :data-label-kind="label.kind"
+      :class="{ 'zone-label': label.anchor === 'start' }"
       :data-label-visible="visible.has(label.key)" :style="{ visibility: visible.has(label.key) ? 'visible' : 'hidden' }"
-      text-anchor="middle" dominant-baseline="central"><title>{{ label.title }}</title><tspan
+      :text-anchor="label.anchor ?? 'middle'" :dominant-baseline="label.anchor === 'start' ? 'hanging' : 'central'"><title>{{ label.title }}</title><tspan
         :visibility="visible.has(label.key) && !compactKeys.has(label.key) ? 'visible' : 'hidden'">{{ label.text }}</tspan><tspan
         v-if="label.compact" data-compact-seat :x="label.x" :visibility="visible.has(label.key) && compactKeys.has(label.key) ? 'visible' : 'hidden'"
         :font-size="label.compact.length === 2 && seatDiameterPx >= 22 ? fontSize : compactFontSize" stroke="none">{{ label.compact }}</tspan></text>
@@ -178,4 +187,5 @@ onBeforeUnmount(() => cancelAnimationFrame(pendingFrame));
 <style scoped lang="less">
 .canvas-labels { pointer-events:none; fill:#17233d; }
 text { paint-order:stroke; stroke:#fff; }
+text.zone-label { fill:#4a5d7b; font-weight:600; }
 </style>
