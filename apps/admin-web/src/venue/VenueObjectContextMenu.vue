@@ -8,7 +8,7 @@ import { ElButton } from '../ep';
  */
 const props = defineProps<{ multiple: boolean; editable: boolean; locked: boolean; deleteIssue: string }>();
 const emit = defineEmits<{
-  copy: []; rotate: [degrees: number]; remove: []; arrange: []; removeMany: []; inspect: [];
+  copy: []; rotate: [degrees: number]; center: []; selectSame: []; remove: []; arrange: []; removeMany: []; inspect: [];
 }>();
 const name = computed(() => props.multiple ? '多选对象操作菜单' : '对象操作菜单');
 </script>
@@ -23,8 +23,11 @@ const name = computed(() => props.multiple ? '多选对象操作菜单' : '对�
       <ElButton role="menuitem" :disabled="locked" @click="emit('copy')">复制</ElButton>
       <ElButton role="menuitem" :disabled="locked" @click="emit('rotate', 15)">旋转 +15°</ElButton>
       <ElButton role="menuitem" :disabled="locked" @click="emit('rotate', -15)">旋转 −15°</ElButton>
+      <ElButton role="menuitem" :disabled="locked" @click="emit('center')">水平居中</ElButton>
+      <ElButton role="menuitem" @click="emit('selectSame')">选中同类</ElButton>
       <ElButton role="menuitem" :disabled="!!deleteIssue" :title="deleteIssue" @click="emit('remove')">删除预览</ElButton>
     </template>
+    <ElButton v-if="!editable && !multiple" role="menuitem" @click="emit('selectSame')">选中同类</ElButton>
     <ElButton role="menuitem" @click="emit('inspect')">{{ multiple ? '批量属性' : '查看属性' }}</ElButton>
   </div>
 </template>

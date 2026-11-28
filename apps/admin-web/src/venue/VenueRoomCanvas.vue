@@ -4,6 +4,7 @@ import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import VenueMinimap from "./VenueMinimap.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom, footprintBounds, rotationHandleGeometry, SEAT_GLYPH_RADIUS } from "./venue-footprint";
+import { computeDragSnapAndGuides, computePointSnapAndGuides } from "./venue-guides";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
 import type { LayoutGhost, TemplateFeature } from "./venue-templates";
@@ -15,7 +16,7 @@ import { useCanvasMeasure } from "./useCanvasMeasure";
 import { measureLabel } from "../venue-measure";
 import { rulerTicks } from "../venue-ruler";
 import { ElButton } from "../ep";
-import { IconRulerMeasure } from '@tabler/icons-vue';
+import { IconMagnet, IconRulerMeasure } from '@tabler/icons-vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
 import { useVenueViewport } from './useVenueViewport';
@@ -84,6 +85,8 @@ function clipboardAnchor() {
   return { x: point.x, z: point.y };
 }
 const rulers = ref(false);
+/** 2D 搭建辅助磁吸偏好（仅影响当前画布观察与交互落点建议；关闭时严格保留指针原值）。 */
+const snapEnabled = ref(false);
 /**
  * SVG资源ID只属于渲染实例，固定评审与草稿同时挂载时不互相引用网格。
  */
@@ -152,6 +155,30 @@ const pointer = useVenuePointer(svg, {
   commitBatch: (base, ids, dx, dz) => emit("commitBatch", base, ids, dx, dz),
   reject: message => emit("reject", message),
   fits: ({ entity, pose }) => !!props.confirmed && fitsVenueRoom(props.confirmed, entity, entity.anchors, pose.x, pose.z, pose.rotationY),
+  snap: (moving, rawDx, rawDz) => {
+    if (!shown.value || !moving.length) return { dx: rawDx, dz: rawDz, guides: [] };
+    const movingIds = new Set(moving.map(item => item.entityId));
+    const boxes = moving.map(item => footprintBounds(item, item.anchors, item.x, item.z, item.rotationY));
+    const movingBounds = {
+      minX: Math.min(...boxes.map(b => b.minX)),
+      maxX: Math.max(...boxes.map(b => b.maxX)),
+      minZ: Math.min(...boxes.map(b => b.minZ)),
+      maxZ: Math.max(...boxes.map(b => b.maxZ)),
+    };
+    const cx = moving.length === 1 ? moving[0]!.x : (movingBounds.minX + movingBounds.maxX) / 2;
+    const cz = moving.length === 1 ? moving[0]!.z : (movingBounds.minZ + movingBounds.maxZ) / 2;
+    const stationaryEntities = (props.entities ?? []).filter(item => !movingIds.has(item.entityId));
+    return computeDragSnapAndGuides({
+      roomWidth: shown.value.width,
+      roomDepth: shown.value.depth,
+      movingBounds,
+      movingCenter: { x: cx, z: cz },
+      rawDx,
+      rawDz,
+      stationaryEntities,
+      snapEnabled: snapEnabled.value,
+    });
+  },
 });
 const { drag, frame } = pointer;
 /**
@@ -161,9 +188,27 @@ const placing = useVenuePlacementPointer(svg, stage, {
   enabled: () => !!props.locating && !props.inactive && !measure.active.value && !panMode.value,
   source: () => props.placementSource, draftId: () => props.draftId, revision: () => props.revision,
   inside: (x, z) => !!shown.value && x >= 0 && z >= 0 && x <= shown.value.width && z <= shown.value.depth,
+  snapPoint: (source, rawX, rawZ) => {
+    if (!shown.value) return { x: rawX, z: rawZ, guides: [] };
+    return computePointSnapAndGuides({
+      roomWidth: shown.value.width,
+      roomDepth: shown.value.depth,
+      footprint: {
+        width: source.preset.width,
+        depth: source.preset.depth,
+        slots: source.preset.slots,
+      },
+      rawX,
+      rawZ,
+      rotationY: source.rotationY ?? 0,
+      stationaryEntities: props.entities ?? [],
+      snapEnabled: snapEnabled.value,
+    });
+  },
   fits: input => !!shown.value && fitsVenueRoom(shown.value, input.preset, input.preset.slots, input.x, input.z, input.rotationY ?? 0),
   place: (base, x, z) => emit('place', base, x, z), reject: message => emit('reject', message),
 });
+const activeGuides = computed(() => drag.value?.guides ?? (props.locating ? placing.hover.value?.guides ?? [] : []));
 /**
  * 放置中只画真实悬停影像；数值已预览的候选仍由宿主冻结投影。
  */
@@ -477,7 +522,7 @@ function toggleRulers() {
  */
 const objectContext = ref<{ x: number; y: number; id: string }>();
 const objectContextRoot = ref<HTMLElement>();
-const slots = defineSlots<{ tools?: () => unknown; 'object-context'?: (props: { close: () => void }) => unknown }>();
+const slots = defineSlots<{ tools?: () => unknown; empty?: () => unknown; 'object-context'?: (props: { close: () => void }) => unknown }>();
 const canOpenObjectContext = computed(() => !!slots['object-context'] && props.selectable && !props.inactive
   && !props.locating && !measure.active.value && !panMode.value);
 function closeObjectContext(restoreFocus = false) {
@@ -636,6 +681,17 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <VenueObjectGlyph v-for="ghost in drag?.ghosts" :key="`drag-${ghost.entity.entityId}`" :kind="ghost.entity.kind"
                           :width="ghost.entity.width" :depth="ghost.entity.depth" :x="ghost.pose.x" :z="ghost.pose.z"
                           :rotation-y="ghost.pose.rotationY" :slots="ghost.entity.anchors" :removing="!!drag?.issue" preview />
+        <g v-if="activeGuides.length" class="smart-guides" aria-hidden="true">
+          <template v-for="guide in activeGuides" :key="`${guide.axis}:${guide.position}`">
+            <line v-if="guide.axis === 'x'" :x1="guide.position" :y1="guide.from" :x2="guide.position" :y2="guide.to"
+                  vector-effect="non-scaling-stroke" />
+            <line v-else :x1="guide.from" :y1="guide.position" :x2="guide.to" :y2="guide.position"
+                  vector-effect="non-scaling-stroke" />
+            <text :x="guide.axis === 'x' ? guide.position : (guide.from + guide.to) / 2"
+                  :y="guide.axis === 'x' ? (guide.from + guide.to) / 2 : guide.position - 6 / rulerScale"
+                  :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ guide.label }}</text>
+          </template>
+        </g>
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
@@ -677,6 +733,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           @pan="() => { measure.cancel(); viewport.togglePan(); }"
           @select="() => { measure.cancel(); if (panTool) viewport.togglePan(); viewport.focus(); }">
           <template v-if="toolbarTarget && confirmed && !hideReviewTools" #tools>
+            <ElButton size="small" :aria-pressed="snapEnabled" :disabled="!editable || !!drag || !!frame"
+              aria-label="对齐吸附" title="拖拽与放置时磁吸会场中线、邻近物品中心/边沿及 0.5 米网格"
+              @click="snapEnabled = !snapEnabled"><IconMagnet :size="16" aria-hidden="true" />吸附</ElButton>
             <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable"
               aria-label="两点测量" title="两点测量" @click="() => { if (panTool) viewport.togglePan(); measure.toggle(); stage?.focus(); }"><IconRulerMeasure :size="16" aria-hidden="true" />测量</ElButton>
             <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
@@ -736,8 +795,10 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <p v-if="!toolbarTarget" class="room-caption">{{ candidate || meeting || featurePreview ? '预览 · 尚未保存' : '已确认平面' }} · {{ shown.name }} · {{ shown.width }} × {{ shown.depth }} 米</p>
     </template>
     <div v-else class="empty">
-      <strong>从一个有尺寸的房间开始</strong>
-      <p>新建房间或打开已有草稿，平面将在这里显示。</p>
+      <slot name="empty">
+        <strong>从一个有尺寸的房间开始</strong>
+        <p>新建房间或打开已有草稿，平面将在这里显示。</p>
+      </slot>
     </div>
   </section>
 </template>
@@ -764,6 +825,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }
 .selection-frame { fill:#5568dc20; stroke:#4359bc; stroke-width:1.5; pointer-events:none; }
 .selection-frame.crossing { stroke-dasharray:5 3; }
+.smart-guides { pointer-events:none; }
+.smart-guides line { stroke:#0284c7; stroke-width:1.4; stroke-dasharray:5 3; }
+.smart-guides text { fill:#0369a1; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
 .gesture-note { position:absolute; inset:auto auto 72px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .nudge-note { position:absolute; inset:auto 12px 72px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b7c2f0; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }

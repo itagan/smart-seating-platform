@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import type { PlacementInput } from './venue-draft-api';
 import type { GestureBase } from './useVenuePointer';
+import type { AlignmentGuideLine, PointSnapResult } from './venue-guides';
 
 /**
  * 放置手势只拥有指针与投影，不保存确认文档或预分配业务身份。
@@ -20,6 +21,7 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
   draftId: () => string | undefined;
   revision: () => number | undefined;
   inside: (x: number, z: number) => boolean;
+  snapPoint?: (source: PlacementInput, rawX: number, rawZ: number) => PointSnapResult;
   fits: (input: PlacementInput) => boolean;
   place: (base: GestureBase, x: number, z: number) => void;
   reject: (message: string) => void;
@@ -27,7 +29,7 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
   /**
    * 只有当前画布内的指针影像，离开或保护状态改变立即清除。
    */
-  const hover = shallowRef<{ input: PlacementInput; valid: boolean }>();
+  const hover = shallowRef<{ input: PlacementInput; valid: boolean; guides: readonly AlignmentGuideLine[] }>();
   /**
    * 只允许一个主指针持有创建权；移动一旦达到4 CSS px就不能退回单击。
    */
@@ -58,9 +60,12 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
     const source = options.source(), matrix = svg.value?.getScreenCTM();
     if (!options.enabled() || !source || !matrix) return;
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const x = Math.round(point.x * 1000) / 1000, z = Math.round(point.y * 1000) / 1000;
-    if (![x, z].every(Number.isFinite) || !options.inside(x, z)) return;
-    return { ...source, x, z };
+    const rawX = Math.round(point.x * 1000) / 1000, rawZ = Math.round(point.y * 1000) / 1000;
+    if (![rawX, rawZ].every(Number.isFinite) || !options.inside(rawX, rawZ)) return;
+    const snapped = options.snapPoint ? options.snapPoint(source, rawX, rawZ) : undefined;
+    const x = snapped ? snapped.x : rawX;
+    const z = snapped ? snapped.z : rawZ;
+    return { next: { ...source, x, z }, guides: snapped?.guides ?? [] };
   }
 
   /**
@@ -79,8 +84,8 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
     if (!options.enabled() || !event.isPrimary || (press && press.pointerId !== event.pointerId)) return false;
     if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4) press.moved = true;
     if (!press && event.buttons !== 0) { hover.value = undefined; return true; }
-    const next = input(event);
-    hover.value = next ? { input: next, valid: options.fits(next) } : undefined;
+    const computed = input(event);
+    hover.value = computed ? { input: computed.next, valid: options.fits(computed.next), guides: computed.guides } : undefined;
     return true;
   }
 
@@ -89,12 +94,12 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
    */
   function down(event: PointerEvent) {
     if (!options.enabled() || press || !event.isPrimary || event.button !== 0 || event.buttons !== 1) return false;
-    const draftId = options.draftId(), revision = options.revision(), next = input(event);
-    if (!draftId || revision === undefined || !next || !svg.value) return false;
+    const draftId = options.draftId(), revision = options.revision(), computed = input(event);
+    if (!draftId || revision === undefined || !computed || !svg.value) return false;
     stage.value?.focus({ preventScroll: true });
     press = { draftId, revision, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
       context: context(), projection: projection(), moved: false };
-    hover.value = { input: next, valid: options.fits(next) };
+    hover.value = { input: computed.next, valid: options.fits(computed.next), guides: computed.guides };
     svg.value.setPointerCapture(event.pointerId);
     event.preventDefault();
     return true;
@@ -110,7 +115,7 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
     /*
      * 第一步：用松手位置重新反算，不信任最后一次move；投影必须仍等于按下快照。
      */
-    const next = input(event), currentProjection = projection();
+    const computed = input(event), currentProjection = projection();
     const valid = event.isPrimary && event.button === 0 && event.buttons === 0 && !owner.moved
       && Math.hypot(event.clientX - owner.x, event.clientY - owner.y) < 4
       && owner.context === context() && owner.projection.length === 9
@@ -119,12 +124,12 @@ export function useVenuePlacementPointer(svg: Ref<SVGSVGElement | undefined>, st
      * 第二步：先撤销所有权再释放捕获；后续lostpointercapture及click均没有创建权。
      */
     cancel();
-    if (!valid || !next) return true;
+    if (!valid || !computed) return true;
     /*
      * 第三步：完整物品/席位占地通过后才转交宿主；服务端继续核验真实修订与权限。
      */
-    if (!options.fits(next)) { options.reject('物品或座位超出房间，请调整放置位置。'); return true; }
-    options.place({ draftId: owner.draftId, revision: owner.revision }, next.x, next.z);
+    if (!options.fits(computed.next)) { options.reject('物品或座位超出房间，请调整放置位置。'); return true; }
+    options.place({ draftId: owner.draftId, revision: owner.revision }, computed.next.x, computed.next.z);
     return true;
   }
 

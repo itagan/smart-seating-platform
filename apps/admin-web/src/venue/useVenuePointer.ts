@@ -4,6 +4,7 @@ import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, typ
 
 import { pickVenueEntity } from './venue-picking';
 import { normalizeAngle, pointerRotation } from '../venue-rotation';
+import type { AlignmentGuideLine, DragSnapResult } from './venue-guides';
 
 /**
  * copy只在指针按下时冻结；拖动中松开Alt不会把复制变成移动。
@@ -32,6 +33,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   select: (id?: string, toggle?: boolean) => void;
   selectMany: (ids: readonly string[]) => void;
   fits: (item: Ghost) => boolean;
+  snap?: (moving: readonly VenueEntity[], rawDx: number, rawDz: number) => DragSnapResult;
   reject: (message: string) => void;
   commit: (id: string, revision: number, pose: ObjectPose) => void;
   commitBatch: (base: GestureBase, ids: readonly string[], dx: number, dz: number) => void;
@@ -40,7 +42,12 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   /**
    * 临时几何只用于画布；kind区别旋转说明，不进入请求或确认文档。
    */
-  const drag = shallowRef<{ ghosts: readonly Ghost[]; issue: string; kind?: 'move' | 'copy' | 'rotate' }>();
+  const drag = shallowRef<{
+    ghosts: readonly Ghost[];
+    issue: string;
+    kind?: 'move' | 'copy' | 'rotate';
+    guides?: readonly AlignmentGuideLine[];
+  }>();
   const frame = shallowRef<{ bounds: RoomBounds; crossing: boolean }>();
 
   /** Invert letterboxing and zoom along with the SVG's world transform. */
@@ -160,12 +167,23 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
       else dx = 0;
     }
     dx = round(dx); dz = round(dz);
-    const ghosts = owner.entities.map(entity => ({
-      entity, pose: { name: entity.name, x: entity.x + dx, z: entity.z + dz, rotationY: entity.rotationY },
-    }));
     const locked = owner.entities.find(entity => entity.locked);
+    const snapped = !locked && options.snap ? options.snap(owner.entities, dx, dz) : undefined;
+    if (snapped) {
+      dx = snapped.dx;
+      dz = snapped.dz;
+    }
+    const ghosts = owner.entities.map(entity => ({
+      entity, pose: { name: entity.name, x: round(entity.x + dx), z: round(entity.z + dz), rotationY: entity.rotationY },
+    }));
     const outside = locked ? undefined : ghosts.find(item => !options.fits(item));
-    return { dx, dz, ghosts, issue: locked ? `物品已锁定：${locked.name}` : outside ? `物品或座位超出房间：${outside.entity.name}` : "" };
+    return {
+      dx,
+      dz,
+      ghosts,
+      guides: snapped?.guides ?? [],
+      issue: locked ? `物品已锁定：${locked.name}` : outside ? `物品或座位超出房间：${outside.entity.name}` : "",
+    };
   }
 
   /**

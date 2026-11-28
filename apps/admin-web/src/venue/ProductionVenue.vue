@@ -532,6 +532,36 @@ async function closeDifferences() {
 }
 const creatingRoom = computed(() => editMode.value === "create" || editMode.value === "template-create");
 const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
+const draftSearch = ref('');
+const filteredDrafts = computed(() => {
+  const query = draftSearch.value.trim().toLocaleLowerCase();
+  return query ? drafts.value.filter(item => item.roomName.toLocaleLowerCase().includes(query)) : drafts.value;
+});
+watch(() => event.value?.eventId, () => { draftSearch.value = ''; });
+
+/**
+ * 将当前单选可编辑物品水平居中对齐到会场中线（room.width / 2），复用现行坐标提交链路。
+ */
+function centerSelectedHorizontally() {
+  const entity = selectedEntity.value;
+  if (!entity || entity.locked || !room.value || !state.value || !event.value?.canEdit) return;
+  const centerX = Math.round((room.value.width / 2) * 1000) / 1000;
+  void commitGesture(entity.entityId, state.value.revision, {
+    name: entity.name,
+    x: centerX,
+    z: entity.z,
+    rotationY: entity.rotationY,
+  });
+}
+
+/**
+ * 一键选中当前场景内与所选对象相同类型的全部实体，便于百人/千人会场批量修改与对齐。
+ */
+function selectSameKindEntities() {
+  const entity = selectedEntity.value;
+  if (!entity) return;
+  selectMany(entities.value.filter(item => item.kind === entity.kind).map(item => item.entityId));
+}
 /**
  * 清单名称检索只属于当前草稿的阅读偏好，不能过滤确认事实或清除稳定选择。
  * 切草稿清空关键字，避免新草稿因旧筛选看似没有物品。
@@ -1302,12 +1332,20 @@ watch(featureForm, () => {
             <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
             <ElButton v-if="event" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
           </div>
+          <div v-if="drafts.length >= 4" class="resource-search draft-filter">
+            <label for="venue-draft-search">搜索草稿</label>
+            <ElInput id="venue-draft-search" v-model="draftSearch" size="small" placeholder="按会场名称筛选…" clearable />
+          </div>
           <p v-if="event && !drafts.length" class="hint">该活动还没有草稿。</p>
-          <ul v-else-if="drafts.length">
-          <li v-for="draft in drafts" :key="draft.draftId">
+          <p v-else-if="drafts.length && !filteredDrafts.length" class="hint">没有匹配的草稿名称。</p>
+          <ul v-else-if="filteredDrafts.length">
+          <li v-for="draft in filteredDrafts" :key="draft.draftId">
             <ElButton :class="{ selected: draft.draftId === state?.draftId }" :aria-current="draft.draftId === state?.draftId ? 'true' : undefined"
                     :disabled="lockedNavigation" @click="openDraft(draft.draftId)">
-              <span class="draft-entry"><span>{{ draft.roomName }}</span><small>修订 {{ draft.revision }}</small></span>
+              <span class="draft-entry">
+                <span>{{ draft.roomName }}</span>
+                <small>修订 {{ draft.revision }}{{ draft.draftId === state?.draftId ? ' · 当前' : '' }}</small>
+              </span>
             </ElButton>
           </li>
           </ul>
@@ -1391,7 +1429,8 @@ watch(featureForm, () => {
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :hidden="selectionHidden"
                 :pending-input="showProtectedSelection" :delete-issue="deleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
-                @rotate="rotateSelected" @copy="startPointerCopy" @array="openShortcutBatch('array')"
+                @rotate="rotateSelected" @copy="startPointerCopy" @center="centerSelectedHorizontally"
+                @select-same="selectSameKindEntities" @array="openShortcutBatch('array')"
                 @inspect="inspectSelection" @remove="previewDelete" />
             <VenueSelectionShortcuts v-else-if="selectedObjects.length > 1" multiple
                 :name="`已选 ${selectedObjects.length} 件物品`" :editable="!!event?.canEdit"
@@ -1409,8 +1448,20 @@ watch(featureForm, () => {
             <VenueObjectContextMenu :multiple="selectedObjects.length > 1" :editable="canTransform"
                 :locked="selectedHasLocks" :delete-issue="selectedObjects.length > 1 ? batchDeleteIssue : deleteIssue"
                 @copy="close(); startPointerCopy()" @rotate="angle => { close(); rotateSelected(angle); }"
+                @center="close(); centerSelectedHorizontally()" @select-same="close(); selectSameKindEntities()"
                 @remove="close(); previewDelete()" @remove-many="close(); openShortcutBatch('delete')"
                 @arrange="close(); openShortcutBatch('align')" @inspect="close(); inspectSelection()" />
+          </template>
+          <template #empty>
+            <div v-if="event && !creatingRoom" class="empty-canvas-guide">
+              <strong>从一个有尺寸的会场草稿开始</strong>
+              <p>可新建自定义房间、载入百至万人规模典型案例，或从模板库直接套用已有规范布局。</p>
+              <div class="empty-canvas-actions">
+                <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+                <ElButton :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
+                <ElButton :disabled="lockedNavigation" @click="templates.open">从模板库创建</ElButton>
+              </div>
+            </div>
           </template>
         </VenueRoomCanvas>
         </template>
@@ -1940,6 +1991,12 @@ watch(featureForm, () => {
 .draft-list li button { justify-content:flex-start; width:100%; min-height:44px; height:auto; text-align:left; white-space:normal; overflow-wrap:anywhere; }
 .draft-primary-actions { display:grid; gap:6px; }
 .draft-primary-actions :deep(.el-button + .el-button) { margin-left:0; }
+.draft-filter { margin-top:2px; }
+.empty-canvas-guide { display:grid; gap:10px; max-width:440px; padding:22px 24px; border:1px solid #dbe4f2; border-radius:16px; background:rgba(255,255,255,0.96); box-shadow:0 10px 28px rgba(15, 23, 42, 0.06); }
+.empty-canvas-guide strong { font-size:16px; color:#17233d; }
+.empty-canvas-guide p { margin:0; font-size:13px; color:#52617b; }
+.empty-canvas-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:4px; }
+.empty-canvas-actions :deep(.el-button + .el-button) { margin-left:0; }
 .showcase-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .showcase-grid > p.hint { grid-column:1 / -1; margin:0; }
 .showcase-card { display:grid; gap:6px; padding:12px; border:1px solid #dbe4f2; border-radius:10px; background:#f8fafd; }

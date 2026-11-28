@@ -19,6 +19,8 @@ const emit = defineEmits<{
   locate: [];
   rotate: [degrees: number];
   copy: [];
+  center: [];
+  selectSame: [];
   batch: [mode: "move" | "align" | "delete"];
   array: [];
   remove: [];
@@ -76,6 +78,9 @@ function onMenuFocusOut(event: FocusEvent) {
       <summary>更多</summary>
       <div class="selection-menu">
         <ElButton size="small" @click="closeMenu(false); emit('inspect')">查看物品详情</ElButton>
+        <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || locked"
+                  @click="closeMenu(false); emit('center')">水平居中到会场中线</ElButton>
+        <ElButton size="small" :disabled="pendingInput" @click="closeMenu(false); emit('selectSame')">选中全部同类物品</ElButton>
         <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || !!deleteIssue"
                   :title="pendingInput ? '请先预览或还原输入' : deleteIssue" @click="closeMenu(false); emit('remove')">删除预览</ElButton>
         <small v-if="editable">{{ pendingInput ? '请先预览或还原输入。' : deleteIssue || '确认前不会删除物品。' }}</small>
