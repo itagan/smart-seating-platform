@@ -79,8 +79,11 @@ public final class VenueMeetingLayout {
     private record Recipe(double margin, double front, LayoutSpacing classroom, LayoutSpacing theater,
                           LayoutSpacing banquet, double aisle, LayoutSpacing workshop, double pitch, double tableDepth) { }
     private record Orientation(Direction direction, DirectionSource source) { }
-    private record Environment(Room room, Bounds area, Orientation front, List<Entity> fixed, List<SpaceFeature> blockers,
-                               List<EntityKind> equipment, List<String> risks, String regionLabel) { }
+    /**
+     * 同一次预览的各档密度共享已确认障碍边界。每次提交根据锁内草稿重新构造环境。
+     */
+    private record Environment(Room room, Bounds area, Orientation front, List<Entity> fixed, List<Bounds> obstacles,
+                               int blockerCount, List<EntityKind> equipment, List<String> risks, String regionLabel) { }
 
     private VenueMeetingLayout() { }
 
@@ -139,17 +142,18 @@ public final class VenueMeetingLayout {
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("目标分区已不存在，请重新选择"));
         Bounds region = zone == null ? full : VenueMeetingArea.featureBounds(zone);
         List<SpaceFeature> blockers = scene.features().stream().filter(f -> f.kind() != FeatureKind.ZONE).toList();
-        List<Bounds> obstacles = new ArrayList<>(blockers.stream().map(VenueMeetingArea::featureBounds).toList());
+        List<Bounds> blockerBounds = blockers.stream().map(VenueMeetingArea::featureBounds).toList();
+        List<Bounds> obstacles = new ArrayList<>(blockerBounds);
         for (Entity entity : fixed.values()) {
-            Bounds bounds = bounds(entity);
-            if (entity.height() > room.height() || !VenueMeetingArea.contains(full, bounds) || blockers.stream().anyMatch(f ->
-                    VenueMeetingArea.intersects(bounds, VenueMeetingArea.featureBounds(f)))) {
+            Bounds bounds = VenueFootprint.bounds(entity);
+            if (entity.height() > room.height() || !VenueMeetingArea.contains(full, bounds) || blockerBounds.stream().anyMatch(blocker ->
+                    VenueMeetingArea.intersects(bounds, blocker))) {
                 risks.add("既有设备占用边界或空间要素：" + entity.name());
             }
             obstacles.add(bounds);
         }
         return new Environment(room, VenueMeetingArea.largest(room.width(), room.depth(), region, obstacles),
-                orientation(scene, input), List.copyOf(fixed.values()), blockers, wanted, risks,
+                orientation(scene, input), List.copyOf(fixed.values()), List.copyOf(obstacles), blockers.size(), wanted, risks,
                 zone == null ? "自动可用区域" : "分区 · " + zone.name());
     }
 
@@ -216,15 +220,14 @@ public final class VenueMeetingLayout {
                 risks.add("桌组或设备无法放入可用区域：" + object.name());
                 break;
             }
-            if (env.fixed().stream().anyMatch(entity -> VenueMeetingArea.intersects(bounds, bounds(entity)))
-                    || env.blockers().stream().anyMatch(f -> VenueMeetingArea.intersects(bounds, VenueMeetingArea.featureBounds(f)))) {
+            if (env.obstacles().stream().anyMatch(obstacle -> VenueMeetingArea.intersects(bounds, obstacle))) {
                 risks.add("物品与固定设备或空间要素冲突：" + object.name());
                 break;
             }
         }
         return new Proposal(density, objects, count, tables, count - tables, seats, risks.isEmpty(), extent(objects),
                 risks, env.front().direction(), env.front().source(), env.fixed().stream().map(Entity::entityId).toList(),
-                env.regionLabel(), env.blockers().size());
+                env.regionLabel(), env.blockerCount());
     }
 
     private static List<ObjectSpec> tables(Input input, Recipe r, double width, double depth) {
@@ -441,11 +444,6 @@ public final class VenueMeetingLayout {
         double yaw = object.rotationY() == 0 ? dirYaw : Math.atan2(Math.sin(combined), Math.cos(combined));
         return new ObjectSpec(object.key(), object.kind(), object.name(), round(nextX), round(nextZ), yaw,
                 object.width(), object.depth(), object.height(), object.templateVersionId(), object.slots(), object.numbering());
-    }
-
-    private static Bounds bounds(Entity entity) {
-        return VenueFootprint.bounds(entity.width(), entity.depth(), entity.anchors().stream()
-                .map(seat -> new SeatPoint(seat.x(), seat.z())).toList(), entity.x(), entity.z(), entity.rotationY());
     }
 
     private static Bounds extent(List<ObjectSpec> objects) {

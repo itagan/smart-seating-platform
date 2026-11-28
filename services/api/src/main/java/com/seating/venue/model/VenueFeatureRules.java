@@ -103,9 +103,7 @@ public final class VenueFeatureRules {
     public static void validateLayout(VenueSceneDocument document) {
         validate(document.room(), document.features());
         for (Entity entity : document.entities()) {
-            if (!VenueFootprint.fits(document.room(), entity.width(), entity.depth(), entity.height(),
-                    entity.anchors().stream().map(seat -> new VenueFootprint.SeatPoint(seat.x(), seat.z())).toList(),
-                    entity.x(), entity.z(), entity.rotationY())) {
+            if (!VenueFootprint.fits(document.room(), entity, entity.x(), entity.z(), entity.rotationY())) {
                 throw rejected("PLACEMENT_OUT_OF_ROOM", "房间变更后物品或席位越界：" + entity.name());
             }
         }
