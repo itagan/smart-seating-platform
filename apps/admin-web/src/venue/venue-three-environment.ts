@@ -92,6 +92,16 @@ export class VenueThreeEnvironment {
           gateEdge.position.set(item.x, 0.06, item.z);
           gateGeo.dispose();
           group.add(gateEdge);
+          const span = Math.min(item.width * 0.25, 0.5);
+          const dir = item.kind === 'ENTRANCE' ? -1 : 1;
+          const arrowPts = new Float32Array([
+            item.x - span, 0.035, item.z + dir * 0.15,
+            item.x, 0.035, item.z - dir * 0.22,
+            item.x + span, 0.035, item.z + dir * 0.15,
+          ]);
+          const arrowGeo = new T.BufferGeometry();
+          arrowGeo.setAttribute('position', new T.BufferAttribute(arrowPts, 3));
+          group.add(new T.Line(arrowGeo, new T.LineBasicMaterial({ color: gateColor })));
         }
       }
       if (selected || item.preview || item.removing || !column) {

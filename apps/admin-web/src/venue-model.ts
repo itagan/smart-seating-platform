@@ -16,6 +16,7 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
  }
  if(e.kind==='舞台'){
   box(0,e.height-.03,0,e.width,.06,e.depth,{color:'#64748b'});
+  box(0,e.height-.012,e.depth/2-.02,e.width,.024,.04,{color:'#94a3b8'});
   box(0,(e.height-.06)/2,0,e.width*.96,Math.max(.02,e.height-.06),e.depth*.94,{color:'#334155'});
   box(0,e.height-.05,e.depth/2-.03,e.width*.94,.04,.06,{color:'#38bdf8'});
   for(const sx of [-e.width*.34,e.width*.34]){
@@ -28,6 +29,7 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
   const faceZ=e.depth*.28;
   box(0,(e.height+.45)/2,0,e.width,e.height-.45,frameDepth,{color:'#1e293b'});
   box(0,(e.height+.45)/2,faceZ,e.width-.16,e.height-.62,faceDepth,{color:'#1e3a5f'});
+  box(0,(e.height+.45)/2+.02,e.depth*.35,e.width-.32,e.height-.82,e.depth*.04,{color:'#254d7c'});
   box(0,.52,e.depth*.38,e.width-.18,.045,e.depth*.06,{color:'#38bdf8'});
   box(0,(e.height+.45)/2,-faceZ,e.width*.86,e.height-.72,faceDepth,{color:'#334155'});
   box(-e.width*.28,.225,0,.09,.45,e.depth*.65,{color:'#334155'});

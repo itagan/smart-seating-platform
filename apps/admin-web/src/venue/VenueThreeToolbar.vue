@@ -156,22 +156,23 @@ function closeDetails() {
 .venue-three-toolbar :deep(.el-button) {
   flex-shrink: 0;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 8px;
   font-size: 12px;
 }
 /* 相邻按钮间距统一交给外层 gap，关闭 Element Plus 的默认兄弟外边距。 */
 .venue-three-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
 .quality-select { width: 84px; flex-shrink: 0; }
-.observe-hint { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#52617b; white-space:nowrap; }
+.observe-hint { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#52617b; font-size:11px; white-space:nowrap; }
 .three-notes { position:relative; flex-shrink:0; margin-left:auto; }
 /* 保留默认 list-item 显示以维持展开三角；inside 让标记不悬出到 flex 间隙中。 */
 .three-notes summary {
   min-height: 30px;
   box-sizing: border-box;
-  padding: 5px 10px;
+  padding: 5px 6px;
   border-radius: 8px;
   color: #415372;
+  font-size: 11.5px;
   cursor: pointer;
   list-style-position: inside;
   white-space: nowrap;
