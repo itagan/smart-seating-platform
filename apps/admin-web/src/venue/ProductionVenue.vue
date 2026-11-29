@@ -25,6 +25,7 @@ import VenueTableForm from "./VenueTableForm.vue";
 import VenueBatchForm from "./VenueBatchForm.vue";
 import VenueBatchImpact from "./VenueBatchImpact.vue";
 import { downloadFloorplanSvg } from "./venue-export";
+import { fitsVenueRoom } from "./venue-footprint";
 import VenueMeetingDialog from "./VenueMeetingDialog.vue";
 import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
 import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
@@ -666,6 +667,42 @@ function centerSelectedHorizontally() {
     z: entity.z,
     rotationY: entity.rotationY,
   });
+}
+
+/**
+ * 沿会场水平中轴（X = width / 2）对称镜像复制单个物品；若原物品带斜向朝向，则在复制后同步镜像其朝向角，
+ * 便于快速搭建左右对称辅屏、双翼鱼骨桌或对称嘉宾席。
+ */
+async function mirrorSelectedHorizontally() {
+  const entity = selectedEntity.value;
+  const draft = state.value;
+  const r = room.value;
+  if (!entity || entity.locked || !r || !draft || !event.value?.canEdit || !canTransform.value) return;
+  if (entities.value.length >= VENUE_MAX_OBJECTS) { error.value = `此草稿已达到 ${VENUE_MAX_OBJECTS} 件物品。`; return; }
+  const mirrorX = Math.round((r.width - entity.x) * 1000) / 1000;
+  const dx = mirrorX - entity.x;
+  if (Math.abs(dx) < 0.05) {
+    message.value = '当前物品已位于会场水平中线附近，无需镜像复制。';
+    return;
+  }
+  const mirrorYaw = Math.abs(entity.rotationY) > 1e-4 ? -entity.rotationY : entity.rotationY;
+  if (!fitsVenueRoom(r, entity, entity.anchors, mirrorX, entity.z, mirrorYaw)) {
+    error.value = '对称镜像位置超出房间边界，无法复制。';
+    return;
+  }
+  error.value = '';
+  const sourceId = entity.entityId;
+  const baseRevision = draft.revision;
+  await commitBatchGesture({ draftId: draft.draftId, revision: baseRevision, copy: true }, [sourceId], dx, 0);
+  const copied = selectedEntity.value;
+  if (copied && copied.entityId !== sourceId && state.value && state.value.revision !== baseRevision && Math.abs(entity.rotationY) > 1e-4) {
+    await commitGesture(copied.entityId, state.value.revision, {
+      name: copied.name,
+      x: copied.x,
+      z: copied.z,
+      rotationY: mirrorYaw,
+    });
+  }
 }
 
 /**
@@ -1678,6 +1715,7 @@ watch(featureForm, () => {
                 :pending-input="showProtectedSelection" :delete-issue="deleteIssue"
                 @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
                 @rotate="rotateSelected" @copy="startPointerCopy" @center="centerSelectedHorizontally"
+                @mirror="mirrorSelectedHorizontally"
                 @select-same="selectSameKindEntities" @array="openShortcutBatch('array')"
                 @batch="openShortcutBatch"
                 @inspect="inspectSelection" @remove="previewDelete" />

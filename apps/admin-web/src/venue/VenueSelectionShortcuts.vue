@@ -21,6 +21,7 @@ const emit = defineEmits<{
   rotate: [degrees: number];
   copy: [];
   center: [];
+  mirror: [];
   selectSame: [];
   batch: [mode: "move" | "align" | "delete" | "numbering" | "lock" | "unlock"];
   array: [];
@@ -84,6 +85,8 @@ function onMenuFocusOut(event: FocusEvent) {
         <ElButton size="small" @click="closeMenu(false); emit('inspect')">查看物品详情</ElButton>
         <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || locked"
                   @click="closeMenu(false); emit('center')">水平居中到会场中线</ElButton>
+        <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || locked"
+                  @click="closeMenu(false); emit('mirror')">沿中轴镜像复制</ElButton>
         <ElButton size="small" :disabled="pendingInput" @click="closeMenu(false); emit('selectSame')">选中全部同类物品</ElButton>
         <ElButton v-if="editable && !locked" size="small" :disabled="pendingInput || hidden"
                   @click="closeMenu(false); emit('batch', 'lock')">锁定物品</ElButton>
