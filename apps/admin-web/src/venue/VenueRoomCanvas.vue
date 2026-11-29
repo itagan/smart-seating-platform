@@ -5,6 +5,7 @@ import VenueMinimap from "./VenueMinimap.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom, footprintBounds, rotationHandleGeometry, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import { computeDragSnapAndGuides, computePointSnapAndGuides } from "./venue-guides";
+import { evaluateClearanceWarnings } from "./venue-clearance";
 import { buildEntitySpatialGrid } from "./venue-spatial-index";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
@@ -219,6 +220,21 @@ const placing = useVenuePlacementPointer(svg, stage, {
   place: (base, x, z) => emit('place', base, x, z), reject: message => emit('reject', message),
 });
 const activeGuides = computed(() => drag.value?.guides ?? (props.locating ? placing.hover.value?.guides ?? [] : []));
+/**
+ * 拖拽或试放靠近入口、疏散出口或主通道时给出实时净距提示；只读视觉提示，不阻断合法确认。
+ */
+const clearanceWarnings = computed(() => {
+  if (!shown.value || !props.features?.length) return [];
+  const boxes = drag.value?.ghosts.length
+    ? drag.value.ghosts.map(item => footprintBounds(item.entity, item.entity.anchors, item.pose.x, item.pose.z, item.pose.rotationY))
+    : props.locating && placing.hover.value?.input && props.placementSource
+      ? [footprintBounds(props.placementSource.preset, props.placementSource.preset.slots,
+        placing.hover.value.input.x, placing.hover.value.input.z, placing.hover.value.input.rotationY ?? 0)]
+      : [];
+  if (!boxes.length) return [];
+  const visible = props.features.filter(item => !props.visibleFeatureKinds || props.visibleFeatureKinds.includes(item.kind));
+  return evaluateClearanceWarnings(boxes, visible, shown.value);
+});
 /**
  * 放置中只画真实悬停影像；数值已预览的候选仍由宿主冻结投影。
  */
@@ -902,6 +918,20 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                   :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ guide.label }}</text>
           </template>
         </g>
+        <g v-if="clearanceWarnings.length" class="clearance-warnings" aria-hidden="true">
+          <template v-for="warn in clearanceWarnings" :key="warn.featureId">
+            <rect class="clearance-halo"
+                  :x="warn.halo.minX" :y="warn.halo.minZ"
+                  :width="warn.halo.maxX - warn.halo.minX" :height="warn.halo.maxZ - warn.halo.minZ"
+                  vector-effect="non-scaling-stroke" />
+            <line v-if="warn.distance > 0" class="clearance-ray"
+                  :x1="warn.from.x" :y1="warn.from.z" :x2="warn.to.x" :y2="warn.to.z"
+                  vector-effect="non-scaling-stroke" />
+            <text :x="(warn.from.x + warn.to.x) / 2"
+                  :y="Math.min(warn.halo.maxZ - 8 / rulerScale, (warn.from.z + warn.to.z) / 2 - 10 / rulerScale)"
+                  :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ warn.label }}</text>
+          </template>
+        </g>
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
@@ -979,7 +1009,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <div v-if="frame || drag" class="gesture-note"
            :class="{ blocked: drag?.issue && !drag.issue.startsWith('物品已锁定：'), locked: drag?.issue?.startsWith('物品已锁定：') }"
            role="status">
-        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存`) }}
+        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存${clearanceWarnings[0] ? ` · ⚠ ${clearanceWarnings[0].label}` : ''}`) }}
       </div>
       <!-- 帮助在画布右上角横向展开；已选中物品时收起空闲提示，保留操作帮助入口。 -->
       <div v-if="toolbarTarget && selectable && !inactive && !hideHelp && !locating && !panMode && !measure.active.value
@@ -1056,6 +1086,10 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .smart-guides { pointer-events:none; }
 .smart-guides line { stroke:#0284c7; stroke-width:1.4; stroke-dasharray:5 3; }
 .smart-guides text { fill:#0369a1; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
+.clearance-warnings { pointer-events:none; }
+.clearance-halo { fill:rgba(245, 158, 11, 0.10); stroke:#d97706; stroke-width:1.4; stroke-dasharray:5 3; }
+.clearance-ray { stroke:#d97706; stroke-width:1.6; stroke-dasharray:4 2; }
+.clearance-warnings text { fill:#b45309; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
 .gesture-note { position:absolute; inset:auto auto 72px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .gesture-note.locked { color:#925812; border-color:#f0cf90; background:rgba(255, 251, 235, 0.96); }
