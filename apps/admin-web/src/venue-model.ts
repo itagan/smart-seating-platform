@@ -30,6 +30,7 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
   box(0,(e.height+.45)/2,0,e.width,e.height-.45,frameDepth,{color:'#1e293b'});
   box(0,(e.height+.45)/2,faceZ,e.width-.16,e.height-.62,faceDepth,{color:'#1e3a5f'});
   box(0,(e.height+.45)/2+.02,e.depth*.35,e.width-.32,e.height-.82,e.depth*.04,{color:'#254d7c'});
+  box(0,e.height-.18,e.depth*.38,e.width*.52,.026,e.depth*.05,{color:'#60a5fa'});
   box(0,.52,e.depth*.38,e.width-.18,.045,e.depth*.06,{color:'#38bdf8'});
   box(0,(e.height+.45)/2,-faceZ,e.width*.86,e.height-.72,faceDepth,{color:'#334155'});
   box(-e.width*.28,.225,0,.09,.45,e.depth*.65,{color:'#334155'});

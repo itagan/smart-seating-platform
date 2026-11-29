@@ -115,6 +115,14 @@ export class VenueThreeEnvironment {
           arrowGeo.setAttribute('position', new T.BufferAttribute(arrowPts, 3));
           group.add(new T.Line(arrowGeo, new T.LineBasicMaterial({ color: gateColor })));
         }
+      } else if (item.kind === 'CHANNEL' && !item.muted) {
+        const linePts = new Float32Array([
+          item.x, 0.03, item.z - item.depth * 0.44,
+          item.x, 0.03, item.z + item.depth * 0.44,
+        ]);
+        const lineGeo = new T.BufferGeometry();
+        lineGeo.setAttribute('position', new T.BufferAttribute(linePts, 3));
+        group.add(new T.Line(lineGeo, new T.LineBasicMaterial({ color: '#d97706', transparent: true, opacity: 0.65 })));
       }
       if (selected || hovered || item.preview || item.removing || !column) {
         const outlineColor = item.removing ? '#a52642' : (selected || item.preview || hovered) ? '#4364be' : colors[item.kind];

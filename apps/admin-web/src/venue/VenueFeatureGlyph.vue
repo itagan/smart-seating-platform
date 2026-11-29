@@ -29,6 +29,14 @@ const emit = defineEmits<{ select: [id: string]; dragStart: [id: string, event: 
     <path v-if="feature.kind === 'NO_PLACEMENT'" :d="'M ' + (feature.x - feature.width / 2) + ' ' + (feature.z - feature.depth / 2)
       + ' L ' + (feature.x + feature.width / 2) + ' ' + (feature.z + feature.depth / 2)"
           vector-effect="non-scaling-stroke" />
+    <path v-else-if="feature.kind === 'ENTRANCE' || feature.kind === 'EMERGENCY_EXIT'"
+          :class="['feature-guide', feature.kind.toLowerCase()]"
+          :d="`M ${feature.x - Math.min(feature.width * 0.22, 0.45)} ${feature.z + (feature.kind === 'ENTRANCE' ? 0.14 : -0.14)} L ${feature.x} ${feature.z + (feature.kind === 'ENTRANCE' ? -0.16 : 0.16)} L ${feature.x + Math.min(feature.width * 0.22, 0.45)} ${feature.z + (feature.kind === 'ENTRANCE' ? 0.14 : -0.14)}`"
+          vector-effect="non-scaling-stroke" />
+    <line v-else-if="feature.kind === 'CHANNEL'" class="channel-center-line"
+          :x1="feature.x" :y1="feature.z - feature.depth * 0.42"
+          :x2="feature.x" :y2="feature.z + feature.depth * 0.42"
+          vector-effect="non-scaling-stroke" />
     <text v-if="!hideLabel" :x="feature.x" :y="feature.z" :font-size="labelSize" text-anchor="middle" dominant-baseline="central">{{ feature.name }}</text>
     <text v-if="locked" class="lock-mark" :x="feature.x + feature.width / 2 - 0.15" :y="feature.z - feature.depth / 2 + 0.15"
           :font-size="labelSize * 0.8" text-anchor="end" dominant-baseline="hanging">已锁</text>
@@ -48,6 +56,9 @@ const emit = defineEmits<{ select: [id: string]; dragStart: [id: string, event: 
 .space-glyph.column rect { stroke:#5b6476; fill:#858fa959; }
 .space-glyph.no_placement rect { stroke:#a1646d; fill:#c98c9824; stroke-dasharray:3 3; }
 .space-glyph path { stroke:#a1646d; stroke-width:1; fill:none; }
+.space-glyph path.feature-guide.entrance { stroke:#059669; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.space-glyph path.feature-guide.emergency_exit { stroke:#15803d; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.space-glyph line.channel-center-line { stroke:#b45309; stroke-width:1.1; stroke-dasharray:4 4; opacity:0.65; pointer-events:none; }
 .space-glyph text { fill:#40536c; pointer-events:none; paint-order:stroke; stroke:#fff; stroke-width:2px; vector-effect:non-scaling-stroke; }
 .space-glyph .lock-mark { pointer-events:none; stroke:none; opacity:.85; }
 .space-glyph.selected rect { stroke:#465ac2; stroke-width:2; }
