@@ -429,9 +429,19 @@ const selectionDimensions = computed(() => {
   const top = handle ? Math.min(bounds.minZ, handle.edgeZ, handle.z - handle.hitRadius) : bounds.minZ;
   const bottom = handle ? Math.max(bounds.maxZ, handle.edgeZ, handle.z + handle.hitRadius) : bounds.maxZ;
   const margin = 7 / scale;
+  const x = (bounds.minX + bounds.maxX) / 2;
+  const halfLabelW = 48 / scale;
+  const halfLabelH = 8 / scale;
+  const inView = (value: number) => value >= view.z + margin && value <= view.z + view.depth - margin;
+  const collidesOther = (zCandidate: number) => drawnEntities.value.some(other => {
+    if (other.entityId === entity.entityId) return false;
+    const ob = footprintBounds(other, other.anchors, other.x, other.z, other.rotationY);
+    return x + halfLabelW > ob.minX && x - halfLabelW < ob.maxX
+      && zCandidate + halfLabelH > ob.minZ && zCandidate - halfLabelH < ob.maxZ;
+  });
   const positions = [top - 15 / scale, bottom + 15 / scale];
-  const z = positions.find(value => value >= view.z + margin && value <= view.z + view.depth - margin);
-  return z === undefined ? undefined : { x:(bounds.minX + bounds.maxX) / 2, z, width:entity.width, depth:entity.depth };
+  const z = positions.find(value => inView(value) && !collidesOther(value)) ?? positions.find(inView);
+  return z === undefined ? undefined : { x, z, width:entity.width, depth:entity.depth };
 });
 
 /**
