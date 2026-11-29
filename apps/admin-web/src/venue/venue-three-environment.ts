@@ -34,6 +34,16 @@ export class VenueThreeEnvironment {
     const geometry = new T.BoxGeometry(w, h, d);
     const edges = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: '#8ea1b9' }));
     geometry.dispose(); edges.position.set(w / 2, h / 2, d / 2); this.root.add(edges);
+    // 沿墙脚增加 0.12m 踢脚参考线，在人眼与全景视角下让墙体与地面衔接更稳固。
+    const basePts = new Float32Array([
+      0, 0.12, 0, w, 0.12, 0,
+      w, 0.12, 0, w, 0.12, d,
+      w, 0.12, d, 0, 0.12, d,
+      0, 0.12, d, 0, 0.12, 0,
+    ]);
+    const baseGeo = new T.BufferGeometry();
+    baseGeo.setAttribute('position', new T.BufferAttribute(basePts, 3));
+    this.root.add(new T.LineSegments(baseGeo, new T.LineBasicMaterial({ color: '#b4c2d4', transparent: true, opacity: 0.7 })));
     const wall = (key: string, width: number, x: number, z: number, yaw: number) => {
       const mesh = new T.Mesh(new T.PlaneGeometry(width, h), new T.MeshStandardMaterial({
         color: key === 'north' ? '#dde5f0' : '#d5dfec', roughness: 0.92, metalness: 0,

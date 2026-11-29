@@ -271,11 +271,22 @@ export class VenueThreeEngine {
   };
   private focusDoubleClick = (event: MouseEvent) => {
     const target = this.hitTest(event.clientX, event.clientY);
-    if (target?.kind !== 'object') return;
-    this.callbacks.select({ entityId: target.businessId, seatId: target.seatId });
-    this.fitObjects([target.item]);
-    this.cameraMode = 'selected';
-    this.callbacks.mode('selected');
+    if (!target || !this.view) return;
+    if (target.kind === 'object') {
+      this.callbacks.select({ entityId: target.businessId, seatId: target.seatId });
+      this.fitObjects([target.item]);
+      this.cameraMode = 'selected';
+      this.callbacks.mode('selected');
+      this.schedule();
+      return;
+    }
+    const feature = this.visibleFeatures.find(entry => entry.renderKey === target.renderKey);
+    if (!feature) return;
+    this.callbacks.select({ featureId: target.businessId });
+    const h = Math.max(2, this.view.room.height * 0.45);
+    this.fit(feature.x, h * 0.35, feature.z, feature.width + 2, h, feature.depth + 2);
+    this.cameraMode = 'free';
+    this.callbacks.mode('free');
     this.schedule();
   };
   private lost = (event: Event) => { event.preventDefault(); this.fail('3D图形上下文丢失；已确认几何、候选和输入均保留。'); };

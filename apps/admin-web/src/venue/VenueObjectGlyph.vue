@@ -127,6 +127,32 @@ const outlineBox = computed(() => {
     width: props.width + margin * 2, height: props.depth + margin * 2,
   };
 });
+
+/**
+ * 为各类桌椅计算 2D 椅背朝向角（度），使长桌、课桌式、U 型与剧院式同样呈现朝向一致的椅背弧线。
+ */
+const seatBackrests = computed(() => {
+  if (props.hideSeats || !props.slots.length) return [];
+  if (props.kind === "THEATER") {
+    return props.slots.map(slot => ({ slot: slot.slot, x: slot.x, z: slot.z, deg: 90 }));
+  }
+  return props.slots.map(slot => {
+    let rad = Math.atan2(slot.z, slot.x);
+    if (props.kind !== "ROUND_TABLE" && pieces.value.length) {
+      let best = Infinity;
+      for (const p of pieces.value) {
+        const cx = Math.max(p.x, Math.min(p.x + p.width, slot.x));
+        const cz = Math.max(p.z, Math.min(p.z + p.depth, slot.z));
+        const dist = Math.hypot(slot.x - cx, slot.z - cz);
+        if (dist < best && dist > 0.001) {
+          best = dist;
+          rad = Math.atan2(slot.z - cz, slot.x - cx);
+        }
+      }
+    }
+    return { slot: slot.slot, x: slot.x, z: slot.z, deg: (rad * 180) / Math.PI };
+  });
+});
 </script>
 
 <template>
@@ -151,6 +177,10 @@ const outlineBox = computed(() => {
       <rect :x="-width * 0.34" :y="-depth * 0.2" :width="width * 0.28" :height="depth * 0.28" rx=".04" vector-effect="non-scaling-stroke" />
       <rect :x="width * 0.06" :y="-depth * 0.2" :width="width * 0.28" :height="depth * 0.28" rx=".04" vector-effect="non-scaling-stroke" />
     </g>
+    <g v-if="kind === 'PODIUM'" class="podium-detail" aria-hidden="true">
+      <rect :x="-width * 0.34" :y="-depth * 0.3" :width="width * 0.68" :height="depth * 0.6" rx=".04" vector-effect="non-scaling-stroke" />
+      <circle :cx="width * 0.14" :cy="-depth * 0.08" r=".045" vector-effect="non-scaling-stroke" />
+    </g>
     <g v-if="kind === 'CAMERA_SPOT'" class="camera-cone" aria-hidden="true">
       <circle cx="0" cy="0" :r="Math.min(width, depth) * 0.24" vector-effect="non-scaling-stroke" />
       <path :d="`M ${-width * 0.2} ${-depth * 0.18} L 0 ${-depth * 0.45} L ${width * 0.2} ${-depth * 0.18}`" vector-effect="non-scaling-stroke" />
@@ -158,9 +188,9 @@ const outlineBox = computed(() => {
     <!-- 剧院式无桌面，淡色占地仅帮助辨认排布边界，不参与选中、碰撞或席位命中。 -->
     <rect v-if="kind === 'THEATER' && !preview" class="theater-footprint" :x="-width / 2" :y="-depth / 2"
           :width="width" :height="depth" rx=".08" aria-hidden="true" vector-effect="non-scaling-stroke" />
-    <g v-if="!hideSeats && kind === 'ROUND_TABLE'" class="seat-backrests" aria-hidden="true">
-      <path v-for="slot in slots" :key="`back-${slot.slot}`" d="M 0.14 -0.17 A 0.22 0.22 0 0 1 0.14 0.17" vector-effect="non-scaling-stroke"
-            :transform="`translate(${slot.x} ${slot.z}) rotate(${Math.atan2(slot.z, slot.x) * 180 / Math.PI})`" />
+    <g v-if="seatBackrests.length" class="seat-backrests" aria-hidden="true">
+      <path v-for="back in seatBackrests" :key="`back-${back.slot}`" d="M 0.14 -0.17 A 0.22 0.22 0 0 1 0.14 0.17" vector-effect="non-scaling-stroke"
+            :transform="`translate(${back.x} ${back.z}) rotate(${back.deg})`" />
     </g>
     <circle v-for="slot in hideSeats ? [] : slots" :key="slot.slot" :cx="slot.x" :cy="slot.z" :r="SEAT_GLYPH_RADIUS" vector-effect="non-scaling-stroke" />
     <rect v-if="selected && !preview && !muted && !removing" v-bind="outlineBox" rx=".14" data-selection-outline
@@ -203,6 +233,8 @@ g.secondary > .table-inner-ring { stroke:#c3d6f2; }
 g.selected > .table-runner-line { stroke:#8db9f8; }
 .sofa-backrest { fill:none; stroke:#475569; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
 .av-monitors rect { fill:#cbd5e1; stroke:#475569; stroke-width:1; pointer-events:none; }
+.podium-detail rect { fill:none; stroke:#71849e; stroke-width:1; pointer-events:none; }
+.podium-detail circle { fill:#4167a5; stroke:none; pointer-events:none; }
 .camera-cone circle,.camera-cone path { fill:none; stroke:#4167a5; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
 .seat-backrests path { fill:none; stroke:#8da1bc; stroke-width:1.25; stroke-linecap:round; pointer-events:none; }
 g.selected > .seat-backrests path { stroke:#4167a5; }
