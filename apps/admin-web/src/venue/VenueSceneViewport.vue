@@ -47,11 +47,16 @@ const geometryKey = computed(() => `${props.contextKey}:${props.view?.room.width
  * 选择本身仍由编辑器持有，切换显示偏好不会清空稳定 ID。
  */
 const observationObjects = computed(() => props.view ? visibleSelectionObjects(props.view, props.selection.entityIds) : []);
-const hasSelection = computed(() => observationObjects.value.length > 0);
+const selectedFeature = computed(() => props.selection.featureId
+  ? props.view?.features.find(item => !item.muted && !item.removing && item.businessId === props.selection.featureId)
+  : undefined);
+const hasSelection = computed(() => observationObjects.value.length > 0 || !!selectedFeature.value);
 const observationSelection = computed(() => {
   const objects = observationObjects.value;
   if (objects.length > 1) return `已选 ${objects.length} 件可见物品`;
-  return objects[0]?.entity?.name ?? (props.selection.entityIds.length ? '所选物品不可见' : '未选中物品');
+  if (objects[0]?.entity?.name) return objects[0].entity.name;
+  if (selectedFeature.value) return selectedFeature.value.name;
+  return props.selection.entityIds.length ? '所选物品不可见' : '未选中物品';
 });
 const hasStage = computed(() => !!props.view?.objects.some(item => !item.muted && !item.removing && item.entity?.kind === '舞台'));
 const hasEntrance = computed(() => !!props.view?.features.some(item => !item.muted && !item.removing && item.kind === 'ENTRANCE'));

@@ -101,8 +101,16 @@ export class VenueThreeEngine {
     const stage = this.view.objects.find(item => item.entity?.kind === '舞台' && !item.muted && !item.removing);
     if (mode === 'selected' || mode === 'stage') {
       const targets = mode === 'selected' ? visibleSelectionObjects(this.view, this.selection.entityIds) : stage ? [stage] : [];
-      if (!targets.length) return false;
-      this.fitObjects(targets);
+      if (targets.length) {
+        this.fitObjects(targets);
+      } else if (mode === 'selected' && this.selection.featureId) {
+        const feature = this.visibleFeatures.find(item => !item.muted && !item.removing && item.businessId === this.selection.featureId);
+        if (!feature) return false;
+        const h = Math.max(2, room.height * 0.45);
+        this.fit(feature.x, h * 0.35, feature.z, feature.width + 2, h, feature.depth + 2);
+      } else {
+        return false;
+      }
     } else if (mode === 'eye') {
       const all = this.view.features.filter(item => item.kind === 'ENTRANCE' && !item.removing);
       const entrance = this.visibleFeatures.find(item => item.kind === 'ENTRANCE' && !item.removing);
@@ -298,8 +306,8 @@ export class VenueThreeEngine {
     this.callbacks.select({ featureId: target.businessId });
     const h = Math.max(2, this.view.room.height * 0.45);
     this.fit(feature.x, h * 0.35, feature.z, feature.width + 2, h, feature.depth + 2);
-    this.cameraMode = 'free';
-    this.callbacks.mode('free');
+    this.cameraMode = 'selected';
+    this.callbacks.mode('selected');
     this.schedule();
   };
   private lost = (event: Event) => { event.preventDefault(); this.fail('3D图形上下文丢失；已确认几何、候选和输入均保留。'); };
