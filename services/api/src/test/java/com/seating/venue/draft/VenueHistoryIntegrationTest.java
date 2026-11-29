@@ -1,6 +1,7 @@
 package com.seating.venue.draft;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.seating.venue.draft.VenueDraftContracts.BatchObjects;
 import com.seating.venue.draft.VenueDraftContracts.ConfigureRoom;
 import com.seating.venue.draft.VenueDraftContracts.CreateDraft;
 import com.seating.venue.draft.VenueDraftContracts.DeleteObject;
@@ -9,10 +10,13 @@ import com.seating.venue.draft.VenueDraftContracts.RoomInput;
 import com.seating.venue.draft.VenueDraftContracts.TransformObject;
 import com.seating.venue.draft.VenueHistoryContracts.Direction;
 import com.seating.venue.draft.VenueHistoryContracts.Restore;
+import com.seating.venue.model.VenueBatchLayout.Input;
+import com.seating.venue.model.VenueBatchLayout.Mode;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -23,11 +27,15 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -37,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "spring.profiles.active=local")
 class VenueHistoryIntegrationTest {
     private static final String DRAFTS = "/api/v2/events/venue-event-a/scene-drafts";
+    private static final int BENCHMARK_SAMPLES = 12;
     @Autowired private TestRestTemplate http;
     @Autowired private JdbcTemplate jdbc;
 
@@ -95,6 +104,7 @@ class VenueHistoryIntegrationTest {
     void traversalCrossesBoundedReadChunksAndPaginationKeepsExactStepCounts() {
         String id = "hist-chunks";
         seed(id);
+        recordEmptyTemplateBindings(id);
         JsonNode last = null;
         for (int index = 1; index <= 35; index++) {
             last = post("editor", id, new ConfigureRoom("ConfigureRoom", "edit-" + index, (long) index, room(18 + index)))
@@ -114,6 +124,25 @@ class VenueHistoryIntegrationTest {
         JsonNode restored = post("editor", id, restore("back", 37, "edit-35", Direction.REDO)).getBody().path("state");
         assertThat(restored.path("document")).isEqualTo(last.path("document"));
         assertThat(restored.path("revision").asLong()).isEqualTo(38);
+    }
+
+    @Test
+    void restoreAcceptsDifferentJsonThatDecodesToTheSameDocument() {
+        String id = "hist-equivalent-json";
+        seed(id);
+        successful(post("editor", id, new ConfigureRoom("ConfigureRoom", "first", 1L, room(19))));
+        successful(post("editor", id, new ConfigureRoom("ConfigureRoom", "second", 2L, room(20))));
+        /*
+         * 显式 null 和缺省模板绑定走同一个 v2 兼容入口，但 MySQL JSON 原文不同。
+         */
+        assertThat(jdbc.update("UPDATE scene_audit SET before_document = "
+                + "JSON_SET(before_document, '$.templateBindings', CAST('null' AS JSON)) "
+                + "WHERE draft_id = ? AND command_id = 'second'", id)).isEqualTo(1);
+        JsonNode undone = successful(post("editor", id, restore("undo", 3, "first", Direction.UNDO)));
+        assertThat(undone.at("/state/document/room/width").asDouble()).isEqualTo(18);
+        JsonNode redone = successful(post("editor", id, restore("redo", 4, "second", Direction.REDO)));
+        assertThat(redone.at("/state/document/room/width").asDouble()).isEqualTo(20);
+        assertThat(count("scene_audit", id)).isEqualTo(5);
     }
 
     @Test
@@ -260,6 +289,114 @@ class VenueHistoryIntegrationTest {
         assertThat(different.stream().map(reply -> reply.getStatusCode().value()).toList()).containsExactlyInAnyOrder(200, 409);
         assertThat(get("editor", DRAFTS + "/" + id).getBody().path("revision").asInt()).isEqualTo(6);
         assertThat(count("scene_audit", id)).isEqualTo(6);
+    }
+
+    @Test
+    void largeHistoryPageReadsSnapshotsWithoutSortingTheirJsonInMysql() {
+        String id = "hist-large-page";
+        List<String> ids = seedObjectGrid(id, 40, 50);
+        for (int step = 1; step <= 17; step++) {
+            successful(post("editor", id, gridMove("step-" + step, 2L + step, ids,
+                    step % 2 == 0 ? -.25 : .25)));
+        }
+        JsonNode before = successful(get("editor", DRAFTS + "/" + id));
+        JsonNode undone = successful(post("editor", id, restore("undo-large", 20, "step-1", Direction.UNDO)));
+        assertThat(undone.at("/state/document/entities").findValuesAsText("entityId")).containsExactlyElementsOf(ids);
+        assertThat(undone.at("/state/document/entities/0/x").asDouble()).isEqualTo(5);
+        JsonNode redone = successful(post("editor", id, restore("redo-large", 21, "step-17", Direction.REDO)));
+        assertThat(redone.at("/state/document")).isEqualTo(before.path("document"));
+    }
+
+    /**
+     * 在一次性 MySQL 上测量串行 HTTP 往返，包含客户端 JSON 处理。
+     * 两种规模都使用显式空模板绑定，覆盖可复用的自包含快照。
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "VENUE_HISTORY_BENCHMARK", matches = "1")
+    void benchmarkVenueEditingAndHistory() {
+        for (int rows : List.of(2, 40)) {
+            int columns = rows == 2 ? 10 : 50;
+            String id = "bench-venue-" + rows;
+            String path = DRAFTS + "/" + id;
+            List<String> ids = seedObjectGrid(id, rows, columns);
+
+            long revision = 3;
+            for (int step = 1; step <= 32; step++) {
+                successful(post("editor", id, gridMove("step-" + step, revision++, ids,
+                        step % 2 == 0 ? -.25 : .25)));
+            }
+            Map<String, long[]> samples = new LinkedHashMap<>();
+            for (int iteration = -3; iteration < BENCHMARK_SAMPLES; iteration++) {
+                measure(samples, "read", iteration, () -> get("editor", path));
+                BatchObjects move = gridMove("move-" + iteration, revision++, ids,
+                        iteration % 2 == 0 ? -.25 : .25);
+                measure(samples, "preview", iteration, () -> http.withBasicAuth("editor", "editor-local")
+                        .postForEntity(path + "/batch-preview", new HttpEntity<>(move, headers(move.commandId())), JsonNode.class));
+                measure(samples, "commit", iteration, () -> post("editor", id, move));
+                for (int steps : List.of(1, 16, 32)) {
+                    String target = steps == 1 ? move.commandId() : "step-" + (34 - steps);
+                    Restore undo = restore("bench-u-" + iteration + "-" + steps, revision++, target, Direction.UNDO);
+                    measure(samples, "undo-" + steps, iteration, () -> post("editor", id, undo));
+                    Restore redo = restore("bench-r-" + iteration + "-" + steps, revision++, move.commandId(), Direction.REDO);
+                    measure(samples, "redo-" + steps, iteration, () -> post("editor", id, redo));
+                }
+                /*
+                 * 丢弃本轮追加的移动历史，让每轮都针对同一段 32 步基线。
+                 * 下一次提交会按正式规则剪掉上轮留下的重做分支。
+                 */
+                successful(post("editor", id, restore("reset-" + iteration, revision++, move.commandId(), Direction.UNDO)));
+            }
+            samples.forEach((operation, times) -> {
+                Arrays.sort(times);
+                System.out.printf(java.util.Locale.ROOT,
+                        "VENUE_BENCH objects=%d operation=%s n=%d p50=%.1fms p95=%.1fms errors=0%n",
+                        ids.size(), operation, times.length, (times[5] + times[6]) / 2e6, times[times.length - 1] / 1e6);
+            });
+        }
+    }
+
+    private List<String> seedObjectGrid(String id, int rows, int columns) {
+        RoomInput arena = new RoomInput("性能测试会场", 400.0, 400.0, 10.0,
+                new Source(SourceKind.SYNTHETIC, "固定测试数据"));
+        assertThat(http.withBasicAuth("editor", "editor-local").exchange(DRAFTS, HttpMethod.POST,
+                new HttpEntity<>(new CreateDraft(id, "seed", arena), headers("seed")), JsonNode.class)
+                .getStatusCode().value()).isEqualTo(201);
+        String source = successful(post("editor", id, new PlaceObject("PlaceObject", "place", 1L,
+                "podium-v1", 5.0, 5.0))).at("/state/document/entities/0/entityId").asText();
+        BatchObjects array = new BatchObjects("BatchObjects", "array", 2L, new Input(Mode.ARRAY,
+                List.of(source), null, null, null, rows, columns, 5.0, 5.0, null, null));
+        List<String> ids = successful(post("editor", id, array)).at("/state/document/entities")
+                .findValuesAsText("entityId");
+        assertThat(ids).hasSize(rows * columns);
+        recordEmptyTemplateBindings(id);
+
+        return ids;
+    }
+
+    private void recordEmptyTemplateBindings(String id) {
+        assertThat(jdbc.update("UPDATE scene_draft SET document = JSON_SET(document, '$.templateBindings', JSON_ARRAY()) "
+                + "WHERE draft_id = ?", id)).isEqualTo(1);
+    }
+
+    private static BatchObjects gridMove(String key, long revision, List<String> ids, double offset) {
+        return new BatchObjects("BatchObjects", key, revision,
+                new Input(Mode.MOVE, ids, offset, 0.0, 0.0, null, null, null, null, null, null));
+    }
+
+    private static void measure(Map<String, long[]> samples, String operation, int index,
+                                Supplier<ResponseEntity<JsonNode>> request) {
+        long start = System.nanoTime();
+        ResponseEntity<JsonNode> response = request.get();
+        long elapsed = System.nanoTime() - start;
+        successful(response);
+        if (index >= 0) {
+            samples.computeIfAbsent(operation, ignored -> new long[BENCHMARK_SAMPLES])[index] = elapsed;
+        }
+    }
+
+    private static JsonNode successful(ResponseEntity<JsonNode> response) {
+        assertThat(response.getStatusCode().value()).as(() -> String.valueOf(response.getBody())).isEqualTo(200);
+        return response.getBody();
     }
 
     private List<ResponseEntity<JsonNode>> race(String id, List<Restore> requests) throws Exception {

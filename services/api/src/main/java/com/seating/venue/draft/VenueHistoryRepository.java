@@ -2,12 +2,13 @@ package com.seating.venue.draft;
 
 import com.seating.venue.draft.VenueDraftContracts.HistoryItem;
 import com.seating.venue.draft.VenueDraftContracts.HistoryStatus;
+import com.seating.venue.draft.VenueHistoryContracts.Direction;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.util.Optional;
+import java.util.Comparator;
 import java.util.List;
-import com.seating.venue.draft.VenueHistoryContracts.Direction;
+import java.util.Optional;
 
 /**
  * 只保存历史栈指针和标签；恢复快照仍来自不可变审计，不建立第二份可写几何。
@@ -93,19 +94,26 @@ class VenueHistoryRepository {
     }
 
     /**
-     * 历史链按固定小块读取，避免一次将所有几何快照装入内存。
-     * 内连接会漏掉损坏的审计条目，调用方必须逐位置检查连续性，不能跳过缺口。
+     * 先在历史索引上取一页位置及命令，避免 MySQL 将大幅面审计 JSON 放进排序缓冲。
+     * 最外层连接只读取该页快照，应用侧按位置排序。缺审计时保留位置缺口，由调用方拒绝整笔回退。
      */
     List<PositionedEntry> entries(String eventId, String draftId, long from, long target, Direction direction) {
         String order = direction == Direction.UNDO ? "DESC" : "ASC";
         return jdbc.query("""
                 SELECT h.position, h.command_id, a.before_document, a.after_document
-                FROM venue_edit_history h JOIN scene_audit a
+                FROM (
+                    SELECT event_id, draft_id, position, command_id
+                    FROM venue_edit_history
+                    WHERE event_id = ? AND draft_id = ? AND position BETWEEN ? AND ?
+                    ORDER BY position %s LIMIT 16
+                ) h JOIN scene_audit a
                   ON a.event_id = h.event_id AND a.draft_id = h.draft_id AND a.command_id = h.command_id
-                WHERE h.event_id = ? AND h.draft_id = ? AND h.position BETWEEN ? AND ?
-                ORDER BY h.position %s LIMIT 16
                 """.formatted(order), (rs, index) -> new PositionedEntry(rs.getLong(1), rs.getString(2),
-                rs.getString(3), rs.getString(4)), eventId, draftId, Math.min(from, target), Math.max(from, target));
+                rs.getString(3), rs.getString(4)), eventId, draftId, Math.min(from, target), Math.max(from, target))
+                .stream().sorted(direction == Direction.UNDO
+                        ? Comparator.comparingLong(PositionedEntry::position).reversed()
+                        : Comparator.comparingLong(PositionedEntry::position))
+                .toList();
     }
 
     /**
