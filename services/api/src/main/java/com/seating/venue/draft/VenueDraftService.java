@@ -527,6 +527,8 @@ class VenueDraftService {
          */
         long position = undo ? row.historyCursor() : row.historyCursor() + 1;
         VenueSceneDocument planned = current;
+        VenueHistorySnapshotReader snapshots = new VenueHistorySnapshotReader(this::readDocument,
+                document -> templates.restoreBindings(eventId, draftId, document));
         while (undo ? position >= target : position <= target) {
             List<VenueHistoryRepository.PositionedEntry> entries = history.entries(eventId, draftId, position, target, action.direction());
             if (entries.isEmpty()) {
@@ -536,8 +538,8 @@ class VenueDraftService {
                 if (entry.position() != position) {
                     throw failure(422, "HISTORY_STEP_UNAVAILABLE", "历史链存在缺口，未执行任何回退", row.revision());
                 }
-                VenueSceneDocument expected = readBound(eventId, draftId, undo ? entry.after() : entry.before());
-                VenueSceneDocument next = readBound(eventId, draftId, undo ? entry.before() : entry.after());
+                VenueSceneDocument expected = snapshots.expected(undo ? entry.after() : entry.before());
+                VenueSceneDocument next = snapshots.target(undo ? entry.before() : entry.after());
                 validateHistoryTransition(planned, expected, next, row.revision());
                 planned = next;
                 position += undo ? -1 : 1;
