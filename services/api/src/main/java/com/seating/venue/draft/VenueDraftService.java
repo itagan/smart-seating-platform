@@ -40,6 +40,8 @@ import com.seating.venue.model.VenueFootprint;
 import com.seating.venue.model.VenueFootprint.SeatPoint;
 import com.seating.venue.model.VenueSceneCodec;
 import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueSceneDocument.Entity;
+import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
 import com.seating.venue.model.VenueSceneValidator;
 import com.seating.venue.model.VenueTableLayout;
 import com.seating.venue.model.VenueBatchLayout;
@@ -60,12 +62,15 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 会场 v2 的草稿和物品用例。权限取自服务端活动成员，不能相信客户端能力开关。
@@ -550,9 +555,15 @@ class VenueDraftService {
         if (!current.equals(expected)) {
             throw failure(422, "HISTORY_DIVERGED", "当前布局或保护状态已变化，无法回退此步骤", revision);
         }
-        for (VenueSceneDocument.Entity entity : current.entities()) {
-            VenueSceneDocument.Entity next = target.entities().stream()
-                    .filter(item -> item.entityId().equals(entity.entityId())).findFirst().orElse(null);
+        /*
+         * 仅索引本步目标快照。仍按当前文档顺序校验，保留首个阻断物品的报错顺序。
+         */
+        Map<String, Entity> targets = new HashMap<>();
+        for (Entity entity : target.entities()) {
+            targets.put(entity.entityId(), entity);
+        }
+        for (Entity entity : current.entities()) {
+            Entity next = targets.get(entity.entityId());
             if (entity.locked() && !entity.equals(next)) {
                 throw failure(422, "OBJECT_LOCKED", "物品已锁定，不能回退：" + entity.name(), revision);
             }
@@ -565,11 +576,19 @@ class VenueDraftService {
      */
     private record HistoryRestore(VenueSceneDocument document, long cursor) { }
 
-    private static void protectLockedSeats(VenueSceneDocument.Entity current, VenueSceneDocument.Entity next, long revision) {
-        List<String> blocked = current.anchors().stream().filter(VenueSceneDocument.SeatAnchor::locked)
-                .filter(seat -> next == null || next.anchors().stream().noneMatch(
-                        item -> item.seatId().equals(seat.seatId()) && item.locked()))
-                .map(VenueSceneDocument.SeatAnchor::code).toList();
+    /**
+     * 锁定席位必须在同一物品中以原 seatId 保持锁定。按原席位顺序列出阻断编号，
+     * 只有当前物品含锁定席位时才索引目标锁定身份。
+     */
+    private static void protectLockedSeats(Entity current, Entity next, long revision) {
+        List<SeatAnchor> locked = current.anchors().stream().filter(SeatAnchor::locked).toList();
+        if (locked.isEmpty()) {
+            return;
+        }
+        Set<String> retained = next == null ? Set.of() : next.anchors().stream()
+                .filter(SeatAnchor::locked).map(SeatAnchor::seatId).collect(Collectors.toSet());
+        List<String> blocked = locked.stream().filter(seat -> !retained.contains(seat.seatId()))
+                .map(SeatAnchor::code).toList();
         if (!blocked.isEmpty()) {
             throw failure(422, "LOCKED_SEAT_REMOVAL", "不能移除锁定席位：" + String.join("、", blocked), revision);
         }

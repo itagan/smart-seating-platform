@@ -173,6 +173,49 @@ class VenueHistoryIntegrationTest {
     }
 
     @Test
+    void undoChecksLockedSeatIdentityAndStateWhenItsTableStillExists() {
+        String seatPath = "$.entities[0].anchors[0]";
+        for (String scenario : List.of("retained", "unlocked", "replaced")) {
+            String id = "hist-seat-" + scenario;
+            seed(id);
+            assertThat(post("editor", id, new PlaceObject("PlaceObject", "place", 1L, "round-v1", 5.0, 5.0))
+                    .getStatusCode().value()).isEqualTo(200);
+            jdbc.update("UPDATE scene_draft SET document = JSON_SET(document, ?, CAST('true' AS JSON)) WHERE draft_id = ?",
+                    seatPath + ".locked", id);
+            assertThat(post("editor", id, new ConfigureRoom("ConfigureRoom", "resize", 2L, room(19)))
+                    .getStatusCode().value()).isEqualTo(200);
+
+            /*
+             * 仅调整回退目标。替换席位沿用原展示编号和锁定状态，
+             * 用于验证编号相同也不能替代原身份。
+             */
+            if ("unlocked".equals(scenario)) {
+                jdbc.update("UPDATE scene_audit SET before_document = JSON_SET(before_document, ?, CAST('false' AS JSON)) "
+                        + "WHERE draft_id = ? AND command_id = 'resize'", seatPath + ".locked", id);
+            } else if ("replaced".equals(scenario)) {
+                jdbc.update("UPDATE scene_audit SET before_document = JSON_SET(before_document, ?, 'other-seat') "
+                        + "WHERE draft_id = ? AND command_id = 'resize'", seatPath + ".seatId", id);
+            }
+
+            JsonNode before = get("editor", DRAFTS + "/" + id).getBody();
+            ResponseEntity<JsonNode> result = post("editor", id, restore("undo-resize", 3, "resize", Direction.UNDO));
+            JsonNode after = get("editor", DRAFTS + "/" + id).getBody();
+            if ("retained".equals(scenario)) {
+                assertThat(result.getStatusCode().value()).isEqualTo(200);
+                assertThat(after.path("revision").asInt()).isEqualTo(4);
+                assertThat(after.at("/document/room/width").asDouble()).isEqualTo(18);
+                assertThat(after.at("/document/entities/0/anchors/0"))
+                        .isEqualTo(before.at("/document/entities/0/anchors/0"));
+            } else {
+                assertThat(result.getStatusCode().value()).isEqualTo(422);
+                assertThat(result.getBody().path("code").asText()).isEqualTo("LOCKED_SEAT_REMOVAL");
+                assertThat(after).isEqualTo(before);
+                assertThat(count("command_result", id)).isEqualTo(3);
+            }
+        }
+    }
+
+    @Test
     void transactionTailFailureRollsBackCursorDocumentReceiptAndAudit() {
         String id = "hist-tx-rollback";
         seed(id);
