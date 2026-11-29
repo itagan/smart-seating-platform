@@ -204,7 +204,7 @@ export class VenueThreeEngine {
   private hoveredKey = '';
   private hitTest(clientX: number, clientY: number):
     | { kind: 'object'; item: ViewObject; businessId: string; seatId?: string }
-    | { kind: 'feature'; businessId: string }
+    | { kind: 'feature'; renderKey: string; businessId: string }
     | undefined {
     if (!this.view || !this.selection.enabled) return undefined;
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -222,7 +222,7 @@ export class VenueThreeEngine {
     for (const hit of ray.intersectObjects(this.environment.features.children, true)) {
       const item = this.visibleFeatures.find(entry => entry.renderKey === hit.object.userData.featureKey);
       if (item?.businessId && !item.preview && !item.muted && !item.removing) {
-        return { kind: 'feature', businessId: item.businessId };
+        return { kind: 'feature', renderKey: item.renderKey, businessId: item.businessId };
       }
     }
     return undefined;
@@ -236,11 +236,15 @@ export class VenueThreeEngine {
       if (this.dead || this.broken) return;
       const target = this.hitTest(clientX, clientY);
       const nextEntityId = target?.kind === 'object' ? target.item.entityId : undefined;
-      const nextKey = nextEntityId ?? (target?.kind === 'feature' ? target.businessId : '');
+      const nextFeatureKey = target?.kind === 'feature' ? target.renderKey : undefined;
+      const nextKey = nextEntityId ?? (nextFeatureKey ?? '');
       this.renderer.domElement.style.cursor = target ? 'pointer' : 'grab';
       if (nextKey !== this.hoveredKey) {
         this.hoveredKey = nextKey;
         this.objects.setHover(nextEntityId);
+        if (this.view) {
+          this.environment.setHoverFeature(nextFeatureKey, this.visibleFeatures, this.view.room, this.selection.featureId);
+        }
         this.schedule();
       }
     });
@@ -251,6 +255,9 @@ export class VenueThreeEngine {
     if (this.hoveredKey) {
       this.hoveredKey = '';
       this.objects.setHover(undefined);
+      if (this.view) {
+        this.environment.setHoverFeature(undefined, this.visibleFeatures, this.view.room, this.selection.featureId);
+      }
       this.schedule();
     }
   };

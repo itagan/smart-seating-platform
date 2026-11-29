@@ -39,6 +39,7 @@ const emit = defineEmits<{ select: [id: string]; dragStart: [id: string, event: 
 .space-glyph { pointer-events:none; }
 .space-glyph rect { stroke:#748cac; fill:#c5d9f51f; stroke-width:1; }
 .space-glyph.selectable { pointer-events:auto; cursor:grab; }
+.space-glyph.selectable:not(.selected,.preview,.removing,.muted):hover rect { stroke-width:1.7; filter:brightness(0.96); }
 .space-glyph.selectable .zone-fill { pointer-events:none; }
 .space-glyph.selectable .zone-border-hit { fill:none; stroke:transparent; stroke-width:12; pointer-events:stroke; cursor:grab; }
 .space-glyph.entrance rect { stroke:#408074; fill:#6ab6a32b; }

@@ -142,6 +142,8 @@ const outlineBox = computed(() => {
     <rect v-for="part in pieces" :key="`${part.x}:${part.z}`" :x="part.x" :y="part.z" :width="part.width"
           :height="part.depth" rx=".06" vector-effect="non-scaling-stroke" />
     <line v-if="kind === 'SCREEN' || kind === 'RECEPTION_DESK'" class="screen-face-line" :x1="-width / 2 + 0.08" :y1="depth / 2 - 0.02" :x2="width / 2 - 0.08" :y2="depth / 2 - 0.02" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <line v-if="kind === 'STAGE' && depth >= 0.8" class="stage-step-line" :x1="-width / 2 + 0.14" :y1="depth / 2 - 0.14" :x2="width / 2 - 0.14" :y2="depth / 2 - 0.14" aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <line v-if="kind === 'LONG_TABLE' && width >= 1.8 && depth >= 0.7" class="table-runner-line" :x1="-width * 0.4" :y1="0" :x2="width * 0.4" :y2="0" aria-hidden="true" vector-effect="non-scaling-stroke" />
     <path v-if="kind === 'VIP_SOFA'" class="sofa-backrest"
           :d="`M ${-width / 2 + 0.12} ${depth / 2 - 0.12} V ${-depth / 2 + 0.14} H ${width / 2 - 0.12} V ${depth / 2 - 0.12}`"
           aria-hidden="true" vector-effect="non-scaling-stroke" />
@@ -180,7 +182,9 @@ g.selected { fill:#b4d3ff; stroke:#4167a5; stroke-width:1.5; }
 g.locked.selected { fill:#eceff5; stroke:#6b778c; }
 /* 次选仍参与选择与命中，只有视觉描边降一级。 */
 g.selected.secondary { fill:#e9f1fd; stroke:#6386bd; stroke-width:1.15; }
-g.selectable { pointer-events:visiblePainted; cursor:pointer; }
+g.selectable { pointer-events:visiblePainted; cursor:pointer; transition: fill .12s ease, stroke .12s ease; }
+g.selectable:not(.selected,.preview,.removing,.muted):hover { fill:#dceafc; stroke:#4167a5; stroke-width:1.35; }
+g.selectable:not(.selected,.preview,.removing,.muted):hover > circle { stroke:#4167a5; }
 g.movable { cursor:grab; }
 g.locked.selectable { cursor:default; }
 .object-lock-mark { fill:#925812; stroke:#ffffff; stroke-width:2px; paint-order:stroke; font-weight:600; pointer-events:none; vector-effect:non-scaling-stroke; }
@@ -194,6 +198,9 @@ g:not(.selected,.preview,.removing) > circle { stroke:#7c91ac; stroke-width:1; }
 g.selected > .table-inner-ring { stroke:#8db9f8; }
 g.secondary > .table-inner-ring { stroke:#c3d6f2; }
 .screen-face-line { fill:none; stroke:#4167a5; stroke-width:1.8; stroke-linecap:round; pointer-events:none; }
+.stage-step-line { fill:none; stroke:#94a8c4; stroke-width:1.1; stroke-dasharray:4 2; pointer-events:none; }
+.table-runner-line { fill:none; stroke:#c8d4e5; stroke-width:1.1; stroke-linecap:round; pointer-events:none; }
+g.selected > .table-runner-line { stroke:#8db9f8; }
 .sofa-backrest { fill:none; stroke:#475569; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
 .av-monitors rect { fill:#cbd5e1; stroke:#475569; stroke-width:1; pointer-events:none; }
 .camera-cone circle,.camera-cone path { fill:none; stroke:#4167a5; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }

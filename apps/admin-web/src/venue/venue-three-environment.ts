@@ -9,6 +9,7 @@ export class VenueThreeEnvironment {
   private roomKey = '';
   private walls: { key: string; mesh: T.Mesh }[] = [];
   private featureGroups = new Map<string, { signature: string; group: T.Group }>();
+  private hoveredFeatureKey = '';
   updateRoom(room: ViewRoom) {
     const key = [room.width, room.depth, room.height].join(':');
     if (this.roomKey === key) return false;
@@ -53,7 +54,8 @@ export class VenueThreeEnvironment {
     const colors = { ZONE: '#8bbdf0', ENTRANCE: '#3fa97c', EMERGENCY_EXIT: '#15803d', COLUMN: '#778194', NO_PLACEMENT: '#d56373', CHANNEL: '#e0b552' };
     for (const item of items) {
       const selected = item.businessId === selectedId;
-      const signature = [item.kind, item.x, item.z, item.width, item.depth, room.height, selected, item.preview, item.muted, item.removing].join(':');
+      const hovered = !selected && item.renderKey === this.hoveredFeatureKey;
+      const signature = [item.kind, item.x, item.z, item.width, item.depth, room.height, selected, hovered, item.preview, item.muted, item.removing].join(':');
       const old = this.featureGroups.get(item.renderKey); if (old?.signature === signature) continue;
       if (old) { this.features.remove(old.group); disposeRoomProjection(old.group); }
       const group = new T.Group();
@@ -61,13 +63,13 @@ export class VenueThreeEnvironment {
       const geometry = column ? new T.BoxGeometry(item.width, room.height, item.depth) : new T.PlaneGeometry(item.width, item.depth);
       const material = column
         ? new T.MeshStandardMaterial({
-          color: item.removing ? '#b74455' : item.preview ? '#69c0d1' : colors[item.kind],
+          color: item.removing ? '#b74455' : item.preview ? '#69c0d1' : hovered ? '#93c5fd' : colors[item.kind],
           roughness: 0.65, metalness: 0.1,
           transparent: true, opacity: item.muted ? .1 : .88, depthWrite: true,
         })
         : new T.MeshBasicMaterial({
           color: item.removing ? '#b74455' : item.preview ? '#69c0d1' : colors[item.kind],
-          transparent: true, opacity: item.muted ? .08 : item.preview || selected ? .4 : .2,
+          transparent: true, opacity: item.muted ? .08 : item.preview || selected ? .4 : hovered ? .32 : .2,
           side: T.DoubleSide, depthWrite: false,
         });
       const mesh = new T.Mesh(geometry, material);
@@ -104,9 +106,9 @@ export class VenueThreeEnvironment {
           group.add(new T.Line(arrowGeo, new T.LineBasicMaterial({ color: gateColor })));
         }
       }
-      if (selected || item.preview || item.removing || !column) {
-        const outlineColor = item.removing ? '#a52642' : (selected || item.preview) ? '#4364be' : colors[item.kind];
-        const outlineOpacity = (selected || item.preview || item.removing) ? 1 : item.muted ? 0.15 : 0.6;
+      if (selected || hovered || item.preview || item.removing || !column) {
+        const outlineColor = item.removing ? '#a52642' : (selected || item.preview || hovered) ? '#4364be' : colors[item.kind];
+        const outlineOpacity = (selected || item.preview || item.removing || hovered) ? 1 : item.muted ? 0.15 : 0.6;
         const outline = new T.LineSegments(
           new T.EdgesGeometry(geometry),
           new T.LineBasicMaterial({ color: outlineColor, transparent: outlineOpacity < 1, opacity: outlineOpacity }),
@@ -115,6 +117,17 @@ export class VenueThreeEnvironment {
       }
       this.features.add(group); this.featureGroups.set(item.renderKey, { signature, group });
     }
+  }
+
+  /**
+   * 3D 悬停空间要素高亮：仅记录 renderKey 并局部刷新命中的要素组。
+   */
+  setHoverFeature(renderKey: string | undefined, items: readonly ViewFeature[], room: ViewRoom, selectedId?: string) {
+    const next = renderKey ?? '';
+    if (next === this.hoveredFeatureKey) return false;
+    this.hoveredFeatureKey = next;
+    this.syncFeatures(items, room, selectedId);
+    return true;
   }
 
   hideNearWall(camera: T.PerspectiveCamera, room: ViewRoom, hide: boolean) {
