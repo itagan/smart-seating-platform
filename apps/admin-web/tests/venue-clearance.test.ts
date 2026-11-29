@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateClearanceWarnings } from "../src/venue/venue-clearance";
+import { evaluateClearanceWarnings, evaluateNearestTableClearance } from "../src/venue/venue-clearance";
 
 describe("evaluateClearanceWarnings", () => {
   const entrance = { featureId: "f-ent", kind: "ENTRANCE" as const, name: "南主入口", x: 10, z: 19.5, width: 4, depth: 1 };
@@ -39,5 +39,28 @@ describe("evaluateClearanceWarnings", () => {
     expect(warnings[0]?.kind).toBe("CHANNEL");
     expect(warnings[0]?.distance).toBe(0);
     expect(warnings[0]?.label).toContain("压占中轴通道");
+  });
+});
+
+describe("evaluateNearestTableClearance", () => {
+  const t1 = { entityId: "t-1", name: "01号圆桌", bounds: { minX: 4, maxX: 6.4, minZ: 4, maxZ: 6.4 } };
+  const t2 = { entityId: "t-2", name: "02号圆桌", bounds: { minX: 12, maxX: 14.4, minZ: 4, maxZ: 6.4 } };
+
+  it("flags tight aisle below 1.2m", () => {
+    const hint = evaluateNearestTableClearance([{ minX: 7.3, maxX: 9.7, minZ: 4, maxZ: 6.4 }], [t1, t2]);
+    expect(hint?.targetId).toBe("t-1");
+    expect(hint?.severity).toBe("tight");
+    expect(hint?.distance).toBe(0.9);
+    expect(hint?.label).toContain("建议 ≥1.2m 通行");
+  });
+
+  it("flags service aisle between 1.2m and 1.5m and ignores >=1.5m", () => {
+    const service = evaluateNearestTableClearance([{ minX: 7.75, maxX: 10.15, minZ: 4, maxZ: 6.4 }], [t1, t2]);
+    expect(service?.severity).toBe("service");
+    expect(service?.distance).toBe(1.35);
+    expect(service?.label).toContain("建议 ≥1.5m 服务道");
+
+    const ok = evaluateNearestTableClearance([{ minX: 8.0, maxX: 10.4, minZ: 4, maxZ: 6.4 }], [t1, t2]);
+    expect(ok).toBeUndefined();
   });
 });

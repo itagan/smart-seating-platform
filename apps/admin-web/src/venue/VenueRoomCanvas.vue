@@ -5,7 +5,7 @@ import VenueMinimap from "./VenueMinimap.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
 import { fitsVenueRoom, footprintBounds, rotationHandleGeometry, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import { computeDragSnapAndGuides, computePointSnapAndGuides } from "./venue-guides";
-import { evaluateClearanceWarnings } from "./venue-clearance";
+import { evaluateClearanceWarnings, evaluateNearestTableClearance } from "./venue-clearance";
 import { buildEntitySpatialGrid } from "./venue-spatial-index";
 import type { BatchPreview } from "./venue-batch";
 import type { MeetingProposal } from "./venue-meeting";
@@ -234,6 +234,29 @@ const clearanceWarnings = computed(() => {
   if (!boxes.length) return [];
   const visible = props.features.filter(item => !props.visibleFeatureKinds || props.visibleFeatureKinds.includes(item.kind));
   return evaluateClearanceWarnings(boxes, visible, shown.value);
+});
+/**
+ * 拖拽或试放桌组时，计算与最近静止桌组的椅背/桌边净距标尺（<1.2m 通行偏窄 / <1.5m 服务道）。
+ */
+const tableClearanceHint = computed(() => {
+  if (!shown.value || !props.entities?.length) return undefined;
+  const movingGhosts = drag.value?.ghosts.filter(item => item.entity.anchors.length > 0) ?? [];
+  const movingBoxes = movingGhosts.length
+    ? movingGhosts.map(item => footprintBounds(item.entity, item.entity.anchors, item.pose.x, item.pose.z, item.pose.rotationY))
+    : props.locating && placing.hover.value?.input && props.placementSource && props.placementSource.preset.slots.length > 0
+      ? [footprintBounds(props.placementSource.preset, props.placementSource.preset.slots,
+        placing.hover.value.input.x, placing.hover.value.input.z, placing.hover.value.input.rotationY ?? 0)]
+      : [];
+  if (!movingBoxes.length) return undefined;
+  const movingIds = new Set(movingGhosts.map(item => item.entity.entityId));
+  const stationary = props.entities
+    .filter(item => item.anchors.length > 0 && !movingIds.has(item.entityId))
+    .map(item => ({
+      entityId: item.entityId,
+      name: item.name,
+      bounds: footprintBounds(item, item.anchors, item.x, item.z, item.rotationY),
+    }));
+  return evaluateNearestTableClearance(movingBoxes, stationary);
 });
 /**
  * 放置中只画真实悬停影像；数值已预览的候选仍由宿主冻结投影。
@@ -932,6 +955,15 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                   :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ warn.label }}</text>
           </template>
         </g>
+        <g v-if="tableClearanceHint" class="table-clearance-hint" :class="tableClearanceHint.severity" aria-hidden="true">
+          <line v-if="tableClearanceHint.distance > 0"
+                :x1="tableClearanceHint.from.x" :y1="tableClearanceHint.from.z"
+                :x2="tableClearanceHint.to.x" :y2="tableClearanceHint.to.z"
+                vector-effect="non-scaling-stroke" />
+          <text :x="(tableClearanceHint.from.x + tableClearanceHint.to.x) / 2"
+                :y="(tableClearanceHint.from.z + tableClearanceHint.to.z) / 2 - 10 / rulerScale"
+                :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ tableClearanceHint.label }}</text>
+        </g>
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
@@ -1009,7 +1041,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <div v-if="frame || drag" class="gesture-note"
            :class="{ blocked: drag?.issue && !drag.issue.startsWith('物品已锁定：'), locked: drag?.issue?.startsWith('物品已锁定：') }"
            role="status">
-        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存${clearanceWarnings[0] ? ` · ⚠ ${clearanceWarnings[0].label}` : ''}`) }}
+        {{ frame ? (frame.crossing ? '框选 · 相交即选' : '框选 · 完全包含') : drag?.issue || (drag?.kind === 'rotate' ? '正在旋转 · Shift按15°吸附 · 松手保存，Esc取消' : `${drag?.kind === "copy" ? "正在复制" : "正在移动"} ${drag?.ghosts.length} 件物品 · 松手保存${clearanceWarnings[0] ? ` · ⚠ ${clearanceWarnings[0].label}` : tableClearanceHint ? ` · ↔ ${tableClearanceHint.label}` : ''}`) }}
       </div>
       <!-- 帮助在画布右上角横向展开；已选中物品时收起空闲提示，保留操作帮助入口。 -->
       <div v-if="toolbarTarget && selectable && !inactive && !hideHelp && !locating && !panMode && !measure.active.value
@@ -1090,6 +1122,12 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .clearance-halo { fill:rgba(245, 158, 11, 0.10); stroke:#d97706; stroke-width:1.4; stroke-dasharray:5 3; }
 .clearance-ray { stroke:#d97706; stroke-width:1.6; stroke-dasharray:4 2; }
 .clearance-warnings text { fill:#b45309; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
+.table-clearance-hint { pointer-events:none; }
+.table-clearance-hint line { stroke-width:1.6; stroke-dasharray:4 2; }
+.table-clearance-hint.tight line { stroke:#dc2626; }
+.table-clearance-hint.tight text { fill:#b91c1c; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
+.table-clearance-hint.service line { stroke:#0284c7; }
+.table-clearance-hint.service text { fill:#0369a1; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
 .gesture-note { position:absolute; inset:auto auto 72px 16px; padding:6px 10px; border:1px solid #b7c2f0; border-radius:10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .gesture-note.blocked { color:#9d2e3d; border-color:#dca7af; }
 .gesture-note.locked { color:#925812; border-color:#f0cf90; background:rgba(255, 251, 235, 0.96); }

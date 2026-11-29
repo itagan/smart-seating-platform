@@ -86,3 +86,50 @@ export function evaluateClearanceWarnings(
   }
   return warnings.sort((a, b) => a.distance - b.distance);
 }
+
+export type TableClearanceHint = {
+  targetId: string;
+  targetName: string;
+  distance: number;
+  severity: "tight" | "service";
+  label: string;
+  from: { x: number; z: number };
+  to: { x: number; z: number };
+};
+
+/**
+ * 计算拖拽/试放桌组与最近静止桌组之间的净距提示（1.2m 通行净距 / 1.5m 宴会服务通道）。
+ * 仅作只读视觉标尺提示，不阻断合法提交。
+ */
+export function evaluateNearestTableClearance(
+  movingBoxes: readonly RoomBounds[],
+  stationaryTables: readonly { entityId: string; name: string; bounds: RoomBounds }[],
+): TableClearanceHint | undefined {
+  if (!movingBoxes.length || !stationaryTables.length) return undefined;
+  let best: { targetId: string; targetName: string; pair: ReturnType<typeof closestPointPair> } | undefined;
+  for (const table of stationaryTables) {
+    for (const box of movingBoxes) {
+      const pair = closestPointPair(box, table.bounds);
+      if (!best || pair.distance < best.pair.distance) {
+        best = { targetId: table.entityId, targetName: table.name, pair };
+      }
+    }
+  }
+  if (!best || best.pair.distance >= 1.5 - 1e-6) return undefined;
+  const dist = Number(best.pair.distance.toFixed(2));
+  const severity: TableClearanceHint["severity"] = dist < 1.2 ? "tight" : "service";
+  const label = dist <= 0.01
+    ? `与${best.targetName}贴靠/重叠`
+    : dist < 1.2
+      ? `距${best.targetName} ${dist.toFixed(2)}m（建议 ≥1.2m 通行）`
+      : `距${best.targetName} ${dist.toFixed(2)}m（建议 ≥1.5m 服务道）`;
+  return {
+    targetId: best.targetId,
+    targetName: best.targetName,
+    distance: dist,
+    severity,
+    label,
+    from: best.pair.from,
+    to: best.pair.to,
+  };
+}
