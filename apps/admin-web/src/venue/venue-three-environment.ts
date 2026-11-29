@@ -47,7 +47,7 @@ export class VenueThreeEnvironment {
     const wall = (key: string, width: number, x: number, z: number, yaw: number) => {
       const mesh = new T.Mesh(new T.PlaneGeometry(width, h), new T.MeshStandardMaterial({
         color: key === 'north' ? '#dde5f0' : '#d5dfec', roughness: 0.92, metalness: 0,
-        transparent: true, opacity: .28, depthWrite: false, side: T.DoubleSide,
+        transparent: true, opacity: .18, depthWrite: false, side: T.DoubleSide,
       }));
       mesh.position.set(x, h / 2, z); mesh.rotation.y = yaw; this.root.add(mesh); this.walls.push({ key, mesh });
     };
