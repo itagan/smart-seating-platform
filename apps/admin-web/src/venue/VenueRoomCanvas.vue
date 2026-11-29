@@ -516,6 +516,23 @@ const stageSightline = computed(() => {
     const dist = Math.max(0, tMax);
     return { x1: originX, y1: originZ, x2: originX + dx * dist, y2: originZ + dz * dist };
   };
+  const screenArcs = entity.kind === 'SCREEN' && entity.height > 0
+    ? [
+      { factor: '2H', label: `2H 最近视距 ${(entity.height * 2).toFixed(1)}m`, radius: entity.height * 2, kind: 'near' as const },
+      { factor: '6H', label: `6H 清晰视距 ${(entity.height * 6).toFixed(1)}m`, radius: entity.height * 6, kind: 'far' as const },
+    ].filter(item => item.radius + frontZ <= Math.max(roomW, roomD)).map(item => {
+      const a = Math.PI / 3;
+      const sx = -item.radius * Math.sin(a);
+      const sz = frontZ + item.radius * Math.cos(a);
+      const ex = item.radius * Math.sin(a);
+      const ez = frontZ + item.radius * Math.cos(a);
+      return {
+        ...item,
+        d: `M ${sx.toFixed(2)} ${sz.toFixed(2)} A ${item.radius.toFixed(2)} ${item.radius.toFixed(2)} 0 0 0 ${ex.toFixed(2)} ${ez.toFixed(2)}`,
+        labelY: frontZ + item.radius,
+      };
+    })
+    : [];
   return {
     x: entity.x,
     z: entity.z,
@@ -524,6 +541,58 @@ const stageSightline = computed(() => {
     halfLineW,
     rays45: [clipRay(-45), clipRay(45)],
     rays60: [clipRay(-60), clipRay(60)],
+    screenArcs,
+  };
+});
+
+function segmentHitsBox(
+  ax: number, az: number, bx: number, bz: number,
+  minX: number, maxX: number, minZ: number, maxZ: number,
+) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = bx - ax;
+  const dz = bz - az;
+  for (const [p, q] of [[-dx, ax - minX], [dx, maxX - ax], [-dz, az - minZ], [dz, maxZ - az]] as const) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+      else { if (r < t0) return false; if (r < t1) t1 = r; }
+    }
+  }
+  return t0 <= t1;
+}
+
+/**
+ * 选中摄像机位时，绘制到最近舞台/主屏的拍摄视轴线，并提示是否穿过立柱。
+ */
+const cameraSightline = computed(() => {
+  if (!shown.value || props.selectedIds?.length !== 1 || !props.selectedId) return undefined;
+  const cam = props.entities?.find(item => item.entityId === props.selectedId);
+  if (!cam || cam.kind !== 'CAMERA_SPOT') return undefined;
+  const targets = (props.entities ?? []).filter(item => item.kind === 'STAGE' || item.kind === 'SCREEN');
+  if (!targets.length) return undefined;
+  const target = [...targets].sort((a, b) =>
+    Math.hypot(a.x - cam.x, a.z - cam.z) - Math.hypot(b.x - cam.x, b.z - cam.z),
+  )[0]!;
+  const distance = Math.hypot(target.x - cam.x, target.z - cam.z);
+  const blockedBy = (props.features ?? []).find(f =>
+    f.kind === 'COLUMN' && segmentHitsBox(
+      cam.x, cam.z, target.x, target.z,
+      f.x - f.width / 2, f.x + f.width / 2, f.z - f.depth / 2, f.z + f.depth / 2,
+    ),
+  );
+  return {
+    x1: cam.x,
+    z1: cam.z,
+    x2: target.x,
+    z2: target.z,
+    blocked: !!blockedBy,
+    label: blockedBy
+      ? `⚠ 视轴被「${blockedBy.name}」遮挡（${distance.toFixed(1)}m）`
+      : `拍摄视轴 · 距${target.name} ${distance.toFixed(1)}m`,
   };
 });
 
@@ -981,7 +1050,19 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                   vector-effect="non-scaling-stroke" />
             <text class="clearance-label" x="0" :y="stageSightline.clearanceZ + 12 / rulerScale"
                   :font-size="10.5 / rulerScale" text-anchor="middle" dominant-baseline="central">建议首排净距 1.8m · ±45°/60° 视线区</text>
+            <template v-for="arc in stageSightline.screenArcs" :key="arc.factor">
+              <path :class="['screen-arc', arc.kind]" :d="arc.d" vector-effect="non-scaling-stroke" />
+              <text class="screen-arc-label" x="0" :y="arc.labelY - 8 / rulerScale"
+                    :font-size="10.5 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ arc.label }}</text>
+            </template>
           </g>
+        </g>
+        <g v-if="cameraSightline" class="camera-sightline" :class="{ blocked: cameraSightline.blocked }" aria-hidden="true">
+          <line :x1="cameraSightline.x1" :y1="cameraSightline.z1" :x2="cameraSightline.x2" :y2="cameraSightline.z2"
+                vector-effect="non-scaling-stroke" />
+          <text :x="(cameraSightline.x1 + cameraSightline.x2) / 2"
+                :y="(cameraSightline.z1 + cameraSightline.z2) / 2 - 10 / rulerScale"
+                :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ cameraSightline.label }}</text>
         </g>
         <VenueCanvasLabels :entities="labelEntities" :display="displayOptions" :pixels-per-world="rulerScale"
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
@@ -1139,6 +1220,15 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .sightline-60 { stroke:#94a3b8; stroke-width:1; stroke-dasharray:3 4; opacity:0.45; }
 .clearance-line { stroke:#0284c7; stroke-width:1.25; stroke-dasharray:6 3; opacity:0.75; }
 .clearance-label { fill:#0369a1; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:500; }
+.screen-arc { fill:none; stroke-width:1.3; stroke-dasharray:5 4; }
+.screen-arc.near { stroke:#f59e0b; opacity:0.85; }
+.screen-arc.far { stroke:#10b981; opacity:0.8; }
+.screen-arc-label { fill:#0f766e; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
+.camera-sightline { pointer-events:none; }
+.camera-sightline line { stroke:#6366f1; stroke-width:1.6; stroke-dasharray:6 3; }
+.camera-sightline text { fill:#4338ca; stroke:#ffffff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; }
+.camera-sightline.blocked line { stroke:#dc2626; }
+.camera-sightline.blocked text { fill:#b91c1c; }
 .unpreviewed-pose { opacity:.38; pointer-events:none; }
 /* 辅助说明锚定在右上角并横向排布，避开底部选中工具条并降低高度占用。 */
 .canvas-help { position:absolute; top:10px; right:12px; left:auto; display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:flex-end; gap:6px; pointer-events:none; }
