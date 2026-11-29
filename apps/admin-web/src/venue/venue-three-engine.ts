@@ -55,9 +55,13 @@ export class VenueThreeEngine {
       this.scene.add(keyLight, fillLight);
       this.host.append(this.renderer.domElement);
       this.renderer.domElement.setAttribute('aria-label', '会场3D观察画布');
+      this.renderer.domElement.style.cursor = 'grab';
       this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
       this.renderer.domElement.addEventListener('pointerdown', this.down);
+      this.renderer.domElement.addEventListener('pointermove', this.move);
+      this.renderer.domElement.addEventListener('pointerleave', this.leave);
       this.renderer.domElement.addEventListener('click', this.pick);
+      this.renderer.domElement.addEventListener('dblclick', this.focusDoubleClick);
       this.controls.addEventListener('change', this.schedule);
       this.controls.addEventListener('start', this.free);
       document.addEventListener('visibilitychange', this.visibility);
@@ -192,21 +196,80 @@ export class VenueThreeEngine {
   }
   private free = () => { this.cameraMode = 'free'; this.callbacks.mode('free'); };
   private visibility = () => { if (document.hidden && this.frame) { cancelAnimationFrame(this.frame); this.frame = 0; } else this.schedule(); };
-  private down = (event: PointerEvent) => { this.pointer = { x: event.clientX, y: event.clientY, button: event.button }; };
-  private pick = (event: MouseEvent) => {
-    if (!this.view || !this.selection.enabled || this.pointer.button !== 0 || Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) > 5) return;
+  private down = (event: PointerEvent) => {
+    this.pointer = { x: event.clientX, y: event.clientY, button: event.button };
+    this.renderer.domElement.style.cursor = 'grabbing';
+  };
+  private hoverFrame = 0;
+  private hoveredKey = '';
+  private hitTest(clientX: number, clientY: number):
+    | { kind: 'object'; item: ViewObject; businessId: string; seatId?: string }
+    | { kind: 'feature'; businessId: string }
+    | undefined {
+    if (!this.view || !this.selection.enabled) return undefined;
     const rect = this.renderer.domElement.getBoundingClientRect();
-    const ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1), this.camera);
+    if (!rect.width || !rect.height) return undefined;
+    const ray = new T.Raycaster();
+    ray.setFromCamera(new T.Vector2((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1), this.camera);
     for (const hit of ray.intersectObjects(this.objects.root.children, true)) {
       const identity = roomHitIdentity(hit); if (!identity) continue;
-      const item = this.view.objects.find(item => item.entityId === identity.entityId);
+      const item = this.view.objects.find(entry => entry.entityId === identity.entityId);
       // 临时网格键/候选席位只用于显示，永远不升级成业务引用。
-      if (item?.businessId && !item.preview && !item.muted && !item.removing) { this.callbacks.select({ entityId: item.businessId, seatId: identity.seatId }); return; }
+      if (item?.businessId && !item.preview && !item.muted && !item.removing) {
+        return { kind: 'object', item, businessId: item.businessId, seatId: identity.seatId };
+      }
     }
     for (const hit of ray.intersectObjects(this.environment.features.children, true)) {
-      const item = this.visibleFeatures.find(item => item.renderKey === hit.object.userData.featureKey);
-      if (item?.businessId && !item.preview && !item.muted && !item.removing) { this.callbacks.select({ featureId: item.businessId }); return; }
+      const item = this.visibleFeatures.find(entry => entry.renderKey === hit.object.userData.featureKey);
+      if (item?.businessId && !item.preview && !item.muted && !item.removing) {
+        return { kind: 'feature', businessId: item.businessId };
+      }
     }
+    return undefined;
+  }
+  private move = (event: PointerEvent) => {
+    if (event.buttons !== 0 || this.dead || this.broken) return;
+    const { clientX, clientY } = event;
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    this.hoverFrame = requestAnimationFrame(() => {
+      this.hoverFrame = 0;
+      if (this.dead || this.broken) return;
+      const target = this.hitTest(clientX, clientY);
+      const nextEntityId = target?.kind === 'object' ? target.item.entityId : undefined;
+      const nextKey = nextEntityId ?? (target?.kind === 'feature' ? target.businessId : '');
+      this.renderer.domElement.style.cursor = target ? 'pointer' : 'grab';
+      if (nextKey !== this.hoveredKey) {
+        this.hoveredKey = nextKey;
+        this.objects.setHover(nextEntityId);
+        this.schedule();
+      }
+    });
+  };
+  private leave = () => {
+    if (this.hoverFrame) { cancelAnimationFrame(this.hoverFrame); this.hoverFrame = 0; }
+    this.renderer.domElement.style.cursor = 'grab';
+    if (this.hoveredKey) {
+      this.hoveredKey = '';
+      this.objects.setHover(undefined);
+      this.schedule();
+    }
+  };
+  private pick = (event: MouseEvent) => {
+    this.renderer.domElement.style.cursor = 'grab';
+    if (this.pointer.button !== 0 || Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) > 5) return;
+    const target = this.hitTest(event.clientX, event.clientY);
+    if (!target) return;
+    if (target.kind === 'object') this.callbacks.select({ entityId: target.businessId, seatId: target.seatId });
+    else this.callbacks.select({ featureId: target.businessId });
+  };
+  private focusDoubleClick = (event: MouseEvent) => {
+    const target = this.hitTest(event.clientX, event.clientY);
+    if (target?.kind !== 'object') return;
+    this.callbacks.select({ entityId: target.businessId, seatId: target.seatId });
+    this.fitObjects([target.item]);
+    this.cameraMode = 'selected';
+    this.callbacks.mode('selected');
+    this.schedule();
   };
   private lost = (event: Event) => { event.preventDefault(); this.fail('3D图形上下文丢失；已确认几何、候选和输入均保留。'); };
   private fail(message: string) { if (!this.dead && !this.broken) { this.broken = true; this.callbacks.failed(message); } }
@@ -256,10 +319,15 @@ export class VenueThreeEngine {
   dispose() {
     if (this.dead) return; this.dead = true;
     if (this.frame) cancelAnimationFrame(this.frame);
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
     this.resize?.disconnect(); this.controls?.dispose(); this.objects?.dispose(); this.environment.dispose();
     document.removeEventListener('visibilitychange', this.visibility);
     this.renderer?.domElement.removeEventListener('webglcontextlost', this.lost);
-    this.renderer?.domElement.removeEventListener('pointerdown', this.down); this.renderer?.domElement.removeEventListener('click', this.pick);
+    this.renderer?.domElement.removeEventListener('pointerdown', this.down);
+    this.renderer?.domElement.removeEventListener('pointermove', this.move);
+    this.renderer?.domElement.removeEventListener('pointerleave', this.leave);
+    this.renderer?.domElement.removeEventListener('click', this.pick);
+    this.renderer?.domElement.removeEventListener('dblclick', this.focusDoubleClick);
     this.renderer?.dispose(); this.renderer?.forceContextLoss(); this.renderer?.domElement.remove();
   }
 }
