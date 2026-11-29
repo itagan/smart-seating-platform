@@ -1593,6 +1593,7 @@ watch(featureForm, () => {
         <VenueSceneViewport ref="sceneViewport" compact-observation :floating-candidate="floatingCandidate" :candidate-write-status="candidateWriteStatus" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
+                            :event-title="event?.name"
                             @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
         <template #secondary>
           <div class="editor-action-row">

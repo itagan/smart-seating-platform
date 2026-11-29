@@ -3,11 +3,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomObjectProjection } from '../room-object-projection';
 import { roomHitIdentity } from '../room-three-batches';
 import type { SavedThreeCamera } from '../venue-display';
-import { VenueThreeEnvironment } from './venue-three-environment';
+import { THREE_THEME_PALETTES, VenueThreeEnvironment, type ThreeTheme } from './venue-three-environment';
 import { visibleSelectionObjects, type VenueView, type ViewObject } from './venue-view-projection';
 
+export type { ThreeTheme };
 export type ThreeView = SavedThreeCamera['mode'];
-export type ThreePreferences = { quality: 'standard' | 'low'; hideNearWall: boolean; hideSeatLabels: boolean };
+export type ThreePreferences = { quality: 'standard' | 'low'; hideNearWall: boolean; hideSeatLabels: boolean; theme?: ThreeTheme };
 export type ThreeSelection = { entityId?: string; entityIds: readonly string[]; seatId?: string; featureId?: string; enabled: boolean };
 type Callbacks = {
   select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
@@ -24,11 +25,17 @@ export class VenueThreeEngine {
   private readonly controls!: OrbitControls;
   private readonly environment = new VenueThreeEnvironment();
   private readonly objects!: RoomObjectProjection;
+  private readonly screenGroup = new T.Group();
+  private readonly screenTitles = new Map<string, { signature: string; mesh: T.Mesh; texture: T.CanvasTexture }>();
+  private readonly hemiLight = new T.HemisphereLight('#ffffff', '#94a3b8', 1.15);
+  private readonly keyLight = new T.DirectionalLight('#fffdf8', 1.45);
+  private readonly fillLight = new T.DirectionalLight('#dbeafe', 0.55);
   private readonly resize!: ResizeObserver;
   private view?: VenueView;
   private visibleFeatures: VenueView['features'] = [];
   private selection: ThreeSelection = { entityIds: [], enabled: false };
   private preferences: ThreePreferences;
+  private appliedTheme?: ThreeTheme;
   private frame = 0;
   private dead = false;
   private broken = false;
@@ -53,13 +60,11 @@ export class VenueThreeEngine {
       this.controls.zoomSpeed = 1.15;
       this.controls.screenSpacePanning = true;
       this.controls.minDistance = 0.8;
-      this.scene.add(this.environment.root, this.environment.features, this.objects.root,
-        new T.HemisphereLight('#ffffff', '#94a3b8', 1.15));
-      const keyLight = new T.DirectionalLight('#fffdf8', 1.45);
-      keyLight.position.set(18, 36, 26);
-      const fillLight = new T.DirectionalLight('#dbeafe', 0.55);
-      fillLight.position.set(-24, 18, -18);
-      this.scene.add(keyLight, fillLight);
+      this.scene.add(this.environment.root, this.environment.features, this.objects.root, this.screenGroup, this.hemiLight);
+      this.keyLight.position.set(18, 36, 26);
+      this.fillLight.position.set(-24, 18, -18);
+      this.scene.add(this.keyLight, this.fillLight);
+      this.applyTheme(this.preferences.theme ?? 'daylight');
       this.host.append(this.renderer.domElement);
       this.renderer.domElement.setAttribute('aria-label', '会场3D观察画布');
       this.renderer.domElement.style.cursor = 'grab';
@@ -78,11 +83,13 @@ export class VenueThreeEngine {
     } catch (error) { this.dispose(); throw error; }
   }
 
-  sync(view: VenueView, selection: ThreeSelection, preferences: ThreePreferences, visibleKinds: readonly string[]) {
+  sync(view: VenueView, selection: ThreeSelection, preferences: ThreePreferences, visibleKinds: readonly string[], eventTitle?: string) {
     if (this.dead || this.broken) return;
     const first = !this.view;
-    this.view = view; this.selection = selection; this.preferences = { ...preferences };
-    const changedRoom = this.environment.updateRoom(view.room);
+    const theme = preferences.theme ?? 'daylight';
+    this.view = view; this.selection = selection; this.preferences = { ...preferences, theme };
+    this.applyTheme(theme);
+    const changedRoom = this.environment.updateRoom(view.room, theme);
     this.visibleFeatures = view.features.filter(item => visibleKinds.includes(item.kind));
     const selected = view.objects.filter(item => selection.entityIds.includes(item.businessId ?? item.sourceEntityId ?? '')).map(item => item.entityId);
     this.objects.sync(view.objects, { selectedIds: selected, selectedSeat: selection.seatId,
@@ -90,9 +97,105 @@ export class VenueThreeEngine {
       mutedIds: view.objects.filter(item => item.muted).map(item => item.entityId),
       removedIds: view.objects.filter(item => item.removing).map(item => item.entityId),
     }, preferences.quality === 'standard', preferences.hideSeatLabels ? 'hidden' : 'adaptive');
+    this.syncScreenTitles(view.objects, theme, preferences.quality, eventTitle);
     this.environment.syncFeatures(this.visibleFeatures, view.room, selection.featureId);
     if (first || changedRoom) this.locate('room');
     this.schedule();
+  }
+
+  /**
+   * 仅更新漫反射背景、柔和三点光色温与房间色板，不开启实时阴影或后处理。
+   */
+  private applyTheme(theme: ThreeTheme) {
+    if (this.appliedTheme === theme) return;
+    this.appliedTheme = theme;
+    const palette = THREE_THEME_PALETTES[theme];
+    this.renderer.setClearColor(palette.clearColor);
+    this.hemiLight.color.set(palette.hemiSky);
+    this.hemiLight.groundColor.set(palette.hemiGround);
+    this.hemiLight.intensity = palette.hemiIntensity;
+    this.keyLight.color.set(palette.keyColor);
+    this.keyLight.intensity = palette.keyIntensity;
+    this.fillLight.color.set(palette.fillColor);
+    this.fillLight.intensity = palette.fillIntensity;
+    this.environment.applyTheme(theme);
+  }
+
+  /**
+   * 在标准画质下为大屏正面叠加轻量化 CanvasTexture 活动标题投影；
+   * 仅作只读视觉提示，关闭射线拾取以保持主网格选中稳定。
+   */
+  private syncScreenTitles(objects: readonly ViewObject[], theme: ThreeTheme, quality: ThreePreferences['quality'], eventTitle?: string) {
+    const active = quality === 'standard'
+      ? objects.filter(item => item.entity?.kind === '大屏' && !item.muted && !item.removing)
+      : [];
+    const wanted = new Set(active.map(item => item.entityId));
+    for (const [id, entry] of this.screenTitles) {
+      if (!wanted.has(id)) {
+        this.screenGroup.remove(entry.mesh);
+        entry.mesh.geometry.dispose();
+        (entry.mesh.material as T.Material).dispose();
+        entry.texture.dispose();
+        this.screenTitles.delete(id);
+      }
+    }
+    const palette = THREE_THEME_PALETTES[theme];
+    const headline = (eventTitle ?? '').trim();
+    for (const item of active) {
+      const e = item.entity!;
+      const planeW = Math.max(0.6, e.width - 0.38);
+      const planeH = Math.max(0.35, e.height - 0.88);
+      const displayTitle = headline || e.name;
+      const subtitle = headline && headline !== e.name ? `${e.name} · ${e.width}×${e.height}m` : `${e.width}×${e.height}m`;
+      const signature = [theme, displayTitle, subtitle, e.x, e.z, e.height, e.width, e.depth, e.rotationY].join('|');
+      const existing = this.screenTitles.get(item.entityId);
+      if (existing?.signature === signature) continue;
+      if (existing) {
+        this.screenGroup.remove(existing.mesh);
+        existing.mesh.geometry.dispose();
+        (existing.mesh.material as T.Material).dispose();
+        existing.texture.dispose();
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, palette.screenTop);
+        grad.addColorStop(1, palette.screenBottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = palette.screenAccent;
+        ctx.fillRect(28, 22, canvas.width - 56, 4);
+        ctx.fillRect(28, canvas.height - 26, canvas.width - 56, 4);
+        ctx.fillStyle = palette.screenText;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 38px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(displayTitle.slice(0, 18), canvas.width / 2, canvas.height * 0.44, canvas.width - 64);
+        ctx.fillStyle = palette.screenSubtext;
+        ctx.font = '500 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(subtitle.slice(0, 28), canvas.width / 2, canvas.height * 0.66, canvas.width - 64);
+      }
+      const texture = new T.CanvasTexture(canvas);
+      texture.colorSpace = T.SRGBColorSpace;
+      const mesh = new T.Mesh(
+        new T.PlaneGeometry(planeW, planeH),
+        new T.MeshBasicMaterial({ map: texture, toneMapped: false }),
+      );
+      mesh.raycast = () => {};
+      const yaw = e.rotationY ?? 0;
+      const offsetZ = e.depth * 0.376;
+      mesh.position.set(
+        e.x + Math.sin(yaw) * offsetZ,
+        (e.height + 0.45) / 2 + 0.02,
+        e.z + Math.cos(yaw) * offsetZ,
+      );
+      mesh.rotation.y = yaw;
+      this.screenGroup.add(mesh);
+      this.screenTitles.set(item.entityId, { signature, mesh, texture });
+    }
   }
 
   locate(mode: Exclude<ThreeView, 'free'>): boolean {
@@ -336,6 +439,7 @@ export class VenueThreeEngine {
         this.renderer.render(this.scene, this.camera);
         // 只读 DOM 诊断可关联实际投影和拾取，不是容量/GPU资格结论。
         Object.assign(this.renderer.domElement.dataset, { cameraMode: this.cameraMode, quality: this.preferences.quality,
+          theme: this.preferences.theme ?? 'daylight',
           renderedWidth: String(width), renderedHeight: String(height),
           objectCount: String(this.view.objectCount), seatCount: String(this.view.seatCount), featureCount: String(this.view.featureCount),
           // 显示过滤后的渲染数独立列出，不能覆盖完整业务统计或被用作容量资格。
@@ -360,6 +464,13 @@ export class VenueThreeEngine {
     if (this.dead) return; this.dead = true;
     if (this.frame) cancelAnimationFrame(this.frame);
     if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    for (const entry of this.screenTitles.values()) {
+      this.screenGroup.remove(entry.mesh);
+      entry.mesh.geometry.dispose();
+      (entry.mesh.material as T.Material).dispose();
+      entry.texture.dispose();
+    }
+    this.screenTitles.clear();
     this.resize?.disconnect(); this.controls?.dispose(); this.objects?.dispose(); this.environment.dispose();
     document.removeEventListener('visibilitychange', this.visibility);
     this.renderer?.domElement.removeEventListener('webglcontextlost', this.lost);

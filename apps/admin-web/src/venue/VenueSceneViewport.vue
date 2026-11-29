@@ -20,6 +20,8 @@ const props = defineProps<{
   floatingCandidate?: boolean;
   /** 在途和结果未知时接收确认区的同一描述，避免误报未写入。 */
   candidateWriteStatus?: string;
+  /** 当前活动名称，用于 3D 大屏正面轻量化标题投影。 */
+  eventTitle?: string;
 }>();
 const emit = defineEmits<{
   select: [value: { entityId: string; seatId?: string } | { featureId: string }];
@@ -34,7 +36,7 @@ const cameraMode = ref<ThreeView>('room');
  * 工作台从完整房间开始观察，沿用原型的近侧墙默认值。
  * 固定评审继续采用便于读图的初始机位偏好；两边的墙体开关均只保存在当前界面会话。
  */
-const preferences = ref<ThreePreferences>({ quality: 'standard', hideNearWall: !props.compactObservation, hideSeatLabels: false });
+const preferences = ref<ThreePreferences>({ quality: 'standard', hideNearWall: !props.compactObservation, hideSeatLabels: false, theme: 'daylight' });
 const backend = ref('正在读取图形后端');
 const softwareBackend = ref(false);
 const failure = ref('');
@@ -95,7 +97,7 @@ async function show3d() {
       mode: value => { cameraMode.value = value; }, backend: (label, software) => { backend.value = label; softwareBackend.value = software; },
     }, preferences.value);
     engine.value = instance;
-    instance.sync(props.view, props.selection, preferences.value, props.visibleKinds);
+    instance.sync(props.view, props.selection, preferences.value, props.visibleKinds, props.eventTitle);
     if (savedCamera?.key === geometryKey.value) instance.restore(savedCamera.value);
     status.value = 'ready';
   } catch (error) {
@@ -107,9 +109,9 @@ function locate(value: Exclude<ThreeView, 'free'>) {
   notice.value = engine.value?.locate(value) ? '' : value === 'eye'
     ? '入口分类已隐藏，请先显示入口要素再使用入口人眼。' : '当前没有可定位的对象。';
 }
-watch(() => [props.view, props.selection, props.visibleKinds, preferences.value] as const, () => {
+watch(() => [props.view, props.selection, props.visibleKinds, preferences.value, props.eventTitle] as const, () => {
   if (!props.view || !engine.value) return;
-  try { engine.value.sync(props.view, props.selection, preferences.value, props.visibleKinds); }
+  try { engine.value.sync(props.view, props.selection, preferences.value, props.visibleKinds, props.eventTitle); }
   catch { fail('3D同步失败；当前几何、候选和输入保留，可继续使用2D。'); }
 }, { deep: true });
 watch(() => props.contextKey, () => {
@@ -146,7 +148,8 @@ defineExpose({ show2d, focusThreeTool });
         :has-selection="hasSelection" :has-entrance="hasEntrance" :disabled="status !== 'ready'" :backend="backend"
         @quality="preferences = { ...preferences, quality: $event }"
         @wall="preferences = { ...preferences, hideNearWall: !preferences.hideNearWall }"
-        @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }" />
+        @labels="preferences = { ...preferences, hideSeatLabels: !preferences.hideSeatLabels }"
+        @theme="preferences = { ...preferences, theme: $event }" />
     </div>
     <div class="view-body">
       <!-- 保持2D组件挂载，保留标尺偏好；active=false 使其取消手势和测量，不接收业务编辑。 -->

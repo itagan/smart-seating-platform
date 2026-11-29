@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { ElButton, ElOption, ElSelect } from "../ep";
+import type { ThreeTheme } from "./venue-three-environment";
 
 /**
  * 3D 观察工具栏（纯展示 + 事件转发）。
@@ -30,6 +31,8 @@ const props = defineProps<{
   hideNearWall: boolean;
   /** 是否已隐藏席号标签：仅标准画质有效；低配一律不渲染席号，按钮禁用。 */
   hideSeatLabels: boolean;
+  /** 3D 观察氛围主题：纯前端显示偏好，不影响业务事实。 */
+  theme?: ThreeTheme;
   /** 当前观察定位；为 free 时四个定位按钮都不处于按下态。 */
   view: ToolbarView;
   /** 场景中是否存在舞台对象：无舞台时“舞台”按钮禁用并说明原因。 */
@@ -65,6 +68,8 @@ const emit = defineEmits<{
   wall: [];
   /** 请求翻转席号标签显示；仅标准画质可达。 */
   labels: [];
+  /** 请求切换 3D 观察氛围主题；仅影响本机显示，不写草稿。 */
+  theme: [value: ThreeTheme];
 }>();
 
 /**
@@ -107,6 +112,12 @@ function closeDetails() {
               @change="value => emit('quality', value)">
       <ElOption value="standard" label="标准" />
       <ElOption value="low" label="低配" />
+    </ElSelect>
+    <ElSelect class="theme-select" aria-label="3D氛围主题" :model-value="theme ?? 'daylight'" :disabled="disabled"
+              @change="value => emit('theme', value)">
+      <ElOption value="daylight" label="日间明亮" />
+      <ElOption value="conference" label="深蓝会务" />
+      <ElOption value="banquet" label="暖色宴会" />
     </ElSelect>
     <ElButton :aria-pressed="hideSeatLabels" :disabled="disabled || quality === 'low'"
               :title="quality === 'low' ? '低配画质不渲染席号标签；切回标准后可隐藏或显示' : '仅改变席号标签显示；业务席位不变'"
@@ -163,6 +174,7 @@ function closeDetails() {
 /* 相邻按钮间距统一交给外层 gap，关闭 Element Plus 的默认兄弟外边距。 */
 .venue-three-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
 .quality-select { width: 84px; flex-shrink: 0; }
+.theme-select { width: 108px; flex-shrink: 0; }
 .observe-hint { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#52617b; font-size:11px; white-space:nowrap; }
 .three-notes { position:relative; flex-shrink:0; margin-left:auto; }
 /* 保留默认 list-item 显示以维持展开三角；inside 让标记不悬出到 flex 间隙中。 */
