@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-11-29 · 空间要素返回入口、场景对象单行工具栏与桌型按钮对齐
+
+- `apps/admin-web`：
+  1. [VenueFeatureList.vue](apps/admin-web/src/venue/VenueFeatureList.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：为 `空间要素` 面板标题栏增加 `返回` 按钮与 `空间要素` 激活高亮态；将 `场景对象` 下的 `全选搜索结果` / `清空选择` 调整为单行双列排布。
+  2. [VenueTableForm.vue](apps/admin-web/src/venue/VenueTableForm.vue)：将 `预览席位配置` / `还原席位配置` 改为等宽双列对齐，与检视器其它操作按钮保持一致。
+  3. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：将 `Z · {depth} 米` 轴注移至房间左下角，避免在 `1280×720` 等视口下被右下角鸟瞰小地图遮挡。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`、`npm run build`、`npm run test:sites` 与 `python3 docs/scripts/check_docs.py`；并经真实 Chrome `1280×720` / `1440×900` 复验。
+
 ### 2026-11-28 · 会场工作台顶栏、左栏卡片、悬浮条与检视器细节自查精修
 
 - `apps/admin-web`：

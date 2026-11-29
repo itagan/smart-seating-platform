@@ -1505,8 +1505,8 @@ watch(featureForm, () => {
         </div>
         <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
                           :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :locked-ids="lockedFeatureIds"
-                          :disabled="lockedNavigation" :can-edit="!!event?.canEdit"
-                          @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
+                          :disabled="lockedNavigation" :can-edit="!!event?.canEdit" :can-back="!!event?.canEdit"
+                          @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" @back="selectLibrary" />
         <template v-else-if="showObjects && room">
           <h2>场景对象 · {{ entities.length }}</h2>
           <div class="resource-search object-zone-filter">
@@ -2281,8 +2281,8 @@ watch(featureForm, () => {
 .showcase-actions :deep(.el-button + .el-button) { margin-left:0; }
 @media (max-width:680px) { .showcase-grid { grid-template-columns:1fr; } }
 .placed-filter-status { display:grid; gap:4px; margin:0; }
-.placed-selection-tools { display:flex; flex-wrap:wrap; gap:6px; }
-.placed-selection-tools :deep(.el-button + .el-button) { margin-left:0; }
+.placed-selection-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
+.placed-selection-tools :deep(.el-button) { margin:0; padding:0 6px; font-size:11px; min-width:0; }
 /*
  * 选中标记只反映按钮状态，整行仍是单一点击/键盘目标。
  * 主选强调边缘，次选保持淡底，文字同时表明两者角色。
@@ -2454,6 +2454,7 @@ watch(featureForm, () => {
 .draft-list nav.library-nav :deep([aria-pressed="true"]) { background:#ffffff; color:var(--blue); font-weight:600; border-bottom:0; box-shadow:0 1px 4px rgba(15, 23, 42, 0.08); }
 .resource-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
 .resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
+.resource-actions :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; font-weight:600; }
 /*
  * 会场管理以按需浮层承载低频入口，不挤占缩略卡；原按钮DOM与引用保持，弹窗关闭后可回焦。
  * 菜单与资源栏右沿对齐，宽度受两列资源控件约束，避免被滚动容器裁掉。

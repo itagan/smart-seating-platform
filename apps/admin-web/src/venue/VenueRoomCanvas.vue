@@ -793,7 +793,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           <path :d="`M0 ${featureLabelSize * 2} V0 H${featureLabelSize * 2}`" fill="none" stroke="#4f5ecd" stroke-width="2" vector-effect="non-scaling-stroke" />
           <text :x="featureLabelSize * .5" :y="featureLabelSize * 1.3">原点</text>
           <text :x="shown.width / 2" :y="roomWidthLabelY" data-room-width-label text-anchor="middle">X · {{ shown.width }} 米</text>
-          <text :x="shown.width - featureLabelSize * .5" :y="shown.depth - featureLabelSize * .6" text-anchor="end">Z · {{ shown.depth }} 米</text>
+          <text :x="featureLabelSize * .5" :y="shown.depth - featureLabelSize * .6" text-anchor="start">Z · {{ shown.depth }} 米</text>
         </g>
         <circle v-else cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in visibleDrawnEntities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"

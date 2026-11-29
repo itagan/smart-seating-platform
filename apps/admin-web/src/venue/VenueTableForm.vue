@@ -68,5 +68,5 @@ const prefix = computed({
 .fields :deep(.el-input__wrapper) { min-height:30px; border-radius:8px; }
 .fields :deep(.el-input__inner) { height:28px; }
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
-.actions :deep(.el-button) { border-radius:8px; }
+.actions :deep(.el-button) { flex:1 1 0; min-width:0; margin:0; border-radius:8px; }
 </style>
