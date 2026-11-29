@@ -26,20 +26,39 @@ function update(patch: Partial<MeetingInput>) {
   emit("update", { ...props.input, ...patch });
 }
 
-const MEETING_SCALE_PRESETS = [
-  { label: "小型董事 (16)", kind: "BOARDROOM" as const, attendance: 16, includeStage: false },
-  { label: "U型会议 (18)", kind: "U_SHAPE" as const, attendance: 18, includeStage: false },
-  { label: "鱼骨培训 (48)", kind: "FISHBONE" as const, attendance: 48, includeStage: true },
-  { label: "扇形发布 (96)", kind: "ARENA_ARC" as const, attendance: 96, includeStage: true },
-  { label: "错列晚宴 (120)", kind: "CRESCENT" as const, attendance: 120, includeStage: true },
-  { label: "百人宴会 (120)", kind: "BANQUET" as const, attendance: 120, includeStage: true },
-  { label: "千人峰会 (1,000)", kind: "THEATER" as const, attendance: 1000, includeStage: true },
-  { label: "万人大会 (10,000)", kind: "THEATER" as const, attendance: 10000, includeStage: true },
-] as const;
+type MeetingScalePreset = {
+  label: string;
+  kind: keyof typeof meetingKinds;
+  attendance: number;
+  includeStage: boolean;
+  workshopTableKind?: "LONG_TABLE" | "CLASSROOM";
+  unitSeatCount?: number;
+};
 
-function applyMeetingPreset(preset: typeof MEETING_SCALE_PRESETS[number]) {
+const MEETING_SCALE_PRESETS: readonly MeetingScalePreset[] = [
+  { label: "小型董事 (16)", kind: "BOARDROOM", attendance: 16, includeStage: false },
+  { label: "U型会议 (18)", kind: "U_SHAPE", attendance: 18, includeStage: false },
+  { label: "研讨教室 (24)", kind: "WORKSHOP", attendance: 24, includeStage: false, workshopTableKind: "CLASSROOM", unitSeatCount: 6 },
+  { label: "标准教室 (36)", kind: "CLASSROOM", attendance: 36, includeStage: true },
+  { label: "鱼骨培训 (48)", kind: "FISHBONE", attendance: 48, includeStage: true },
+  { label: "扇形发布 (96)", kind: "ARENA_ARC", attendance: 96, includeStage: true },
+  { label: "阶梯教室 (120)", kind: "CLASSROOM", attendance: 120, includeStage: true },
+  { label: "错列晚宴 (120)", kind: "CRESCENT", attendance: 120, includeStage: true },
+  { label: "百人宴会 (120)", kind: "BANQUET", attendance: 120, includeStage: true },
+  { label: "学术报告 (240)", kind: "THEATER", attendance: 240, includeStage: true },
+  { label: "千人峰会 (1,000)", kind: "THEATER", attendance: 1000, includeStage: true },
+  { label: "万人大会 (10,000)", kind: "THEATER", attendance: 10000, includeStage: true },
+];
+
+function applyMeetingPreset(preset: MeetingScalePreset) {
   const next = changeMeetingKind(props.input, preset.kind);
-  emit("update", { ...next, targetAttendance: preset.attendance, includeStage: preset.includeStage });
+  emit("update", {
+    ...next,
+    targetAttendance: preset.attendance,
+    includeStage: preset.includeStage,
+    ...(preset.workshopTableKind ? { workshopTableKind: preset.workshopTableKind } : {}),
+    ...(preset.unitSeatCount !== undefined ? { unitSeatCount: preset.unitSeatCount } : {}),
+  });
 }
 </script>
 

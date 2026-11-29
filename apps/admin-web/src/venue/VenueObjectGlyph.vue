@@ -50,9 +50,15 @@ const pieces = computed(() => {
     { x: 1.075, z: -0.6, width: 0.25, depth: 1.2 },
     { x: -1.325, z: 0.35, width: 2.65, depth: 0.25 },
   ];
-  if (props.kind === "CLASSROOM") return [-0.6, 0.3].map(z => ({
-    x: -props.width / 2, z, width: props.width, depth: 0.3,
-  }));
+  if (props.kind === "CLASSROOM") {
+    if (props.depth < 1.0) {
+      const deskDepth = Math.min(0.55, props.depth * 0.7);
+      return [{ x: -props.width / 2, z: -deskDepth / 2, width: props.width, depth: deskDepth }];
+    }
+    return [-0.6, 0.3].map(z => ({
+      x: -props.width / 2, z, width: props.width, depth: 0.3,
+    }));
+  }
   return [{ x: -props.width / 2, z: -props.depth / 2, width: props.width, depth: props.depth }];
 });
 /**

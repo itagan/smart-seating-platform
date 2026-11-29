@@ -46,15 +46,22 @@ const depth = numericModel("depth");
 const height = numericModel("height");
 
 const ROOM_SCALE_PRESETS = [
+  { label: "研讨教室 10×8m", name: "小型研讨教室", width: 10, depth: 8, height: 3.5 },
+  { label: "标准教室 14×10m", name: "大学标准教室", width: 14, depth: 10, height: 3.8 },
+  { label: "阶梯教室 22×16m", name: "大学阶梯教室", width: 22, depth: 16, height: 5.5 },
+  { label: "报告厅 30×22m", name: "学术报告厅", width: 30, depth: 22, height: 6.5 },
   { label: "百人宴会 38×30m", name: "百人圆桌宴会厅", width: 38, depth: 30, height: 7 },
   { label: "千人峰会 50×46m", name: "千人国际峰会厅", width: 50, depth: 46, height: 14 },
   { label: "三千会展 116×88m", name: "三千人综合会展厅", width: 116, depth: 88, height: 18 },
   { label: "万人体育馆 224×188m", name: "万人体育馆会场", width: 224, depth: 188, height: 36 },
 ] as const;
 
+const PRESET_NAMES = new Set<string>(["合成会议厅", ...ROOM_SCALE_PRESETS.map(item => item.name)]);
+
 function applyRoomScale(preset: typeof ROOM_SCALE_PRESETS[number]) {
+  const currentName = room.value.name.trim();
   room.value = {
-    name: room.value.name.trim() ? room.value.name : preset.name,
+    name: !currentName || PRESET_NAMES.has(currentName) ? preset.name : room.value.name,
     width: preset.width,
     depth: preset.depth,
     height: preset.height,

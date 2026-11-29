@@ -707,10 +707,14 @@ export function bodyParts(e: Pick<RoomEntity, "kind" | "width" | "depth">) {
       { x: 1.2, z: 0, width: 0.25, depth: 1.2 },
       { x: 0, z: 0.475, width: 2.65, depth: 0.25 },
     ];
-  if (e.kind === "课桌式")
+  if (e.kind === "课桌式") {
+    if (e.depth < 1.0) {
+      return [{ x: 0, z: 0, width: e.width, depth: Math.min(0.55, e.depth * 0.7) }];
+    }
     return [
       { x: 0, z: -0.45, width: e.width, depth: 0.3 },
       { x: 0, z: 0.45, width: e.width, depth: 0.3 },
     ];
+  }
   return [{ x: 0, z: 0, width: e.width, depth: e.depth }];
 }
