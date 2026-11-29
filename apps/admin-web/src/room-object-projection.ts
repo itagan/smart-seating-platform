@@ -31,7 +31,7 @@ class LabelPool {
     if(!this.pages[page]){
       const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
       const ctx=canvas.getContext('2d');if(!ctx)throw Error('席号图集创建失败，请返回2D');
-      ctx.font='bold 32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#17233d';
+      ctx.font='bold 32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#17233d';ctx.strokeStyle='rgba(255,255,255,0.96)';ctx.lineWidth=8;ctx.lineJoin='round';
       const texture=new T.CanvasTexture(canvas);texture.generateMipmaps=false;texture.minFilter=T.LinearFilter;
       const material=new T.ShaderMaterial({uniforms:{atlas:{value:texture},screenLabels:{value:this.adaptive?1:0},viewportHeight:{value:this.viewportHeight},labelPixels:{value:this.fontPx*2}},transparent:true,depthTest:false,depthWrite:false,
         vertexShader:`uniform float screenLabels;uniform float viewportHeight;uniform float labelPixels;attribute vec4 atlasRect;varying vec2 labelUv;void main(){vec4 center=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);float h=screenLabels>.5?labelPixels*2.*abs(center.z)/(projectionMatrix[1][1]*viewportHeight):.2;center.xy+=position.xy*vec2(h*8.,h);gl_Position=projectionMatrix*center;labelUv=atlasRect.xy+uv*atlasRect.zw;}`,
@@ -39,7 +39,7 @@ class LabelPool {
       this.pages.push({canvas,ctx,texture,material});
     }
     const p=this.pages[page];
-    p.ctx.fillText(code,column*512+256,row*64+44,500);p.texture.needsUpdate=true;
+    p.ctx.strokeText?.(code,column*512+256,row*64+44,500);p.ctx.fillText(code,column*512+256,row*64+44,500);p.texture.needsUpdate=true;
     const cell={page,rect,material:p.material};this.cells.set(code,cell);return cell;
   }
   dispose(){for(const p of this.pages){p.texture.dispose();p.material.dispose();}this.pages=[];this.cells.clear();this.metrics.clear();this.measureContext=undefined;}
@@ -111,8 +111,8 @@ export class RoomObjectProjection {
     // 原位置和待删除对象仍可辨认；临时色调只在投影中存在，不修改确认几何。
     if(s.removedIds?.includes(b.entityId))return '#be6672';
     if(s.mutedIds?.includes(b.entityId))return '#d6dde6';
-    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':this.hoveredId===b.entityId?'#b9d4f2':e?.kind==='舞台'?'#a6b7ce':e?.kind==='大屏'?'#365271':'#c9d6e8';}
-    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':this.hoveredId===b.entityId?'#b3cdf0':'#9fb2cd';
+    if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':this.hoveredId===b.entityId?'#b9d4f2':e?.kind==='舞台'?'#64748b':e?.kind==='大屏'?'#1e293b':'#e9eff7';}
+    return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':this.hoveredId===b.entityId?'#b3cdf0':'#58759b';
   }
   private bindingColor(b:Binding){const override=this.status.removedIds?.includes(b.entityId)||this.status.mutedIds?.includes(b.entityId);const base=b.color&&!override&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)&&this.hoveredId!==b.entityId?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
@@ -160,14 +160,14 @@ export class RoomObjectProjection {
           const distance=Math.max(.01,camera.position.distanceTo(new T.Vector3(e.x,1,e.z))),size=e.width*pixelHeight/(2*distance*Math.tan(T.MathUtils.degToRad(camera.fov/2)));
           if(!this.selected.has(id)&&size<this.minLabelPixels)continue;
         }
-        e.seats.forEach((s,i)=>{entries.push({entityId:id,seatId:s.seatId,code:seatCode(s,i),local:matrix(s.x,1.05,s.z),chunk:h.chunk});});
+        e.seats.forEach((s,i)=>{entries.push({entityId:id,seatId:s.seatId,code:seatCode(s,i),local:matrix(s.x,1.18,s.z),chunk:h.chunk});});
       }
     }
     if(adaptive){
       const width=pixelHeight*camera.aspect;
       const boxes=entries.flatMap(e=>{
         const h=this.handles.get(e.entityId)!;
-        const point=new T.Vector3(e.local.elements[12],1.05,e.local.elements[14]).applyMatrix4(h.group.matrix).project(camera);
+        const point=new T.Vector3(e.local.elements[12],1.18,e.local.elements[14]).applyMatrix4(h.group.matrix).project(camera);
         if(point.z< -1||point.z>1)return [];
         const w=this.atlas.measure(e.code)+2*labelClearance;
         const height=this.fontPx+2*labelClearance;

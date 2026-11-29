@@ -40,15 +40,15 @@ export class VenueThreeEngine {
     // WebGL创建或后续资源初始化均可能失败；统一释放已创建部分后交给外层回退。
     try {
       this.renderer = new T.WebGLRenderer({ antialias: true });
-      this.renderer.setClearColor('#eef3fa');
+      this.renderer.setClearColor('#f3f6fb');
       this.renderer.toneMapping = T.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.05;
       this.objects = new RoomObjectProjection(this.renderer.capabilities.maxTextureSize);
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.maxPolarAngle = Math.PI / 2.05;
       this.scene.add(this.environment.root, this.environment.features, this.objects.root,
-        new T.HemisphereLight('#ffffff', '#94a3b8', 1.25));
-      const keyLight = new T.DirectionalLight('#fffdf8', 1.35);
+        new T.HemisphereLight('#ffffff', '#94a3b8', 1.15));
+      const keyLight = new T.DirectionalLight('#fffdf8', 1.45);
       keyLight.position.set(18, 36, 26);
       const fillLight = new T.DirectionalLight('#dbeafe', 0.55);
       fillLight.position.set(-24, 18, -18);

@@ -17,7 +17,7 @@ export class VenueThreeEnvironment {
     const { width: w, depth: d, height: h } = room;
     const floor = new T.Mesh(
       new T.PlaneGeometry(w, d),
-      new T.MeshStandardMaterial({ color: '#eef2f7', roughness: 0.9, metalness: 0.02, side: T.DoubleSide }),
+      new T.MeshStandardMaterial({ color: '#e6ecf4', roughness: 0.92, metalness: 0.02, side: T.DoubleSide }),
     );
     floor.rotation.x = -Math.PI / 2; floor.position.set(w / 2, -.005, d / 2); this.root.add(floor);
     // 按会场边界生成的 2 米细格参考线，不超出矩形场地边界。
@@ -28,21 +28,20 @@ export class VenueThreeEnvironment {
     if (gridPts.length > 0) {
       const gridGeo = new T.BufferGeometry();
       gridGeo.setAttribute('position', new T.Float32BufferAttribute(gridPts, 3));
-      this.root.add(new T.LineSegments(gridGeo, new T.LineBasicMaterial({ color: '#dbe3ee', transparent: true, opacity: 0.7 })));
+      this.root.add(new T.LineSegments(gridGeo, new T.LineBasicMaterial({ color: '#cfd9e6', transparent: true, opacity: 0.78 })));
     }
     const geometry = new T.BoxGeometry(w, h, d);
-    const edges = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: '#9baabd' }));
+    const edges = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: '#8ea1b9' }));
     geometry.dispose(); edges.position.set(w / 2, h / 2, d / 2); this.root.add(edges);
     const wall = (key: string, width: number, x: number, z: number, yaw: number) => {
       const mesh = new T.Mesh(new T.PlaneGeometry(width, h), new T.MeshStandardMaterial({
-        color: key === 'north' ? '#e6ebf2' : '#e1e7ef', roughness: 0.92, metalness: 0,
-        transparent: true, opacity: .32, depthWrite: false, side: T.DoubleSide,
+        color: key === 'north' ? '#dde5f0' : '#d5dfec', roughness: 0.92, metalness: 0,
+        transparent: true, opacity: .28, depthWrite: false, side: T.DoubleSide,
       }));
       mesh.position.set(x, h / 2, z); mesh.rotation.y = yaw; this.root.add(mesh); this.walls.push({ key, mesh });
     };
     wall('west', d, 0, d / 2, Math.PI / 2); wall('east', d, w, d / 2, Math.PI / 2);
     wall('north', w, w / 2, 0, 0); wall('south', w, w / 2, d, 0);
-    this.root.add(new T.AxesHelper(Math.min(w, d, h) * .65));
     return true;
   }
 
@@ -82,18 +81,26 @@ export class VenueThreeEnvironment {
         plinth.userData.featureKey = item.renderKey;
         group.add(plinth);
       }
-      if (item.kind === 'ENTRANCE' && !item.muted) {
-        const gateGeo = new T.BoxGeometry(item.width, 0.06, item.depth);
-        const gateEdge = new T.LineSegments(
-          new T.EdgesGeometry(gateGeo),
-          new T.LineBasicMaterial({ color: '#10b981', transparent: true, opacity: 0.75 }),
-        );
-        gateEdge.position.set(item.x, 0.03, item.z);
-        gateGeo.dispose();
-        group.add(gateEdge);
+      if (item.kind === 'ENTRANCE' || item.kind === 'EMERGENCY_EXIT') {
+        if (!item.muted) {
+          const gateColor = item.kind === 'ENTRANCE' ? '#10b981' : '#15803d';
+          const gateGeo = new T.BoxGeometry(item.width, 0.12, item.depth);
+          const gateEdge = new T.LineSegments(
+            new T.EdgesGeometry(gateGeo),
+            new T.LineBasicMaterial({ color: gateColor, transparent: true, opacity: 0.8 }),
+          );
+          gateEdge.position.set(item.x, 0.06, item.z);
+          gateGeo.dispose();
+          group.add(gateEdge);
+        }
       }
-      if (selected || item.preview || item.removing) {
-        const outline = new T.LineSegments(new T.EdgesGeometry(geometry), new T.LineBasicMaterial({ color: item.removing ? '#a52642' : '#4364be' }));
+      if (selected || item.preview || item.removing || !column) {
+        const outlineColor = item.removing ? '#a52642' : (selected || item.preview) ? '#4364be' : colors[item.kind];
+        const outlineOpacity = (selected || item.preview || item.removing) ? 1 : item.muted ? 0.15 : 0.6;
+        const outline = new T.LineSegments(
+          new T.EdgesGeometry(geometry),
+          new T.LineBasicMaterial({ color: outlineColor, transparent: outlineOpacity < 1, opacity: outlineOpacity }),
+        );
         outline.position.copy(mesh.position); outline.rotation.copy(mesh.rotation); group.add(outline);
       }
       this.features.add(group); this.featureGroups.set(item.renderKey, { signature, group });
@@ -101,12 +108,23 @@ export class VenueThreeEnvironment {
   }
 
   hideNearWall(camera: T.PerspectiveCamera, room: ViewRoom, hide: boolean) {
+    if (!hide) {
+      for (const wall of this.walls) wall.mesh.visible = true;
+      return;
+    }
     const distances = [
       ['west', Math.abs(camera.position.x)], ['east', Math.abs(camera.position.x - room.width)],
       ['north', Math.abs(camera.position.z)], ['south', Math.abs(camera.position.z - room.depth)],
     ] as const;
     const nearest = [...distances].sort((a, b) => a[1] - b[1])[0]?.[0];
-    for (const wall of this.walls) wall.mesh.visible = !hide || wall.key !== nearest;
+    const outside = new Set<string>();
+    if (camera.position.x < 0) outside.add('west');
+    if (camera.position.x > room.width) outside.add('east');
+    if (camera.position.z < 0) outside.add('north');
+    if (camera.position.z > room.depth) outside.add('south');
+    for (const wall of this.walls) {
+      wall.mesh.visible = wall.key !== nearest && !outside.has(wall.key);
+    }
   }
   dispose() {
     disposeRoomProjection(this.root); disposeRoomProjection(this.features);

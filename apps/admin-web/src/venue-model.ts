@@ -15,21 +15,24 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
   return parts;
  }
  if(e.kind==='舞台'){
-  box(0,e.height-.03,0,e.width,.06,e.depth);
-  box(0,(e.height-.06)/2,0,e.width*.96,Math.max(.02,e.height-.06),e.depth*.94,{tone:.66});
+  box(0,e.height-.03,0,e.width,.06,e.depth,{color:'#64748b'});
+  box(0,(e.height-.06)/2,0,e.width*.96,Math.max(.02,e.height-.06),e.depth*.94,{color:'#334155'});
   box(0,e.height-.05,e.depth/2-.03,e.width*.94,.04,.06,{color:'#38bdf8'});
   for(const sx of [-e.width*.34,e.width*.34]){
-   box(sx,Math.min(e.height*.4,.14),e.depth/2-.1,.8,.05,.18,{tone:.76});
-   box(sx,Math.min(e.height*.75,.28),e.depth/2-.22,.8,.05,.18,{tone:.84});
+   box(sx,Math.min(e.height*.4,.14),e.depth/2-.1,.8,.05,.18,{color:'#94a3b8'});
+   box(sx,Math.min(e.height*.75,.28),e.depth/2-.22,.8,.05,.18,{color:'#cbd5e1'});
   }
  }else if(e.kind==='大屏'){
-  box(0,(e.height+.45)/2,0,e.width,e.height-.45,e.depth*.5);
-  box(0,(e.height+.45)/2,e.depth*.28,e.width-.14,e.height-.62,e.depth*.06,{color:'#dbeafe'});
-  box(0,.52,e.depth*.29,e.width-.16,.045,e.depth*.05,{color:'#38bdf8'});
-  box(0,(e.height+.45)/2,-e.depth*.22,e.width*.86,e.height-.72,e.depth*.08,{tone:.56});
-  box(-e.width*.28,.225,0,.09,.45,e.depth*.65,{tone:.58});
-  box(e.width*.28,.225,0,.09,.45,e.depth*.65,{tone:.58});
-  box(0,.035,0,e.width*.72,.07,e.depth,{tone:.5});
+  const frameDepth=e.depth*.44;
+  const faceDepth=e.depth*.08;
+  const faceZ=e.depth*.28;
+  box(0,(e.height+.45)/2,0,e.width,e.height-.45,frameDepth,{color:'#1e293b'});
+  box(0,(e.height+.45)/2,faceZ,e.width-.16,e.height-.62,faceDepth,{color:'#1e3a5f'});
+  box(0,.52,e.depth*.38,e.width-.18,.045,e.depth*.06,{color:'#38bdf8'});
+  box(0,(e.height+.45)/2,-faceZ,e.width*.86,e.height-.72,faceDepth,{color:'#334155'});
+  box(-e.width*.28,.225,0,.09,.45,e.depth*.65,{color:'#334155'});
+  box(e.width*.28,.225,0,.09,.45,e.depth*.65,{color:'#334155'});
+  box(0,.035,0,e.width*.72,.07,e.depth,{color:'#1e293b'});
  }else if(e.kind==='讲台'){
   const bodyH=Math.max(.1,e.height-.11);
   box(0,e.height-.09,0,e.width,.06,e.depth);
@@ -60,16 +63,16 @@ export function venueModelParts(e:RoomEntity,standard:boolean):ModelPart[]{
  }else if(e.kind==='圆桌'){
   cylinder(e.height-.025,e.width,.05,e.depth);
   cylinder(e.height-.11,e.width*.94,.12,e.depth*.94,.86);
-  cylinder(e.height-.004,e.width*.42,.008,e.depth*.42,1.05);
-  cylinder((e.height-.05)/2,Math.min(.22,e.width*.13),e.height-.05,undefined,.64);
-  cylinder(.03,e.width*.36,.06,e.depth*.36,.58);
+  cylinder(e.height-.004,e.width*.42,.008,e.depth*.42,1.03);
+  parts.push({kind:'cylinder',x:0,y:(e.height-.05)/2,z:0,width:Math.min(.22,e.width*.13),height:e.height-.05,depth:Math.min(.22,e.width*.13),color:'#334155'});
+  parts.push({kind:'cylinder',x:0,y:.03,z:0,width:e.width*.36,height:.06,depth:e.depth*.36,color:'#334155',tone:.9});
  }else{
   for(const p of bodies){
    box(p.x,e.height-.025,p.z,p.width,.05,p.depth);
-   box(p.x,e.height-.1,p.z,Math.max(.18,p.width-.12),.1,Math.max(.18,p.depth-.12),{tone:.76});
+   box(p.x,e.height-.1,p.z,Math.max(.18,p.width-.12),.1,Math.max(.18,p.depth-.12),{tone:.84});
    const xs=p.width<.5?[0]:[-p.width/2+.1,p.width/2-.1],zs=p.depth<.5?[0]:[-p.depth/2+.1,p.depth/2-.1];
-   for(const x of xs)for(const z of zs)box(p.x+x,(e.height-.05)/2,p.z+z,.055,e.height-.05,.055,{tone:.52});
-   if(p.width>=1)box(p.x,.14,p.z,p.width-.22,.03,.04,{tone:.48});
+   for(const x of xs)for(const z of zs)box(p.x+x,(e.height-.05)/2,p.z+z,.055,e.height-.05,.055,{color:'#334155'});
+   if(p.width>=1)box(p.x,.14,p.z,p.width-.22,.03,.04,{color:'#475569'});
   }
  }
  for(const s of e.seats){

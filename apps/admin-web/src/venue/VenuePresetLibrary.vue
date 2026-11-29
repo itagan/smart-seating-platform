@@ -4,6 +4,8 @@ import { ElButton, ElInput } from "../ep";
 import type { ObjectPreset } from "./venue-draft-api";
 import { SPACE_PRESETS, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
 import type { CustomObjectPreset } from "./venue-custom-presets";
+import VenuePresetThumbSvg from "./VenuePresetThumbSvg.vue";
+import { thumbnailForCustomPreset, thumbnailForPreset } from "./venue-preset-thumbnail";
 
 /**
  * 正式会场“物品库”面板（V6G-T01）：以双列缩略图卡片呈现可放置预设，
@@ -152,7 +154,7 @@ function choose(preset: ObjectPreset) {
               @click="category = tab.key">{{ tab.label }}</button>
     </div>
     <template v-if="customItems.length || category === 'custom'">
-      <h3>我的常用</h3>
+      <h3><span>我的常用</span><span v-if="customItems.length" class="group-count">{{ customItems.length }}</span></h3>
       <p v-if="!customItems.length" class="preset-empty">在右侧选中已调好的桌椅或设备，点击「存为常用物品」即可在此复用。</p>
       <div v-else class="preset-grid">
         <div v-for="custom in customItems" :key="custom.id" class="custom-card-wrap">
@@ -160,16 +162,12 @@ function choose(preset: ObjectPreset) {
             class="preset-card" native-type="button"
             :aria-pressed="custom.id === selectedCustomId"
             :aria-label="`常用：${custom.name}`" :disabled="disabled" @click="chooseCustom(custom)">
-            <svg viewBox="0 0 90 52" aria-hidden="true">
-              <ellipse v-if="custom.kind === 'ROUND_TABLE'" cx="45" cy="26" rx="20" ry="20" />
-              <path v-else-if="custom.kind === 'U_SHAPE'" d="M20 8H30V35H60V8H70V44H20Z" />
-              <rect v-else-if="custom.kind === 'PODIUM'" x="32" y="12" width="26" height="28" rx="2" />
-              <rect v-else-if="custom.kind === 'SCREEN'" x="12" y="22" width="66" height="8" rx="2" />
-              <rect v-else x="12" y="12" width="66" height="28" rx="2" />
-            </svg>
+            <VenuePresetThumbSvg :geometry="thumbnailForCustomPreset(custom)" />
             <strong>{{ custom.name }}</strong>
-            <small class="preset-size"><span>{{ custom.width }} × {{ custom.depth }}</span> <span>× {{ custom.height }} m</span></small>
-            <small>{{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 业务席位` : "不产生席位" }}</small>
+            <small class="preset-size"><span>{{ custom.width }}×{{ custom.depth }}</span> <span>×{{ custom.height }}m</span></small>
+            <small :class="custom.seatsA + custom.seatsB ? 'preset-seats' : 'preset-no-seats'">
+              {{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 业务席位` : "不产生席位" }}
+            </small>
           </ElButton>
           <button type="button" class="custom-remove-btn" :disabled="disabled"
                   :aria-label="`删除常用物品：${custom.name}`" title="从我的常用移除"
@@ -178,7 +176,7 @@ function choose(preset: ObjectPreset) {
       </div>
     </template>
     <template v-for="group in groups" :key="group.key">
-      <h3>{{ group.title }}</h3>
+      <h3><span>{{ group.title }}</span><span class="group-count">{{ group.items.length }}</span></h3>
       <div class="preset-grid">
         <ElButton
           v-for="preset in group.items" :key="preset.templateVersionId" class="preset-card" native-type="button"
@@ -186,42 +184,17 @@ function choose(preset: ObjectPreset) {
           :class="{ 'context-preset': !selectedId && preset.templateVersionId === contextId }"
           :aria-description="!selectedId && preset.templateVersionId === contextId ? '当前所选物品的目录来源' : undefined"
           :aria-label="`${preset.name} ${preset.slots.length} 席`" :disabled="disabled" @click="choose(preset)">
-          <!--
-            俯视几何缩略图（物品预览，不是 UI 图标）：按 kind 取形，未列举的合法
-            类型落到末尾的普通矩形兜底，保证目录新增类型时卡片仍可渲染。
-          -->
-          <svg viewBox="0 0 90 52" aria-hidden="true">
-            <ellipse v-if="preset.kind === 'ROUND_TABLE'" cx="45" cy="26" rx="20" ry="20" />
-            <path v-else-if="preset.kind === 'U_SHAPE'" d="M20 8H30V35H60V8H70V44H20Z" />
-            <rect v-else-if="preset.kind === 'PODIUM'" x="32" y="12" width="26" height="28" rx="2" />
-            <rect v-else-if="preset.kind === 'SCREEN'" x="12" y="22" width="66" height="8" rx="2" />
-            <g v-else-if="preset.kind === 'VIP_SOFA'">
-              <rect x="14" y="14" width="62" height="24" rx="4" />
-              <path d="M18 14 V34 H72 V14" style="fill:none;stroke:#64748b;stroke-width:2" />
-            </g>
-            <g v-else-if="preset.kind === 'RECEPTION_DESK'">
-              <rect x="14" y="16" width="62" height="20" rx="2" />
-              <line x1="18" y1="36" x2="72" y2="36" style="stroke:#4167a5;stroke-width:2.4" />
-            </g>
-            <g v-else-if="preset.kind === 'AV_BOOTH'">
-              <rect x="14" y="12" width="62" height="28" rx="2" />
-              <rect x="22" y="18" width="18" height="10" rx="1" />
-              <rect x="50" y="18" width="18" height="10" rx="1" />
-            </g>
-            <g v-else-if="preset.kind === 'CAMERA_SPOT'">
-              <circle cx="45" cy="28" r="12" />
-              <path d="M35 16 L45 8 L55 16" style="fill:none;stroke:#4167a5;stroke-width:2" />
-            </g>
-            <rect v-else x="12" y="12" width="66" height="28" rx="2" />
-          </svg>
+          <VenuePresetThumbSvg :geometry="thumbnailForPreset(preset)" />
           <strong>{{ preset.name }}</strong>
-          <small class="preset-size"><span>{{ preset.width }} × {{ preset.depth }}</span> <span>× {{ preset.height }} m</span></small>
-          <small>{{ preset.slots.length ? `${preset.slots.length} 业务席位` : "不产生席位" }}</small>
+          <small class="preset-size"><span>{{ preset.width }}×{{ preset.depth }}</span> <span>×{{ preset.height }}m</span></small>
+          <small :class="preset.slots.length ? 'preset-seats' : 'preset-no-seats'">
+            {{ preset.slots.length ? `${preset.slots.length} 业务席位` : "不产生席位" }}
+          </small>
         </ElButton>
       </div>
     </template>
     <template v-if="spaceItems.length">
-      <h3>空间与动线</h3>
+      <h3><span>空间与动线</span><span class="group-count">{{ spaceItems.length }}</span></h3>
       <div class="preset-grid">
         <ElButton
           v-for="space in spaceItems" :key="space.kind" class="preset-card" native-type="button"
@@ -249,8 +222,8 @@ function choose(preset: ObjectPreset) {
             <rect v-else x="12" y="10" width="66" height="32" rx="3" style="fill:#dbeafe;stroke:#3b82f6;stroke-dasharray:4 2;stroke-width:1.5" />
           </svg>
           <strong>{{ space.label }}</strong>
-          <small class="preset-size"><span>{{ space.width }} × {{ space.depth }}</span> <span>米</span></small>
-          <small>{{ space.hint }}</small>
+          <small class="preset-size"><span>{{ space.width }}×{{ space.depth }} 米</span></small>
+          <small class="preset-no-seats">{{ space.hint }}</small>
         </ElButton>
       </div>
     </template>
@@ -289,12 +262,23 @@ function choose(preset: ObjectPreset) {
   height: 100%;
 }
 .custom-remove-btn {
-  position: absolute; top: 5px; right: 5px; z-index: 2;
-  width: 16px; height: 16px; padding: 0; border: 1px solid #e2e8f0; border-radius: 999px;
-  background: rgba(255,255,255,0.95); color: #64748b; font-size: 12px; line-height: 1;
+  position: absolute; top: -5px; right: -4px; z-index: 2;
+  width: 18px; height: 18px; padding: 0; border: 1px solid #dce5f2; border-radius: 999px;
+  background: #ffffff; color: #64748b; font-size: 12px; line-height: 1;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
   cursor: pointer; display: grid; place-items: center;
+  opacity: 0.85;
+  transition: opacity .15s ease, background .15s ease, color .15s ease, border-color .15s ease;
 }
-.custom-remove-btn:hover:not(:disabled) { background: #fee2e2; color: #b91c1c; }
+.custom-card-wrap:hover .custom-remove-btn,
+.custom-remove-btn:focus-visible {
+  opacity: 1;
+}
+.custom-remove-btn:hover:not(:disabled) {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
 .preset-category-tabs button {
   height: 24px;
   padding: 0 4px;
@@ -306,6 +290,10 @@ function choose(preset: ObjectPreset) {
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: color .15s ease, background .15s ease;
+}
+.preset-category-tabs button:hover:not(.active) {
+  color: #17233d;
 }
 .preset-category-tabs button.active {
   background: #ffffff;
@@ -314,18 +302,28 @@ function choose(preset: ObjectPreset) {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-/* 分组标题沿用原型“桌椅 / 舞台设备”文案与层级。 */
+/* 分组标题沿用原型“桌椅 / 舞台设备”文案与层级，右侧附数量微标。 */
 .preset-library h3 {
-  margin: 16px 0 8px;
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 7px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: #17233d;
 }
+.group-count {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #7c8da6;
+  font-variant-numeric: tabular-nums;
+}
 
-/* 双列卡片网格：内宽 176px 时两列各约 84px（(176 - 8) / 2）；minmax 允许收缩防溢出。 */
+/* 双列卡片网格：minmax 允许收缩防溢出。 */
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 8px;
+  gap: 10px 8px;
 }
 
 /*
@@ -337,12 +335,12 @@ function choose(preset: ObjectPreset) {
   width: 100%;
   min-width: 0;
   height: auto;
-  min-height: 116px;
+  min-height: 106px;
   margin: 0;
-  padding: 7px;
+  padding: 6px;
   text-align: left;
   border: 1px solid #dce5f2;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #ffffff;
   white-space: normal;
   transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
@@ -370,41 +368,117 @@ function choose(preset: ObjectPreset) {
 /* Element Plus 按钮把默认插槽包进一个直接子 span；卡片内部结构以该容器为网格。 */
 .preset-card > :deep(span) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   width: 100%;
   min-width: 0;
   align-content: start;
 }
 
-/* 俯视几何缩略图：细线稿填充，随卡宽伸缩；固定高度保证下方文字行起点一致。 */
+/* 俯视几何缩略图：与 2D 画布一致的桌面+席位线稿风格，随卡宽自适应。 */
 .preset-card svg {
   width: 100%;
-  height: 42px;
-  padding: 4px;
-  border-radius: 8px;
-  background: #f7f9fc;
+  height: 46px;
+  padding: 2px;
+  border: 1px solid #e8eef6;
+  border-radius: 7px;
+  background: #f8fafd;
   box-sizing: border-box;
-  fill: #edf2f8;
-  stroke: #4d6386;
-  stroke-width: 1.5;
+  transition: border-color .15s ease, background .15s ease;
+}
+.preset-card:hover:not(:disabled) svg {
+  background: #f3f7fe;
+  border-color: #d6e4f7;
+}
+.preset-card[aria-pressed="true"] svg,
+.preset-card.context-preset svg {
+  background: #e6f0ff;
+  border-color: #bfd6fb;
+}
+
+.preset-card :deep(.thumb-body) {
+  fill: #e7eef8;
+  stroke: #4d658a;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+.preset-card :deep(.thumb-footprint) {
+  fill: #f3f6fb;
+  stroke: #8ea3c0;
+  stroke-width: 1.1;
+  stroke-dasharray: 3 2;
+}
+.preset-card :deep(.thumb-seat) {
+  fill: #ffffff;
+  stroke: #5c759a;
+  stroke-width: 1.1;
+}
+.preset-card :deep(.thumb-detail) {
+  fill: none;
+  stroke: #6e85a8;
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.preset-card :deep(.thumb-accent) {
+  fill: #3d639e;
+  stroke: #325285;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+.preset-card :deep(.thumb-dashed) {
+  fill: none;
+  stroke: #8ea3c0;
+  stroke-width: 1;
+  stroke-dasharray: 2.2 2;
+  stroke-linecap: round;
+}
+.preset-card[aria-pressed="true"] :deep(.thumb-body),
+.preset-card.context-preset :deep(.thumb-body) {
+  fill: #d4e5ff;
+  stroke: var(--blue, #1769ed);
+}
+.preset-card[aria-pressed="true"] :deep(.thumb-seat),
+.preset-card.context-preset :deep(.thumb-seat) {
+  stroke: var(--blue, #1769ed);
 }
 
 /* 名称不截断、不滚动，超长时折行；overflow-wrap 兜底无空格的长串命名。 */
 .preset-card strong {
+  margin-top: 1px;
   font-size: 12px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .preset-card small {
-  font-size: 10.5px;
+  font-size: 10px;
   line-height: 1.3;
   color: #52617b;
   overflow-wrap: anywhere;
 }
 
-/* 尺寸串内部不换行（“4 × 1.2”保持完整），两段之间允许换行。 */
+.preset-card .preset-size {
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.preset-card .preset-seats {
+  color: #2c4a7a;
+  font-weight: 500;
+}
+
+.preset-card[aria-pressed="true"] .preset-seats,
+.preset-card.context-preset .preset-seats {
+  color: var(--blue, #1769ed);
+}
+
+.preset-card .preset-no-seats {
+  color: #7c8da6;
+}
+
+/* 尺寸串内部保持完整，极长数值允许折行。 */
 .preset-size span {
   display: inline-block;
   white-space: nowrap;
