@@ -114,7 +114,16 @@ export class RoomObjectProjection {
     if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':this.hoveredId===b.entityId?'#b9d4f2':e?.kind==='舞台'?'#64748b':e?.kind==='大屏'?'#1e293b':'#e9eff7';}
     return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':this.hoveredId===b.entityId?'#b3cdf0':'#58759b';
   }
-  private bindingColor(b:Binding){const override=this.status.removedIds?.includes(b.entityId)||this.status.mutedIds?.includes(b.entityId);const base=b.color&&!override&&!this.selected.has(b.entityId)&&!this.previews.has(b.entityId)&&this.hoveredId!==b.entityId?b.color:this.color(b);return new T.Color(base).multiplyScalar(b.tone??1);}
+  private bindingColor(b:Binding){
+    const override=this.status.removedIds?.includes(b.entityId)||this.status.mutedIds?.includes(b.entityId);
+    const highlighted=this.selected.has(b.entityId)||this.previews.has(b.entityId)||this.hoveredId===b.entityId;
+    if(b.color&&!override){
+      const c=new T.Color(b.color);
+      if(highlighted)c.lerp(new T.Color(this.color(b)),.45);
+      return c.multiplyScalar(b.tone??1);
+    }
+    return new T.Color(this.color(b)).multiplyScalar(b.tone??1);
+  }
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
   private updateColors(){
     this.occupied=new Set(this.status.occupied);this.disabled=new Set(this.status.disabled);this.reserved=new Set(this.status.reserved);
