@@ -46,6 +46,13 @@ export class VenueThreeEngine {
       this.objects = new RoomObjectProjection(this.renderer.capabilities.maxTextureSize);
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.maxPolarAngle = Math.PI / 2.05;
+      this.controls.enableDamping = true;
+      this.controls.dampingFactor = 0.09;
+      this.controls.rotateSpeed = 0.9;
+      this.controls.panSpeed = 1.15;
+      this.controls.zoomSpeed = 1.15;
+      this.controls.screenSpacePanning = true;
+      this.controls.minDistance = 0.8;
       this.scene.add(this.environment.root, this.environment.features, this.objects.root,
         new T.HemisphereLight('#ffffff', '#94a3b8', 1.15));
       const keyLight = new T.DirectionalLight('#fffdf8', 1.45);
@@ -58,6 +65,7 @@ export class VenueThreeEngine {
       this.renderer.domElement.style.cursor = 'grab';
       this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
       this.renderer.domElement.addEventListener('pointerdown', this.down);
+      window.addEventListener('pointerup', this.up);
       this.renderer.domElement.addEventListener('pointermove', this.move);
       this.renderer.domElement.addEventListener('pointerleave', this.leave);
       this.renderer.domElement.addEventListener('click', this.pick);
@@ -175,7 +183,9 @@ export class VenueThreeEngine {
       this.controls.target.addScaledVector(up, (top - bottom) * tanY / 2);
     }
     this.camera.position.copy(this.controls.target).addScaledVector(direction, distance);
-    this.camera.near = .01; this.camera.far = distance + Math.hypot(width, height, depth) * 2;
+    const roomSpan = this.view ? Math.hypot(this.view.room.width, this.view.room.height, this.view.room.depth) : Math.hypot(width, height, depth);
+    this.controls.maxDistance = Math.max(distance * 2, roomSpan * 2.5);
+    this.camera.near = .05; this.camera.far = Math.max(distance + roomSpan * 4, roomSpan * 6);
     this.camera.updateProjectionMatrix(); this.controls.update();
   }
   private pixelRatio() { return this.preferences.quality === 'standard' ? Math.min(devicePixelRatio, 2) : 1; }
@@ -199,6 +209,9 @@ export class VenueThreeEngine {
   private down = (event: PointerEvent) => {
     this.pointer = { x: event.clientX, y: event.clientY, button: event.button };
     this.renderer.domElement.style.cursor = 'grabbing';
+  };
+  private up = () => {
+    this.renderer.domElement.style.cursor = 'grab';
   };
   private hoverFrame = 0;
   private hoveredKey = '';
@@ -298,11 +311,13 @@ export class VenueThreeEngine {
   private schedule = () => {
     if (this.dead || this.broken || this.frame || document.hidden) return;
     this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
       try {
         if (this.dead || this.broken || !this.view) return;
         const width = this.host.clientWidth, height = this.host.clientHeight;
         if (!width || !height) return;
         this.applySize(width, height);
+        this.controls.update();
         this.camera.updateMatrixWorld(true);
         this.environment.hideNearWall(this.camera, this.view.room, this.preferences.hideNearWall);
         /*
@@ -322,7 +337,6 @@ export class VenueThreeEngine {
           selectedEntityId: this.selection.entityId ?? '', selectedSeatId: this.selection.seatId ?? '', pixelRatio: String(this.renderer.getPixelRatio()),
           labelCount: String(this.objects.stats().labelCount), model: this.objects.stats().renderModel });
       } catch { this.fail('3D绘制失败；可继续使用2D和文字列表。'); }
-      finally { this.frame = 0; }
     });
   };
   private describeBackend() {
@@ -342,6 +356,7 @@ export class VenueThreeEngine {
     document.removeEventListener('visibilitychange', this.visibility);
     this.renderer?.domElement.removeEventListener('webglcontextlost', this.lost);
     this.renderer?.domElement.removeEventListener('pointerdown', this.down);
+    window.removeEventListener('pointerup', this.up);
     this.renderer?.domElement.removeEventListener('pointermove', this.move);
     this.renderer?.domElement.removeEventListener('pointerleave', this.leave);
     this.renderer?.domElement.removeEventListener('click', this.pick);
