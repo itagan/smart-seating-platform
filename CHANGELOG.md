@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-11-29 · 正式会场视效与空间辅助连续迭代（视线扇区、3D 主题、净距预警与导出图例）
+
+- `apps/admin-web`：
+  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：2D 单选 `STAGE`/`SCREEN` 时叠加经房间边界参数裁剪的 `±45°`/`±60°` 视线扇区与首排 `1.8m` 净距参考线（不溢出画布留白区）。
+  2. [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts)、[venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)、[VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue)、[VenueSceneViewport.vue](apps/admin-web/src/venue/VenueSceneViewport.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：新增 3D 轻量化漫反射主题切换（`日间明亮`/`深蓝会务`/`暖色宴会`，原位更新材质不重置机位）与标准画质下 `大屏` 正面 `CanvasTexture` 活动标题投影（无实时阴影/HDR/后处理）。
+  3. [venue-clearance.ts](apps/admin-web/src/venue/venue-clearance.ts) & [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：在 2D 拖拽或试放靠近 `ENTRANCE`（1.2m）、`EMERGENCY_EXIT`（1.5m）、`CHANNEL`（0.6m）时实时绘制琥珀色净距预警框与底部拖拽提示，仅作只读辅助提示，不阻断合法提交。
+  4. [venue-export.ts](apps/admin-web/src/venue/venue-export.ts)：2D 导出矢量平面图区分 `EMERGENCY_EXIT`/`NO_PLACEMENT`/`CHANNEL` 色板并标注空间要素名称，底部补充统一图例栏与单位说明。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（57 文件，含新增 `venue-clearance.test.ts` 与 `venue-export.test.ts`）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py`；并经真实浏览器在 `/venue` 复验 2D 视线扇区、3D 主题/大屏标题与 2D 拖拽净距预警（`0` 控制台报错）；`npm run test:e2e` 未执行。
+
 ### 2026-11-29 · 会场编辑与历史回退后端优化
 
 - 批量编辑复用物品的席位坐标。会议布局各档密度共用障碍边界。

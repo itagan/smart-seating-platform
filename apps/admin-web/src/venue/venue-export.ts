@@ -20,7 +20,7 @@ export function buildFloorplanSvg(
 ): { svg: string; fileName: string } {
   const padX = 48;
   const headerH = 68;
-  const padBottom = 42;
+  const padBottom = 58;
   const targetWidth = 1120;
   const scale = targetWidth / Math.max(1, room.width);
   const mapW = room.width * scale;
@@ -47,20 +47,32 @@ export function buildFloorplanSvg(
     `<rect x="0" y="0" width="${mapW.toFixed(1)}" height="${mapH.toFixed(1)}" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>`,
   ];
 
+  const featurePalette: Record<VenueFeature["kind"], { fill: string; stroke: string; opacity: string }> = {
+    ZONE: { fill: "#bfdbfe", stroke: "#64748b", opacity: "0.35" },
+    ENTRANCE: { fill: "#6ee7b7", stroke: "#059669", opacity: "0.4" },
+    EMERGENCY_EXIT: { fill: "#86efac", stroke: "#15803d", opacity: "0.45" },
+    COLUMN: { fill: "#94a3b8", stroke: "#475569", opacity: "0.75" },
+    NO_PLACEMENT: { fill: "#fecdd3", stroke: "#be123c", opacity: "0.42" },
+    CHANNEL: { fill: "#fef08a", stroke: "#d97706", opacity: "0.38" },
+  };
+
   for (const f of features) {
     const fx = (f.x - f.width / 2) * scale;
     const fz = (f.z - f.depth / 2) * scale;
     const fw = f.width * scale;
     const fd = f.depth * scale;
-    const color =
-      f.kind === "ZONE" ? "#bfdbfe"
-      : f.kind === "ENTRANCE" ? "#6ee7b7"
-      : f.kind === "COLUMN" ? "#94a3b8"
-      : "#fde68a";
-    const opacity = f.kind === "COLUMN" ? "0.7" : "0.35";
+    const style = featurePalette[f.kind] ?? { fill: "#e2e8f0", stroke: "#64748b", opacity: "0.35" };
     lines.push(
-      `<rect x="${fx.toFixed(1)}" y="${fz.toFixed(1)}" width="${fw.toFixed(1)}" height="${fd.toFixed(1)}" fill="${color}" fill-opacity="${opacity}" stroke="#64748b" stroke-width="0.6"/>`,
+      `<rect x="${fx.toFixed(1)}" y="${fz.toFixed(1)}" width="${fw.toFixed(1)}" height="${fd.toFixed(1)}" fill="${style.fill}" fill-opacity="${style.opacity}" stroke="${style.stroke}" stroke-width="0.8"/>`,
     );
+    if (f.kind !== "COLUMN" && f.name) {
+      const labelY = f.kind === "ZONE" ? fz + 13 : fz + fd / 2 + 3;
+      const labelX = f.kind === "ZONE" ? fx + 8 : fx + fw / 2;
+      const anchor = f.kind === "ZONE" ? "start" : "middle";
+      lines.push(
+        `<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="${anchor}" font-size="9.5" font-weight="600" fill="${style.stroke}">${escapeXml(f.name)}</text>`,
+      );
+    }
   }
 
   for (const e of entities) {
@@ -90,6 +102,32 @@ export function buildFloorplanSvg(
     }
   }
 
+  lines.push(`</g>`);
+  const legendY = Math.round(headerH + mapH + 28);
+  const legendItems = [
+    { label: "桌椅", fill: "#ffffff", stroke: "#334155", circle: false },
+    { label: "席位", fill: "#3b82f6", stroke: "#3b82f6", circle: true },
+    { label: "舞台", fill: "#cbd5e1", stroke: "#334155", circle: false },
+    { label: "大屏", fill: "#0ea5e9", stroke: "#334155", circle: false },
+    { label: "分区", fill: "#bfdbfe", stroke: "#64748b", circle: false },
+    { label: "入口/疏散", fill: "#6ee7b7", stroke: "#059669", circle: false },
+    { label: "通道", fill: "#fef08a", stroke: "#d97706", circle: false },
+    { label: "立柱", fill: "#94a3b8", stroke: "#475569", circle: false },
+    { label: "禁放", fill: "#fecdd3", stroke: "#be123c", circle: false },
+  ];
+  lines.push(`<g class="floorplan-legend" transform="translate(${padX}, ${legendY})">`);
+  lines.push(`<text x="0" y="0" font-size="11" font-weight="600" fill="#475569">图例</text>`);
+  let lx = 34;
+  for (const item of legendItems) {
+    if (item.circle) {
+      lines.push(`<circle cx="${lx + 5}" cy="-4" r="4.5" fill="${item.fill}"/>`);
+    } else {
+      lines.push(`<rect x="${lx}" y="-9" width="11" height="10" rx="1.5" fill="${item.fill}" stroke="${item.stroke}" stroke-width="0.9"/>`);
+    }
+    lines.push(`<text x="${lx + 15}" y="0" font-size="11" fill="#334155">${item.label}</text>`);
+    lx += 18 + item.label.length * 12 + 12;
+  }
+  lines.push(`<text x="${mapW.toFixed(1)}" y="0" text-anchor="end" font-size="11" fill="#64748b">单位：米 · 比例尺见右上</text>`);
   lines.push(`</g></svg>`);
   const safeName = room.name.replace(/[^A-Za-z0-9\u4e00-\u9fa5_-]+/g, "-");
   return { svg: lines.join(""), fileName: `floorplan-${safeName || "venue"}.svg` };
