@@ -1714,10 +1714,10 @@ watch(featureForm, () => {
         <template #selection-shortcut="{ locate }">
           <!-- 观察快捷条只调用相机，沿用视口对可见选择和候选的保护。 -->
           <div class="three-selection-shortcut" role="group" aria-label="3D选中快捷操作">
-            <strong>{{ selectedEntity?.name ?? `已选 ${selectedObjects.length} 件物品` }}</strong>
+            <strong>{{ selectedEntity?.name ?? selectedFeature?.name ?? `已选 ${selectedObjects.length} 件物品` }}</strong>
             <ElButton size="small" @click="locate('selected')">定位所选</ElButton>
             <ElButton v-if="event?.canEdit" size="small" @click="returnToObjectEditor">返回 2D 编辑</ElButton>
-            <span>{{ (selectedEntity?.locked || selectedHasLocks) ? '只读 · 已锁定' : '只读' }}</span>
+            <span>{{ (selectedEntity?.locked || selectedFeatureLocked || selectedHasLocks) ? '只读 · 已锁定' : '只读' }}</span>
           </div>
         </template>
         <template #overlay>
@@ -1996,7 +1996,7 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedFeature">
           <h2 class="object-title">{{ selectedFeature.name }}</h2>
-          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · {{ selectedFeature.featureId.slice(0, 8).replace(/-+$/, '') }}{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
+          <p class="hint">{{ featureKinds[selectedFeature.kind] }} · 空间要素{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
           <dl><div><dt>中心</dt><dd>X {{ selectedFeature.x }} / Z {{ selectedFeature.z }} 米</dd></div>
             <div><dt>宽深</dt><dd>{{ selectedFeature.width }} × {{ selectedFeature.depth }} 米</dd></div>
             <div><dt>来源</dt><dd>{{ selectedFeature.source.detail }}</dd></div></dl>

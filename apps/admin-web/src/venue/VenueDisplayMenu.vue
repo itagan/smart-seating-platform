@@ -237,31 +237,31 @@ summary {
 .venue-display-options {
   position: absolute;
   right: 0;
-  top: calc(100% + 8px);
+  top: calc(100% + 6px);
   z-index: 30;
-  width: 250px;
+  width: 248px;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 150px);
   overflow: auto;
-  padding: 12px;
+  padding: 10px 12px;
   background: white;
   border: 1px solid #dbe3ef;
-  border-radius: 8px;
-  box-shadow: 0 6px 18px #17233d12;
+  border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
   display: grid;
-  gap: 10px;
+  gap: 7px;
 }
 fieldset {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 5px 8px;
   border: 0;
   padding: 0;
   min-width: 0;
 }
 legend {
   font-weight: 600;
-  padding: 0 0 9px;
+  padding: 0 0 5px;
   color: #24354d;
 }
 /* 名称/席号行：文字与选择器两端对齐，选择器定宽避免切换模式时行宽跳动。 */
