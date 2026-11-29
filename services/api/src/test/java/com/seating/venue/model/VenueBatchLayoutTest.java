@@ -53,6 +53,31 @@ class VenueBatchLayoutTest {
     }
 
     @Test
+    void batchMoveRejectsRotatedSeatOutsideRoomEvenWhenTableFits() {
+        var seat = new VenueSceneDocument.SeatAnchor("seat-1", "anchor-1", "ring-1", "01", 1.2, 0, false);
+        Entity table = new Entity("table", EntityKind.ROUND_TABLE, "圆桌", 4, 3, 0,
+                1.8, 1.8, .75, "round-v1", null, false, List.of(seat), null);
+        VenueSceneDocument document = scene(List.of(table));
+
+        /*
+         * 转动 90° 后席位向 Z 负方向伸出桌体。两次移动的桌体均在房间内，
+         * 第一处席位代理恰贴边，第二处越界。
+         */
+        Input onEdge = new Input(Mode.MOVE, List.of("table"), 0.0, -1.55, 90.0,
+                null, null, null, null, null, null);
+        var moved = VenueBatchLayout.plan(document, onEdge)
+                .apply(document, () -> { throw new AssertionError("移动不应分配新身份"); });
+        assertThat(moved.entities().get(0).anchors()).containsExactly(seat);
+
+        Input outside = new Input(Mode.MOVE, List.of("table"), 0.0, -1.6, 90.0,
+                null, null, null, null, null, null);
+        assertThatThrownBy(() -> VenueBatchLayout.plan(document, outside))
+                .isInstanceOfSatisfying(VenueBatchLayout.Rejected.class,
+                        rejected -> assertThat(rejected.code()).isEqualTo("PLACEMENT_OUT_OF_ROOM"));
+        assertThat(document.entities()).containsExactly(table);
+    }
+
+    @Test
     void arrayKeepsSourceAndChecksEveryCellBeforeAllocatingCopies() {
         VenueSceneDocument scene = scene(List.of(podium("source", 4, 4, 0)));
         VenueBatchLayout.Plan proposal = VenueBatchLayout.plan(scene,

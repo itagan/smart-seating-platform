@@ -2,13 +2,12 @@ package com.seating.venue.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.seating.venue.model.VenueFootprint.Bounds;
-import com.seating.venue.model.VenueFootprint.SeatPoint;
 import com.seating.venue.model.VenueSceneDocument.Entity;
-import com.seating.venue.model.VenueSceneDocument.Room;
 import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
 import com.seating.venue.model.VenueSceneDocument.SeatNumbering;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -243,7 +242,7 @@ public final class VenueBatchLayout {
         boolean checkBounds = input.mode() != Mode.LOCK && input.mode() != Mode.UNLOCK && input.mode() != Mode.NUMBERING;
         if (checkBounds) {
             for (Item item : items) {
-                if (!fits(document.room(), item)) {
+                if (!VenueFootprint.fits(document.room(), item.source(), item.x(), item.z(), item.yaw())) {
                     throw new Rejected("PLACEMENT_OUT_OF_ROOM", "物品或座位超出房间：" + item.source().name());
                 }
             }
@@ -254,18 +253,21 @@ public final class VenueBatchLayout {
     private static List<Item> align(List<Entity> selected, Edge edge) {
         if (selected.size() < 2 || edge == null) throw invalid("对齐需要至少两个物品和一个方向");
         boolean x = edge == Edge.LEFT || edge == Edge.RIGHT || edge == Edge.CENTER_X;
-        List<Double> positions = selected.stream().map(entity -> edge(bounds(entity), edge)).toList();
+        /*
+         * 保留选择顺序及 DoubleStream 的平均值计算，避免每个投影坐标装箱。
+         */
+        double[] positions = selected.stream().mapToDouble(entity -> edge(VenueFootprint.bounds(entity), edge)).toArray();
         double reference;
         if (edge == Edge.RIGHT || edge == Edge.BACK) {
-            reference = positions.stream().mapToDouble(Double::doubleValue).max().orElseThrow();
+            reference = Arrays.stream(positions).max().orElseThrow();
         } else if (edge == Edge.CENTER_X || edge == Edge.CENTER_Z) {
-            reference = positions.stream().mapToDouble(Double::doubleValue).average().orElseThrow();
+            reference = Arrays.stream(positions).average().orElseThrow();
         } else {
-            reference = positions.stream().mapToDouble(Double::doubleValue).min().orElseThrow();
+            reference = Arrays.stream(positions).min().orElseThrow();
         }
         List<Item> result = new ArrayList<>();
         for (int i = 0; i < selected.size(); i++) {
-            result.add(shift(selected.get(i), x, reference - positions.get(i)));
+            result.add(shift(selected.get(i), x, reference - positions[i]));
         }
         return result;
     }
@@ -274,7 +276,7 @@ public final class VenueBatchLayout {
         if (selected.size() < 3 || axis == null) throw invalid("等距分布需要至少三个物品和一个轴");
         boolean x = axis == Axis.X;
         Edge leading = x ? Edge.LEFT : Edge.FRONT;
-        List<EdgeEntity> ordered = selected.stream().map(entity -> new EdgeEntity(entity, edge(bounds(entity), leading)))
+        List<EdgeEntity> ordered = selected.stream().map(entity -> new EdgeEntity(entity, edge(VenueFootprint.bounds(entity), leading)))
                 .sorted(Comparator.comparingDouble(EdgeEntity::position).thenComparing(item -> item.entity().entityId())).toList();
         double first = ordered.get(0).position();
         double step = (ordered.get(ordered.size() - 1).position() - first) / (ordered.size() - 1);
@@ -298,20 +300,6 @@ public final class VenueBatchLayout {
 
     private static Item shift(Entity entity, boolean x, double delta) {
         return new Item(entity, entity.x() + (x ? delta : 0), entity.z() + (x ? 0 : delta), entity.rotationY(), false);
-    }
-
-    private static Bounds bounds(Entity entity) {
-        return VenueFootprint.bounds(entity.width(), entity.depth(), seatPoints(entity), entity.x(), entity.z(), entity.rotationY());
-    }
-
-    private static List<SeatPoint> seatPoints(Entity entity) {
-        return entity.anchors().stream().map(seat -> new SeatPoint(seat.x(), seat.z())).toList();
-    }
-
-    private static boolean fits(Room room, Item item) {
-        Entity entity = item.source();
-        return VenueFootprint.fits(room, entity.width(), entity.depth(), entity.height(), seatPoints(entity),
-                item.x(), item.z(), item.yaw());
     }
 
     /**

@@ -1,6 +1,5 @@
 package com.seating.venue.model;
 
-import com.seating.venue.model.VenueFootprint.SeatPoint;
 import com.seating.venue.model.VenueSceneDocument.Entity;
 import com.seating.venue.model.VenueSceneDocument.Room;
 import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
@@ -195,9 +194,7 @@ public final class VenueTemplateReconciler {
             }
         }
         for (Entity entity : entities.values()) {
-            if (!VenueFootprint.fits(room, entity.width(), entity.depth(), entity.height(),
-                    entity.anchors().stream().map(anchor -> new SeatPoint(anchor.x(), anchor.z())).toList(),
-                    entity.x(), entity.z(), entity.rotationY())) {
+            if (!VenueFootprint.fits(room, entity, entity.x(), entity.z(), entity.rotationY())) {
                 throw rejected("PLACEMENT_OUT_OF_ROOM", "应用后有物品或席位超出房间：" + entity.name());
             }
         }
