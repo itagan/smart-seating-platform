@@ -31,7 +31,7 @@ const emit = defineEmits<{ select: [id: string]; dragStart: [id: string, event: 
           vector-effect="non-scaling-stroke" />
     <path v-else-if="feature.kind === 'ENTRANCE' || feature.kind === 'EMERGENCY_EXIT'"
           :class="['feature-guide', feature.kind.toLowerCase()]"
-          :d="`M ${feature.x - Math.min(feature.width * 0.22, 0.45)} ${feature.z + (feature.kind === 'ENTRANCE' ? 0.14 : -0.14)} L ${feature.x} ${feature.z + (feature.kind === 'ENTRANCE' ? -0.16 : 0.16)} L ${feature.x + Math.min(feature.width * 0.22, 0.45)} ${feature.z + (feature.kind === 'ENTRANCE' ? 0.14 : -0.14)}`"
+          :d="`M ${feature.x - Math.min(feature.width * 0.16, 0.35)} ${feature.z + (feature.kind === 'ENTRANCE' ? -feature.depth * 0.18 : feature.depth * 0.18)} L ${feature.x} ${feature.z + (feature.kind === 'ENTRANCE' ? -feature.depth * 0.42 : feature.depth * 0.42)} L ${feature.x + Math.min(feature.width * 0.16, 0.35)} ${feature.z + (feature.kind === 'ENTRANCE' ? -feature.depth * 0.18 : feature.depth * 0.18)}`"
           vector-effect="non-scaling-stroke" />
     <line v-else-if="feature.kind === 'CHANNEL'" class="channel-center-line"
           :x1="feature.x" :y1="feature.z - feature.depth * 0.42"

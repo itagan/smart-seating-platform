@@ -177,6 +177,10 @@ const seatBackrests = computed(() => {
     <path v-if="kind === 'VIP_SOFA'" class="sofa-backrest"
           :d="`M ${-width / 2 + 0.12} ${depth / 2 - 0.12} V ${-depth / 2 + 0.14} H ${width / 2 - 0.12} V ${depth / 2 - 0.12}`"
           aria-hidden="true" vector-effect="non-scaling-stroke" />
+    <g v-if="kind === 'VIP_SOFA'" class="sofa-cushions" aria-hidden="true">
+      <rect :x="-width * 0.38" :y="-depth * 0.24" width="0.22" height="0.16" rx=".03" vector-effect="non-scaling-stroke" />
+      <rect :x="width * 0.38 - 0.22" :y="-depth * 0.24" width="0.22" height="0.16" rx=".03" vector-effect="non-scaling-stroke" />
+    </g>
     <g v-if="kind === 'AV_BOOTH'" class="av-monitors" aria-hidden="true">
       <rect :x="-width * 0.34" :y="-depth * 0.2" :width="width * 0.28" :height="depth * 0.28" rx=".04" vector-effect="non-scaling-stroke" />
       <rect :x="width * 0.06" :y="-depth * 0.2" :width="width * 0.28" :height="depth * 0.28" rx=".04" vector-effect="non-scaling-stroke" />
@@ -237,6 +241,7 @@ g.secondary > .table-inner-ring { stroke:#c3d6f2; }
 .table-runner-line { fill:none; stroke:#c8d4e5; stroke-width:1.1; stroke-linecap:round; pointer-events:none; }
 g.selected > .table-runner-line { stroke:#8db9f8; }
 .sofa-backrest { fill:none; stroke:#475569; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.sofa-cushions rect { fill:#cbd5e1; stroke:#64748b; stroke-width:.9; pointer-events:none; }
 .av-monitors rect { fill:#cbd5e1; stroke:#475569; stroke-width:1; pointer-events:none; }
 .podium-detail rect { fill:none; stroke:#71849e; stroke-width:1; pointer-events:none; }
 .podium-detail circle { fill:#4167a5; stroke:none; pointer-events:none; }
