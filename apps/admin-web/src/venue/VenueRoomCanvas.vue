@@ -445,6 +445,50 @@ const selectionDimensions = computed(() => {
 });
 
 /**
+ * 选中舞台或大屏时叠加轻量视线扇区（±45° 舒适区 / ±60° 极限区）与首排 1.8m 建议净距参考线，
+ * 仅作视觉辅助，不参与命中、裁剪与业务修订。
+ */
+const stageSightline = computed(() => {
+  if (props.inactive || props.selectedIds?.length !== 1 || props.removing || tableGhost.value
+    || props.batch || drag.value || nudgePreview.value || frame.value || measure.active.value || !shown.value) {
+    return undefined;
+  }
+  const entity = drawnEntities.value.find(item => item.entityId === props.selectedId);
+  if (!entity || (entity.kind !== 'STAGE' && entity.kind !== 'SCREEN')) return undefined;
+  const frontZ = entity.depth / 2;
+  const clearanceZ = frontZ + 1.8;
+  const halfLineW = Math.max(entity.width * 0.5, 3);
+  const rotRad = -(entity.rotationY || 0);
+  const cosR = Math.cos(rotRad);
+  const sinR = Math.sin(rotRad);
+  const roomW = shown.value.width;
+  const roomD = shown.value.depth;
+  const originX = entity.x - frontZ * sinR;
+  const originZ = entity.z + frontZ * cosR;
+  const clipRay = (deg: number) => {
+    const localRad = (deg * Math.PI) / 180;
+    const lx = Math.sin(localRad);
+    const lz = Math.cos(localRad);
+    const dx = lx * cosR - lz * sinR;
+    const dz = lx * sinR + lz * cosR;
+    let tMax = Math.hypot(roomW, roomD);
+    if (Math.abs(dx) > 1e-6) tMax = Math.min(tMax, (dx > 0 ? roomW - originX : -originX) / dx);
+    if (Math.abs(dz) > 1e-6) tMax = Math.min(tMax, (dz > 0 ? roomD - originZ : -originZ) / dz);
+    const dist = Math.max(0, tMax);
+    return { x1: originX, y1: originZ, x2: originX + dx * dist, y2: originZ + dz * dist };
+  };
+  return {
+    x: entity.x,
+    z: entity.z,
+    deg: (rotRad * 180) / Math.PI,
+    clearanceZ,
+    halfLineW,
+    rays45: [clipRay(-45), clipRay(45)],
+    rays60: [clipRay(-60), clipRay(60)],
+  };
+});
+
+/**
  * 网格采用原型的屏幕密度规则，观察缩放不会产生密集摩尔纹。
  */
 const gridSize = computed(() => gridStep(1 / rulerScale.value));
@@ -861,6 +905,22 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
+        <g v-if="stageSightline && shown" class="sightline-overlay" aria-hidden="true">
+          <line v-for="(r, idx) in stageSightline.rays60" :key="`r60-${idx}`"
+                class="sightline-60" :x1="r.x1" :y1="r.y1" :x2="r.x2" :y2="r.y2"
+                vector-effect="non-scaling-stroke" />
+          <line v-for="(r, idx) in stageSightline.rays45" :key="`r45-${idx}`"
+                class="sightline-45" :x1="r.x1" :y1="r.y1" :x2="r.x2" :y2="r.y2"
+                vector-effect="non-scaling-stroke" />
+          <g :transform="`translate(${stageSightline.x} ${stageSightline.z}) rotate(${stageSightline.deg})`">
+            <line class="clearance-line"
+                  :x1="-stageSightline.halfLineW" :y1="stageSightline.clearanceZ"
+                  :x2="stageSightline.halfLineW" :y2="stageSightline.clearanceZ"
+                  vector-effect="non-scaling-stroke" />
+            <text class="clearance-label" x="0" :y="stageSightline.clearanceZ + 12 / rulerScale"
+                  :font-size="10.5 / rulerScale" text-anchor="middle" dominant-baseline="central">建议首排净距 1.8m · ±45°/60° 视线区</text>
+          </g>
+        </g>
         <VenueCanvasLabels :entities="labelEntities" :display="displayOptions" :pixels-per-world="rulerScale"
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
           :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
@@ -1002,6 +1062,11 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .nudge-note { position:absolute; inset:auto 12px 72px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b7c2f0; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .nudge-invalid :deep(g) { fill:#fbe6e8; stroke:#a52a3b; }
 .selection-dimensions { fill:#196b64; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:600; pointer-events:none; }
+.sightline-overlay { pointer-events:none; }
+.sightline-45 { stroke:#0ea5e9; stroke-width:1.1; stroke-dasharray:5 4; opacity:0.55; }
+.sightline-60 { stroke:#94a3b8; stroke-width:1; stroke-dasharray:3 4; opacity:0.45; }
+.clearance-line { stroke:#0284c7; stroke-width:1.25; stroke-dasharray:6 3; opacity:0.75; }
+.clearance-label { fill:#0369a1; stroke:#f7fbff; stroke-width:3; vector-effect:non-scaling-stroke; paint-order:stroke; font-weight:500; }
 .unpreviewed-pose { opacity:.38; pointer-events:none; }
 /* 辅助说明锚定在右上角并横向排布，避开底部选中工具条并降低高度占用。 */
 .canvas-help { position:absolute; top:10px; right:12px; left:auto; display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:flex-end; gap:6px; pointer-events:none; }
