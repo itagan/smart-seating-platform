@@ -208,9 +208,12 @@ const seatBackrests = computed(() => {
     <rect v-if="interactiveId" v-bind="focusBox" data-focus-ring class="focus-ring" aria-hidden="true"
       vector-effect="non-scaling-stroke" />
     <text v-if="locked && !preview && !muted" class="object-lock-mark"
-          :x="width / 2 - 0.06" :y="-depth / 2 + 0.06"
-          :font-size="Math.min(0.28, Math.max(0.18, Math.min(width, depth) * 0.22))"
-          text-anchor="end" dominant-baseline="hanging" aria-hidden="true">已锁</text>
+          :x="depth >= 0.5 ? width / 2 - 0.14 : width / 2 + 0.12"
+          :y="depth >= 0.5 ? -depth / 2 + 0.12 : 0"
+          :font-size="Math.min(0.32, Math.max(0.24, Math.min(width, depth) * 0.22))"
+          :text-anchor="depth >= 0.5 ? 'end' : 'start'"
+          :dominant-baseline="depth >= 0.5 ? 'hanging' : 'central'"
+          aria-hidden="true">已锁</text>
   </g>
 </template>
 

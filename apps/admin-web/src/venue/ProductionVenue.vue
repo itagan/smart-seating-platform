@@ -2436,13 +2436,13 @@ watch(featureForm, () => {
 .inspector { grid-area:inspector; }
 .inspector :deep(.el-button.is-plain.is-disabled) { color:#a84952; border-color:#e8b9be; background-color:#fdf2f3; }
 .workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:14px; box-shadow:0 10px 28px rgba(15, 23, 42, 0.12); }
-.activity-switch { display:grid; gap:1px; width:clamp(200px, 24vw, 320px); min-width:0; padding-top:2px; grid-template-columns:minmax(0,1fr); }
+.activity-switch { display:grid; gap:3px; width:clamp(200px, 24vw, 320px); min-width:0; padding-top:4px; grid-template-columns:minmax(0,1fr); }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
  * 保持选择器在54px顶栏内，避免活动选择器覆盖工作台入口。
  */
-.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:12px; color:#52617b; }
-.activity-switch :deep(.el-select__wrapper) { min-height:30px; }
+.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:11px; color:#52617b; }
+.activity-switch :deep(.el-select__wrapper) { min-height:28px; }
 /*
  * 统计行与绘图区留出和原型相同的分隔。画布上下边界只随工作区宽度和视图改变，
  * 位姿候选、确认浮层和输入错误沿用同一绘图区，不参与高度计算。

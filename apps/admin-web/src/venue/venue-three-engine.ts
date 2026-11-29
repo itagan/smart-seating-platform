@@ -109,7 +109,7 @@ export class VenueThreeEngine {
       if (all.length && !entrance) return false;
       const target = stage?.entity;
       this.camera.position.set(entrance?.x ?? .4, 1.6, entrance?.z ?? room.depth / 2);
-      this.controls.target.set(target?.x ?? room.width / 2, Math.min(1.45, room.height * .45), target?.z ?? room.depth / 2);
+      this.controls.target.set(target?.x ?? room.width / 2, Math.min(0.65, room.height * .18), target?.z ?? room.depth / 2);
       this.camera.near = .01; this.camera.far = Math.hypot(room.width, room.depth, room.height) * 4;
       this.camera.updateProjectionMatrix(); this.controls.update();
     } else this.fit(room.width / 2, room.height / 2, room.depth / 2, room.width, room.height, room.depth);
@@ -345,7 +345,7 @@ export class VenueThreeEngine {
       const name = extension ? String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)) : '';
       const software = /swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(name);
       this.renderer.domElement.dataset.backendKind = !name ? 'unknown' : software ? 'software' : 'reported';
-      this.callbacks.backend(!name ? '后端未知，未推定原生GPU' : `${software ? '软件后端，建议低配' : '浏览器报告后端'}：${name}`, software);
+      this.callbacks.backend(!name ? '后端未知，未推定原生GPU' : software ? `软件后端，建议低配：${name}` : name, software);
     } catch { this.callbacks.backend('后端信息不可读，未推定原生GPU', false); }
   }
   dispose() {
