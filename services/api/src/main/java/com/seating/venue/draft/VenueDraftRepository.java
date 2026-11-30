@@ -2,6 +2,7 @@ package com.seating.venue.draft;
 
 import com.seating.venue.draft.VenueDraftContracts.DraftSummary;
 import com.seating.venue.draft.VenueDraftContracts.EventSummary;
+import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -82,17 +83,37 @@ class VenueDraftRepository {
      * 修订索引与原回执同事务写入；JSON与摘要保持原样，旧命令仍可按原字节语义重放。
      */
     void record(String eventId, String draftId, String commandId, String actor, String requestHash, long revision,
-                String before, String after, String result) {
+                String before, String result) {
         jdbc.update("""
                 INSERT INTO command_result(event_id,draft_id,idem_key,command_id,actor,request_hash,result,venue_revision)
                 VALUES (?,?,?,?,?,?,?,?)
                 """, eventId, draftId, commandId, commandId, actor, requestHash, result, revision);
-        jdbc.update("""
+        /*
+         * 草稿已在同一事务写入。审计复制该修订的实际 JSON，保留更新前读取的原文，
+         * 避免再次发送更新后的大文档。修订不匹配时整笔事务回滚。
+         */
+        int audited = jdbc.update("""
                 INSERT INTO scene_audit(event_id,draft_id,command_id,actor,before_document,after_document)
-                VALUES (?,?,?,?,?,?)
-                """, eventId, draftId, commandId, actor, before, after);
-        jdbc.update("INSERT INTO scene_outbox(event_id,draft_id,command_id,payload) VALUES (?,?,?,?)",
-                eventId, draftId, commandId, result);
+                SELECT event_id,draft_id,?,?,CAST(? AS JSON),document
+                FROM scene_draft
+                WHERE event_id = ? AND draft_id = ? AND document_version = 2 AND revision = ?
+                """, commandId, actor, before, eventId, draftId, revision);
+        if (audited != 1) {
+            throw new IncorrectUpdateSemanticsDataAccessException("会场命令必须记录当前修订的审计快照");
+        }
+        /*
+         * 回执已经在本事务内写入。从其 JSON 列生成 outbox 负载，避免大草稿结果再次
+         * 通过 JDBC 发送并由 MySQL 解析。按活动、草稿和命令唯一键定位原回执。
+         */
+        int enqueued = jdbc.update("""
+                INSERT INTO scene_outbox(event_id,draft_id,command_id,payload)
+                SELECT event_id,draft_id,command_id,result
+                FROM command_result
+                WHERE event_id = ? AND draft_id = ? AND command_id = ?
+                """, eventId, draftId, commandId);
+        if (enqueued != 1) {
+            throw new IncorrectUpdateSemanticsDataAccessException("会场命令必须生成一条 outbox 记录");
+        }
     }
 
     /**

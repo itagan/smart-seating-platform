@@ -305,6 +305,28 @@ class VenueHistoryIntegrationTest {
         assertThat(undone.at("/state/document/entities/0/x").asDouble()).isEqualTo(5);
         JsonNode redone = successful(post("editor", id, restore("redo-large", 21, "step-17", Direction.REDO)));
         assertThat(redone.at("/state/document")).isEqualTo(before.path("document"));
+
+        Restore retry = restore("redo-large", 21, "step-17", Direction.REDO);
+        assertThat(successful(post("editor", id, retry))).isEqualTo(redone);
+        assertThat(jdbc.queryForList("""
+                SELECT before_document = CAST(? AS JSON) AND after_document = CAST(? AS JSON)
+                FROM scene_audit
+                WHERE event_id = 'venue-event-a' AND draft_id = ? AND command_id = 'redo-large'
+                """, Boolean.class, undone.at("/state/document").toString(),
+                redone.at("/state/document").toString(), id)).containsExactly(true);
+        assertThat(jdbc.queryForObject("""
+                SELECT JSON_TYPE(before_document)
+                FROM scene_audit
+                WHERE event_id = 'venue-event-a' AND draft_id = ? AND command_id = 'seed'
+                """, String.class, id)).isEqualTo("NULL");
+        assertThat(jdbc.queryForList("""
+                SELECT CAST(o.payload AS CHAR) = CAST(r.result AS CHAR)
+                FROM scene_outbox o
+                JOIN command_result r ON r.event_id = o.event_id COLLATE utf8mb4_bin
+                    AND r.draft_id = o.draft_id COLLATE utf8mb4_bin
+                    AND r.command_id = o.command_id COLLATE utf8mb4_bin
+                WHERE r.event_id = 'venue-event-a' AND r.draft_id = ? AND r.command_id = 'redo-large'
+                """, Boolean.class, id)).containsExactly(true);
     }
 
     /**

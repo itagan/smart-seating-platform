@@ -226,7 +226,7 @@ class VenueDraftService {
         repository.insert(eventId, draftId, after);
         if (created.source() != null) templates.recordApplication(eventId, draftId, commandId, created.source(), true);
         return record(eventId, draftId, actor, commandId, requestHash, 1,
-                created.document(), new HistoryStatus(null, null), "null", after);
+                created.document(), new HistoryStatus(null, null), "null");
     }
 
     /** 先锁草稿，再查幂等回执，最后校验修订；后续编辑不得改变原命令的重放结果。 */
@@ -278,7 +278,7 @@ class VenueDraftService {
         String encoded = writeDocument(after);
         repository.update(eventId, draftId, revision, encoded, cursor);
         return record(eventId, draftId, actor, request.commandId(), requestHash, revision, after,
-                history.status(eventId, draftId, cursor), row.document(), encoded);
+                history.status(eventId, draftId, cursor), row.document());
     }
 
     private Edit edit(String eventId, String draftId, VenueSceneDocument before, DraftCommand request, long currentRevision, long nextRevision) {
@@ -806,9 +806,9 @@ class VenueDraftService {
 
     private CommandResult record(String eventId, String draftId, String actor, String commandId,
                                  String requestHash, long revision, VenueSceneDocument document,
-                                 HistoryStatus status, String before, String after) {
+                                 HistoryStatus status, String before) {
         CommandResult result = new CommandResult(commandId, new DraftState(draftId, revision, document, status));
-        repository.record(eventId, draftId, commandId, actor, requestHash, revision, before, after, encode(result));
+        repository.record(eventId, draftId, commandId, actor, requestHash, revision, before, encode(result));
         return result;
     }
 
