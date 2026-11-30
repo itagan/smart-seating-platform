@@ -334,6 +334,30 @@ class VenueHistoryIntegrationTest {
                 """, Boolean.class, id)).containsExactly(true);
     }
 
+    @Test
+    void poseEditKeepsDraftAuditAndReceiptEquivalentAcrossReplayAndRestore() {
+        String id = "hist-pose-consistency";
+        List<String> ids = seedObjectGrid(id, 2, 10);
+        JsonNode before = successful(get("editor", DRAFTS + "/" + id)).path("document");
+        TransformObject command = new TransformObject("TransformObject", "pose", 3L,
+                ids.get(5), "西侧讲台", 30.125, 5.25, -0.3125);
+        JsonNode receipt = successful(post("editor", id, command));
+        JsonNode document = receipt.at("/state/document");
+        assertThat(document.at("/entities/5/name").asText()).isEqualTo("西侧讲台");
+        assertThat(document.path("entities").findValuesAsText("entityId")).containsExactlyElementsOf(ids);
+        assertThat(successful(get("editor", DRAFTS + "/" + id)).path("document")).isEqualTo(document);
+        assertThat(successful(post("editor", id, command))).isEqualTo(receipt);
+        assertThat(jdbc.queryForList("""
+                SELECT before_document = CAST(? AS JSON) AND after_document = CAST(? AS JSON)
+                FROM scene_audit
+                WHERE event_id = 'venue-event-a' AND draft_id = ? AND command_id = 'pose'
+                """, Boolean.class, before.toString(), document.toString(), id)).containsExactly(true);
+        assertThat(successful(post("editor", id, restore("undo", 4, "pose", Direction.UNDO)))
+                .at("/state/document")).isEqualTo(before);
+        assertThat(successful(post("editor", id, restore("redo", 5, "pose", Direction.REDO)))
+                .at("/state/document")).isEqualTo(document);
+    }
+
     /**
      * 在一次性 MySQL 上测量串行 HTTP 往返，包含客户端 JSON 处理。
      * 两种规模都使用显式空模板绑定，覆盖可复用的自包含快照。
