@@ -49,6 +49,16 @@ VENUE_HISTORY_BENCHMARK=1 \
 
 20 件和 2,000 件无席物品分别记录草稿读取、全选移动预览与提交，以及 1/16/32 步撤销和重做。每项预热 3 次、采样 12 次。控制台的 `VENUE_BENCH` 行报告串行 HTTP 端到端耗时，含客户端 JSON 处理。p95 采用最近秩法，在 12 个样本中对应最慢一次。测试草稿显式保存空模板绑定，覆盖可复用快照。对照时使用同一机器、测试方法和数据规模，并分别启动一次性数据库。本地 Docker 虚拟机内存有限时，串行运行基准和验证，避免与需要保留状态的容器共享内存预算。
 
+同一套隔离环境也可运行单件位姿和全选移动的三轮基准。测试在一次性 MySQL 中开启语句历史采集，请使用已开启 Performance Schema 的实例配置。
+
+```sh
+VENUE_POSE_BENCHMARK=1 \
+  MAVEN_ARGS='-Dtest=VenueHistoryIntegrationTest#benchmarkPoseWrite' \
+  bash services/api/scripts/verify-mysql.sh
+```
+
+`VENUE_POSE` 行记录 HTTP p50、p95，以及 MySQL 更新和事务提交的 p50，单位为毫秒。采集语句历史的查询在计时请求外执行。
+
 ## 丢响应复现
 
 运行 `python3 services/api/scripts/loss-proxy.py`（仓库根目录），前端以 `SEATING_API_TARGET=http://127.0.0.1:8081 npm run dev -- --port 5173` 启动。代理仅丢弃第一次成功 POST 的响应，MySQL 事务照常提交。页面显示“响应未知”并锁定新提交→查回命令结果→恢复确认状态；重放上次请求不会增加修订。代理是本地故障注入工具，不能部署为业务代理。
