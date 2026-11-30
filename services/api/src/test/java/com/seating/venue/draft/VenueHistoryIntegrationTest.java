@@ -382,6 +382,79 @@ class VenueHistoryIntegrationTest {
         }
     }
 
+    /**
+     * 串行对照单件与全选移动。每次请求返回后立即从隔离库读取该连接的 UPDATE 与 COMMIT，
+     * 数据采集查询不纳入 HTTP 计时。
+     */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "VENUE_POSE_BENCHMARK", matches = "1")
+    void benchmarkPoseWrite() {
+        jdbc.update("""
+                UPDATE performance_schema.setup_consumers SET ENABLED = 'YES'
+                WHERE NAME IN ('events_statements_current', 'events_statements_history_long')
+                """);
+        long lastUpdate = 0;
+        for (int round = 1; round <= 3; round++) {
+            for (int rows : List.of(2, 40)) {
+                String id = "bench-pose-" + round + "-" + rows;
+                List<String> ids = seedObjectGrid(id, rows, rows == 2 ? 10 : 50);
+                long revision = 3;
+                double x = 5;
+                for (String operation : List.of("pose", "batch")) {
+                    long[] elapsed = new long[BENCHMARK_SAMPLES];
+                    long[] updates = new long[BENCHMARK_SAMPLES];
+                    long[] commits = new long[BENCHMARK_SAMPLES];
+                    for (int index = -3; index < BENCHMARK_SAMPLES; index++) {
+                        String key = operation + "-" + index;
+                        double offset = index % 2 == 0 ? -.25 : .25;
+                        x += offset;
+                        var command = "pose".equals(operation)
+                                ? new TransformObject("TransformObject", key, revision++, ids.get(0), "讲台", x, 5.0, 0.0)
+                                : gridMove(key, revision++, ids, offset);
+                        long start = System.nanoTime();
+                        ResponseEntity<JsonNode> response = post("editor", id, command);
+                        long total = System.nanoTime() - start;
+                        successful(response);
+                        WriteSample sql = latestWriteSample();
+                        assertThat(sql.start()).isGreaterThan(lastUpdate);
+                        lastUpdate = sql.start();
+                        if (index >= 0) {
+                            elapsed[index] = total;
+                            updates[index] = sql.update();
+                            commits[index] = sql.commit();
+                        }
+                    }
+                    Arrays.sort(elapsed);
+                    Arrays.sort(updates);
+                    Arrays.sort(commits);
+                    System.out.printf(java.util.Locale.ROOT,
+                            "VENUE_POSE round=%d objects=%d op=%s p50=%.2f p95=%.2f sql=%.2f commit=%.2f errors=0%n",
+                            round, ids.size(), operation, medianMillis(elapsed, 1e6), elapsed[elapsed.length - 1] / 1e6,
+                            medianMillis(updates, 1e9), medianMillis(commits, 1e9));
+                }
+            }
+        }
+    }
+
+    private WriteSample latestWriteSample() {
+        return jdbc.queryForObject("""
+                SELECT u.TIMER_START, u.TIMER_WAIT, c.TIMER_WAIT
+                FROM performance_schema.events_statements_history_long u
+                JOIN performance_schema.events_statements_history_long c
+                  ON c.THREAD_ID = u.THREAD_ID AND c.EVENT_ID > u.EVENT_ID
+                WHERE u.SQL_TEXT LIKE 'UPDATE scene_draft SET revision = %'
+                  AND c.EVENT_NAME = 'statement/sql/commit'
+                ORDER BY u.TIMER_START DESC, c.EVENT_ID LIMIT 1
+                """, (row, index) -> new WriteSample(row.getLong(1), row.getLong(2), row.getLong(3)));
+    }
+
+    private static double medianMillis(long[] sorted, double unitsPerMillis) {
+        int middle = sorted.length / 2;
+        return (sorted[middle - 1] + sorted[middle]) / (2 * unitsPerMillis);
+    }
+
+    private record WriteSample(long start, long update, long commit) { }
+
     private List<String> seedObjectGrid(String id, int rows, int columns) {
         RoomInput arena = new RoomInput("性能测试会场", 400.0, 400.0, 10.0,
                 new Source(SourceKind.SYNTHETIC, "固定测试数据"));
