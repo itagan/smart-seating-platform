@@ -309,6 +309,11 @@ class VenueHistoryIntegrationTest {
         Restore retry = restore("redo-large", 21, "step-17", Direction.REDO);
         assertThat(successful(post("editor", id, retry))).isEqualTo(redone);
         assertThat(jdbc.queryForList("""
+                SELECT result = CAST(? AS JSON)
+                FROM command_result
+                WHERE event_id = 'venue-event-a' AND draft_id = ? AND command_id = 'redo-large'
+                """, Boolean.class, redone.toString(), id)).containsExactly(true);
+        assertThat(jdbc.queryForList("""
                 SELECT before_document = CAST(? AS JSON) AND after_document = CAST(? AS JSON)
                 FROM scene_audit
                 WHERE event_id = 'venue-event-a' AND draft_id = ? AND command_id = 'redo-large'
