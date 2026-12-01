@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-01 · 排座整桌锁定、桌签检索与 H5 查座直达入口
+
+- `apps/admin-web`：
+  1. [seating-projection.ts](apps/admin-web/src/seating/seating-projection.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)：新增整桌批量锁定/解锁（`findTableLockTargets` / `setTableLock`），按桌筛选非禁用席位顺序下发 `SetSeatLock` 命令；[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue) 补充桌名/嘉宾/部门关键词筛选。
+  2. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) & [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)：在 `正式发布与版本` 卡片头部新增 `打开 H5 查座端` 链接，存在发布版本时直达对应活动 H5 查座入口。
+  3. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) & [VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue)：存在旋转手柄时优先将尺寸标签置底避免重叠，并允许 3D 工具条窄屏换行。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（58 文件 390/390 通过）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`127.0.0.1:5173/venue`，`1440×900`）复验整桌锁定/解锁及 H5 链接属性均 `0` 控制台与 HTTP 报错；`127.0.0.1:5174` H5 服务未启动、本机未安装 Maven 未执行 `verify-mysql.sh`。
+
 ### 2026-12-01 · 基于新版会场的排座工作台与 2D/3D 底座统一（`codex/seating-iteration`）
 
 - `apps/admin-web`：

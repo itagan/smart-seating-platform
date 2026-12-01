@@ -145,9 +145,9 @@ function closeDetails() {
 .venue-three-toolbar {
   position: relative; /* 说明浮层的定位锚点 */
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 4px 6px;
   min-width: 0;
   padding: 4px 8px;
   box-sizing: border-box;
@@ -175,7 +175,7 @@ function closeDetails() {
 .venue-three-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
 .quality-select { width: 84px; flex-shrink: 0; }
 .theme-select { width: 108px; flex-shrink: 0; }
-.observe-hint { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#52617b; font-size:11px; white-space:nowrap; }
+.observe-hint { flex:1 1 180px; min-width:0; overflow:hidden; text-overflow:ellipsis; color:#52617b; font-size:11px; white-space:nowrap; }
 .three-notes { position:relative; flex-shrink:0; margin-left:auto; }
 /* 保留默认 list-item 显示以维持展开三角；inside 让标记不悬出到 flex 间隙中。 */
 .three-notes summary {

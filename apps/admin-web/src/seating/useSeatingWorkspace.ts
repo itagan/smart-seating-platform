@@ -1,7 +1,7 @@
 import { computed, ref, watch, type Ref } from 'vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
-import { planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
 import type {
   PersonSummary,
   PlanState,
@@ -405,6 +405,45 @@ export function useSeatingWorkspace(options: {
     }
   }
 
+  async function setTableLock(entityId: string, locked: boolean) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
+    const targets = findTableLockTargets(projection.value, entityId, locked);
+    if (!targets.length) {
+      message.value = locked ? '本桌可用席位均已锁定。' : '本桌没有已锁定的席位。';
+      return 0;
+    }
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    let updated = 0;
+    try {
+      for (const seat of targets) {
+        const current = activePlan.value;
+        if (!current) break;
+        const result = await client.executeCommand(eventId, current.planId, {
+          type: 'SetSeatLock',
+          commandId: nextId('tlock'),
+          baseRevision: current.planRevision,
+          seatId: seat.seatId,
+          locked,
+        });
+        activePlan.value = result.state;
+        updated += 1;
+      }
+      plans.value = await client.plans(eventId);
+      message.value = locked ? `已锁定本桌 ${updated} 个席位。` : `已解锁本桌 ${updated} 个席位。`;
+      return updated;
+    } catch (err) {
+      error.value = `已更新 ${updated} 个席位，随后遇到阻断：${describeError(err)}`;
+      return updated;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   async function publishCurrentPlan(releaseName: string) {
     const client = api();
     const eventId = options.eventId.value;
@@ -481,6 +520,7 @@ export function useSeatingWorkspace(options: {
     runAutoAssign,
     runTableAutoAssign,
     clearTableAssignments,
+    setTableLock,
     publishCurrentPlan,
     lookupPendingCommand,
   };

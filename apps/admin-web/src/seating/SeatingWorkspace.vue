@@ -8,7 +8,7 @@ import type { ThreeSelection } from '../venue/venue-three-engine';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
 import { downloadSeatingCsv } from './seating-export';
-import { groupSeatsByTable, summarizeTableSeats, type AutoAssignStrategy } from './seating-projection';
+import { groupSeatsByTable, summarizeDepartmentProgress, summarizeTableSeats, type AutoAssignStrategy } from './seating-projection';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
 /**
@@ -22,6 +22,7 @@ const props = defineProps<{
   currentDraftRevision?: number;
   currentDraftName?: string;
   eventTitle?: string;
+  h5Url?: string;
 }>();
 
 const emit = defineEmits<{
@@ -30,6 +31,7 @@ const emit = defineEmits<{
 
 const peopleQuery = ref('');
 const peopleFilter = ref<'all' | 'unassigned' | 'assigned'>('all');
+const deptFilter = ref('');
 const newPlanName = ref('');
 const carryOver = ref(true);
 const releaseName = ref('');
@@ -104,6 +106,10 @@ function selectFromThree(payload: { entityId: string; seatId?: string } | { feat
   }
 }
 
+const departmentProgress = computed(() =>
+  projection.value ? summarizeDepartmentProgress(props.workspace.peopleList.value, projection.value) : [],
+);
+
 const filteredPeople = computed(() => {
   const proj = projection.value;
   const list = props.workspace.peopleList.value;
@@ -112,6 +118,7 @@ const filteredPeople = computed(() => {
     const assigned = proj ? proj.seatByPersonId.has(person.personId) : false;
     if (peopleFilter.value === 'unassigned' && assigned) return false;
     if (peopleFilter.value === 'assigned' && !assigned) return false;
+    if (deptFilter.value && (person.department.trim() || '未分部门') !== deptFilter.value) return false;
     if (!q) return true;
     return `${person.name} ${person.department} ${person.title} ${person.externalId}`.toLocaleLowerCase().includes(q);
   });
@@ -231,6 +238,15 @@ async function handlePublish() {
           </div>
         </div>
         <ElInput v-model="peopleQuery" size="small" placeholder="搜索姓名 / 部门 / 职务…" clearable />
+        <div v-if="departmentProgress.length > 1" class="dept-progress-bar" role="group" aria-label="按部门筛选排座进度">
+          <button v-for="dept in departmentProgress" :key="dept.department" type="button"
+                  class="dept-pill" :class="{ active: deptFilter === dept.department, complete: dept.unassigned === 0 }"
+                  :aria-pressed="deptFilter === dept.department"
+                  @click="deptFilter = deptFilter === dept.department ? '' : dept.department">
+            <span>{{ dept.department }}</span>
+            <small>{{ dept.assigned }}/{{ dept.total }}</small>
+          </button>
+        </div>
         <ul class="people-list">
           <li v-for="person in filteredPeople" :key="person.personId">
             <button type="button" class="person-row"
@@ -393,17 +409,36 @@ async function handlePublish() {
                       @click="workspace.clearTableAssignments(selectedSeat.entityId)">
               清空本桌未锁定排座
             </ElButton>
+            <div class="table-lock-row">
+              <ElButton size="small" :disabled="workspace.busy.value || (selectedTableSummary.total - selectedTableSummary.disabled - selectedTableSummary.locked) <= 0"
+                        @click="workspace.setTableLock(selectedSeat.entityId, true)">
+                锁定整桌
+              </ElButton>
+              <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.locked"
+                        @click="workspace.setTableLock(selectedSeat.entityId, false)">
+                解锁整桌
+              </ElButton>
+            </div>
           </div>
         </div>
         <p v-else class="hint">点击画布中的任意席位查看详情；先选左侧人员再点空席即可快速指派。</p>
 
         <div v-if="selectedPerson" class="person-focus-box">
           <small class="hint">当前选中人员：<strong>{{ selectedPerson.name }}</strong>（{{ selectedPerson.department || '未分部门' }}）</small>
+          <ElButton v-if="highlightedSeatId" size="small"
+                    @click="props.workspace.selectedSeatId.value = highlightedSeatId">
+            选中其所在席位
+          </ElButton>
         </div>
       </section>
 
       <section class="seating-card releases-card">
-        <h2>正式发布与版本</h2>
+        <div class="card-head">
+          <h2>正式发布与版本</h2>
+          <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
+            打开 H5 查座端
+          </a>
+        </div>
         <div v-if="canEdit && activePlan" class="publish-box">
           <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
           <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="handlePublish">
@@ -472,6 +507,28 @@ async function handlePublish() {
 .filter-pills { display: flex; gap: 2px; }
 .filter-pills :deep(.el-button) { margin: 0; padding: 0 7px; height: 24px; min-height: 24px; }
 .filter-pills :deep(.el-button[aria-pressed="true"]) { background: #eef5ff; color: #1d4ed8; border-color: #93c5fd; }
+.dept-progress-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 76px;
+  overflow-y: auto;
+}
+.dept-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dept-pill:hover { border-color: #93c5fd; color: #1d4ed8; }
+.dept-pill.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+.dept-pill.complete small { color: #16a34a; }
 .create-plan-box, .publish-box, .action-stack {
   display: grid;
   gap: 6px;
@@ -583,6 +640,10 @@ async function handlePublish() {
 .detail-box, .person-focus-box, .table-batch-box { display: grid; gap: 6px; }
 .table-batch-box { margin-top: 6px; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
 .table-batch-box :deep(.el-button) { margin-left: 0; justify-content: flex-start; }
+.table-lock-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.table-lock-row :deep(.el-button) { justify-content: center; }
+.h5-link { font-size: 11.5px; color: #1d4ed8; text-decoration: none; font-weight: 500; }
+.h5-link:hover { text-decoration: underline; }
 .draft-sync-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .seating-view-badge { font-size: 12px; color: #475569; font-weight: 500; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
