@@ -776,7 +776,10 @@ export function useVenueDraft() {
     meetingCandidate.value = undefined;
     instancePreview.value = undefined;
     if (editMode.value === "delete") editMode.value = undefined;
-    message.value = "已取消预览，服务端草稿不变。";
+    // 取消的只是候选，放置会话仍然保持：明确告知仍处于放置状态，避免下一次画布单击被当成意外创建。
+    message.value = editMode.value === "place" && placement.value
+      ? `已取消预览，服务端草稿不变。仍在放置「${placement.value.preset.name}」：单击画布创建，Esc 结束放置。`
+      : "已取消预览，服务端草稿不变。";
   }
 
   function cancelEdit() {

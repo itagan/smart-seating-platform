@@ -227,15 +227,15 @@ function submitForm() {
       </div>
     </div>
 
-    <div class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">{{ pristine ? "预览整体移动" : "预览批量操作" }}</ElButton>
-      <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
-      <ElButton v-if="!pristine" native-type="button" @click="emit('cancel')">取消</ElButton>
-    </div>
     <div v-if="!snapshotCopy && !pristine" class="batch-modes" role="group" aria-label="批量模式">
       <ElButton v-for="option in modeOptions" :key="option.value" native-type="button" size="small"
                 :aria-pressed="mode === option.value" :disabled="disabled || !modeAllowed(option.value)"
                 @click="mode = option.value">{{ option.label }}</ElButton>
+    </div>
+    <div class="actions">
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">{{ pristine ? "预览整体移动" : "预览批量操作" }}</ElButton>
+      <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
+      <ElButton v-if="!pristine" native-type="button" @click="emit('cancel')">取消</ElButton>
     </div>
   </form>
 </template>

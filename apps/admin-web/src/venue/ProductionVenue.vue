@@ -240,12 +240,21 @@ const reviewButton = ref<InstanceType<typeof ElButton>>();
 async function closeReviews() {
   reviews.close();
   await nextTick();
-  if (!reviews.view.value) reviewButton.value?.ref?.focus();
+  if (reviews.view.value) return;
+  // 管理菜单在打开弹窗时已收起，入口按钮不可见时把焦点还给菜单摘要。
+  const entry = reviewButton.value?.ref;
+  if (entry?.getClientRects().length) entry.focus();
+  else sceneManagement.value?.querySelector('summary')?.focus();
 }
 const locatedIssueId = ref<string>();
 const spatialMarkers = computed(() => candidate.value ? [] : spatial.report.value?.issues.filter(i =>
   i.status !== 'PASS' && i.x !== null && i.z !== null) ?? []);
 const spatialSummary = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '上次报告已过期，请重检' : '已有当前修订的受限报告');
+/**
+ * 状态条上的短文案：完整说明保留在 aria-label 与 title，视觉上不再被固定宽度截断。
+ * 文案只描述报告状态，不暗示“通过”，避免把受限检查说成场地认证。
+ */
+const spatialBadge = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '已过期·请重检' : '受限报告·当前');
 /**
  * 状态栏与会场管理共享报告；关闭时把焦点还给本次触发者。
  * 若窗口变化让入口隐藏，回到工作区标题，保留原选择和画布。
@@ -258,7 +267,9 @@ async function openReport(click: MouseEvent) {
 async function closeReport() {
   reportView.value = false;
   await nextTick();
-  const target = reportTrigger?.getClientRects().length ? reportTrigger : workspaceHeading.value;
+  const menuSummary = sceneManagement.value?.querySelector('summary') as HTMLElement | null | undefined;
+  const target = reportTrigger?.getClientRects().length ? reportTrigger
+    : reportTrigger && menuSummary && sceneManagement.value?.contains(reportTrigger) ? menuSummary : workspaceHeading.value;
   reportTrigger = undefined;
   target?.focus({ preventScroll:true });
 }
@@ -1052,6 +1063,22 @@ function escapeEditor() {
 /**
  * 取消只清除未提交的落点会话。按钮关闭后将焦点放回画布，保留来源选择。
  */
+const productRoot = ref<HTMLElement>();
+/**
+ * 候选浮条取消后按钮卸载，把焦点留在数值放置区或工作台根容器，保证按 Esc 可继续结束放置。
+ */
+function handleCancelPreview() {
+  cancelPreview();
+  nextTick(() => {
+    if (editMode.value === 'place') {
+      const target = document.querySelector<HTMLElement>('.numeric-placement input:not([disabled]), .numeric-placement button:not([disabled])')
+        ?? productRoot.value;
+      target?.focus({ preventScroll: true });
+    } else {
+      productRoot.value?.focus({ preventScroll: true });
+    }
+  });
+}
 function cancelPointerCopy() {
   pointerCopy.value = undefined;
   error.value = '';
@@ -1467,7 +1494,7 @@ watch(featureForm, () => {
 </script>
 
 <template>
-  <div class="venue-product" :class="{ 'canvas-focused': signedIn && focused, 'readonly-workspace': signedIn && event && !event.canEdit }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
+  <div ref="productRoot" tabindex="-1" class="venue-product" :class="{ 'canvas-focused': signedIn && focused, 'readonly-workspace': signedIn && event && !event.canEdit }" @keydown.esc="escapeEditor" @keydown="workspaceKey">
     <header class="product-header">
       <div class="header-context">
         <strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong>
@@ -1544,9 +1571,10 @@ watch(featureForm, () => {
         </div>
         <div v-if="event" class="resource-actions">
           <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="start('configure')">房间尺寸</ElButton>
-          <ElButton v-if="room" size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
-                    @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
           <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
+          <!-- 会议布局会生成内容，不是视图工具：从画布工具行移到资源动作区，腾出画布上方空间。 -->
+          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
+                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
         <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="management-menu">
@@ -1554,8 +1582,8 @@ watch(featureForm, () => {
                     @click="showDraftList">草稿</ElButton>
           <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
                     @click="startTemplateInstance">模板来源</ElButton>
-        <ElButton v-if="room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
-        <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
+        <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
+        <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
         <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
                   @click="openH5PublishDialog">发布到 H5 预览</ElButton>
         <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
@@ -1657,20 +1685,18 @@ watch(featureForm, () => {
                             @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
         <template #secondary>
           <div class="editor-action-row">
-          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
-                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
           <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
             @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused">
             <ElButton ref="shortcutButton" size="small" aria-label="快捷键" title="快捷键" aria-haspopup="dialog"
                       @click="shortcutHelpOpen = true"><IconKeyboard :size="17" aria-hidden="true" /></ElButton>
-            <ElButton ref="sceneInfoButton" size="small" aria-label="场景说明" title="场景说明" aria-haspopup="dialog"
+            <ElButton ref="sceneInfoButton" size="small" aria-label="场景说明" :title="!room || creatingRoom ? '场景说明（请先选择或保存会场草稿）' : '场景说明'" aria-haspopup="dialog"
                       :disabled="!room || creatingRoom" @click="sceneInfoOpen = true"><IconInfoCircle :size="17" aria-hidden="true" /></ElButton>
           </VenuePanelTools>
           <div v-if="state?.history && event?.canEdit && !creatingRoom" class="history-actions" aria-label="场景历史">
-            <ElButton size="small" :aria-label="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :title="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
+            <ElButton size="small" :aria-label="state.history.undo ? `撤销：${state.history.undo.label}` : '撤销'" :title="candidate ? '请先确认或取消当前预览，再执行撤销' : state.history.undo ? `撤销：${state.history.undo.label}` : '暂无可撤销操作'" :disabled="lockedNavigation || !state.history.undo" @click="runHistory(true)">
               <IconArrowBackUp :size="17" aria-hidden="true" />
             </ElButton>
-            <ElButton size="small" :aria-label="state.history.redo ? `重做：${state.history.redo.label}` : '重做'" :title="state.history.redo ? `重做：${state.history.redo.label}` : '重做'" :disabled="lockedNavigation || !state.history.redo" @click="runHistory(false)">
+            <ElButton size="small" :aria-label="state.history.redo ? `重做：${state.history.redo.label}` : '重做'" :title="candidate ? '请先确认或取消当前预览，再执行重做' : state.history.redo ? `重做：${state.history.redo.label}` : '暂无可重做操作'" :disabled="lockedNavigation || !state.history.redo" @click="runHistory(false)">
               <IconArrowForwardUp :size="17" aria-hidden="true" />
             </ElButton>
           </div>
@@ -1695,7 +1721,7 @@ watch(featureForm, () => {
             <span class="inventory-detail" aria-label="确认分类统计">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
           </div>
           <ElButton v-if="state && !creatingRoom" class="workspace-check-status" size="small"
-                    :title="`空间检查：${spatialSummary}`" :disabled="lockedNavigation" @click="openReport">空间检查：{{ spatialSummary }}</ElButton>
+                    :title="`空间检查：${spatialSummary}`" :aria-label="`空间检查：${spatialSummary}`" :disabled="lockedNavigation" @click="openReport">空间检查：{{ spatialBadge }}</ElButton>
           </div>
         </template>
         <template #observation="{ mode }">
@@ -1918,9 +1944,9 @@ watch(featureForm, () => {
             </template>
             <template v-else>
               <ElButton v-if="canFitCandidate && !compactCandidate" @click="fitObjectCandidate()">适应候选范围</ElButton>
-              <ElButton v-if="floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
+              <ElButton v-if="floatingCandidate" :disabled="busy" @click="handleCancelPreview">取消预览</ElButton>
               <ElButton :type="deleting ? 'danger' : 'primary'" :disabled="busy" @click="submit">{{ deleting ? '确认删除' : '确认保存' }}</ElButton>
-              <ElButton v-if="!floatingCandidate" :disabled="busy" @click="cancelPreview">取消预览</ElButton>
+              <ElButton v-if="!floatingCandidate" :disabled="busy" @click="handleCancelPreview">取消预览</ElButton>
             </template>
           </div>
           </section>
@@ -2054,7 +2080,7 @@ watch(featureForm, () => {
         <template v-else-if="editMode === 'create' || editMode === 'configure'">
           <h2>{{ editMode === 'create' ? '房间尺寸与来源' : '调整房间' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
+          <p v-if="previewIssue" class="hint form-issue" role="status">{{ previewIssue }}</p>
           <VenueRoomForm v-model="form" :disabled="busy" :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
         </template>
         <template v-else-if="selectedFeature">
@@ -2128,13 +2154,13 @@ watch(featureForm, () => {
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
             <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
-            <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
-                      :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
-            <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
-            <ElButton v-if="event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
-            <ElButton v-else-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
             <ElButton v-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="saveSelectedAsCustomPreset">存为常用物品</ElButton>
             <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
+            <ElButton v-if="event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
+            <ElButton v-else-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
+            <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
+                      :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">删除预览</ElButton>
+            <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>
               <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
@@ -2250,7 +2276,7 @@ watch(featureForm, () => {
             来源方案「{{ h5PublishedResult.planName }}」· 共 {{ h5PublishedResult.seatCount.toLocaleString() }} 席 · 已带入
             {{ h5PublishedResult.assignedCount.toLocaleString() }} 人
           </span>
-          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+          <div class="h5-publish-links">
             <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
             <ElButton size="small" @click="copyH5ShareLink">{{ h5ShareCopied ? "已复制 H5 链接" : "复制 H5 查座链接" }}</ElButton>
           </div>
@@ -2308,6 +2334,7 @@ watch(featureForm, () => {
 .h5-carryover-check input { margin-top:2px; flex-shrink:0; }
 .h5-publish-error { margin:0; padding:8px 10px; border-radius:8px; background:#fef2f2; color:#b91c1c; font-size:12px; }
 .h5-publish-result { display:grid; gap:4px; padding:10px 12px; border-radius:10px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font-size:12px; }
+.h5-publish-links { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:2px; }
 .h5-publish-result a { color:#1d4ed8; font-weight:600; text-decoration:underline; margin-top:4px; justify-self:start; }
 .header-actions :deep(.el-button) { border-radius:8px; }
 .workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
@@ -2323,6 +2350,7 @@ watch(featureForm, () => {
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector h2 { font-size:16px; }
+.inspector > h2.object-title { position:sticky; top:-10px; z-index:2; margin:-6px -2px 0; padding:6px 2px 4px; background:rgba(255,255,255,0.96); }
 /*
  * 上下文属性按“标签—事实”横向阅读，避免单选后每个事实各占两行。
  * 只约束只读摘要，不改变表单输入、确认候选或业务校验。
@@ -2395,7 +2423,9 @@ watch(featureForm, () => {
 .venue-product :deep(.el-input__wrapper:has(> .el-input__inner:focus-visible)),
 .venue-product :deep(.el-textarea__inner:focus-visible) { outline:2px solid var(--blue); outline-offset:1px; }
 .venue-product :deep(.el-button--primary.is-disabled),
-.venue-product :deep(.el-button--primary.is-disabled:hover) { --el-button-disabled-bg-color:#dce6f5; --el-button-disabled-border-color:#c5d4ea; --el-button-disabled-text-color:#415372; }
+.venue-product :deep(.el-button--primary.is-disabled:hover) { --el-button-disabled-bg-color:#eef1f6; --el-button-disabled-border-color:#dde3ec; --el-button-disabled-text-color:#8693a8; }
+/* 表单级输入问题：用暖红底色与左侧强调线与普通说明文字区分，位置仍在表单上方，不改变布局。 */
+.form-issue { margin:0; padding:6px 8px; border-left:3px solid #c9505f; border-radius:4px; background:#fff2f3; color:#7b2634; }
 .venue-product p { line-height:1.5; }
 .venue-product dl { display:block; margin:0; }
 .venue-product dd { margin:2px 0 10px; overflow-wrap:anywhere; }
@@ -2445,7 +2475,13 @@ watch(featureForm, () => {
 .inline-candidate { display:contents; }
 .floating-candidate { position:absolute; z-index:11; inset:auto 12px 12px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:8px 12px; border:1.5px solid #96b7f0; border-radius:14px; background:rgba(237, 244, 255, 0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 .transform-error { justify-content:space-between; background:rgba(255, 242, 243, 0.96); border-color:#dba2ab; color:#7b2634; }
-.transform-error-actions { width:100%; justify-content:space-between; }
+.transform-error-actions { width:auto; margin-left:auto; flex-shrink:0; }
+/*
+ * 越界错误改为画布顶部居中的紧凑浮条：右栏字段已有行内错误，画布只需提示并给出定位入口。
+ * 不再占据底部整条，以免盖住选中快捷条、鸟瞰入口和房间下缘；仍为浮层，不参与画布尺寸计算。
+ */
+.floating-candidate.transform-error { inset:10px auto auto 50%; transform:translateX(-50%); width:max-content; max-width:min(680px, calc(100% - 24px)); flex-wrap:nowrap; gap:8px 12px; padding:6px 10px; justify-content:flex-start; }
+.floating-candidate.transform-error .candidate-content { flex:1 1 auto; max-height:28vh; }
 .pointer-copy-bar { justify-content:space-between; }
 .candidate-content { flex:1 1 220px; min-width:0; max-height:34vh; overflow:auto; display:grid; align-items:start; gap:4px; padding:2px 3px; }
 .candidate-content p { margin:0; overflow-wrap:anywhere; }
@@ -2506,12 +2542,12 @@ watch(featureForm, () => {
 .inspector { grid-area:inspector; }
 .inspector :deep(.el-button.is-plain.is-disabled) { color:#a84952; border-color:#e8b9be; background-color:#fdf2f3; }
 .workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:14px; box-shadow:0 10px 28px rgba(15, 23, 42, 0.12); }
-.activity-switch { display:grid; gap:3px; width:clamp(200px, 24vw, 320px); min-width:0; padding-top:4px; grid-template-columns:minmax(0,1fr); }
+.activity-switch { display:flex; align-items:center; gap:6px; width:clamp(220px, 26vw, 340px); min-width:0; }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
  * 保持选择器在54px顶栏内，避免活动选择器覆盖工作台入口。
  */
-.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:10px; line-height:11px; color:#52617b; }
+.product-header .activity-switch label { margin:0; padding:0; min-height:0; font-size:12px; line-height:1.2; color:#52617b; white-space:nowrap; flex-shrink:0; }
 .activity-switch :deep(.el-select__wrapper) { min-height:28px; }
 /*
  * 统计行与绘图区留出和原型相同的分隔。画布上下边界只随工作区宽度和视图改变，
@@ -2543,7 +2579,7 @@ watch(featureForm, () => {
 .library-placement-controls { display:grid; gap:6px; min-width:0; max-width:100%; }
 #venue-library-placement:empty { display:none; }
 .library-guidance { margin:0; color:#52617b; font-size:12px; line-height:1.5; }
-.library-guidance small { font-size:10px; }
+.library-guidance small { font-size:11px; }
 .resource-search { display:grid; gap:6px; }
 .object-zone-filter :deep(.el-select), .object-zone-filter :deep(.el-button) { width:100%; }
 /*
@@ -2577,6 +2613,18 @@ watch(featureForm, () => {
   .workspace :deep(.viewport-chrome > .workspace-heading),
   .workspace :deep(.viewport-chrome > .venue-three-toolbar) { grid-column:1 / -1; }
 }
+/*
+ * 820–1040px 的 2D 工作区（1280–1440 视口且双栏展开）：把“面板/历史操作组”与“房间摘要”并为一行，
+ * 画布上方由三行降为两行；分类明细在此区间折叠到 title，避免挤压空间检查状态。
+ */
+@container venue-workspace (740px <= width < 1040px) {
+  .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three))) {
+    display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; align-items:center;
+  }
+  .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three)) > .view-toolbar) { grid-column:1 / -1; }
+  .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three)) > .workspace-heading) { grid-column:2; }
+  .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three)) .inventory-detail) { display:none; }
+}
 @container venue-workspace (min-width: 1040px) {
   .workspace-heading { min-height:28px; }
   .workspace :deep(.viewport-chrome) {
@@ -2602,7 +2650,7 @@ watch(featureForm, () => {
 }
 @container venue-workspace (min-width: 660px) {
   .confirmed-inventory { margin-inline:auto; }
-  .workspace-check-status { display:inline-flex; flex:0 0 122px; min-width:0; min-height:26px; height:26px; padding:0 6px; margin:0; }
+  .workspace-check-status { display:inline-flex; flex:0 1 auto; max-width:190px; min-width:0; min-height:26px; height:26px; padding:0 6px; margin:0; }
   .workspace-check-status :deep(span) { overflow:hidden; text-overflow:ellipsis; display:block; }
 }
 .workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }

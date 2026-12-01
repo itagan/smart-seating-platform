@@ -80,7 +80,7 @@ function onPointerUp(event: PointerEvent) {
     </button>
     <div v-else class="minimap-card">
       <header class="minimap-head">
-        <span>鸟瞰 · {{ Math.round(roomWidth) }}×{{ Math.round(roomDepth) }}m</span>
+        <span>鸟瞰 · {{ Number(roomWidth.toFixed(1)) }}×{{ Number(roomDepth.toFixed(1)) }}m</span>
         <div class="minimap-actions">
           <button type="button" class="minimap-icon-btn" :disabled="disabled"
                   aria-label="小地图重置全场" title="适应全场" @click="emit('fit')">
