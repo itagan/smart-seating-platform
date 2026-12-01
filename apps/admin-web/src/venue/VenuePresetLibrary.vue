@@ -164,7 +164,7 @@ function choose(preset: ObjectPreset) {
             :aria-label="`常用：${custom.name}`" :disabled="disabled" @click="chooseCustom(custom)">
             <VenuePresetThumbSvg :geometry="thumbnailForCustomPreset(custom)" />
             <strong>{{ custom.name }}</strong>
-            <small class="preset-size"><span>{{ custom.width }}×{{ custom.depth }}</span> <span>×{{ custom.height }}m</span></small>
+            <small class="preset-size" :title="`占地 ${custom.width}×${custom.depth}×${custom.height} 米`"><span>{{ custom.width }}×{{ custom.depth }}m</span></small>
             <small :class="custom.seatsA + custom.seatsB ? 'preset-seats' : 'preset-no-seats'">
               {{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 业务席位` : "不产生席位" }}
             </small>
@@ -186,7 +186,7 @@ function choose(preset: ObjectPreset) {
           :aria-label="`${preset.name} ${preset.slots.length} 席`" :disabled="disabled" @click="choose(preset)">
           <VenuePresetThumbSvg :geometry="thumbnailForPreset(preset)" />
           <strong>{{ preset.name }}</strong>
-          <small class="preset-size"><span>{{ preset.width }}×{{ preset.depth }}</span> <span>×{{ preset.height }}m</span></small>
+          <small class="preset-size" :title="`占地 ${preset.width}×${preset.depth}×${preset.height} 米`"><span>{{ preset.width }}×{{ preset.depth }}m</span></small>
           <small :class="preset.slots.length ? 'preset-seats' : 'preset-no-seats'">
             {{ preset.slots.length ? `${preset.slots.length} 业务席位` : "不产生席位" }}
           </small>
@@ -262,7 +262,7 @@ function choose(preset: ObjectPreset) {
   height: 100%;
 }
 .custom-remove-btn {
-  position: absolute; top: -5px; right: -4px; z-index: 2;
+  position: absolute; top: 3px; right: 3px; z-index: 2;
   width: 18px; height: 18px; padding: 0; border: 1px solid #dce5f2; border-radius: 999px;
   background: #ffffff; color: #64748b; font-size: 12px; line-height: 1;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
@@ -453,13 +453,15 @@ function choose(preset: ObjectPreset) {
 }
 
 .preset-card small {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.3;
   color: #52617b;
   overflow-wrap: anywhere;
 }
 
+/* 卡片仅展示平面占地（宽×深），完整三维尺寸保留在 title，保持 11px 易读字号不贴边。 */
 .preset-card .preset-size {
+  max-width: 100%;
   color: #64748b;
   font-variant-numeric: tabular-nums;
 }

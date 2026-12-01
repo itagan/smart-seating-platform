@@ -137,7 +137,7 @@ defineExpose({ show2d, focusThreeTool });
       </div>
       <div class="view-modes" role="group" aria-label="会场视图切换">
         <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d"><IconMap :size="16" aria-hidden="true" />2D</ElButton>
-        <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" @click="show3d"><IconCube :size="16" aria-hidden="true" />3D</ElButton>
+        <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" :title="!view ? '请先选择或创建会场草稿后切换到 3D' : undefined" @click="show3d"><IconCube :size="16" aria-hidden="true" />3D</ElButton>
       </div>
       <span v-if="mode === '2d' && !$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
     </div>
