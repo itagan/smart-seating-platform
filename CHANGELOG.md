@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-12-01 · 会场搭建与编辑性能优化、架构拆分及交互补齐
+
+- `apps/admin-web`：
+  1. [VenueCursorHud.vue](apps/admin-web/src/venue/VenueCursorHud.vue) & [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：新增 2D 画布实时光标米制坐标 HUD（`data-cursor-coords`）与标尺轴向动态游标刻度线，并以 `rAF` 节流独立更新，避免 60–120Hz 指针移动触发主画布全量重渲染；缓存 `drawnEntityBoxes` 与 `stationaryTableBoxes`，减少缩放/悬停/拖拽每帧的重复包围盒计算。
+  2. [VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue)：移除 `watch` 的 `{ deep: true }` 深度遍历，降低百人/千桌场景状态更新开销。
+  3. [venue-arrange-helpers.ts](apps/admin-web/src/venue/venue-arrange-helpers.ts) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：抽离水平居中、中轴镜像复制规划与同类物品筛选纯函数模块并补充单元测试（[venue-arrange-helpers.test.ts](apps/admin-web/tests/venue-arrange-helpers.test.ts)）。
+  4. [VenueObjectContextMenu.vue](apps/admin-web/src/venue/VenueObjectContextMenu.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) & [VenueShortcutDialog.vue](apps/admin-web/src/venue/VenueShortcutDialog.vue)：右键菜单补齐单选「沿中轴镜像复制」与「阵列…」入口；支持 `Backspace` 删除（复用同源锁定与引用守卫）及 `Ctrl/⌘ + A` 全选当前可见物品，并同步快捷键说明弹窗。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（57 文件 385/385 通过）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py` 全部通过；`npm run test:e2e` 与隔离 MySQL 后端测试 `verify-mysql.sh` 未在本轮执行。
+
 ### 2026-11-29 · 正式会场视效与空间辅助连续迭代（视线扇区、3D 主题、净距预警与导出图例）
 
 - `apps/admin-web`：

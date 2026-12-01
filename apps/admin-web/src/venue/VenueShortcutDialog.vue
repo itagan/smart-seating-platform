@@ -75,6 +75,12 @@ const sections: readonly ShortcutSection[] = [
         editOnly: false,
         detail: '使用相交选择，碰到即选。',
       },
+      {
+        id: 'select-all',
+        chords: ['Ctrl/⌘+A'],
+        editOnly: false,
+        detail: '在画布工作区非输入焦点下，全选当前可见物品（自动跳过隐藏分类）。',
+      },
     ],
   },
   {
@@ -105,9 +111,9 @@ const sections: readonly ShortcutSection[] = [
     entries: [
       {
         id: 'delete',
-        chords: ['Delete'],
+        chords: ['Delete', 'Backspace'],
         editOnly: true,
-        detail: '预览删除；保护校验仍生效。',
+        detail: '预览删除（非输入焦点下生效）；锁定与引用保护校验仍生效。',
       },
       {
         id: 'undo',

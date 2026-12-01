@@ -25,7 +25,7 @@ import VenueTableForm from "./VenueTableForm.vue";
 import VenueBatchForm from "./VenueBatchForm.vue";
 import VenueBatchImpact from "./VenueBatchImpact.vue";
 import { downloadFloorplanSvg } from "./venue-export";
-import { fitsVenueRoom } from "./venue-footprint";
+import { computeHorizontalCenterPose, computeMirrorCopyPlan, findSameKindEntityIds } from "./venue-arrange-helpers";
 import VenueMeetingDialog from "./VenueMeetingDialog.vue";
 import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
 import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
@@ -660,13 +660,7 @@ watch(() => event.value?.eventId, () => { draftSearch.value = ''; });
 function centerSelectedHorizontally() {
   const entity = selectedEntity.value;
   if (!entity || entity.locked || !room.value || !state.value || !event.value?.canEdit) return;
-  const centerX = Math.round((room.value.width / 2) * 1000) / 1000;
-  void commitGesture(entity.entityId, state.value.revision, {
-    name: entity.name,
-    x: centerX,
-    z: entity.z,
-    rotationY: entity.rotationY,
-  });
+  void commitGesture(entity.entityId, state.value.revision, computeHorizontalCenterPose(entity, room.value.width));
 }
 
 /**
@@ -678,29 +672,23 @@ async function mirrorSelectedHorizontally() {
   const draft = state.value;
   const r = room.value;
   if (!entity || entity.locked || !r || !draft || !event.value?.canEdit || !canTransform.value) return;
-  if (entities.value.length >= VENUE_MAX_OBJECTS) { error.value = `此草稿已达到 ${VENUE_MAX_OBJECTS} 件物品。`; return; }
-  const mirrorX = Math.round((r.width - entity.x) * 1000) / 1000;
-  const dx = mirrorX - entity.x;
-  if (Math.abs(dx) < 0.05) {
-    message.value = '当前物品已位于会场水平中线附近，无需镜像复制。';
-    return;
-  }
-  const mirrorYaw = Math.abs(entity.rotationY) > 1e-4 ? -entity.rotationY : entity.rotationY;
-  if (!fitsVenueRoom(r, entity, entity.anchors, mirrorX, entity.z, mirrorYaw)) {
-    error.value = '对称镜像位置超出房间边界，无法复制。';
+  const plan = computeMirrorCopyPlan(entity, r, entities.value.length, VENUE_MAX_OBJECTS);
+  if (!plan.ok) {
+    if (plan.kind === 'notice') message.value = plan.message;
+    else error.value = plan.message;
     return;
   }
   error.value = '';
   const sourceId = entity.entityId;
   const baseRevision = draft.revision;
-  await commitBatchGesture({ draftId: draft.draftId, revision: baseRevision, copy: true }, [sourceId], dx, 0);
+  await commitBatchGesture({ draftId: draft.draftId, revision: baseRevision, copy: true }, [sourceId], plan.dx, 0);
   const copied = selectedEntity.value;
   if (copied && copied.entityId !== sourceId && state.value && state.value.revision !== baseRevision && Math.abs(entity.rotationY) > 1e-4) {
     await commitGesture(copied.entityId, state.value.revision, {
       name: copied.name,
       x: copied.x,
       z: copied.z,
-      rotationY: mirrorYaw,
+      rotationY: plan.mirrorYaw,
     });
   }
 }
@@ -711,7 +699,7 @@ async function mirrorSelectedHorizontally() {
 function selectSameKindEntities() {
   const entity = selectedEntity.value;
   if (!entity) return;
-  selectMany(entities.value.filter(item => item.kind === entity.kind).map(item => item.entityId));
+  selectMany(findSameKindEntityIds(entities.value, entity));
 }
 /**
  * 清单名称检索只属于当前草稿的阅读偏好，不能过滤确认事实或清除稳定选择。
@@ -1085,12 +1073,18 @@ async function startPointerCopy() {
 function workspaceKey(event: KeyboardEvent) {
   if (toolbarModalOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
-  if (event.key === "Delete" && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {
+  if ((event.key === "Delete" || event.key === "Backspace") && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {
     event.preventDefault();
     startBatch("delete");
-  } else if (event.key === "Delete" && canTransform.value && selectedEntity.value && !deleteIssue.value) {
+  } else if ((event.key === "Delete" || event.key === "Backspace") && canTransform.value && selectedEntity.value && !deleteIssue.value) {
     event.preventDefault();
     previewDelete();
+  } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" && !lockedNavigation.value && room.value && !creatingRoom.value && !candidate.value && entities.value.length) {
+    const visibleIds = entities.value.filter(entity => entityDisplayed(entity, displayLayers.value)).map(entity => entity.entityId);
+    if (!visibleIds.length) return;
+    event.preventDefault();
+    selectMany(visibleIds);
+    message.value = `已全选当前可见 ${visibleIds.length} 件物品。`;
   } else if ((event.metaKey || event.ctrlKey) && !lockedNavigation.value && canTransform.value) {
     const key = event.key.toLowerCase();
     if (["c", "x", "d"].includes(key) && selectedObjects.value.length && state.value) {
@@ -1730,7 +1724,8 @@ watch(featureForm, () => {
           <template #object-context="{ close }">
             <VenueObjectContextMenu :multiple="selectedObjects.length > 1" :editable="canTransform"
                 :locked="selectedHasLocks" :all-locked="selectedAllLocked" :delete-issue="selectedObjects.length > 1 ? batchDeleteIssue : deleteIssue"
-                @copy="close(); startPointerCopy()" @rotate="angle => { close(); rotateSelected(angle); }"
+                @copy="close(); startPointerCopy()" @mirror="close(); mirrorSelectedHorizontally()"
+                @array="close(); openShortcutBatch('array')" @rotate="angle => { close(); rotateSelected(angle); }"
                 @center="close(); centerSelectedHorizontally()" @select-same="close(); selectSameKindEntities()"
                 @remove="close(); previewDelete()" @remove-many="close(); openShortcutBatch('delete')"
                 @arrange="close(); openShortcutBatch('align')" @numbering="close(); openShortcutBatch('numbering')"

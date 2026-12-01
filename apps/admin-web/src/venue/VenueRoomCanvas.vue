@@ -26,6 +26,7 @@ import { useVenuePlacementPointer } from './useVenuePlacementPointer';
 import { fitViewport } from '../venue-viewport';
 import VenueViewportToolbar from './VenueViewportToolbar.vue';
 import VenueCanvasLabels from './VenueCanvasLabels.vue';
+import VenueCursorHud from './VenueCursorHud.vue';
 import VenueRotationHandle from './VenueRotationHandle.vue';
 import { DEFAULT_CANVAS_DISPLAY, gridStep, viewportCull, type CanvasDisplay } from '../venue-display';
 import { isLargeVenueCanvas, maxZoomForRoom } from './venue-scale';
@@ -76,9 +77,57 @@ const stage = ref<HTMLElement>();
  * 离开画布或切换视图后不提供锚点，调用方采用半米默认偏移。
  */
 let clipboardPointer: { x: number; y: number } | undefined;
-watch(() => props.inactive, () => { clipboardPointer = undefined; });
+const rulerCursorX = ref<SVGLineElement>();
+const rulerCursorZ = ref<SVGLineElement>();
+let rulerCursorFrame = 0;
+function clearRulerCursor() {
+  if (rulerCursorFrame) {
+    cancelAnimationFrame(rulerCursorFrame);
+    rulerCursorFrame = 0;
+  }
+  rulerCursorX.value?.setAttribute('visibility', 'hidden');
+  rulerCursorZ.value?.setAttribute('visibility', 'hidden');
+}
+function updateRulerCursor() {
+  rulerCursorFrame = 0;
+  const show = (props.display ? props.display.scale : rulers.value) && !props.inactive && shown.value && clipboardPointer;
+  if (!show || !shown.value || !clipboardPointer) {
+    clearRulerCursor();
+    return;
+  }
+  const matrix = svg.value?.getScreenCTM();
+  if (!matrix) return;
+  const point = new DOMPoint(clipboardPointer.x, clipboardPointer.y).matrixTransform(matrix.inverse());
+  if (![point.x, point.y].every(Number.isFinite) || point.x < 0 || point.y < 0 ||
+      point.x > shown.value.width || point.y > shown.value.depth) {
+    clearRulerCursor();
+    return;
+  }
+  const tickLen = featureLabelSize.value * 0.75;
+  if (rulerCursorX.value) {
+    rulerCursorX.value.setAttribute('x1', String(point.x));
+    rulerCursorX.value.setAttribute('y1', String(shown.value.depth));
+    rulerCursorX.value.setAttribute('x2', String(point.x));
+    rulerCursorX.value.setAttribute('y2', String(shown.value.depth + tickLen));
+    rulerCursorX.value.setAttribute('visibility', 'visible');
+  }
+  if (rulerCursorZ.value) {
+    rulerCursorZ.value.setAttribute('x1', String(shown.value.width));
+    rulerCursorZ.value.setAttribute('y1', String(point.y));
+    rulerCursorZ.value.setAttribute('x2', String(shown.value.width + tickLen));
+    rulerCursorZ.value.setAttribute('y2', String(point.y));
+    rulerCursorZ.value.setAttribute('visibility', 'visible');
+  }
+}
+watch(() => props.inactive, () => {
+  clipboardPointer = undefined;
+  clearRulerCursor();
+});
 function rememberClipboardPointer(event: PointerEvent) {
   clipboardPointer = { x: event.clientX, y: event.clientY };
+  if ((props.display ? props.display.scale : rulers.value) && !rulerCursorFrame) {
+    rulerCursorFrame = requestAnimationFrame(updateRulerCursor);
+  }
 }
 function clipboardAnchor() {
   if (props.inactive || !clipboardPointer) return undefined;
@@ -236,10 +285,20 @@ const clearanceWarnings = computed(() => {
   return evaluateClearanceWarnings(boxes, visible, shown.value);
 });
 /**
+ * 缓存带席桌组的包围盒，避免拖拽期间每帧重复遍历全量实体计算几何边界。
+ */
+const stationaryTableBoxes = computed(() => (props.entities ?? [])
+  .filter(item => item.anchors.length > 0)
+  .map(item => ({
+    entityId: item.entityId,
+    name: item.name,
+    bounds: footprintBounds(item, item.anchors, item.x, item.z, item.rotationY),
+  })));
+/**
  * 拖拽或试放桌组时，计算与最近静止桌组的椅背/桌边净距标尺（<1.2m 通行偏窄 / <1.5m 服务道）。
  */
 const tableClearanceHint = computed(() => {
-  if (!shown.value || !props.entities?.length) return undefined;
+  if (!shown.value || !stationaryTableBoxes.value.length) return undefined;
   const movingGhosts = drag.value?.ghosts.filter(item => item.entity.anchors.length > 0) ?? [];
   const movingBoxes = movingGhosts.length
     ? movingGhosts.map(item => footprintBounds(item.entity, item.entity.anchors, item.pose.x, item.pose.z, item.pose.rotationY))
@@ -249,13 +308,9 @@ const tableClearanceHint = computed(() => {
       : [];
   if (!movingBoxes.length) return undefined;
   const movingIds = new Set(movingGhosts.map(item => item.entity.entityId));
-  const stationary = props.entities
-    .filter(item => item.anchors.length > 0 && !movingIds.has(item.entityId))
-    .map(item => ({
-      entityId: item.entityId,
-      name: item.name,
-      bounds: footprintBounds(item, item.anchors, item.x, item.z, item.rotationY),
-    }));
+  const stationary = movingIds.size
+    ? stationaryTableBoxes.value.filter(item => !movingIds.has(item.entityId))
+    : stationaryTableBoxes.value;
   return evaluateNearestTableClearance(movingBoxes, stationary);
 });
 /**
@@ -390,15 +445,19 @@ const keepVisibleIds = computed(() => {
   for (const id of draggingIds.value) ids.add(id);
   return ids;
 });
-const visibleDrawnEntities = computed(() => {
+const drawnEntityBoxes = computed(() => {
   const all = drawnEntities.value;
-  if (all.length <= 80) return all;
-  const kept = keepVisibleIds.value;
-  const boxes = all.map(entity => ({
+  if (all.length <= 80) return undefined;
+  return all.map(entity => ({
     entity,
     ...footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY),
   }));
-  const culled = new Set(viewportCull(boxes, viewport.view.value, 0.35).map(item => item.entity.entityId));
+});
+const visibleDrawnEntities = computed(() => {
+  const all = drawnEntities.value;
+  if (all.length <= 80 || !drawnEntityBoxes.value) return all;
+  const kept = keepVisibleIds.value;
+  const culled = new Set(viewportCull(drawnEntityBoxes.value, viewport.view.value, 0.35).map(item => item.entity.entityId));
   return all.filter(entity => kept.has(entity.entityId) || culled.has(entity.entityId));
 });
 const labelEntities = computed(() => [...visibleDrawnEntities.value, ...(props.meeting?.objects ?? []).map(object => ({
@@ -918,7 +977,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <svg ref="svg" :viewBox="viewBox" preserveAspectRatio="xMidYMid meet" role="group" aria-label="二维场景对象"
            :class="{ locating: locating || !!featurePlacement || measure.active.value, 'pan-mode': panMode, panning }" @wheel="wheel"
            @click.capture="viewport.consumeClick" @click="locate" @auxclick.prevent @contextmenu="openObjectContext"
-           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined; placing.leave()"
+           @pointerdown.capture="beginPan" @pointerdown="begin" @pointermove.capture="rememberClipboardPointer" @pointermove="move" @pointerover="hover" @pointerleave="hoveredId = undefined; clipboardPointer = undefined; clearRulerCursor(); placing.leave()"
            @pointerup="end" @pointercancel="interrupt" @lostpointercapture="interrupt">
         <defs>
           <pattern :id="`${gridId}-sub`" :width="gridSize" :height="gridSize" patternUnits="userSpaceOnUse">
@@ -1080,6 +1139,10 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
             <text v-if="tick.label" :x="tick.value" :y="shown.depth + featureLabelSize * 1.4" text-anchor="middle">{{ tick.label }}</text></g>
           <g v-for="tick in verticalTicks" :key="`z${tick.value}`"><path :d="`M${shown.width},${tick.value} h${featureLabelSize * .4}`" vector-effect="non-scaling-stroke" />
             <text v-if="tick.label" :x="shown.width + featureLabelSize * .7" :y="tick.value" text-anchor="start" dominant-baseline="central">{{ tick.label }}</text></g>
+          <g class="ruler-cursor" aria-hidden="true">
+            <line ref="rulerCursorX" visibility="hidden" vector-effect="non-scaling-stroke" />
+            <line ref="rulerCursorZ" visibility="hidden" vector-effect="non-scaling-stroke" />
+          </g>
         </g>
         <VenueSpatialMarkers :issues="issues ?? []" :stale="!!reportStale" :located-id="locatedIssueId" :label-size="featureLabelSize" />
         <g v-if="measure.result.value" class="measure-line">
@@ -1148,6 +1211,8 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                 :title="`定位分区：${zone.name}`"
                 @click="jumpToZone(zone)">{{ zone.name }}</button>
       </div>
+      <VenueCursorHud v-if="toolbarTarget && shown" :svg="svg" :room-width="shown.width" :room-depth="shown.depth"
+                      :enabled="!inactive && !panMode" :with-bottom-tools="!!$slots.tools" />
       <!-- 大场鸟瞰小地图悬浮在右下角，候选确认或手势进行时自动避让。 -->
       <VenueMinimap v-if="toolbarTarget && shown && !inactive && !hideHelp && !measure.active.value && !frame && !drag"
                     :class="{ 'with-bottom-tools': !!$slots.tools }"
@@ -1193,6 +1258,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .review-tools :deep(.el-button + .el-button) { margin-left:0; }
 .measure-note { position:absolute; inset:56px auto auto 12px; width:max-content; max-width:calc(100% - 24px); padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .rulers { fill:#52617b; pointer-events:none; }.rulers path { stroke:#76849a; stroke-width:1; }
+.ruler-cursor line { stroke:#1769ed; stroke-width:2; }
 .measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }
 .selection-frame { fill:#5568dc20; stroke:#4359bc; stroke-width:1.5; pointer-events:none; }
 .selection-frame.crossing { stroke-dasharray:5 3; }

@@ -8,7 +8,7 @@ import { ElButton } from '../ep';
  */
 const props = defineProps<{ multiple: boolean; editable: boolean; locked: boolean; allLocked?: boolean; deleteIssue: string }>();
 const emit = defineEmits<{
-  copy: []; rotate: [degrees: number]; center: []; selectSame: []; remove: []; arrange: []; removeMany: [];
+  copy: []; mirror: []; array: []; rotate: [degrees: number]; center: []; selectSame: []; remove: []; arrange: []; removeMany: [];
   numbering: []; lock: []; unlock: []; inspect: [];
 }>();
 const name = computed(() => props.multiple ? '多选对象操作菜单' : '对象操作菜单');
@@ -25,6 +25,8 @@ const name = computed(() => props.multiple ? '多选对象操作菜单' : '对�
     </template>
     <template v-else-if="editable">
       <ElButton role="menuitem" :disabled="locked" @click="emit('copy')">复制</ElButton>
+      <ElButton role="menuitem" :disabled="locked" @click="emit('mirror')">沿中轴镜像复制</ElButton>
+      <ElButton role="menuitem" :disabled="locked" @click="emit('array')">阵列…</ElButton>
       <ElButton role="menuitem" :disabled="locked" @click="emit('rotate', 15)">旋转 +15°</ElButton>
       <ElButton role="menuitem" :disabled="locked" @click="emit('rotate', -15)">旋转 −15°</ElButton>
       <ElButton role="menuitem" :disabled="locked" @click="emit('center')">水平居中</ElButton>

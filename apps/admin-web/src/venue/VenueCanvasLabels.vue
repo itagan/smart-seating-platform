@@ -167,7 +167,7 @@ async function schedule() {
   if (root.value && !pendingFrame && props.active && !props.busy) pendingFrame = requestAnimationFrame(layout);
 }
 watch(() => [props.entities, props.display, props.pixelsPerWorld, props.viewKey, props.selectedId,
-  props.selectedIds, props.hoveredId, props.features, props.selectedFeatureId, props.active, props.busy], schedule, { deep: true, flush: 'post' });
+  props.selectedIds, props.hoveredId, props.features, props.selectedFeatureId, props.active, props.busy], schedule, { flush: 'post' });
 onMounted(schedule);
 onBeforeUnmount(() => cancelAnimationFrame(pendingFrame));
 </script>
