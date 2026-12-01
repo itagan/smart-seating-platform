@@ -2,7 +2,9 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import H5Canvas2D from "./components/H5Canvas2D.vue";
 import H5Canvas3D from "./components/H5Canvas3D.vue";
+import H5LoginGate from "./components/H5LoginGate.vue";
 import H5SeatSheet from "./components/H5SeatSheet.vue";
+import H5StatsDialog from "./components/H5StatsDialog.vue";
 import { ElButton, ElDialog, ElInput, ElOption, ElSelect, ElTag } from "./lib/ep";
 import { h5SeatingApi, SeatingHttpError } from "./lib/seating-api";
 import {
@@ -30,21 +32,10 @@ import type {
   SeatingReleaseSummary,
 } from "./types/seating";
 
-const DEMO_EVENT_PRESETS = [
-  { eventId: "showcase-10000", label: "万人体育馆看台 (10,000席)", sampleTicket: "W10000-00003" },
-  { eventId: "showcase-3600", label: "三千人综合会展 (3,600席)", sampleTicket: "M3600-00003" },
-  { eventId: "showcase-1000", label: "千人国际峰会厅 (1,008席)", sampleTicket: "K1000-00003" },
-  { eventId: "showcase-100", label: "百人圆桌宴会厅 (120席)", sampleTicket: "B100-00003" },
-  { eventId: "venue-event-a", label: "合成演示会场 (88席)", sampleTicket: "DEMO-003" },
-] as const;
-
-const loginTab = ref<"attendee" | "staff">("attendee");
 const roleMode = ref<"attendee" | "staff">("attendee");
 const attendeeEventChoice = ref("showcase-10000");
 const attendeeTicketInput = ref("");
 
-const account = ref("");
-const password = ref("");
 const authorization = ref("");
 const signedIn = ref(false);
 const busy = ref(false);
@@ -242,12 +233,12 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
   }
 }
 
-async function connectStaff() {
-  if (!account.value.trim() || !password.value || busy.value) return;
+async function connectStaff(staffAccount: string, staffPassword: string) {
+  if (!staffAccount.trim() || !staffPassword || busy.value) return;
   busy.value = true;
   authError.value = "";
   roleMode.value = "staff";
-  const token = basicToken(account.value.trim(), password.value);
+  const token = basicToken(staffAccount.trim(), staffPassword);
   try {
     const client = h5SeatingApi(token);
     const list = await client.listEvents();
@@ -268,7 +259,6 @@ function disconnect() {
   signedIn.value = false;
   events.value = [];
   eventId.value = "";
-  password.value = "";
   statusMessage.value = "";
   statsOpen.value = false;
   legendOpen.value = false;
@@ -852,149 +842,18 @@ onMounted(() => {
 
 <template>
   <div class="h5-root" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
-    <!-- 登录与身份选择入口（优先普通参会人查座体验） -->
-    <main v-if="!signedIn" class="h5-login">
-      <div class="login-card">
-        <header class="login-head">
-          <div class="badge-row">
-            <span class="badge">H5 现场排座导览</span>
-            <button
-              type="button"
-              class="icon-btn"
-              title="切换浅色/深色风格"
-              @click="theme = theme === 'dark' ? 'light' : 'dark'"
-            >
-              ◐
-            </button>
-          </div>
-          <h1>{{ loginTab === "attendee" ? "查找我的座位" : "现场排座协调台" }}</h1>
-          <p>
-            {{
-              loginTab === "attendee"
-                ? "选择活动并输入您的姓名或票号，立即定位席位、同部门同行伙伴与入场路线。"
-                : "现场工作人员可切换发布态与方案态，进行指派、换座、锁座微调与版本发布。"
-            }}
-          </p>
-        </header>
-
-        <nav class="login-tabs" aria-label="选择身份入口">
-          <button
-            type="button"
-            :aria-pressed="loginTab === 'attendee'"
-            @click="loginTab = 'attendee'; authError = ''"
-          >
-            普通参会人查座
-          </button>
-          <button
-            type="button"
-            :aria-pressed="loginTab === 'staff'"
-            @click="loginTab = 'staff'; authError = ''"
-          >
-            工作人员 / 管理员
-          </button>
-        </nav>
-
-        <!-- 普通参会人查座表单 -->
-        <form
-          v-if="loginTab === 'attendee'"
-          class="login-form"
-          @submit.prevent="enterAsAttendee()"
-        >
-          <label for="att-event">选择会场案例</label>
-          <ElSelect
-            id="att-event"
-            v-model="attendeeEventChoice"
-            :disabled="busy"
-            :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
-          >
-            <ElOption
-              v-for="item in DEMO_EVENT_PRESETS"
-              :key="item.eventId"
-              :value="item.eventId"
-              :label="item.label"
-            />
-          </ElSelect>
-
-          <label for="att-query">我的姓名 / 票号 / 席位号</label>
-          <ElInput
-            id="att-query"
-            v-model="attendeeTicketInput"
-            placeholder="例如：张伟 或 W10000-00003（留空则随机示范席位）"
-            clearable
-            :disabled="busy"
-          />
-
-          <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
-          <ElButton native-type="submit" type="primary" :disabled="busy">
-            {{ busy ? "正在加载会场…" : "进入查看我的座位" }}
-          </ElButton>
-
-          <div class="quick-demo-box">
-            <span>一键快速体验不同场景：</span>
-            <div class="quick-demo-btns">
-              <button
-                type="button"
-                class="demo-chip"
-                :disabled="busy"
-                @click="enterAsAttendee({ preferredEventId: 'showcase-10000', query: '张伟' })"
-              >
-                🏟️ 万人场 · 张伟(同名消歧)
-              </button>
-              <button
-                type="button"
-                class="demo-chip"
-                :disabled="busy"
-                @click="enterAsAttendee({ preferredEventId: 'showcase-100', query: 'B100-00003' })"
-              >
-                🍽️ 百人圆桌 · VIP 席位
-              </button>
-              <button
-                type="button"
-                class="demo-chip"
-                :disabled="busy"
-                @click="enterAsAttendee({ preferredEventId: 'showcase-1000', query: 'K1000-00028' })"
-              >
-                🎤 千人峰会 · 我的座位
-              </button>
-            </div>
-          </div>
-
-          <p class="demo-disclaimer">
-            本地演示通过只读服务凭据（<code>viewer</code>）访问冻结发布态快照，不可修改他人或写库数据。
-          </p>
-        </form>
-
-        <!-- 工作人员 / 管理员入口 -->
-        <form v-else class="login-form" @submit.prevent="connectStaff">
-          <label for="h5-account">服务账户</label>
-          <ElInput id="h5-account" v-model="account" autocomplete="username" placeholder="editor / viewer" :disabled="busy" />
-          <label for="h5-password">服务密码</label>
-          <ElInput id="h5-password" v-model="password" type="password" autocomplete="current-password" placeholder="editor-local / viewer-local" :disabled="busy" />
-          <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
-          <ElButton native-type="submit" type="primary" :disabled="busy || !account.trim() || !password">
-            {{ busy ? "连接中…" : "登录现场工作台" }}
-          </ElButton>
-          <div class="quick-demo-btns">
-            <button
-              type="button"
-              class="demo-chip"
-              :disabled="busy"
-              @click="account = 'editor'; password = 'editor-local'"
-            >
-              填入协调员 (editor)
-            </button>
-            <button
-              type="button"
-              class="demo-chip"
-              :disabled="busy"
-              @click="account = 'viewer'; password = 'viewer-local'"
-            >
-              填入只读 (viewer)
-            </button>
-          </div>
-        </form>
-      </div>
-    </main>
+    <H5LoginGate
+      v-if="!signedIn"
+      v-model:event-choice="attendeeEventChoice"
+      v-model:ticket-input="attendeeTicketInput"
+      :theme="theme"
+      :busy="busy"
+      :auth-error="authError"
+      @toggle-theme="theme = theme === 'dark' ? 'light' : 'dark'"
+      @clear-auth-error="authError = ''"
+      @enter-attendee="enterAsAttendee($event)"
+      @connect-staff="connectStaff"
+    />
 
     <!-- 已登录 H5 主界面 -->
     <div v-else class="h5-shell">
@@ -1402,41 +1261,12 @@ onMounted(() => {
         </span>
       </footer>
 
-      <!-- 工作人员全场上座率按分区统计弹窗 -->
-      <ElDialog v-model="statsOpen" title="全场上座率统计" width="min(92vw, 420px)">
-        <div v-if="projection" class="stats-dialog">
-          <p class="stats-overall">
-            总上座率 <strong>{{ overallOccupancyPct }}%</strong>（已排 {{ projection.totals.occupiedSeats }} /
-            {{ projection.totals.totalSeats }} 席 · 空闲可排 {{ projection.totals.availableSeats }} · 锁定
-            {{ projection.totals.lockedSeats }} · 停用 {{ projection.totals.disabledSeats }}）
-          </p>
-          <ul class="stats-zone-list">
-            <li v-for="zone in projection.zones" :key="zone.featureId">
-              <button type="button" class="stats-zone-btn" @click="selectZoneChip(zone.featureId)">
-                <div class="stats-zone-row">
-                  <strong>{{ zone.name }}</strong>
-                  <span>
-                    {{ zone.occupiedSeats }}/{{ zone.totalSeats }} ({{
-                      zone.totalSeats ? Math.round((zone.occupiedSeats / zone.totalSeats) * 100) : 0
-                    }}%)
-                  </span>
-                </div>
-                <div class="stats-bar">
-                  <div
-                    class="stats-bar-fill"
-                    :style="{
-                      width: `${zone.totalSeats ? Math.round((zone.occupiedSeats / zone.totalSeats) * 100) : 0}%`,
-                    }"
-                  />
-                </div>
-              </button>
-            </li>
-          </ul>
-        </div>
-        <template #footer>
-          <ElButton @click="statsOpen = false">关闭</ElButton>
-        </template>
-      </ElDialog>
+      <H5StatsDialog
+        v-model:open="statsOpen"
+        :overall-occupancy-pct="overallOccupancyPct"
+        :projection="projection"
+        @select-zone="selectZoneChip"
+      />
 
       <ElDialog v-model="publishOpen" title="发布为正式查座版本" width="min(92vw, 380px)">
         <div class="dialog-stack">
@@ -1510,47 +1340,6 @@ onMounted(() => {
   --el-button-text-color: #e2e8f0;
 }
 
-.h5-login {
-  height: 100%;
-  overflow: auto;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-}
-
-.login-card {
-  width: min(100%, 420px);
-  display: grid;
-  gap: 14px;
-  padding: 20px;
-  border-radius: 18px;
-  border: 1px solid #dbe4f2;
-  background: #ffffff;
-  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
-}
-
-.is-dark .login-card {
-  background: #171b24;
-  border-color: #2a3040;
-}
-
-.badge-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.login-head .badge {
-  display: inline-block;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.icon-btn,
 .top-icon-btn {
   border: 1px solid #dbe4f2;
   background: #ffffff;
@@ -1564,128 +1353,10 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-.is-dark .icon-btn,
 .is-dark .top-icon-btn {
   background: #232938;
   border-color: #333c4f;
   color: #e2e8f0;
-}
-
-.login-head h1 {
-  margin: 8px 0 4px;
-  font-size: 20px;
-}
-
-.login-head p {
-  margin: 0;
-  font-size: 12px;
-  color: #475569;
-  line-height: 1.5;
-}
-
-.is-dark .login-head p {
-  color: #94a3b8;
-}
-
-.login-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 11px;
-  background: #f1f5fa;
-}
-
-.is-dark .login-tabs {
-  background: #0e1320;
-}
-
-.login-tabs button {
-  border: 0;
-  border-radius: 8px;
-  padding: 7px 10px;
-  font-size: 13px;
-  color: #475569;
-  background: transparent;
-  cursor: pointer;
-}
-
-.login-tabs button[aria-pressed="true"] {
-  background: #ffffff;
-  color: #1d4ed8;
-  font-weight: 600;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
-}
-
-.is-dark .login-tabs button[aria-pressed="true"] {
-  background: #232938;
-  color: #60a5fa;
-}
-
-.login-form {
-  display: grid;
-  gap: 8px;
-}
-
-.login-form label {
-  margin: 0;
-  font-size: 12px;
-  color: #334155;
-  font-weight: 600;
-}
-
-.is-dark .login-form label {
-  color: #cbd5e1;
-}
-
-.login-error {
-  margin: 0;
-  font-size: 12px;
-  color: #dc2626;
-}
-
-.quick-demo-box {
-  display: grid;
-  gap: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed #e2e8f0;
-  font-size: 11px;
-  color: #64748b;
-}
-
-.quick-demo-btns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.demo-chip {
-  border: 1px solid #dbe4f2;
-  background: #f8fafc;
-  color: #1e293b;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.demo-chip:hover:not(:disabled) {
-  border-color: #93c5fd;
-  background: #eff6ff;
-  color: #1d4ed8;
-}
-
-.is-dark .demo-chip {
-  background: #232938;
-  border-color: #333c4f;
-  color: #e2e8f0;
-}
-
-.demo-disclaimer {
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: #64748b;
-  line-height: 1.45;
 }
 
 .h5-shell {
@@ -2285,59 +1956,6 @@ onMounted(() => {
   background: #232d42;
   border-color: #3b4b6b;
   color: #93c5fd;
-}
-
-.stats-dialog {
-  display: grid;
-  gap: 10px;
-}
-
-.stats-overall {
-  margin: 0;
-  font-size: 13px;
-  color: #334155;
-}
-
-.stats-zone-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-  max-height: 280px;
-  overflow: auto;
-}
-
-.stats-zone-btn {
-  width: 100%;
-  display: grid;
-  gap: 5px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
-  text-align: left;
-  cursor: pointer;
-}
-
-.stats-zone-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #1e293b;
-}
-
-.stats-bar {
-  height: 6px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  overflow: hidden;
-}
-
-.stats-bar-fill {
-  height: 100%;
-  background: #2563eb;
-  border-radius: 999px;
 }
 
 .dialog-stack {
