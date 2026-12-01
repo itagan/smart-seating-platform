@@ -215,7 +215,7 @@ async function copyShareLink() {
         </div>
         <span class="swap-arrow">⇄</span>
         <div class="swap-card">
-          <small>目标席位 · {{ seat?.code ?? "请点选画布席位" }}</small>
+          <small>目标席位 · {{ seat?.code ?? "请点选席位" }}</small>
           <strong>{{ seat ? (seat.person?.name ?? "空座") : "等待选择…" }}</strong>
           <span>{{ seat ? (seat.person?.department ?? seat.entityName) : "点击任意未锁定可用席位" }}</span>
         </div>
@@ -236,7 +236,7 @@ async function copyShareLink() {
     </section>
 
     <template v-if="seat">
-      <section class="occupant-card">
+      <section v-if="!(swapSourceSeat && roleMode === 'staff')" class="occupant-card">
         <template v-if="seat.person">
           <div class="person-main">
             <strong>{{ seat.person.name }}</strong>
@@ -427,7 +427,7 @@ async function copyShareLink() {
   right: 10px;
   bottom: 10px;
   z-index: 20;
-  max-height: min(60vh, 440px);
+  max-height: min(44dvh, 336px);
   overflow: auto;
   display: grid;
   gap: 10px;
@@ -679,6 +679,9 @@ async function copyShareLink() {
 .swap-card small {
   font-size: 11px;
   color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .swap-card strong {

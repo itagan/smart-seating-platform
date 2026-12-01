@@ -329,7 +329,7 @@ async function handlePublish() {
       <p v-else-if="workspace.message.value" class="seating-banner info" role="status">{{ workspace.message.value }}</p>
 
       <VenueSceneViewport v-if="activePlan && projection"
-                          compact-observation readonly
+                          compact-observation :readonly="viewMode === '3d'"
                           :view="sceneView3D" :selection="threeSelection"
                           :visible-kinds="Object.keys(DEFAULT_VENUE_LAYERS)"
                           :context-key="`seating:${activePlan.planId}`"
@@ -425,7 +425,7 @@ async function handlePublish() {
 
         <div v-if="selectedPerson" class="person-focus-box">
           <small class="hint">当前选中人员：<strong>{{ selectedPerson.name }}</strong>（{{ selectedPerson.department || '未分部门' }}）</small>
-          <ElButton v-if="highlightedSeatId" size="small"
+          <ElButton v-if="highlightedSeatId && highlightedSeatId !== workspace.selectedSeatId.value" size="small"
                     @click="props.workspace.selectedSeatId.value = highlightedSeatId">
             选中其所在席位
           </ElButton>

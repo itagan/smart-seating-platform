@@ -591,9 +591,13 @@ function updateScreenLabels() {
     const sx = (proj.x * 0.5 + 0.5) * width;
     const sy = (-proj.y * 0.5 + 0.5) * height;
     if (sx < -40 || sx > width + 40 || sy < -24 || sy > height + 24) continue;
+    // 预留右侧悬浮操控条安全宽度（标签水平居中 translateX(-50%)，mine 标牌半宽约 65px）。
+    const rightMargin = item.kind === "mine" ? 136 : 108;
+    const safeRight = Math.max(28, width - rightMargin);
+    const clampedX = Math.max(28, Math.min(safeRight, sx));
     nextLabels.push({
       key: item.key,
-      x: Math.round(sx),
+      x: Math.round(clampedX),
       y: Math.round(sy),
       text: item.text,
       kind: item.kind,

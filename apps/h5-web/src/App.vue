@@ -457,6 +457,16 @@ async function selectRelease(relId: string) {
   }
 }
 
+function syncPlanSummary(state: SeatingPlanState) {
+  const assignedCount = state.assignments.length;
+  const totalSeats = state.document.entities.reduce((sum, entity) => sum + entity.anchors.length, 0);
+  plans.value = plans.value.map(item =>
+    item.planId === state.planId
+      ? { ...item, name: state.name, planRevision: state.planRevision, assignedCount, totalSeats, updatedAt: state.updatedAt }
+      : item,
+  );
+}
+
 async function selectPlan(nextPlanId: string) {
   if (!api.value || !eventId.value || !nextPlanId) return;
   busy.value = true;
@@ -466,6 +476,7 @@ async function selectPlan(nextPlanId: string) {
   try {
     selectedPlanId.value = nextPlanId;
     planState.value = await api.value.getPlan(eventId.value, nextPlanId);
+    syncPlanSummary(planState.value);
     selectedSeatId.value = null;
     swapSourceSeatId.value = null;
     statusMessage.value = `已切换至方案「${planState.value.name}」· 修订 ${planState.value.planRevision}`;
@@ -482,6 +493,7 @@ async function reloadPlanLatest() {
   conflictNotice.value = "";
   try {
     planState.value = await api.value.getPlan(eventId.value, selectedPlanId.value);
+    syncPlanSummary(planState.value);
     statusMessage.value = `已同步方案最新修订 ${planState.value.planRevision}`;
   } catch (error) {
     actionError.value = error instanceof Error ? error.message : "同步最新方案失败";
@@ -603,6 +615,7 @@ async function runPlanCommand(label: string, command: SeatingPlanCommand) {
   try {
     const result = await api.value.executePlanCommand(eventId.value, selectedPlanId.value, command);
     planState.value = result.state;
+    syncPlanSummary(result.state);
     pendingRecovery.value = null;
     if (command.type === "SwapSeats") swapSourceSeatId.value = null;
     statusMessage.value = `${label}已保存 · 方案修订 ${result.state.planRevision}`;
@@ -635,6 +648,7 @@ async function lookupPendingCommand() {
       pendingRecovery.value.command.commandId,
     );
     planState.value = result.state;
+    syncPlanSummary(result.state);
     statusMessage.value = `已查回：${pendingRecovery.value.label}（修订 ${result.state.planRevision}）`;
     pendingRecovery.value = null;
   } catch (error) {
@@ -720,6 +734,7 @@ async function handleSetTableLocked(entityId: string, locked: boolean) {
       const result = await api.value.executePlanCommand(eventId.value, selectedPlanId.value, command);
       current = result.state;
       planState.value = current;
+      syncPlanSummary(current);
       doneCount += 1;
     }
     pendingRecovery.value = null;
@@ -1353,7 +1368,7 @@ onMounted(() => {
           @jump-to-seat="jumpToSeat"
           @back-to-my-seat="mySeatId && setMySeatAndFocus(mySeatId)"
           @start-swap="id => { swapSourceSeatId = id; selectedSeatId = null; }"
-          @cancel-swap="swapSourceSeatId = null"
+          @cancel-swap="if (swapSourceSeatId) selectedSeatId = swapSourceSeatId; swapSourceSeatId = null;"
           @confirm-swap="handleConfirmSwap"
           @assign="handleAssign"
           @unassign="handleUnassign"
@@ -1772,6 +1787,12 @@ onMounted(() => {
   cursor: pointer;
 }
 
+.is-dark .my-pill-btn {
+  border-color: #fb7185;
+  background: rgba(190, 18, 60, 0.24);
+  color: #fda4af;
+}
+
 .version-pick,
 .plan-bar-actions {
   display: flex;
@@ -2057,6 +2078,24 @@ onMounted(() => {
   background: #fff1f2;
   border-color: #fda4af;
   color: #e11d48;
+}
+
+.is-dark .fc-bar button.my-fc-btn {
+  background: rgba(190, 18, 60, 0.24);
+  border-color: #fb7185;
+  color: #fda4af;
+}
+
+@media (max-width: 639px) {
+  .fc-bar {
+    gap: 4px;
+  }
+  .fc-bar button {
+    height: 30px;
+  }
+  .view-mode-switch button {
+    height: 26px !important;
+  }
 }
 
 .legend-popover {

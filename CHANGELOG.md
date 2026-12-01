@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 2026-12-02 · 会场搭建、排座工作台与 H5 查座端 UI/交互全面巡检优化（`fix/ui-ux-audit-pc-h5`）
+
+- `apps/admin-web`：
+  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：将 `清除测量` 按钮移入左上测距浮层 `.measure-note` 内，消除两点测距后顶部工具栏折行跳变；将 `.zone-jump-bar.below-review-tools` 顶部间距调至 `58px`，避免与上方测量工具条重叠。
+  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)：仅在 3D 观察模式向 `VenueSceneViewport` 传入 `readonly`（消除 `只读2D` 矛盾文案）；仅在选中人员与当前席位不同时展示 `选中其所在席位` 按钮；加宽桌签预览筛选框并显式重置 `.seat-code` 字号与外边距，解决被全局样式拉高至 95px 的行距异常。
+- `apps/h5-web`：
+  1. [seating-projection.ts](apps/h5-web/src/lib/seating-projection.ts) & [seating-projection.test.ts](apps/h5-web/tests/seating-projection.test.ts)：`computeLegendCounts` 与 `seatMatchesLegendFilter` 的 `VIP` 口径涵盖已锁定的 VIP 席位，修复 `VIP 0` 计数与筛选空结果问题。
+  2. [H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue) & [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)：2D 入口标签上移避开入口圆点、`我的座位` 标签上移避开桌心文字；3D 浮动标牌按标签半宽向左安全夹紧，避免被右侧悬浮操控条遮挡。
+  3. [H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue) & [App.vue](apps/h5-web/src/App.vue)：移动端底部抽屉限制 `max-height: min(44dvh, 336px)` 并收起换座对照模式下的冗余卡片，防止遮挡右侧工具栏；取消换座时恢复源席位选中；方案操作后同步顶部下拉框修订号 `syncPlanSummary`；补充深色模式「我的座位」胶囊/按钮配色。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 58 文件 390/390、`npm run build`、`npm run test:sites` 4/4）、`apps/h5-web`（`npm run check`、`npm test` 4 文件 13/13、`npm run build`）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器双端（PC `1440×900` & H5 `390×844`）复验均 `0` 控制台与 HTTP 错误；本机未安装 Maven 未执行 `verify-mysql.sh`。
+
 ### 2026-12-02 · H5 查座端同步会场要素、点桌批量锁定与状态栏（`feat/h5-seating-sync`）
 
 - `apps/h5-web`：

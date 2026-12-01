@@ -76,7 +76,7 @@ function printCards() {
   gap: 8px;
   margin-bottom: 12px;
 }
-.table-cards-search { width: 210px; }
+.table-cards-search { width: min(280px, 100%); }
 .table-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -106,18 +106,21 @@ function printCards() {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  gap: 3px;
 }
 .table-card li {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 12px;
+  line-height: 1.35;
   color: #1e293b;
 }
 .table-card li.empty { color: #94a3b8; }
 .seat-code {
   min-width: 24px;
+  margin: 0;
+  font-size: 12px;
   font-weight: 600;
   color: #475569;
   font-variant-numeric: tabular-nums;

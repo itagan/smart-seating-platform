@@ -616,7 +616,7 @@ const visibleLabels = computed<ProjectedLabel[]>(() => {
     if (feature.kind === "EMERGENCY_EXIT" && scale < 10) continue;
     if (feature.kind !== "ZONE" && feature.kind !== "ENTRANCE" && feature.kind !== "EMERGENCY_EXIT") continue;
     const pt = worldToScreen(feature.x, feature.kind === "ZONE" ? feature.z - feature.depth / 2 : feature.z);
-    const y = feature.kind === "ZONE" ? pt.y + 14 : pt.y;
+    const y = feature.kind === "ZONE" ? pt.y + 14 : pt.y - 12;
     if (fits(pt.x, y)) {
       items.push({ key: `f:${feature.featureId}`, x: pt.x, y, text: feature.name, kind: feature.kind === "ZONE" ? "zone" : "feature" });
     }
@@ -648,7 +648,7 @@ const visibleLabels = computed<ProjectedLabel[]>(() => {
     items.push({
       key: `s:${seat.seatId}`,
       x: pt.x,
-      y: pt.y - (isMine ? 24 : important ? 18 : 11),
+      y: pt.y - (isMine ? 28 : important ? 18 : 11),
       text: isMine
         ? `我 · ${seat.person?.name ?? seat.code}`
         : important && seat.person

@@ -1182,7 +1182,6 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
               @click="snapEnabled = !snapEnabled"><IconMagnet :size="16" aria-hidden="true" />吸附</ElButton>
             <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable"
               aria-label="两点测量" title="两点测量" @click="() => { if (panTool) viewport.togglePan(); measure.toggle(); stage?.focus(); }"><IconRulerMeasure :size="16" aria-hidden="true" />测量</ElButton>
-            <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
           </template>
         </VenueViewportToolbar>
       </div>
@@ -1191,7 +1190,8 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <p v-if="panMode" class="pan-note" role="status">平移画布 · 拖动只改变观察位置 · Esc 返回选择</p>
       <p v-if="nudgePreview" class="nudge-note" role="status">{{ nudgePreview.issue || `键盘微调 ${nudgePreview.step} 米/次 × ${nudgePreview.ticks}；松键保存，Esc取消` }}</p>
       <div v-if="measure.hint.value || measure.result.value" class="measure-note" role="status">
-        {{ measure.hint.value || (measure.result.value && measureLabel(measure.result.value)) }}<br>声明米 · 非实测核验，不写草稿历史
+        <span>{{ measure.hint.value || (measure.result.value && measureLabel(measure.result.value)) }}<br>声明米 · 非实测核验，不写草稿历史</span>
+        <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
       <div v-if="$slots.tools" class="canvas-tools"><slot name="tools" /></div>
       <div v-if="frame || drag" class="gesture-note"
@@ -1268,7 +1268,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
 .review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:10px; }
 .review-tools :deep(.el-button + .el-button) { margin-left:0; }
-.measure-note { position:absolute; inset:56px auto auto 12px; width:max-content; max-width:calc(100% - 24px); padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
+.measure-note { position:absolute; inset:56px auto auto 12px; width:max-content; max-width:calc(100% - 24px); display:flex; align-items:center; gap:10px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; font-size:12px; pointer-events:auto; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .rulers { fill:#52617b; pointer-events:none; }.rulers path { stroke:#76849a; stroke-width:1; }
 .ruler-cursor line { stroke:#1769ed; stroke-width:2; }
 .measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }
@@ -1317,7 +1317,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-help-body p + p { margin-top:6px; }
 .canvas-idle-hint { margin:0; padding:4px 9px; border:1px solid #d4e2f6; border-radius:10px; background:rgba(247,251,255,0.92); backdrop-filter:blur(8px); color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
 .zone-jump-bar { position:absolute; z-index:7; top:10px; left:12px; max-width:min(360px, 55%); display:flex; align-items:center; gap:4px; overflow-x:auto; padding:4px; border:1px solid #dce5f2; border-radius:10px; background:rgba(255,255,255,0.92); backdrop-filter:blur(8px); box-shadow:0 4px 14px rgba(15, 23, 42, 0.06); }
-.zone-jump-bar.below-review-tools { top:52px; }
+.zone-jump-bar.below-review-tools { top:58px; }
 .zone-jump-bar button { flex-shrink:0; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; height:24px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:#415372; font-size:11px; font-weight:500; cursor:pointer; }
 .zone-jump-bar button:hover { background:#edf3ff; color:var(--blue, #1769ed); }
 .zone-jump-bar button[aria-pressed="true"] { background:#eef5ff; color:var(--blue, #1769ed); font-weight:600; }
