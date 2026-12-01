@@ -529,3 +529,77 @@ export function selectRepresentativeAttendeeSeat(
 
   return projection.seats.find(seat => !seat.disabled && Boolean(seat.person)) ?? null;
 }
+
+export type TableSeatSummary = Readonly<{
+  entityId: string;
+  entityName: string;
+  totalSeats: number;
+  occupiedSeats: number;
+  availableSeats: number;
+  lockedSeats: number;
+  disabledSeats: number;
+  clearableSeats: number;
+}>;
+
+/**
+ * 汇总指定桌组当前的席位状态，供 H5 席位卡片展示整桌概览与批量锁定判断。
+ */
+export function summarizeTableSeats(projection: SeatingProjection, entityId: string): TableSeatSummary | null {
+  const tableSeats = projection.seats.filter(seat => seat.entityId === entityId);
+  if (!tableSeats.length) return null;
+  let occupiedSeats = 0;
+  let availableSeats = 0;
+  let lockedSeats = 0;
+  let disabledSeats = 0;
+  let clearableSeats = 0;
+  for (const seat of tableSeats) {
+    if (seat.disabled) {
+      disabledSeats += 1;
+    } else if (seat.locked) {
+      lockedSeats += 1;
+      if (seat.person) occupiedSeats += 1;
+    } else if (seat.person) {
+      occupiedSeats += 1;
+      clearableSeats += 1;
+    } else {
+      availableSeats += 1;
+    }
+  }
+  return {
+    entityId,
+    entityName: tableSeats[0].entityName,
+    totalSeats: tableSeats.length,
+    occupiedSeats,
+    availableSeats,
+    lockedSeats,
+    disabledSeats,
+    clearableSeats,
+  };
+}
+
+/**
+ * 筛选指定桌组中需要切换锁定状态的席位（自动跳过不可用席位与已处于目标态的席位）。
+ */
+export function findTableLockTargets(
+  projection: SeatingProjection,
+  entityId: string,
+  locked: boolean,
+): readonly ProjectedSeat[] {
+  return projection.seats.filter(seat => seat.entityId === entityId && !seat.disabled && seat.locked !== locked);
+}
+
+/**
+ * 点击桌体中心时选取代表席位：优先选中已排席位，其次可用空席，最后回退首个席位。
+ */
+export function pickRepresentativeTableSeat(
+  projection: SeatingProjection,
+  entityId: string,
+): ProjectedSeat | null {
+  const tableSeats = projection.seats.filter(seat => seat.entityId === entityId);
+  if (!tableSeats.length) return null;
+  return (
+    tableSeats.find(seat => !seat.disabled && Boolean(seat.person)) ??
+    tableSeats.find(seat => !seat.disabled && !seat.locked) ??
+    tableSeats[0]
+  );
+}

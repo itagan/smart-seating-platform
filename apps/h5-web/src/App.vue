@@ -9,11 +9,14 @@ import {
   buildSeatingProjection,
   computeLegendCounts,
   findPeerSeats,
+  findTableLockTargets,
   nearestEntranceGuide,
   parseDeepLinkHash,
+  pickRepresentativeTableSeat,
   searchPlanProjection,
   selectRepresentativeAttendeeSeat,
   stageDistanceMeters,
+  summarizeTableSeats,
   type LegendFilter,
 } from "./lib/seating-projection";
 import type {
@@ -123,6 +126,10 @@ const projection = computed(() => {
 
 const selectedSeat = computed(() =>
   selectedSeatId.value && projection.value ? (projection.value.seatById.get(selectedSeatId.value) ?? null) : null,
+);
+
+const selectedTableSummary = computed(() =>
+  selectedSeat.value && projection.value ? summarizeTableSeats(projection.value, selectedSeat.value.entityId) : null,
 );
 
 const mySeat = computed(() =>
@@ -409,11 +416,20 @@ async function switchMode(nextMode: "release" | "plan") {
   conflictNotice.value = "";
   actionError.value = "";
   lookupOpen.value = false;
-  if (nextMode === "release" && api.value && eventId.value && !releaseDetail.value && activeReleaseId.value) {
-    await selectRelease(activeReleaseId.value);
+  if (nextMode === "release") {
+    if (api.value && eventId.value && !releaseDetail.value && activeReleaseId.value) {
+      await selectRelease(activeReleaseId.value);
+    } else if (releaseDetail.value) {
+      statusMessage.value = `已加载当前发布态「${releaseDetail.value.summary.name}」`;
+    }
   }
-  if (nextMode === "plan" && api.value && eventId.value && selectedPlanId.value && !planState.value) {
-    planState.value = await api.value.getPlan(eventId.value, selectedPlanId.value);
+  if (nextMode === "plan") {
+    if (api.value && eventId.value && selectedPlanId.value && !planState.value) {
+      planState.value = await api.value.getPlan(eventId.value, selectedPlanId.value);
+    }
+    if (planState.value) {
+      statusMessage.value = `已切换至方案「${planState.value.name}」· 修订 ${planState.value.planRevision}`;
+    }
   }
 }
 
@@ -554,6 +570,21 @@ function selectZoneChip(featureId: string | null) {
 function handleCanvasSelectSeat(seatId: string | null) {
   selectedSeatId.value = seatId;
   lookupOpen.value = false;
+  if (seatId && activeZoneId.value && projection.value) {
+    const seat = projection.value.seatById.get(seatId);
+    if (seat && seat.zoneId !== activeZoneId.value) {
+      activeZoneId.value = seat.zoneId;
+      statusMessage.value = seat.zoneName ? `已切换至「${seat.zoneName}」` : "已切换至全场视图";
+    }
+  }
+}
+
+function handleCanvasSelectTable(entityId: string) {
+  if (!projection.value) return;
+  const rep = pickRepresentativeTableSeat(projection.value, entityId);
+  if (!rep) return;
+  handleCanvasSelectSeat(rep.seatId);
+  statusMessage.value = `已选中「${rep.entityName}」`;
 }
 
 function toggleLegendFilter(next: LegendFilter) {
@@ -663,6 +694,45 @@ function handleSetLocked(seatId: string, locked: boolean) {
     seatId,
     locked,
   });
+}
+
+async function handleSetTableLocked(entityId: string, locked: boolean) {
+  if (!api.value || !eventId.value || !selectedPlanId.value || !planState.value || !projection.value) return;
+  const targets = findTableLockTargets(projection.value, entityId, locked);
+  if (!targets.length) {
+    statusMessage.value = locked ? "本桌可用席位已全部锁定。" : "本桌暂无需要解锁的席位。";
+    return;
+  }
+  busy.value = true;
+  actionError.value = "";
+  conflictNotice.value = "";
+  let doneCount = 0;
+  try {
+    let current = planState.value;
+    for (const target of targets) {
+      const command: SeatingPlanCommand = {
+        type: "SetSeatLock",
+        commandId: newCommandId(locked ? "lock" : "unlock"),
+        baseRevision: current.planRevision,
+        seatId: target.seatId,
+        locked,
+      };
+      const result = await api.value.executePlanCommand(eventId.value, selectedPlanId.value, command);
+      current = result.state;
+      planState.value = current;
+      doneCount += 1;
+    }
+    pendingRecovery.value = null;
+    statusMessage.value = `${locked ? "已锁定" : "已解锁"}本桌 ${doneCount} 个席位 · 方案修订 ${current.planRevision}`;
+  } catch (error) {
+    if (error instanceof SeatingHttpError && error.status === 409 && error.code === "REVISION_CONFLICT") {
+      conflictNotice.value = `${error.message}（当前服务端修订 ${error.currentRevision ?? "-"}）`;
+    } else {
+      actionError.value = error instanceof Error ? error.message : "整桌批量锁定失败";
+    }
+  } finally {
+    busy.value = false;
+  }
 }
 
 function handleSetDisabled(seatId: string, disabled: boolean) {
@@ -1098,6 +1168,7 @@ onMounted(() => {
             :legend-filter="legendFilter"
             :bottom-inset="sheetVisible ? 260 : 0"
             @select-seat="handleCanvasSelectSeat"
+            @select-table="handleCanvasSelectTable"
           />
           <H5Canvas3D
             v-else
@@ -1275,6 +1346,7 @@ onMounted(() => {
           :pending-recovery="pendingRecovery"
           :conflict-notice="conflictNotice"
           :action-error="actionError"
+          :table-summary="selectedTableSummary"
           :theme="theme"
           @close="selectedSeatId = null; swapSourceSeatId = null"
           @focus-seat="id => canvasRef?.focusSeat(id)"
@@ -1286,6 +1358,7 @@ onMounted(() => {
           @assign="handleAssign"
           @unassign="handleUnassign"
           @set-locked="handleSetLocked"
+          @set-table-locked="handleSetTableLocked"
           @set-disabled="handleSetDisabled"
           @lookup-recovery="lookupPendingCommand"
           @retry-recovery="retryPendingCommand"
@@ -1319,8 +1392,8 @@ onMounted(() => {
         <div v-if="projection" class="stats-dialog">
           <p class="stats-overall">
             总上座率 <strong>{{ overallOccupancyPct }}%</strong>（已排 {{ projection.totals.occupiedSeats }} /
-            {{ projection.totals.totalSeats }} 席 · 空 {{ projection.totals.availableSeats }} · 锁
-            {{ projection.totals.lockedSeats }}）
+            {{ projection.totals.totalSeats }} 席 · 空闲可排 {{ projection.totals.availableSeats }} · 锁定
+            {{ projection.totals.lockedSeats }} · 停用 {{ projection.totals.disabledSeats }}）
           </p>
           <ul class="stats-zone-list">
             <li v-for="zone in projection.zones" :key="zone.featureId">
