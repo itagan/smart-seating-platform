@@ -87,7 +87,7 @@ export function seatMatchesLegendFilter(seat: ProjectedSeat, filter: LegendFilte
   if (!filter) return true;
   if (filter === "disabled") return seat.disabled;
   if (filter === "locked") return !seat.disabled && seat.locked;
-  if (filter === "vip") return !seat.disabled && !seat.locked && isVipPerson(seat.person?.vipLevel);
+  if (filter === "vip") return !seat.disabled && isVipPerson(seat.person?.vipLevel);
   if (filter === "occupied") return !seat.disabled && !seat.locked && Boolean(seat.person) && !isVipPerson(seat.person?.vipLevel);
   return !seat.disabled && !seat.locked && !seat.person;
 }
@@ -99,11 +99,15 @@ export function computeLegendCounts(seats: readonly ProjectedSeat[]): LegendCoun
   let locked = 0;
   let disabled = 0;
   for (const seat of seats) {
-    if (seat.disabled) disabled += 1;
-    else if (seat.locked) locked += 1;
-    else if (seat.person) {
-      if (isVipPerson(seat.person.vipLevel)) vip += 1;
-      else occupied += 1;
+    if (seat.disabled) {
+      disabled += 1;
+      continue;
+    }
+    if (isVipPerson(seat.person?.vipLevel)) vip += 1;
+    if (seat.locked) {
+      locked += 1;
+    } else if (seat.person) {
+      if (!isVipPerson(seat.person.vipLevel)) occupied += 1;
     } else {
       available += 1;
     }

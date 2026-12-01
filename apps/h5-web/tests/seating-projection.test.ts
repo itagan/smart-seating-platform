@@ -312,5 +312,14 @@ describe("h5 seating projection", () => {
     expect(findTableLockTargets(projection, "tbl-1", false).map(s => s.seatId)).toEqual(["seat-1"]);
     expect(pickRepresentativeTableSeat(projection, "tbl-1")?.seatId).toBe("seat-1");
     expect(summarizeTableSeats(projection, "non-existent")).toBeNull();
+    expect(computeLegendCounts(projection.seats)).toEqual({
+      available: 2,
+      occupied: 0,
+      vip: 1,
+      locked: 1,
+      disabled: 1,
+    });
+    expect(seatMatchesLegendFilter(projection.seatById.get("seat-1")!, "vip")).toBe(true);
+    expect(seatMatchesLegendFilter(projection.seatById.get("seat-1")!, "locked")).toBe(true);
   });
 });
