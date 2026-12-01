@@ -82,6 +82,7 @@ const {
   busy: templateBusy, phase: templatePhase, input: templateInput, saveKind: templateSaveKind, preview: templateSavePreview,
   roomName: templateRoomName,
 } = templates;
+const demoMode = import.meta.env.MODE === "demo";
 const account = ref("");
 const password = ref("");
 const inspector = ref<HTMLElement>();
@@ -1477,9 +1478,9 @@ watch(featureForm, () => {
       </div>
       <span class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
-        <span class="local-badge">本地联调</span>
-        <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
-        <a href="/">查看会场原型</a>
+        <span class="local-badge">{{ demoMode ? "静态演示 · 刷新重置" : "本地联调" }}</span>
+        <a v-if="!demoMode" :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
+        <a v-if="!demoMode" href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
       </div>
     </header>
@@ -1490,8 +1491,13 @@ watch(featureForm, () => {
 
     <main v-if="!signedIn" class="access">
       <h1>打开会场工作台</h1>
-      <p class="access-intro">使用本地联调账号连接 Java / MySQL，草稿数据保存在服务端。</p>
-      <form class="access-form" @submit.prevent="connect">
+      <template v-if="demoMode">
+        <p class="access-intro">使用虚构活动和会场，在浏览器内放置、移动物品并切换 2D/3D。刷新页面将重置草稿。</p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <ElButton type="primary" :disabled="busy" @click="signIn('', '')">进入静态演示</ElButton>
+      </template>
+      <p v-else class="access-intro">使用本地联调账号连接 Java / MySQL，草稿数据保存在服务端。</p>
+      <form v-if="!demoMode" class="access-form" @submit.prevent="connect">
         <label for="venue-account">服务账户</label>
         <ElInput id="venue-account" v-model="account" autocomplete="username" required :disabled="busy" />
         <label for="venue-password">服务密码</label>
@@ -1520,10 +1526,10 @@ watch(featureForm, () => {
             @keydown.esc.stop.prevent="objectSearch = ''" />
         </div>
         <div v-if="event" class="resource-actions">
-          <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="start('configure')">房间尺寸</ElButton>
-          <ElButton v-if="room" size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
+          <ElButton v-if="!demoMode && room && event.canEdit" size="small" :disabled="lockedNavigation" @click="start('configure')">房间尺寸</ElButton>
+          <ElButton v-if="!demoMode && room" size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
                     @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
-          <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
+          <ElButton v-if="!demoMode" ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
         <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="management-menu">
@@ -1531,9 +1537,9 @@ watch(featureForm, () => {
                     @click="showDraftList">草稿</ElButton>
           <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
                     @click="startTemplateInstance">模板来源</ElButton>
-        <ElButton v-if="room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
-        <ElButton v-if="room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
-        <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
+        <ElButton v-if="!demoMode && room" :disabled="lockedNavigation" @click="openReport">空间检查报告</ElButton>
+        <ElButton v-if="!demoMode && room && !creatingRoom" ref="reviewButton" :disabled="lockedNavigation" @click="reviews.open">评审版本</ElButton>
+        <ElButton v-if="!demoMode && room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
                   @click="openH5PublishDialog">发布到 H5 预览</ElButton>
         <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
                   @click="exportFloorplan">导出 2D 平面图</ElButton>
@@ -1603,8 +1609,8 @@ watch(featureForm, () => {
         <template v-else>
           <h2>会场草稿</h2>
           <div class="draft-primary-actions">
-            <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
-            <ElButton v-if="event" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
+            <ElButton v-if="!demoMode && event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+            <ElButton v-if="!demoMode && event" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
           </div>
           <div v-if="drafts.length >= 4" class="resource-search draft-filter">
             <label for="venue-draft-search">搜索草稿</label>
@@ -1634,7 +1640,7 @@ watch(featureForm, () => {
                             @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
         <template #secondary>
           <div class="editor-action-row">
-          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
+          <ElButton v-if="!demoMode && state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
           <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
             @resources="togglePanel('resources')" @inspector="togglePanel('inspector')" @focus="focused = !focused">
@@ -1742,7 +1748,7 @@ watch(featureForm, () => {
               <strong>从一个有尺寸的会场草稿开始</strong>
               <p>可新建自定义房间、载入百至万人规模典型案例，或从模板库直接套用已有规范布局。</p>
               <div class="empty-canvas-actions">
-                <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+                <ElButton v-if="!demoMode && event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
                 <ElButton :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
                 <ElButton :disabled="lockedNavigation" @click="templates.open">从模板库创建</ElButton>
               </div>
@@ -2227,7 +2233,7 @@ watch(featureForm, () => {
             {{ h5PublishedResult.assignedCount.toLocaleString() }} 人
           </span>
           <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-            <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
+            <a v-if="!demoMode" :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
             <ElButton size="small" @click="copyH5ShareLink">{{ h5ShareCopied ? "已复制 H5 链接" : "复制 H5 查座链接" }}</ElButton>
           </div>
         </div>

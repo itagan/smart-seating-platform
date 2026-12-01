@@ -19,6 +19,8 @@ import { useVenueReviewVersions } from './useVenueReviewVersions';
 import type { GestureBase } from "./useVenuePointer";
 import { VENUE_MAX_OBJECTS, VENUE_MAX_ROOM_HEIGHT, VENUE_MAX_ROOM_METERS } from "./venue-scale";
 
+const demoMode = import.meta.env.MODE === "demo";
+
 const blankRoom = (): RoomInput => ({
   name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
   source: { kind: "SYNTHETIC", detail: "工程合成尺寸，非实测场地" },
@@ -218,7 +220,9 @@ export function useVenueDraft() {
 
   async function signIn(user: string, password: string) {
     await run(async () => {
-      const nextClient = venueDraftApi(authorization(user.trim(), password));
+      const nextClient = demoMode
+        ? (await import("./venue-demo-api")).createVenueDemoApi()
+        : venueDraftApi(authorization(user.trim(), password));
       const list = await nextClient.events();
       client = nextClient;
       events.value = list;
@@ -270,7 +274,8 @@ export function useVenueDraft() {
       state.value = await client!.load(event.value!.eventId, draftId);
       continuousPlacement.value = false;
       selectedIds.value = [];
-      message.value = `已从服务端加载修订 ${state.value.revision}。`;
+      message.value = demoMode ? `已加载演示草稿 · 修订 ${state.value.revision}。`
+        : `已从服务端加载修订 ${state.value.revision}。`;
     });
   }
 
@@ -772,7 +777,7 @@ export function useVenueDraft() {
     meetingCandidate.value = undefined;
     instancePreview.value = undefined;
     if (editMode.value === "delete") editMode.value = undefined;
-    message.value = "已取消预览，服务端草稿不变。";
+    message.value = demoMode ? "已取消预览，演示草稿保持原样。" : "已取消预览，服务端草稿不变。";
   }
 
   function cancelEdit() {
@@ -834,7 +839,7 @@ export function useVenueDraft() {
     instancePreview.value = instanceIntent.value = undefined;
     instanceSources.value = [];
     phase.value = "ready";
-    message.value = `已保存到服务端 · 修订 ${next.revision}。`;
+    message.value = `已保存到${demoMode ? "本次演示会话" : "服务端"} · 修订 ${next.revision}。`;
     if (nextPlacement) {
       placement.value = { ...nextPlacement, x: Number.NaN, z: Number.NaN };
       editMode.value = 'place';
