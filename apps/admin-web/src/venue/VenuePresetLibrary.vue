@@ -23,6 +23,10 @@ const props = defineProps<{
    */
   presets: readonly ObjectPreset[];
   /**
+   * 静态演示只提供目录物品，不展示需服务端处理的空间要素和自定义入口。
+   */
+  catalogOnly?: boolean;
+  /**
    * 当前选中的预设稳定 ID（templateVersionId）；undefined 表示没有选中项。
    */
   selectedId?: string;
@@ -89,13 +93,14 @@ const keyword = defineModel<string>('keyword', { default: '' });
  * 对中文名称零影响，同时兼容英文命名的目录。
  */
 const category = ref<"all" | "tables" | "equipment" | "space" | "custom">("all");
-const categoryTabs = [
+const allCategoryTabs = [
   { key: "all", label: "全部" },
   { key: "tables", label: "桌椅" },
   { key: "equipment", label: "舞台" },
   { key: "space", label: "空间" },
   { key: "custom", label: "常用" },
 ] as const;
+const categoryTabs = computed(() => props.catalogOnly ? allCategoryTabs.slice(0, 3) : allCategoryTabs);
 
 const groups = computed(() => {
   const query = keyword.value.trim().toLowerCase();
@@ -111,13 +116,13 @@ const groups = computed(() => {
  * 不抛错、不阻塞输入，清空关键字即恢复全部卡片。
  */
 const spaceItems = computed(() => {
-  if (category.value !== "all" && category.value !== "space") return [];
+  if (props.catalogOnly || category.value !== "all" && category.value !== "space") return [];
   const query = keyword.value.trim().toLowerCase();
   return SPACE_PRESETS.filter(item => !query || item.label.toLowerCase().includes(query) || item.hint.toLowerCase().includes(query));
 });
 
 const customItems = computed(() => {
-  if (category.value !== "all" && category.value !== "custom") return [];
+  if (props.catalogOnly || category.value !== "all" && category.value !== "custom") return [];
   const query = keyword.value.trim().toLowerCase();
   return (props.customPresets ?? []).filter(item => !query || item.name.toLowerCase().includes(query));
 });

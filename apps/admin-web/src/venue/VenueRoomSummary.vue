@@ -36,6 +36,10 @@ const props = defineProps<{
    * 仅活动编辑成员显示撤销。父级按当前确认修订及会话保护决定是否可用。
    */
   canUndo: boolean;
+  /**
+   * 静态演示会话没有服务端操作历史。
+   */
+  hideUndo?: boolean;
 }>();
 
 /**
@@ -73,7 +77,7 @@ function requestConfigure() {
     <p class="room-hint">从左侧添加，或在画布 / 场景对象中选择物品查看属性。</p>
     <!-- canConfigure=false 且 readonly=true 才显示只读说明；其余组合不造动作。 -->
     <ElButton v-if="canConfigure" class="room-configure" native-type="button" :disabled="busy" @click="requestConfigure">调整房间</ElButton>
-    <ElButton v-if="!readonly" class="room-undo" native-type="button" :disabled="busy || !canUndo" @click="emit('undo')">撤销上次场景操作</ElButton>
+    <ElButton v-if="!readonly && !hideUndo" class="room-undo" native-type="button" :disabled="busy || !canUndo" @click="emit('undo')">撤销上次场景操作</ElButton>
     <p v-if="readonly" class="room-hint">可查看已确认草稿，无法提交修改。</p>
   </section>
 </template>

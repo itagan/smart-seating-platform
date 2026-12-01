@@ -1597,7 +1597,7 @@ watch(featureForm, () => {
               @change="setContinuousPlacement" @finish="cancelEdit" />
             <div id="venue-library-placement" />
           </div>
-          <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
+          <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :catalog-only="demoMode" :presets="presets" :selected-id="placement?.preset.templateVersionId"
             :selected-feature-kind="placingFeature?.kind"
             :custom-presets="customPresets" :selected-custom-id="placingCustomPreset?.id"
             :context-id="selectedEntity?.templateVersionId"
@@ -1677,7 +1677,7 @@ watch(featureForm, () => {
             <span class="revision confirmed-totals">{{ entities.length }} 件物品 · {{ seatCount }} 席</span>
             <span class="inventory-detail" aria-label="确认分类统计">{{ inventory.tables }} 桌组 · {{ inventory.equipment }} 设备 · {{ inventory.features }} 空间要素</span>
           </div>
-          <ElButton v-if="state && !creatingRoom" class="workspace-check-status" size="small"
+          <ElButton v-if="!demoMode && state && !creatingRoom" class="workspace-check-status" size="small"
                     :title="`空间检查：${spatialSummary}`" :disabled="lockedNavigation" @click="openReport">空间检查：{{ spatialSummary }}</ElButton>
           </div>
         </template>
@@ -2113,10 +2113,10 @@ watch(featureForm, () => {
             <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
                       :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">预览删除</ElButton>
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
-            <ElButton v-if="event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
-            <ElButton v-else-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
-            <ElButton v-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="saveSelectedAsCustomPreset">存为常用物品</ElButton>
-            <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
+            <ElButton v-if="!demoMode && event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
+            <ElButton v-else-if="!demoMode && event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
+            <ElButton v-if="!demoMode && event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="saveSelectedAsCustomPreset">存为常用物品</ElButton>
+            <ElButton v-if="!demoMode && event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>
               <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
@@ -2134,7 +2134,7 @@ watch(featureForm, () => {
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">
-          <VenueRoomSummary :room="room" :can-configure="canEditRoom" :readonly="!event?.canEdit" :busy="lockedNavigation"
+          <VenueRoomSummary :room="room" :can-configure="!demoMode && canEditRoom" :readonly="!event?.canEdit" :hide-undo="demoMode" :busy="lockedNavigation"
             :can-undo="!!state?.history?.undo && !pointerCopy" @configure="start('configure')" @undo="runHistory(true)" />
         </template>
         <template v-else>
