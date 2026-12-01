@@ -1519,7 +1519,7 @@ watch(featureForm, () => {
     <SeatingWorkspace v-if="workspaceTab === 'seating'"
                       :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
                       :current-draft-id="state?.draftId" :current-draft-revision="state?.revision"
-                      :current-draft-name="room?.name" :event-title="event?.name"
+                      :current-draft-name="room?.name" :event-title="event?.name" :h5-url="h5PreviewUrl"
                       @back-to-venue="workspaceTab = 'venue'" />
     <!-- 保持会场工作台挂载并用 v-show 切换，避免卸载 Teleport 与 Element Plus 浮层引发 emitters/emitsOptions 空引用异常。 -->
     <div v-show="workspaceTab === 'venue'" class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">

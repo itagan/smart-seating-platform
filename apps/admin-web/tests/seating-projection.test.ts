@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSeatingCsv } from "../src/seating/seating-export";
-import { groupSeatsByTable, planAutoAssignments, planTableAutoAssignments, projectSeatingState, summarizeTableSeats } from "../src/seating/seating-projection";
+import { findTableLockTargets, groupSeatsByTable, planAutoAssignments, planTableAutoAssignments, projectSeatingState, summarizeDepartmentProgress, summarizeTableSeats } from "../src/seating/seating-projection";
 import type { PlanState } from "../src/seating/seating-types";
 
 function makePlan(): PlanState {
@@ -143,5 +143,16 @@ describe("seating-projection", () => {
     expect(groups[0]!.entityName).toBe("01号长桌");
     expect(groups[0]!.assignedCount).toBe(1);
     expect(groups[0]!.seats.map(s => s.code)).toEqual(["01", "02", "03"]);
+
+    const deptProgress = summarizeDepartmentProgress(plan.people, projection);
+    expect(deptProgress).toEqual([
+      { department: "产品", total: 1, assigned: 0, unassigned: 1 },
+      { department: "高管", total: 1, assigned: 0, unassigned: 1 },
+      { department: "研发", total: 1, assigned: 1, unassigned: 0 },
+    ]);
+
+    // s-2 为不可用席位，锁定整桌应仅返回未锁定且可用的 s-1 与 s-3
+    expect(findTableLockTargets(projection, "tbl-1", true).map(s => s.seatId)).toEqual(["s-1", "s-3"]);
+    expect(findTableLockTargets(projection, "tbl-1", false)).toEqual([]);
   });
 });

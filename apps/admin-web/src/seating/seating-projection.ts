@@ -283,3 +283,51 @@ export function groupSeatsByTable(projection: SeatingProjection): readonly Table
     };
   });
 }
+
+export type DepartmentProgress = Readonly<{
+  department: string;
+  total: number;
+  assigned: number;
+  unassigned: number;
+}>;
+
+/**
+ * 统计各部门已排与未排人数（按未排人数降序），方便快速识别待安排部门。
+ */
+export function summarizeDepartmentProgress(
+  people: readonly PersonSummary[],
+  projection: SeatingProjection,
+): readonly DepartmentProgress[] {
+  const counts = new Map<string, { total: number; assigned: number }>();
+  for (const person of people) {
+    const dept = person.department.trim() || '未分部门';
+    let entry = counts.get(dept);
+    if (!entry) {
+      entry = { total: 0, assigned: 0 };
+      counts.set(dept, entry);
+    }
+    entry.total += 1;
+    if (projection.seatByPersonId.has(person.personId)) entry.assigned += 1;
+  }
+  return Array.from(counts.entries())
+    .map(([department, item]) => ({
+      department,
+      total: item.total,
+      assigned: item.assigned,
+      unassigned: item.total - item.assigned,
+    }))
+    .sort((a, b) => b.unassigned - a.unassigned || a.department.localeCompare(b.department, 'zh-CN'));
+}
+
+/**
+ * 返回指定桌组内需要批量锁定或解锁的可用席位（自动跳过不可用席位及已处于目标状态的席位）。
+ */
+export function findTableLockTargets(
+  projection: SeatingProjection,
+  entityId: string,
+  locked: boolean,
+): readonly ProjectedSeat[] {
+  return projection.seats.filter(
+    seat => seat.entityId === entityId && !seat.disabled && seat.locked !== locked,
+  );
+}

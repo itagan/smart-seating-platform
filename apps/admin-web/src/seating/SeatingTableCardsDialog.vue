@@ -2,12 +2,12 @@
 import { computed, ref } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
-import { ElButton, ElCheckbox } from '../ep';
+import { ElButton, ElCheckbox, ElInput } from '../ep';
 import type { TableCardGroup } from './seating-projection';
 
 /**
  * 桌签与席位卡打印预览弹窗（纯只读投影）：
- * 按桌组展示已排人员与席号，调用浏览器打印即可保存为 PDF。
+ * 按桌组展示已排人员与席号，支持按桌名/嘉宾/部门筛选，调用浏览器打印即可保存为 PDF。
  */
 const props = defineProps<{
   planName: string;
@@ -17,10 +17,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 const onlyAssigned = ref(true);
+const filterText = ref('');
 
-const visibleGroups = computed(() =>
-  onlyAssigned.value ? props.groups.filter(item => item.assignedCount > 0) : props.groups,
-);
+const visibleGroups = computed(() => {
+  const base = onlyAssigned.value ? props.groups.filter(item => item.assignedCount > 0) : props.groups;
+  const q = filterText.value.trim().toLocaleLowerCase();
+  if (!q) return base;
+  return base.filter(group =>
+    group.entityName.toLocaleLowerCase().includes(q)
+    || group.seats.some(seat =>
+      seat.person && `${seat.person.name} ${seat.person.department}`.toLocaleLowerCase().includes(q),
+    ),
+  );
+});
 
 function printCards() {
   window.print();
@@ -32,6 +41,7 @@ function printCards() {
             @close="emit('close')">
     <div class="table-cards-toolbar">
       <ElCheckbox v-model="onlyAssigned">仅显示已有人员入座的桌组</ElCheckbox>
+      <ElInput v-model="filterText" size="small" class="table-cards-search" placeholder="筛选桌名 / 嘉宾 / 部门…" clearable />
       <span class="hint">共 {{ visibleGroups.length }} / {{ groups.length }} 个桌组</span>
     </div>
     <p v-if="!visibleGroups.length" class="hint">当前没有满足条件的桌签。</p>
@@ -60,10 +70,13 @@ function printCards() {
 <style scoped>
 .table-cards-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 12px;
 }
+.table-cards-search { width: 210px; }
 .table-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
