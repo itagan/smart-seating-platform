@@ -52,6 +52,8 @@ import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-f
 import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
+import SeatingWorkspace from '../seating/SeatingWorkspace.vue';
+import { useSeatingWorkspace } from '../seating/useSeatingWorkspace';
 import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
 import { DEFAULT_VENUE_LAYERS, type VenueLayer, type VenueLayers } from '../venue-layers';
 import { displayVenueView, entityDisplayLayer, entityDisplayed } from './venue-display-state';
@@ -65,7 +67,7 @@ const {
   presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable, previewTable,
-  deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi,
+  deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi, authHeader,
   batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
@@ -84,6 +86,14 @@ const {
 } = templates;
 const account = ref("");
 const password = ref("");
+/** 顶栏工作台模式：同一登录会话与活动上下文下在「会场搭建」与「排座工作台」间切换。 */
+const workspaceTab = ref<'venue' | 'seating'>('venue');
+const seatingWorkspace = useSeatingWorkspace({
+  getAuth: authHeader,
+  eventId: computed(() => event.value?.eventId),
+  canEdit: computed(() => !!event.value?.canEdit),
+  active: computed(() => signedIn.value && workspaceTab.value === 'seating'),
+});
 const inspector = ref<HTMLElement>();
 // 帮助只占独立弹窗，不改变画布布局或业务输入；打开时撤销正在按住的画布手势。
 const shortcutHelpOpen = ref(false);
@@ -1071,6 +1081,7 @@ async function startPointerCopy() {
  * 工作台快捷键不接管文本输入或候选；隐藏所选与隐藏剪贴板来源都必须先恢复显示。
  */
 function workspaceKey(event: KeyboardEvent) {
+  if (workspaceTab.value !== 'venue') return;
   if (toolbarModalOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
   if ((event.key === "Delete" || event.key === "Backspace") && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {
@@ -1469,11 +1480,19 @@ watch(featureForm, () => {
           </ElSelect>
         </div>
       </div>
-      <span class="header-current" aria-current="page">会场搭建</span>
+      <nav v-if="signedIn" class="header-tabs" aria-label="工作台模式">
+        <button type="button" class="header-tab" :class="{ active: workspaceTab === 'venue' }"
+                :aria-current="workspaceTab === 'venue' ? 'page' : undefined"
+                @click="workspaceTab = 'venue'">会场搭建</button>
+        <button type="button" class="header-tab" :class="{ active: workspaceTab === 'seating' }"
+                :aria-current="workspaceTab === 'seating' ? 'page' : undefined"
+                :disabled="lockedNavigation"
+                @click="workspaceTab = 'seating'">排座工作台</button>
+      </nav>
+      <span v-else class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
         <span class="local-badge">本地联调</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
-        <a href="/">查看会场原型</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
       </div>
     </header>
@@ -1484,25 +1503,35 @@ watch(featureForm, () => {
 
     <main v-if="!signedIn" class="access">
       <h1>打开会场工作台</h1>
-      <p class="access-intro">使用本地联调账号连接 Java / MySQL，草稿数据保存在服务端。</p>
+      <p class="access-intro">使用本地联调账号连接 Java / MySQL，草稿数据保存在服务端。</p>
       <form class="access-form" @submit.prevent="connect">
         <label for="venue-account">服务账户</label>
-        <ElInput id="venue-account" v-model="account" autocomplete="username" required :disabled="busy" />
+        <ElInput id="venue-account" v-model="account" autocomplete="username" placeholder="请输入服务账户" required :disabled="busy" />
         <label for="venue-password">服务密码</label>
-        <ElInput id="venue-password" v-model="password" type="password" autocomplete="current-password" required :disabled="busy" />
+        <ElInput id="venue-password" v-model="password" type="password" show-password autocomplete="current-password" placeholder="请输入服务密码" required :disabled="busy" />
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <p v-if="!account.trim() || !password" class="hint access-hint">请输入服务账户与密码后连接。</p>
         <ElButton native-type="submit" type="primary" :disabled="busy || !account.trim() || !password">{{ busy ? '连接中…' : '连接会场服务' }}</ElButton>
       </form>
     </main>
 
-    <div v-else class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">
+    <template v-else>
+    <SeatingWorkspace v-if="workspaceTab === 'seating'"
+                      :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
+                      :current-draft-id="state?.draftId" :current-draft-revision="state?.revision"
+                      :current-draft-name="room?.name" :event-title="event?.name"
+                      @back-to-venue="workspaceTab = 'venue'" />
+    <!-- 保持会场工作台挂载并用 v-show 切换，避免卸载 Teleport 与 Element Plus 浮层引发 emitters/emitsOptions 空引用异常。 -->
+    <div v-show="workspaceTab === 'venue'" class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">
       <aside id="production-resources" v-show="resourcesVisible" class="draft-list" aria-label="活动与会场草稿">
 
         <nav v-if="room" class="library-nav" aria-label="会场资源">
           <ElButton v-if="event?.canEdit" size="small" :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
           <ElButton size="small" :aria-pressed="showObjects" :disabled="lockedNavigation"
                     @click="showObjects = true; showLibrary = showSpaces = false">场景对象</ElButton>
+          <!-- 空间要素与物品库、场景对象同级：它会整体切换左栏内容，属于导航而不是动作。 -->
+          <ElButton size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
+                    @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
         </nav>
         <div v-if="showLibrary && room && event?.canEdit" class="resource-search">
           <label for="venue-preset-search">名称搜索</label>
@@ -2235,10 +2264,12 @@ watch(featureForm, () => {
         </ElButton>
       </template>
     </ElDialog>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.venue-product:focus { outline:none; }
 .venue-product { --product-header-height:54px; height:100dvh; overflow:hidden; background:#f6f8fc; color:#1c2840; font-size:14px; }
 /*
  * 只读权限条与产品导航共用顶部占位，三栏和底部状态共享剩余高度。
@@ -2256,6 +2287,11 @@ watch(featureForm, () => {
 .header-context strong,.header-actions { white-space:nowrap; }
 .header-actions { justify-self:end; }
 .header-current { display:grid; place-items:center; align-self:stretch; padding-inline:8px; border-bottom:2px solid var(--blue); color:var(--blue); font-weight:600; white-space:nowrap; }
+.header-tabs { display:flex; align-items:stretch; gap:12px; align-self:stretch; }
+.header-tab { display:grid; place-items:center; padding:0 10px; border:0; border-bottom:2px solid transparent; background:transparent; color:#52617b; font-size:14px; font-weight:500; cursor:pointer; white-space:nowrap; }
+.header-tab:hover:not(:disabled) { color:var(--blue); }
+.header-tab.active { border-bottom-color:var(--blue); color:var(--blue); font-weight:600; }
+.header-tab:disabled { opacity:.5; cursor:not-allowed; }
 @media (max-width:760px) {
   .product-header { display:flex; justify-content:space-between; gap:6px; padding-inline:8px; }
   .header-context,.header-actions { gap:6px; }

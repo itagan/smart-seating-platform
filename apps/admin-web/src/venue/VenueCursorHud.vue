@@ -12,6 +12,7 @@ const props = defineProps<{
   roomDepth: number;
   enabled: boolean;
   withBottomTools?: boolean;
+  aboveViewportTools?: boolean;
 }>();
 
 const coords = ref<{ x: number; z: number }>();
@@ -76,7 +77,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="enabled && coords"
-       class="cursor-coords" :class="{ 'with-bottom-tools': withBottomTools }"
+       class="cursor-coords" :class="{ 'with-bottom-tools': withBottomTools, 'above-viewport-tools': aboveViewportTools }"
        data-cursor-coords aria-hidden="true">
     X {{ coords.x.toFixed(1) }} · Z {{ coords.z.toFixed(1) }} 米
   </div>
@@ -102,5 +103,8 @@ onBeforeUnmount(() => {
 }
 .cursor-coords.with-bottom-tools {
   bottom: 58px;
+}
+.cursor-coords.above-viewport-tools {
+  bottom: 88px;
 }
 </style>

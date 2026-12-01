@@ -1,0 +1,487 @@
+import { computed, ref, watch, type Ref } from 'vue';
+import { VenueHttpError } from '../venue/venue-draft-api';
+import { seatingApi } from './seating-api';
+import { planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import type {
+  PersonSummary,
+  PlanState,
+  PlanSummary,
+  ReleaseSummary,
+  SeatingCommand,
+} from './seating-types';
+
+/**
+ * 新版桌面端排座工作台状态管理：
+ * 对接 `/api/v2/events/{eventId}`（SeatingController），
+ * 所有人席写入均显式携带 `Idempotency-Key` 与 `baseRevision`，与会场草稿修订相互独立。
+ */
+export function useSeatingWorkspace(options: {
+  getAuth: () => string;
+  eventId: Readonly<Ref<string | undefined>>;
+  canEdit: Readonly<Ref<boolean>>;
+  active: Readonly<Ref<boolean>>;
+}) {
+  const busy = ref(false);
+  const error = ref('');
+  const message = ref('');
+
+  const plans = ref<readonly PlanSummary[]>([]);
+  const activePlan = ref<PlanState | null>(null);
+  const extraPeople = ref<readonly PersonSummary[]>([]);
+  const releases = ref<readonly ReleaseSummary[]>([]);
+  const activeReleaseId = ref<string | null>(null);
+
+  const selectedSeatId = ref<string>();
+  const selectedPersonId = ref<string>();
+  const swapSourceSeatId = ref<string>();
+  /** 记录 409 修订冲突或待查回的命令，供工作台提供显式重载/查回恢复入口。 */
+  const conflictNeedsReload = ref(false);
+  const pendingCommandId = ref<string>();
+
+  const projection = computed(() => (activePlan.value ? projectSeatingState(activePlan.value) : null));
+  const selectedSeat = computed(() =>
+    selectedSeatId.value && projection.value ? projection.value.seatsById.get(selectedSeatId.value) : undefined,
+  );
+  const peopleList = computed(() => activePlan.value?.people ?? extraPeople.value);
+  const selectedPerson = computed(() =>
+    selectedPersonId.value ? peopleList.value.find(item => item.personId === selectedPersonId.value) : undefined,
+  );
+
+  function api() {
+    const auth = options.getAuth();
+    return auth ? seatingApi(auth) : null;
+  }
+
+  function nextId(prefix: string) {
+    return `${prefix}-${crypto.randomUUID().slice(0, 10)}`;
+  }
+
+  function describeError(err: unknown): string {
+    if (err instanceof VenueHttpError) {
+      if (err.status === 409) {
+        conflictNeedsReload.value = true;
+        return `${err.message}（排座方案版本已更新，请重新加载最新方案后再试）`;
+      }
+      return err.message;
+    }
+    return err instanceof Error ? err.message : '排座操作未完成';
+  }
+
+  async function refreshOverview(preferredPlanId?: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId) return;
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    try {
+      const [planList, releaseReply, peopleReply] = await Promise.all([
+        client.plans(eventId),
+        client.releases(eventId),
+        client.people(eventId, undefined, 200),
+      ]);
+      plans.value = planList;
+      releases.value = releaseReply.items;
+      activeReleaseId.value = releaseReply.activeReleaseId;
+      extraPeople.value = peopleReply.items;
+
+      const targetId = preferredPlanId && planList.some(item => item.planId === preferredPlanId)
+        ? preferredPlanId
+        : activePlan.value && planList.some(item => item.planId === activePlan.value!.planId)
+          ? activePlan.value.planId
+          : planList[0]?.planId;
+      if (targetId) {
+        activePlan.value = await client.plan(eventId, targetId);
+      } else {
+        activePlan.value = null;
+      }
+    } catch (err) {
+      error.value = describeError(err);
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function openPlan(planId: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !planId) return;
+    busy.value = true;
+    error.value = '';
+    swapSourceSeatId.value = undefined;
+    try {
+      activePlan.value = await client.plan(eventId, planId);
+      message.value = `已加载排座方案「${activePlan.value.name}」（修订 ${activePlan.value.planRevision}）。`;
+    } catch (err) {
+      error.value = describeError(err);
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function createPlanFromDraft(draftId: string, name: string, carryOverAssignments = true) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !options.canEdit.value) return null;
+    busy.value = true;
+    error.value = '';
+    swapSourceSeatId.value = undefined;
+    try {
+      const result = await client.createPlan(
+        eventId,
+        {
+          planId: nextId('plan'),
+          commandId: nextId('mkplan'),
+          draftId,
+          name: name.trim() || '新建排座方案',
+        },
+        carryOverAssignments,
+      );
+      activePlan.value = result.state;
+      plans.value = await client.plans(eventId);
+      message.value = `已绑定会场草稿创建排座方案「${result.state.name}」。`;
+      return result.state;
+    } catch (err) {
+      error.value = describeError(err);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function runCommand(build: (baseRevision: number) => SeatingCommand, successMessage: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    const current = activePlan.value;
+    if (!client || !eventId || !current || !options.canEdit.value) return false;
+    const command = build(current.planRevision);
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    try {
+      const result = await client.executeCommand(eventId, current.planId, command);
+      activePlan.value = result.state;
+      plans.value = plans.value.map(item =>
+        item.planId === result.state.planId
+          ? {
+            ...item,
+            planRevision: result.state.planRevision,
+            assignedCount: result.state.assignments.length,
+            updatedAt: result.state.updatedAt,
+          }
+          : item,
+      );
+      message.value = successMessage;
+      return true;
+    } catch (err) {
+      if (!(err instanceof VenueHttpError) || err.status >= 500) {
+        pendingCommandId.value = command.commandId;
+      }
+      error.value = describeError(err);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /**
+   * 丢响应或 503 场景下显式查回最后一次待确认命令结果，不自动重发写请求。
+   */
+  async function lookupPendingCommand() {
+    const client = api();
+    const eventId = options.eventId.value;
+    const current = activePlan.value;
+    const cmdId = pendingCommandId.value;
+    if (!client || !eventId || !current || !cmdId) return false;
+    busy.value = true;
+    error.value = '';
+    try {
+      const result = await client.commandResult(eventId, current.planId, cmdId);
+      activePlan.value = result.state;
+      pendingCommandId.value = undefined;
+      conflictNeedsReload.value = false;
+      message.value = `已查回命令结果，当前方案同步至修订 ${result.state.planRevision}。`;
+      return true;
+    } catch (err) {
+      error.value = describeError(err);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function assignPersonToSeat(personId: string, seatId: string) {
+    const personName = peopleList.value.find(item => item.personId === personId)?.name ?? personId;
+    const seatCode = projection.value?.seatsById.get(seatId)?.code ?? seatId;
+    return runCommand(
+      baseRevision => ({
+        type: 'AssignSeat',
+        commandId: nextId('assign'),
+        baseRevision,
+        personId,
+        seatId,
+      }),
+      `已将「${personName}」安排到 ${seatCode} 号席。`,
+    );
+  }
+
+  function unassignSeat(seatId: string) {
+    const seat = projection.value?.seatsById.get(seatId);
+    const label = seat?.person ? `${seat.person.name}（${seat.code} 号席）` : `${seatId} 号席`;
+    return runCommand(
+      baseRevision => ({
+        type: 'UnassignSeat',
+        commandId: nextId('unassign'),
+        baseRevision,
+        seatId,
+      }),
+      `已取消 ${label} 的排座。`,
+    );
+  }
+
+  function swapSeats(seatA: string, seatB: string) {
+    if (seatA === seatB) return Promise.resolve(false);
+    const a = projection.value?.seatsById.get(seatA);
+    const b = projection.value?.seatsById.get(seatB);
+    return runCommand(
+      baseRevision => ({
+        type: 'SwapSeats',
+        commandId: nextId('swap'),
+        baseRevision,
+        seatA,
+        seatB,
+      }),
+      `已互换「${a?.code ?? seatA}」与「${b?.code ?? seatB}」的人席安排。`,
+    ).finally(() => {
+      swapSourceSeatId.value = undefined;
+    });
+  }
+
+  function setSeatLock(seatId: string, locked: boolean) {
+    const seat = projection.value?.seatsById.get(seatId);
+    return runCommand(
+      baseRevision => ({
+        type: 'SetSeatLock',
+        commandId: nextId('lock'),
+        baseRevision,
+        seatId,
+        locked,
+      }),
+      locked ? `已锁定 ${seat?.code ?? seatId} 号席。` : `已解锁 ${seat?.code ?? seatId} 号席。`,
+    );
+  }
+
+  function setSeatDisabled(seatId: string, disabled: boolean) {
+    const seat = projection.value?.seatsById.get(seatId);
+    return runCommand(
+      baseRevision => ({
+        type: 'SetSeatDisabled',
+        commandId: nextId('disable'),
+        baseRevision,
+        seatId,
+        disabled,
+      }),
+      disabled ? `已将 ${seat?.code ?? seatId} 号席设为不可用。` : `已恢复 ${seat?.code ?? seatId} 号席可用。`,
+    );
+  }
+
+  /**
+   * 依次按 VIP 等级与空间顺序为未排人员执行服务端 `AssignSeat` 补排；
+   * 遇到冲突或服务拒绝立即停止，确保已确认部分状态一致、无悬空乐观状态。
+   */
+  async function runAutoAssign(maxCount = 50, strategy: AutoAssignStrategy = 'vip-first') {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
+    const { pairs } = planAutoAssignments(projection.value, maxCount, strategy);
+    if (!pairs.length) {
+      message.value = '当前没有可补排的未排人员或空闲可用席位。';
+      return 0;
+    }
+    busy.value = true;
+    error.value = '';
+    let completed = 0;
+    try {
+      for (const { person, seat } of pairs) {
+        const current = activePlan.value;
+        if (!current) break;
+        const result = await client.executeCommand(eventId, current.planId, {
+          type: 'AssignSeat',
+          commandId: nextId('auto'),
+          baseRevision: current.planRevision,
+          personId: person.personId,
+          seatId: seat.seatId,
+        });
+        activePlan.value = result.state;
+        completed += 1;
+      }
+      plans.value = await client.plans(eventId);
+      message.value = `已完成智能补排 ${completed} 人。`;
+      return completed;
+    } catch (err) {
+      error.value = `已安排 ${completed} 人，随后遇到阻断：${describeError(err)}`;
+      return completed;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function runTableAutoAssign(entityId: string, department?: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
+    const pairs = planTableAutoAssignments(projection.value, entityId, department);
+    if (!pairs.length) {
+      message.value = department ? `「${department}」暂无可排人员或本桌已无空闲席位。` : '本桌暂无空闲席位或已无可补排人员。';
+      return 0;
+    }
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    let completed = 0;
+    try {
+      for (const { person, seat } of pairs) {
+        const current = activePlan.value;
+        if (!current) break;
+        const result = await client.executeCommand(eventId, current.planId, {
+          type: 'AssignSeat',
+          commandId: nextId('tauto'),
+          baseRevision: current.planRevision,
+          personId: person.personId,
+          seatId: seat.seatId,
+        });
+        activePlan.value = result.state;
+        completed += 1;
+      }
+      plans.value = await client.plans(eventId);
+      message.value = `已为本桌安排 ${completed} 人。`;
+      return completed;
+    } catch (err) {
+      error.value = `本桌已安排 ${completed} 人，随后遇到阻断：${describeError(err)}`;
+      return completed;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function clearTableAssignments(entityId: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
+    const targets = projection.value.seats.filter(seat => seat.entityId === entityId && seat.person && !seat.locked);
+    if (!targets.length) {
+      message.value = '本桌没有可清空的未锁定排座。';
+      return 0;
+    }
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    let cleared = 0;
+    try {
+      for (const seat of targets) {
+        const current = activePlan.value;
+        if (!current) break;
+        const result = await client.executeCommand(eventId, current.planId, {
+          type: 'UnassignSeat',
+          commandId: nextId('tclear'),
+          baseRevision: current.planRevision,
+          seatId: seat.seatId,
+        });
+        activePlan.value = result.state;
+        cleared += 1;
+      }
+      plans.value = await client.plans(eventId);
+      message.value = `已清空本桌 ${cleared} 个未锁定席位。`;
+      return cleared;
+    } catch (err) {
+      error.value = `已清空 ${cleared} 席，随后遇到阻断：${describeError(err)}`;
+      return cleared;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function publishCurrentPlan(releaseName: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    const current = activePlan.value;
+    if (!client || !eventId || !current || !options.canEdit.value) return null;
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    try {
+      const reply = await client.publishRelease(eventId, {
+        releaseId: nextId('rel'),
+        commandId: nextId('pub'),
+        planId: current.planId,
+        baseRevision: current.planRevision,
+        name: releaseName.trim() || `${current.name} · 正式发布版`,
+      });
+      const releaseReply = await client.releases(eventId);
+      releases.value = releaseReply.items;
+      activeReleaseId.value = releaseReply.activeReleaseId;
+      message.value = `已发布不可变排座版本 v${reply.summary.versionNumber}（${reply.summary.assignedCount}/${reply.summary.seatCount} 席）。`;
+      return reply.summary;
+    } catch (err) {
+      error.value = describeError(err);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  watch(
+    () => [options.eventId.value, options.active.value] as const,
+    ([eventId, active]) => {
+      if (!eventId) {
+        plans.value = [];
+        activePlan.value = null;
+        releases.value = [];
+        activeReleaseId.value = null;
+        selectedSeatId.value = undefined;
+        selectedPersonId.value = undefined;
+        swapSourceSeatId.value = undefined;
+        return;
+      }
+      if (active) void refreshOverview();
+    },
+    { immediate: true },
+  );
+
+  return {
+    busy,
+    error,
+    message,
+    plans,
+    activePlan,
+    projection,
+    releases,
+    activeReleaseId,
+    peopleList,
+    selectedSeatId,
+    selectedSeat,
+    selectedPersonId,
+    selectedPerson,
+    swapSourceSeatId,
+    conflictNeedsReload,
+    pendingCommandId,
+    refreshOverview,
+    openPlan,
+    createPlanFromDraft,
+    assignPersonToSeat,
+    unassignSeat,
+    swapSeats,
+    setSeatLock,
+    setSeatDisabled,
+    runAutoAssign,
+    runTableAutoAssign,
+    clearTableAssignments,
+    publishCurrentPlan,
+    lookupPendingCommand,
+  };
+}

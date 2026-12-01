@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-01 · 基于新版会场的排座工作台与 2D/3D 底座统一（`codex/seating-iteration`）
+
+- `apps/admin-web`：
+  1. 新增 `src/seating/`（[seating-types.ts](apps/admin-web/src/seating/seating-types.ts)、[seating-api.ts](apps/admin-web/src/seating/seating-api.ts)、[seating-projection.ts](apps/admin-web/src/seating/seating-projection.ts)、[seating-export.ts](apps/admin-web/src/seating/seating-export.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)）：对接 Java 后端 `/api/v2/events/{eventId}` 分座与发布契约，支持绑定会场草稿新建方案、人员检索筛选、2D 点选空席即排/换座/锁定/禁用、整桌按部门一键补排、VIP 优先/同部门聚拢自动补排、409 冲突重载与丢响应查回、排座名单 CSV 导出、桌签打印预览及不可变正式版本发布。
+  2. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueCursorHud.vue](apps/admin-web/src/venue/VenueCursorHud.vue) & [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)：统一 2D 画布底座（`hideSeats`、`customSelectedBounds` 与 `#svg-overlay` 插槽）与 3D 席位四态同源着色通道（`occupiedSeats`/`disabledSeats`/`lockedSeats`），修复 SVG 席位焦点原生轮廓按世界坐标放大的显示异常。
+  3. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts)、[App.vue](apps/admin-web/src/App.vue) & [styles.css](apps/admin-web/src/styles.css)：新版 `/venue` 顶栏接入「会场搭建 | 排座工作台」切换并移除旧版原型导流链接；旧版 `/` 原型顶部增加前往 `/venue` 的非阻断迁移提示条。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（58 文件，含新增 [seating-projection.test.ts](apps/admin-web/tests/seating-projection.test.ts)）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`127.0.0.1:5173/venue`，`1440×900`）复验排座加载、2D 点选空席即排、3D 席位着色、桌签预览及切回会场搭建均 `0` 控制台与 HTTP 报错；`services/api/scripts/verify-mysql.sh` 因本机未安装 Maven 未执行。
+
 ### 2026-12-01 · 会场搭建与编辑性能优化、架构拆分及交互补齐
 
 - `apps/admin-web`：

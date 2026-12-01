@@ -1,0 +1,140 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import VenueRoomCanvas from '../venue/VenueRoomCanvas.vue';
+import type { DraftState } from '../venue/venue-draft-api';
+import type { ProjectedSeat } from './seating-projection';
+
+/**
+ * 新版 2D 交互分座画布：
+ * 直接复用 VenueRoomCanvas 作为 2D 渲染底座（继承网格、标尺、实时坐标 HUD、
+ * 80+ 物体视口裁剪、分区快跳条与鸟瞰小地图），仅通过 `#svg-overlay` 叠加四态席位与人员标签。
+ */
+const props = defineProps<{
+  document: DraftState['document'];
+  planId: string;
+  revision: number;
+  seats: readonly ProjectedSeat[];
+  selectedSeatId?: string;
+  highlightedSeatId?: string;
+  swapSourceSeatId?: string;
+}>();
+
+const emit = defineEmits<{
+  selectSeat: [seatId: string];
+}>();
+
+const hoveredSeatId = ref<string>();
+
+const seatRadius = computed(() =>
+  Math.max(0.16, Math.min(0.21, Math.min(props.document.room.width, props.document.room.depth) * 0.01)),
+);
+
+const hoveredSeat = computed(() =>
+  hoveredSeatId.value ? props.seats.find(item => item.seatId === hoveredSeatId.value) : undefined,
+);
+
+const customSelectedBounds = computed(() => {
+  const targetId = props.selectedSeatId ?? props.highlightedSeatId;
+  const target = targetId ? props.seats.find(item => item.seatId === targetId) : undefined;
+  return target
+    ? { minX: target.x - 1, maxX: target.x + 1, minZ: target.z - 1, maxZ: target.z + 1 }
+    : undefined;
+});
+
+function seatStatusLabel(seat: ProjectedSeat): string {
+  if (seat.disabled) return '不可用';
+  if (seat.person) return seat.locked ? `${seat.person.name}（已锁定）` : seat.person.name;
+  return seat.locked ? '空席（已锁定）' : '空闲可用';
+}
+</script>
+
+<template>
+  <div class="seating-canvas-host" aria-label="2D 分座画布">
+    <VenueRoomCanvas
+      :draft-id="`seating:${planId}`"
+      :revision="revision"
+      :confirmed="document.room"
+      :entities="document.entities"
+      :features="document.features"
+      :custom-selected-bounds="customSelectedBounds"
+      hide-seats
+      hide-help
+      reviewable
+    >
+      <template #svg-overlay="{ zoom }">
+        <g class="seating-layer">
+          <g v-for="seat in seats" :key="seat.seatId" class="seat-node"
+             :class="[seat.status, {
+               selected: seat.seatId === selectedSeatId,
+               highlighted: seat.seatId === highlightedSeatId,
+               swapping: seat.seatId === swapSourceSeatId,
+             }]"
+             role="button" tabindex="-1"
+             :aria-label="`${seat.entityName} ${seat.code}号席 · ${seatStatusLabel(seat)}`"
+             @click.stop="emit('selectSeat', seat.seatId)"
+             @pointerenter="hoveredSeatId = seat.seatId"
+             @pointerleave="hoveredSeatId = undefined">
+            <circle :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.45" class="seat-hit" />
+            <circle :cx="seat.x" :cy="seat.z" :r="seatRadius" class="seat-dot" vector-effect="non-scaling-stroke" />
+            <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId"
+                    :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.32" class="seat-ring" vector-effect="non-scaling-stroke" />
+            <text v-if="zoom >= 180" :x="seat.x" :y="seat.z + seatRadius * 1.55"
+                  :font-size="seatRadius * 0.72" text-anchor="middle" class="seat-label">
+              {{ seat.person ? seat.person.name.slice(0, 4) : seat.code }}
+            </text>
+            <title>{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
+          </g>
+        </g>
+      </template>
+    </VenueRoomCanvas>
+
+    <div v-if="hoveredSeat" class="seat-hover-tip" role="status">
+      <strong>{{ hoveredSeat.entityName }} · {{ hoveredSeat.code }} 号席</strong>
+      <span>{{ seatStatusLabel(hoveredSeat) }}</span>
+      <span v-if="hoveredSeat.person?.department">{{ hoveredSeat.person.department }}</span>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.seating-canvas-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  overflow: hidden;
+}
+.seat-node { cursor: pointer; }
+/* Chromium 会对 SVG 鼠标焦点按世界坐标放大绘制原生 outline，必须显式抑制并改用屏幕像素环。 */
+.seat-node:focus { outline: none; }
+.seat-hit { fill: transparent; }
+.seat-dot { stroke-width: 1.5; transition: stroke-width 0.12s ease; }
+.seat-node:hover .seat-dot { stroke-width: 2.3; }
+.seat-node.available .seat-dot { fill: #ffffff; stroke: #2563eb; }
+.seat-node.assigned .seat-dot { fill: #2563eb; stroke: #1e40af; }
+.seat-node.locked .seat-dot { fill: #f59e0b; stroke: #b45309; }
+.seat-node.disabled .seat-dot { fill: #cbd5e1; stroke: #64748b; stroke-dasharray: 3 2; }
+.seat-ring { fill: none; stroke-width: 2.2; pointer-events: none; }
+.seat-node.highlighted .seat-ring { stroke: #059669; }
+.seat-node.selected .seat-ring { stroke: #0f172a; }
+.seat-node.swapping .seat-ring { stroke: #7c3aed; stroke-dasharray: 4 2; }
+.seat-node:focus-visible .seat-ring { stroke: #1d4ed8; stroke-width: 2.5; }
+.seat-label { fill: #1e293b; stroke: #ffffff; stroke-width: 0.06; paint-order: stroke; pointer-events: none; font-weight: 500; }
+.seat-hover-tip {
+  position: absolute;
+  top: 48px;
+  right: 12px;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.95);
+  font-size: 12px;
+  color: #1e293b;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+</style>

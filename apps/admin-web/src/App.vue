@@ -834,6 +834,10 @@ const isMobile = computed(
         <IconSettings :size="19" />
       </button>
     </header>
+    <div v-if="!venueLab" class="legacy-migration-notice" role="note">
+      <span>当前为旧版内存原型（刷新清空）；正式会场搭建与基于服务端数据的排座工作台已迁移至新版。</span>
+      <a href="/venue">前往新版工作台</a>
+    </div>
     <div v-if="demoOpen" class="demo-bar">
       <strong>演示控制</strong
       ><label

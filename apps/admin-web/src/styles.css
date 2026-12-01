@@ -2269,3 +2269,6 @@ tbody tr:hover {
   .venue-building > .demo-bar, .venue-building > .alert { flex-shrink:0; }
   .venue-building .room-editor .room-modes button { flex:0 0 auto; }
 }
+.legacy-migration-notice { display:flex; align-items:center; justify-content:center; gap:10px; padding:5px 12px; background:#eff6ff; border-bottom:1px solid #bfdbfe; color:#1e40af; font-size:12px; flex-shrink:0; }
+.legacy-migration-notice a { padding:2px 8px; border:1px solid #93c5fd; border-radius:6px; background:#fff; color:#1d4ed8; font-weight:600; text-decoration:none; }
+.legacy-migration-notice a:hover { background:#dbeafe; }

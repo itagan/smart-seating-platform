@@ -59,6 +59,10 @@ const props = defineProps<{
   featureSelectable?: boolean; lockedFeatureIds?: readonly string[]; visibleFeatureKinds?: readonly FeatureKind[];
   featurePlacement?: SpaceFeaturePreset;
   reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
+  /** 排座模式由外层叠加四态席位圆点时，隐藏家具自带默认椅位圆点，避免双层重影。 */
+  hideSeats?: boolean;
+  /** 外部业务选中范围（如排座选中单个席位），供视口「定位所选」复用。 */
+  customSelectedBounds?: { minX: number; maxX: number; minZ: number; maxZ: number };
 }>();
 const emit = defineEmits<{
   display: [value: CanvasDisplay];
@@ -177,6 +181,7 @@ const maxZoom = computed(() => shown.value ? maxZoomForRoom(shown.value.width, s
  */
 const primaryEntityId = computed(() => props.selectedIds?.at(-1) ?? props.selectedId);
 const selectedBounds = computed(() => {
+  if (props.customSelectedBounds) return props.customSelectedBounds;
   const ids = props.selectedIds?.length ? props.selectedIds : props.selectedId ? [props.selectedId] : [];
   const bounds = (props.entities ?? []).filter(entity => ids.includes(entity.entityId)).map(entity =>
     footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY));
@@ -892,7 +897,12 @@ function toggleRulers() {
  */
 const objectContext = ref<{ x: number; y: number; id: string }>();
 const objectContextRoot = ref<HTMLElement>();
-const slots = defineSlots<{ tools?: () => unknown; empty?: () => unknown; 'object-context'?: (props: { close: () => void }) => unknown }>();
+const slots = defineSlots<{
+  tools?: () => unknown;
+  empty?: () => unknown;
+  'object-context'?: (props: { close: () => void }) => unknown;
+  'svg-overlay'?: (props: { scale: number; zoom: number; room: DisplayRoom }) => unknown;
+}>();
 const canOpenObjectContext = computed(() => !!slots['object-context'] && props.selectable && !props.inactive
   && !props.locating && !measure.active.value && !panMode.value);
 function closeObjectContext(restoreFocus = false) {
@@ -1019,7 +1029,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <circle v-else cx="0" cy="0" :r="Math.max(shown.width, shown.depth) * 0.009" fill="#4f5ecd" />
         <VenueObjectGlyph v-for="entity in visibleDrawnEntities" :key="entity.entityId" :kind="entity.kind" :width="entity.width"
                           :depth="entity.depth" :x="entity.x" :z="entity.z" :rotation-y="entity.rotationY" :slots="entity.anchors"
-                          :hide-seats="drawnEntities.length > 80 && !seatDetail && !keepVisibleIds.has(entity.entityId)"
+                          :hide-seats="hideSeats || (drawnEntities.length > 80 && !seatDetail && !keepVisibleIds.has(entity.entityId))"
                           :entity-id="transformGhost?.entity.entityId === entity.entityId ? undefined : entity.entityId"
                           :preview="transformGhost?.entity.entityId === entity.entityId"
                           :review-candidate="transformGhost?.entity.entityId === entity.entityId" :pixels-per-world="rulerScale" :accessible-label="`画布物品：${entity.name}，${entity.anchors.length}席${entity.locked ? '，已锁定' : ''}`"
@@ -1151,6 +1161,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           <circle v-for="(point, index) in measure.result.value.points" :key="index" :cx="point.x" :cy="point.z" :r="featureLabelSize * .3" />
         </g>
         <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
+        <slot name="svg-overlay" :scale="rulerScale" :zoom="zoom" :room="shown" />
       </svg>
       <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget">
         <div class="canvas-observation" :class="{ hosted: !!toolbarTarget }">
@@ -1202,8 +1213,8 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         </details>
       </div>
       <!-- 存在分区要素时，左上角悬浮分区快跳胶囊，方便千人/万人大场按区一键聚焦。 -->
-      <div v-if="toolbarTarget && zoneFeatures.length && !panMode && !measure.hint.value && !measure.result.value"
-           class="zone-jump-bar" role="group" aria-label="画布分区快速定位">
+      <div v-if="(toolbarTarget || reviewable) && zoneFeatures.length && !panMode && !measure.hint.value && !measure.result.value"
+           class="zone-jump-bar" :class="{ 'below-review-tools': !toolbarTarget }" role="group" aria-label="画布分区快速定位">
         <button type="button" :aria-pressed="!activeZoneJumpId" @click="jumpToZone()">全场</button>
         <button v-for="zone in zoneFeatures" :key="zone.featureId" type="button"
                 :aria-pressed="activeZoneJumpId === zone.featureId"
@@ -1211,8 +1222,8 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                 :title="`定位分区：${zone.name}`"
                 @click="jumpToZone(zone)">{{ zone.name }}</button>
       </div>
-      <VenueCursorHud v-if="toolbarTarget && shown" :svg="svg" :room-width="shown.width" :room-depth="shown.depth"
-                      :enabled="!inactive && !panMode" :with-bottom-tools="!!$slots.tools" />
+      <VenueCursorHud v-if="(toolbarTarget || reviewable) && shown" :svg="svg" :room-width="shown.width" :room-depth="shown.depth"
+                      :enabled="!inactive && !panMode" :with-bottom-tools="!!$slots.tools" :above-viewport-tools="!toolbarTarget" />
       <!-- 大场鸟瞰小地图悬浮在右下角，候选确认或手势进行时自动避让。 -->
       <VenueMinimap v-if="toolbarTarget && shown && !inactive && !hideHelp && !measure.active.value && !frame && !drag"
                     :class="{ 'with-bottom-tools': !!$slots.tools }"
@@ -1305,6 +1316,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-help-body p + p { margin-top:6px; }
 .canvas-idle-hint { margin:0; padding:4px 9px; border:1px solid #d4e2f6; border-radius:10px; background:rgba(247,251,255,0.92); backdrop-filter:blur(8px); color:#52617b; font-size:11px; line-height:1.5; pointer-events:none; }
 .zone-jump-bar { position:absolute; z-index:7; top:10px; left:12px; max-width:min(360px, 55%); display:flex; align-items:center; gap:4px; overflow-x:auto; padding:4px; border:1px solid #dce5f2; border-radius:10px; background:rgba(255,255,255,0.92); backdrop-filter:blur(8px); box-shadow:0 4px 14px rgba(15, 23, 42, 0.06); }
+.zone-jump-bar.below-review-tools { top:52px; }
 .zone-jump-bar button { flex-shrink:0; max-width:110px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; height:24px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:#415372; font-size:11px; font-weight:500; cursor:pointer; }
 .zone-jump-bar button:hover { background:#edf3ff; color:var(--blue, #1769ed); }
 .zone-jump-bar button[aria-pressed="true"] { background:#eef5ff; color:var(--blue, #1769ed); font-weight:600; }

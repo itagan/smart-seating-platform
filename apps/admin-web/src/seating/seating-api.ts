@@ -1,0 +1,87 @@
+import { VenueHttpError } from '../venue/venue-draft-api';
+import type {
+  PeoplePage,
+  PlanState,
+  PlanSummary,
+  ReleaseList,
+  ReleaseSummary,
+  SeatingCommand,
+  SeatingCommandResult,
+} from './seating-types';
+
+/**
+ * 新版桌面端排座 API 客户端，直接对接 `/api/v2/events/{eventId}`（SeatingController）。
+ * 所有写操作均携带 `Idempotency-Key` 与 `baseRevision`，不自动重试模糊结果，由工作台显式查回。
+ */
+export function seatingApi(authorization: string) {
+  const root = '/api/v2/events';
+
+  async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
+    const response = await fetch(url, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: authorization,
+        Accept: 'application/json',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(commandId ? { 'Idempotency-Key': commandId } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as {
+        code?: string;
+        message?: string;
+      } | null;
+      throw new VenueHttpError(
+        response.status,
+        payload?.code || 'SEATING_SERVICE_ERROR',
+        payload?.message || '排座服务请求未完成',
+      );
+    }
+    return await response.json() as T;
+  }
+
+  const eventRoot = (eventId: string) => `${root}/${encodeURIComponent(eventId)}`;
+
+  return {
+    people: (eventId: string, query?: string, limit = 200) => {
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (query?.trim()) params.set('q', query.trim());
+      return request<PeoplePage>(`${eventRoot(eventId)}/people?${params}`);
+    },
+    plans: (eventId: string) => request<PlanSummary[]>(`${eventRoot(eventId)}/plans`),
+    plan: (eventId: string, planId: string) =>
+      request<PlanState>(`${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}`),
+    createPlan: (
+      eventId: string,
+      input: { planId: string; commandId: string; draftId: string; name: string },
+      carryOverAssignments = false,
+    ) =>
+      request<SeatingCommandResult>(
+        `${eventRoot(eventId)}/plans${carryOverAssignments ? '?carryOverAssignments=true' : ''}`,
+        input,
+        input.commandId,
+      ),
+    executeCommand: (eventId: string, planId: string, command: SeatingCommand) =>
+      request<SeatingCommandResult>(
+        `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/commands`,
+        command,
+        command.commandId,
+      ),
+    commandResult: (eventId: string, planId: string, commandId: string) =>
+      request<SeatingCommandResult>(
+        `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/commands/${encodeURIComponent(commandId)}`,
+      ),
+    releases: (eventId: string) => request<ReleaseList>(`${eventRoot(eventId)}/releases`),
+    publishRelease: (
+      eventId: string,
+      input: { releaseId: string; commandId: string; planId: string; baseRevision: number; name: string },
+    ) =>
+      request<{ summary: ReleaseSummary }>(
+        `${eventRoot(eventId)}/releases`,
+        input,
+        input.commandId,
+      ),
+  };
+}

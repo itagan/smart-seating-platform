@@ -9,7 +9,17 @@ import { visibleSelectionObjects, type VenueView, type ViewObject } from './venu
 export type { ThreeTheme };
 export type ThreeView = SavedThreeCamera['mode'];
 export type ThreePreferences = { quality: 'standard' | 'low'; hideNearWall: boolean; hideSeatLabels: boolean; theme?: ThreeTheme };
-export type ThreeSelection = { entityId?: string; entityIds: readonly string[]; seatId?: string; featureId?: string; enabled: boolean };
+export type ThreeSelection = {
+  entityId?: string;
+  entityIds: readonly string[];
+  seatId?: string;
+  featureId?: string;
+  enabled: boolean;
+  /** 排座模式传入的只读席位状态列表，复用 RoomObjectProjection 既有实例着色通道。 */
+  occupiedSeats?: readonly string[];
+  disabledSeats?: readonly string[];
+  lockedSeats?: readonly string[];
+};
 type Callbacks = {
   select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
   failed: (message: string) => void; mode: (view: ThreeView) => void;
@@ -93,6 +103,9 @@ export class VenueThreeEngine {
     this.visibleFeatures = view.features.filter(item => visibleKinds.includes(item.kind));
     const selected = view.objects.filter(item => selection.entityIds.includes(item.businessId ?? item.sourceEntityId ?? '')).map(item => item.entityId);
     this.objects.sync(view.objects, { selectedIds: selected, selectedSeat: selection.seatId,
+      occupied: selection.occupiedSeats,
+      disabled: selection.disabledSeats,
+      reserved: selection.lockedSeats,
       previewIds: view.objects.filter(item => item.preview).map(item => item.entityId),
       mutedIds: view.objects.filter(item => item.muted).map(item => item.entityId),
       removedIds: view.objects.filter(item => item.removing).map(item => item.entityId),

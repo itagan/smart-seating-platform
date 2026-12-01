@@ -60,6 +60,7 @@ function placementIssue(room: VenueRoom, { preset, x, z, rotationY = 0 }: Placem
  */
 export function useVenueDraft() {
   let client: ReturnType<typeof venueDraftApi> | undefined;
+  let activeAuth = "";
   const signedIn = ref(false);
   const events = shallowRef<EventSummary[]>([]);
   const drafts = shallowRef<DraftSummary[]>([]);
@@ -218,9 +219,11 @@ export function useVenueDraft() {
 
   async function signIn(user: string, password: string) {
     await run(async () => {
-      const nextClient = venueDraftApi(authorization(user.trim(), password));
+      const auth = authorization(user.trim(), password);
+      const nextClient = venueDraftApi(auth);
       const list = await nextClient.events();
       client = nextClient;
+      activeAuth = auth;
       events.value = list;
       signedIn.value = true;
       message.value = list.length ? "选择一个活动开始建房或打开草稿。" : "当前账户暂无可访问活动。";
@@ -234,6 +237,7 @@ export function useVenueDraft() {
     if (lockedNavigation.value) return;
     continuousPlacement.value = false;
     client = undefined;
+    activeAuth = "";
     signedIn.value = false;
     events.value = [];
     drafts.value = [];
@@ -1023,6 +1027,7 @@ export function useVenueDraft() {
      * 只向只读历史列表提供当前认证客户端，不向展示组件传递凭据。
      */
     historyApi: () => client,
+    authHeader: () => activeAuth,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,

@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
+import { ElButton, ElCheckbox } from '../ep';
+import type { TableCardGroup } from './seating-projection';
+
+/**
+ * 桌签与席位卡打印预览弹窗（纯只读投影）：
+ * 按桌组展示已排人员与席号，调用浏览器打印即可保存为 PDF。
+ */
+const props = defineProps<{
+  planName: string;
+  revision: number;
+  groups: readonly TableCardGroup[];
+}>();
+
+const emit = defineEmits<{ close: [] }>();
+const onlyAssigned = ref(true);
+
+const visibleGroups = computed(() =>
+  onlyAssigned.value ? props.groups.filter(item => item.assignedCount > 0) : props.groups,
+);
+
+function printCards() {
+  window.print();
+}
+</script>
+
+<template>
+  <ElDialog :model-value="true" :title="`桌签打印预览 · ${planName}（r${revision}）`" width="min(92vw, 820px)"
+            @close="emit('close')">
+    <div class="table-cards-toolbar">
+      <ElCheckbox v-model="onlyAssigned">仅显示已有人员入座的桌组</ElCheckbox>
+      <span class="hint">共 {{ visibleGroups.length }} / {{ groups.length }} 个桌组</span>
+    </div>
+    <p v-if="!visibleGroups.length" class="hint">当前没有满足条件的桌签。</p>
+    <div v-else class="table-cards-grid">
+      <article v-for="group in visibleGroups" :key="group.entityId" class="table-card">
+        <header>
+          <strong>{{ group.entityName }}</strong>
+          <small>{{ group.assignedCount }} / {{ group.totalSeats }} 席</small>
+        </header>
+        <ul>
+          <li v-for="seat in group.seats" :key="seat.seatId" :class="{ empty: !seat.person }">
+            <span class="seat-code">{{ seat.code }}</span>
+            <span class="seat-person">{{ seat.person ? seat.person.name : (seat.disabled ? '不可用' : '空席') }}</span>
+            <small v-if="seat.person?.department">{{ seat.person.department }}</small>
+          </li>
+        </ul>
+      </article>
+    </div>
+    <template #footer>
+      <ElButton @click="emit('close')">关闭</ElButton>
+      <ElButton type="primary" :disabled="!visibleGroups.length" @click="printCards">打印 / 另存为 PDF</ElButton>
+    </template>
+  </ElDialog>
+</template>
+
+<style scoped>
+.table-cards-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.table-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+  max-height: 58vh;
+  overflow-y: auto;
+}
+.table-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #ffffff;
+  break-inside: avoid;
+}
+.table-card header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+}
+.table-card header strong { font-size: 14px; color: #0f172a; }
+.table-card header small { font-size: 11px; color: #64748b; }
+.table-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.table-card li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #1e293b;
+}
+.table-card li.empty { color: #94a3b8; }
+.seat-code {
+  min-width: 24px;
+  font-weight: 600;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+.seat-person { flex: 1 0 auto; white-space: nowrap; }
+.table-card li small { font-size: 11px; color: #64748b; max-width: 78px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint { margin: 0; font-size: 12px; color: #64748b; }
+</style>
