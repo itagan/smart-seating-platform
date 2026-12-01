@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-02 · H5 查座端同步会场要素、点桌批量锁定与状态栏（`feat/h5-seating-sync`）
+
+- `apps/h5-web`：
+  1. [seating-projection.ts](apps/h5-web/src/lib/seating-projection.ts) & [seating-projection.test.ts](apps/h5-web/tests/seating-projection.test.ts)：新增 `summarizeTableSeats`、`findTableLockTargets` 与 `pickRepresentativeTableSeat` 纯函数及单元测试，同步 PC 端整桌汇总与非禁用席位批量锁定规则。
+  2. [H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue)：区分渲染 `EMERGENCY_EXIT`（紧急出口）与 `NO_PLACEMENT`（禁排区），缩略全览下上移 `SCREEN` 标签避免与 `STAGE` 重叠，并支持点击桌体中心（`hitTableAt`）自动选中代表席位。
+  3. [H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue) & [App.vue](apps/h5-web/src/App.vue)：方案态底部卡片展示本桌汇总并支持 `锁定整桌`/`解锁整桌`；切换发布态/方案态及跨区选座时同步底部状态栏与分区过滤；全场上座率统计弹窗明确区分已排、空闲可排、锁定与停用席位数量。
+- **实测与限制**：`apps/h5-web` 执行 `npm run check`、`npm test`（4 文件 13/13 通过）与 `npm run build` 全部通过；真实浏览器（`127.0.0.1:5174/#event=venue-event-a`，`390×844`）复验标签防重叠、点桌选中、整桌锁定/解锁、统计弹窗及模式切换状态栏同步均 `0` 控制台与 HTTP 报错。
+
 ### 2026-12-01 · 排座整桌锁定、桌签检索与 H5 查座直达入口
 
 - `apps/admin-web`：

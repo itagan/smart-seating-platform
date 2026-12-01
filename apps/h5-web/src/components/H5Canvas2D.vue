@@ -50,6 +50,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   selectSeat: [seatId: string | null];
+  selectTable: [entityId: string];
 }>();
 
 const host = ref<HTMLElement>();
@@ -343,6 +344,10 @@ function renderPixi() {
     } else if (feature.kind === "COLUMN") {
       sceneLayer.rect(tl.x, tl.y, fw, fd);
       sceneLayer.fill({ color: isDark ? 0x64748b : 0x94a3b8, alpha: 0.85 });
+    } else if (feature.kind === "EMERGENCY_EXIT") {
+      sceneLayer.roundRect(tl.x, tl.y, fw, fd, 4);
+      sceneLayer.fill({ color: isDark ? 0x064e3b : 0xd1fae5, alpha: 0.88 });
+      sceneLayer.stroke({ color: 0x059669, width: 1.5 });
     } else {
       sceneLayer.rect(tl.x, tl.y, fw, fd);
       sceneLayer.fill({ color: 0xef4444, alpha: isDark ? 0.25 : 0.35 });
@@ -608,7 +613,8 @@ const visibleLabels = computed<ProjectedLabel[]>(() => {
 
   for (const feature of props.document.features) {
     if (feature.kind === "ZONE" && !props.showZones) continue;
-    if (feature.kind !== "ZONE" && feature.kind !== "ENTRANCE") continue;
+    if (feature.kind === "EMERGENCY_EXIT" && scale < 10) continue;
+    if (feature.kind !== "ZONE" && feature.kind !== "ENTRANCE" && feature.kind !== "EMERGENCY_EXIT") continue;
     const pt = worldToScreen(feature.x, feature.kind === "ZONE" ? feature.z - feature.depth / 2 : feature.z);
     const y = feature.kind === "ZONE" ? pt.y + 14 : pt.y;
     if (fits(pt.x, y)) {
@@ -620,8 +626,10 @@ const visibleLabels = computed<ProjectedLabel[]>(() => {
     const isEquip = !entity.anchors.length;
     if (!isEquip && scale < 16) continue;
     const pt = worldToScreen(entity.x, entity.z);
-    if (fits(pt.x, pt.y)) {
-      items.push({ key: `e:${entity.entityId}`, x: pt.x, y: pt.y, text: entity.name, kind: isEquip ? "feature" : "entity" });
+    // 主屏幕常紧贴主舞台后方，缩略视图下将屏幕标签上移避免与舞台标签重叠。
+    const y = entity.kind === "SCREEN" ? pt.y - 14 : pt.y;
+    if (fits(pt.x, y)) {
+      items.push({ key: `e:${entity.entityId}`, x: pt.x, y, text: entity.name, kind: isEquip ? "feature" : "entity" });
     }
     if (items.length > 52) break;
   }
@@ -660,6 +668,31 @@ function hitSeatAt(clientX: number, clientY: number): ProjectedSeat | null {
   if (!world) return null;
   const maxDistanceMeters = Math.max(0.45, 22 / Math.max(1, camera.value.scale));
   return pickNearestSeatFromGrid(spatialGrid.value, world.x, world.z, maxDistanceMeters);
+}
+
+/**
+ * 命中桌体中心范围（支持旋转矩形桌与圆桌），便于在移动端直接点击桌体查看整桌汇总与批量锁定。
+ */
+function hitTableAt(clientX: number, clientY: number) {
+  const world = screenToWorld(clientX, clientY);
+  if (!world) return null;
+  for (const entity of props.document.entities) {
+    if (!entity.anchors.length) continue;
+    const dx = world.x - entity.x;
+    const dz = world.z - entity.z;
+    const cos = Math.cos(entity.rotationY);
+    const sin = Math.sin(entity.rotationY);
+    const localX = cos * dx - sin * dz;
+    const localZ = sin * dx + cos * dz;
+    const hw = Math.max(0.5, entity.width / 2);
+    const hd = Math.max(0.5, entity.depth / 2);
+    if (entity.kind === "ROUND_TABLE") {
+      if ((localX / hw) ** 2 + (localZ / hd) ** 2 <= 1) return entity;
+    } else if (Math.abs(localX) <= hw && Math.abs(localZ) <= hd) {
+      return entity;
+    }
+  }
+  return null;
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -730,7 +763,15 @@ function onPointerUp(event: PointerEvent) {
   if (pointers.size < 2) lastPinch = null;
   if (wasSingleTap) {
     const hit = hitSeatAt(event.clientX, event.clientY);
-    emit("selectSeat", hit?.seatId ?? null);
+    if (hit) {
+      emit("selectSeat", hit.seatId);
+    } else if (!props.swapSourceSeatId) {
+      const table = hitTableAt(event.clientX, event.clientY);
+      if (table) emit("selectTable", table.entityId);
+      else emit("selectSeat", null);
+    } else {
+      emit("selectSeat", null);
+    }
   }
   if (pointers.size === 0) pointerOrigin = null;
 }

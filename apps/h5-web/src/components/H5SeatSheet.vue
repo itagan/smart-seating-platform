@@ -11,6 +11,7 @@ import {
   walkMinutesEstimate,
   type EntranceGuide,
   type ProjectedSeat,
+  type TableSeatSummary,
 } from "../lib/seating-projection";
 import type { PersonSummary, SeatingPlanCommand } from "../types/seating";
 
@@ -35,6 +36,7 @@ const props = defineProps<{
   } | null;
   conflictNotice: string;
   actionError: string;
+  tableSummary?: TableSeatSummary | null;
   theme?: "light" | "dark";
 }>();
 
@@ -49,6 +51,7 @@ const emit = defineEmits<{
   assign: [personId: string, seatId: string];
   unassign: [seatId: string];
   setLocked: [seatId: string, locked: boolean];
+  setTableLocked: [entityId: string, locked: boolean];
   setDisabled: [seatId: string, disabled: boolean];
   lookupRecovery: [];
   retryRecovery: [];
@@ -361,6 +364,28 @@ async function copyShareLink() {
           </ElButton>
         </div>
 
+        <div v-if="tableSummary" class="table-batch-strip">
+          <span class="table-batch-meta">
+            本桌 {{ tableSummary.totalSeats }} 席 · 已排 {{ tableSummary.occupiedSeats }} · 空 {{ tableSummary.availableSeats }} · 锁 {{ tableSummary.lockedSeats }}
+          </span>
+          <div class="table-batch-btns">
+            <ElButton
+              size="small"
+              :disabled="busy || !!pendingRecovery || tableSummary.lockedSeats + tableSummary.disabledSeats >= tableSummary.totalSeats"
+              @click="emit('setTableLocked', tableSummary.entityId, true)"
+            >
+              锁定整桌
+            </ElButton>
+            <ElButton
+              size="small"
+              :disabled="busy || !!pendingRecovery || tableSummary.lockedSeats === 0"
+              @click="emit('setTableLocked', tableSummary.entityId, false)"
+            >
+              解锁整桌
+            </ElButton>
+          </div>
+        </div>
+
         <div v-if="pickingPerson" class="person-picker">
           <ElInput
             v-model="personKeyword"
@@ -562,6 +587,35 @@ async function copyShareLink() {
 .attendee-actions {
   display: grid;
   gap: 8px;
+}
+
+.table-batch-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.is-dark .table-batch-strip {
+  border-top-color: #334155;
+}
+
+.table-batch-meta {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.is-dark .table-batch-meta {
+  color: #94a3b8;
+}
+
+.table-batch-btns {
+  display: flex;
+  gap: 6px;
 }
 
 .qr-card {

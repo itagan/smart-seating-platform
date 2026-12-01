@@ -6,13 +6,16 @@ import {
   computeLegendCounts,
   computeSeatElevationMeters,
   findPeerSeats,
+  findTableLockTargets,
   formatSeatRoute,
   nearestEntranceGuide,
   parseDeepLinkHash,
   pickNearestSeatFromGrid,
+  pickRepresentativeTableSeat,
   searchPlanProjection,
   seatMatchesLegendFilter,
   selectRepresentativeAttendeeSeat,
+  summarizeTableSeats,
   validateAssignCandidate,
   validateSwapCandidate,
 } from "../src/lib/seating-projection";
@@ -283,5 +286,31 @@ describe("h5 seating projection", () => {
     expect(farElev).toBeGreaterThan(2);
     expect(selectRepresentativeAttendeeSeat(stadiumProj, "张伟")?.seatId).toBe("s-far");
     expect(selectRepresentativeAttendeeSeat(stadiumProj, "不存在姓名")?.seatId).toBe("s-far");
+  });
+
+  it("summarizes table seats, skips disabled seats in findTableLockTargets, and picks representative table seat", () => {
+    const projection = buildSeatingProjection(
+      sampleDocument,
+      [
+        { personId: "p1", externalId: "E001", name: "张伟", department: "研发中心", title: "总监", vipLevel: "VIP", status: "ACTIVE" },
+      ],
+      [{ seatId: "seat-1", personId: "p1", locked: true }],
+      [{ seatId: "seat-3", locked: false, disabled: true }],
+    );
+
+    expect(summarizeTableSeats(projection, "tbl-1")).toEqual({
+      entityId: "tbl-1",
+      entityName: "1号圆桌",
+      totalSeats: 4,
+      occupiedSeats: 1,
+      availableSeats: 2,
+      lockedSeats: 1,
+      disabledSeats: 1,
+      clearableSeats: 0,
+    });
+    expect(findTableLockTargets(projection, "tbl-1", true).map(s => s.seatId)).toEqual(["seat-2", "seat-4"]);
+    expect(findTableLockTargets(projection, "tbl-1", false).map(s => s.seatId)).toEqual(["seat-1"]);
+    expect(pickRepresentativeTableSeat(projection, "tbl-1")?.seatId).toBe("seat-1");
+    expect(summarizeTableSeats(projection, "non-existent")).toBeNull();
   });
 });
