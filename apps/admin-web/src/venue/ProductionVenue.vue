@@ -37,6 +37,8 @@ import VenueSpatialReportDialog from "./VenueSpatialReportDialog.vue";
 import VenueReviewVersionsDialog from './VenueReviewVersionsDialog.vue';
 import VenueReviewScene from './VenueReviewScene.vue';
 import VenueShortcutDialog from './VenueShortcutDialog.vue';
+import VenueShowcaseDialog from './VenueShowcaseDialog.vue';
+import VenueH5PublishDialog from './VenueH5PublishDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import type { Viewport } from "../venue-viewport";
 import { featureBounds, intersects } from "../space-feature-rules";
@@ -2236,60 +2238,31 @@ watch(featureForm, () => {
       :present-kinds="state.document.features.map(item => item.kind)" :located-id="locatedIssueId"
       @close="closeReport" @run="spatial.run()" @retry="spatial.run(true)" @reload="spatial.reload"
       @locate="locateIssue" @input="inputForReport" />
-    <ElDialog v-if="showcaseDialogOpen" :model-value="true" title="多规模会场搭建案例（工程合成 · 非实测）"
-              width="min(760px, calc(100vw - 32px))" append-to-body align-center :lock-scroll="false"
-              @close="showcaseDialogOpen = false">
-      <div class="showcase-grid">
-        <p class="hint">可切换至预置百人至万人示例活动直接观察与检视，也可将对应规模结构生成到当前活动下作为新草稿编辑。</p>
-        <article v-for="item in showcaseCases" :key="item.caseKey" class="showcase-card">
-          <header>
-            <strong>{{ item.title }}</strong>
-            <span class="showcase-badge">{{ item.scaleBadge }}</span>
-          </header>
-          <p class="showcase-dims">尺寸 {{ item.width }} × {{ item.depth }} × {{ item.height }} 米 · {{ item.seatCount.toLocaleString() }} 席</p>
-          <p class="showcase-desc">{{ item.description }}</p>
-          <div class="showcase-actions">
-            <ElButton v-if="event?.canEdit" size="small" type="primary" :disabled="showcaseBusy"
-                      @click="generateShowcase(item)">生成到当前活动</ElButton>
-            <ElButton v-if="events.some(ev => ev.eventId === item.eventId)" size="small"
-                      :disabled="showcaseBusy || lockedNavigation" @click="switchToShowcaseEvent(item)">打开示例活动</ElButton>
-          </div>
-        </article>
-      </div>
-      <template #footer><ElButton @click="showcaseDialogOpen = false">关闭</ElButton></template>
-    </ElDialog>
-    <ElDialog v-if="h5PublishOpen" :model-value="true" title="发布当前草稿到 H5 查座端"
-              width="min(520px, calc(100vw - 32px))" append-to-body align-center :lock-scroll="false"
-              @close="h5PublishOpen = false">
-      <div class="h5-publish-form">
-        <p class="hint">将从当前草稿（{{ room?.name }}）创建并冻结一份只读查座发布快照，参会人在 H5 端可立即按姓名、票号或 3D 视角查看。</p>
-        <label for="pc-h5-release-name">发布版本名称</label>
-        <ElInput id="pc-h5-release-name" v-model="h5PublishName" maxlength="120" :disabled="h5PublishBusy" />
-        <label class="h5-carryover-check">
-          <input v-model="h5CarryOverAssignments" type="checkbox" :disabled="h5PublishBusy" />
-          <span>延续当前活动已有人席分配（仅保留当前草稿中仍存在的席位，新加席位留空待排）</span>
-        </label>
-        <p v-if="h5PublishError" class="h5-publish-error" role="alert">{{ h5PublishError }}</p>
-        <div v-if="h5PublishedResult" class="h5-publish-result">
-          <strong>已发布：{{ h5PublishedResult.releaseName }}</strong>
-          <span>
-            来源方案「{{ h5PublishedResult.planName }}」· 共 {{ h5PublishedResult.seatCount.toLocaleString() }} 席 · 已带入
-            {{ h5PublishedResult.assignedCount.toLocaleString() }} 人
-          </span>
-          <div class="h5-publish-links">
-            <a :href="h5PreviewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
-            <ElButton size="small" @click="copyH5ShareLink">{{ h5ShareCopied ? "已复制 H5 链接" : "复制 H5 查座链接" }}</ElButton>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <ElButton @click="h5PublishOpen = false">{{ h5PublishedResult ? "关闭" : "取消" }}</ElButton>
-        <ElButton v-if="!h5PublishedResult" type="primary" :disabled="h5PublishBusy || !h5PublishName.trim()"
-                  @click="confirmPublishToH5">
-          {{ h5PublishBusy ? "正在发布…" : "确认发布到 H5" }}
-        </ElButton>
-      </template>
-    </ElDialog>
+    <VenueShowcaseDialog
+      v-if="showcaseDialogOpen"
+      :cases="showcaseCases"
+      :events="events"
+      :can-edit="!!event?.canEdit"
+      :busy="showcaseBusy"
+      :locked-navigation="lockedNavigation"
+      @close="showcaseDialogOpen = false"
+      @generate="generateShowcase"
+      @open-event="switchToShowcaseEvent"
+    />
+    <VenueH5PublishDialog
+      v-if="h5PublishOpen"
+      v-model:publish-name="h5PublishName"
+      v-model:carry-over-assignments="h5CarryOverAssignments"
+      :room-name="room?.name"
+      :busy="h5PublishBusy"
+      :error="h5PublishError"
+      :share-copied="h5ShareCopied"
+      :preview-url="h5PreviewUrl"
+      :result="h5PublishedResult"
+      @close="h5PublishOpen = false"
+      @confirm="confirmPublishToH5"
+      @copy-link="copyH5ShareLink"
+    />
     </template>
   </div>
 </template>
@@ -2328,14 +2301,6 @@ watch(featureForm, () => {
 .product-header strong svg { color:#4f5ecd; }
 .product-header a { padding:5px 8px; border:1px solid #dce5f2; border-radius:8px; background:#fff; color:#415372; font-size:12px; text-decoration:none; flex-shrink:0; }
 .product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
-.h5-publish-form { display:grid; gap:10px; }
-.h5-publish-form label { font-size:12px; font-weight:600; color:#334155; }
-.h5-carryover-check { display:flex; align-items:flex-start; gap:8px; font-weight:500 !important; color:#475569 !important; cursor:pointer; line-height:1.4; }
-.h5-carryover-check input { margin-top:2px; flex-shrink:0; }
-.h5-publish-error { margin:0; padding:8px 10px; border-radius:8px; background:#fef2f2; color:#b91c1c; font-size:12px; }
-.h5-publish-result { display:grid; gap:4px; padding:10px 12px; border-radius:10px; border:1px solid #bbf7d0; background:#f0fdf4; color:#166534; font-size:12px; }
-.h5-publish-links { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:2px; }
-.h5-publish-result a { color:#1d4ed8; font-weight:600; text-decoration:underline; margin-top:4px; justify-self:start; }
 .header-actions :deep(.el-button) { border-radius:8px; }
 .workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
@@ -2368,16 +2333,6 @@ watch(featureForm, () => {
 .empty-canvas-guide p { margin:0; font-size:13px; color:#52617b; }
 .empty-canvas-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:4px; }
 .empty-canvas-actions :deep(.el-button + .el-button) { margin-left:0; }
-.showcase-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-.showcase-grid > p.hint { grid-column:1 / -1; margin:0; }
-.showcase-card { display:grid; gap:6px; padding:12px; border:1px solid #dbe4f2; border-radius:10px; background:#f8fafd; }
-.showcase-card header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.showcase-badge { padding:2px 8px; border-radius:999px; background:#e8f0ff; color:#2b4fb5; font-size:12px; font-weight:600; white-space:nowrap; }
-.showcase-dims,.showcase-desc { margin:0; font-size:12px; color:#52617b; }
-.showcase-dims { font-weight:600; color:#2b3a55; }
-.showcase-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
-.showcase-actions :deep(.el-button + .el-button) { margin-left:0; }
-@media (max-width:680px) { .showcase-grid { grid-template-columns:1fr; } }
 .placed-filter-status { display:grid; gap:4px; margin:0; }
 .placed-selection-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
 .placed-selection-tools :deep(.el-button) { margin:0; padding:0 6px; font-size:11px; min-width:0; }

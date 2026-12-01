@@ -1,0 +1,147 @@
+<script setup lang="ts">
+import { ElButton, ElInput } from "../ep";
+import { ElDialog } from "element-plus";
+import "element-plus/es/components/dialog/style/css";
+
+/**
+ * 发布当前会场草稿到 H5 查座端弹窗：
+ * 从当前草稿创建排座方案（可选延续已有排座）并冻结为只读查座快照，返回直达链接。
+ */
+export type H5PublishedResult = Readonly<{
+  eventId: string;
+  planName: string;
+  releaseId: string;
+  releaseName: string;
+  seatCount: number;
+  assignedCount: number;
+}>;
+
+defineProps<{
+  roomName?: string;
+  publishName: string;
+  carryOverAssignments: boolean;
+  busy: boolean;
+  error: string;
+  shareCopied: boolean;
+  previewUrl: string;
+  result: H5PublishedResult | null;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  "update:publishName": [value: string];
+  "update:carryOverAssignments": [value: boolean];
+  confirm: [];
+  copyLink: [];
+}>();
+</script>
+
+<template>
+  <ElDialog
+    :model-value="true"
+    title="发布当前草稿到 H5 查座端"
+    width="min(520px, calc(100vw - 32px))"
+    append-to-body
+    align-center
+    :lock-scroll="false"
+    @close="emit('close')"
+  >
+    <div class="h5-publish-form">
+      <p class="hint">将从当前草稿（{{ roomName }}）创建并冻结一份只读查座发布快照，参会人在 H5 端可立即按姓名、票号或 3D 视角查看。</p>
+      <label for="pc-h5-release-name">发布版本名称</label>
+      <ElInput
+        id="pc-h5-release-name"
+        :model-value="publishName"
+        maxlength="120"
+        :disabled="busy"
+        @update:model-value="emit('update:publishName', $event)"
+      />
+      <label class="h5-carryover-check">
+        <input
+          :checked="carryOverAssignments"
+          type="checkbox"
+          :disabled="busy"
+          @change="emit('update:carryOverAssignments', ($event.target as HTMLInputElement).checked)"
+        />
+        <span>延续当前活动已有人席分配（仅保留当前草稿中仍存在的席位，新加席位留空待排）</span>
+      </label>
+      <p v-if="error" class="h5-publish-error" role="alert">{{ error }}</p>
+      <div v-if="result" class="h5-publish-result">
+        <strong>已发布：{{ result.releaseName }}</strong>
+        <span>
+          来源方案「{{ result.planName }}」· 共 {{ result.seatCount.toLocaleString() }} 席 · 已带入
+          {{ result.assignedCount.toLocaleString() }} 人
+        </span>
+        <div class="h5-publish-links">
+          <a :href="previewUrl" target="_blank" rel="noopener">立即打开 H5 查座端查看</a>
+          <ElButton size="small" @click="emit('copyLink')">{{ shareCopied ? "已复制 H5 链接" : "复制 H5 查座链接" }}</ElButton>
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <ElButton @click="emit('close')">{{ result ? "关闭" : "取消" }}</ElButton>
+      <ElButton
+        v-if="!result"
+        type="primary"
+        :disabled="busy || !publishName.trim()"
+        @click="emit('confirm')"
+      >
+        {{ busy ? "正在发布…" : "确认发布到 H5" }}
+      </ElButton>
+    </template>
+  </ElDialog>
+</template>
+
+<style scoped>
+.h5-publish-form {
+  display: grid;
+  gap: 10px;
+}
+.h5-publish-form label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+.h5-carryover-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 400 !important;
+  cursor: pointer;
+}
+.h5-carryover-check input {
+  margin-top: 2px;
+}
+.h5-publish-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+}
+.h5-publish-result {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12px;
+}
+.h5-publish-links {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.h5-publish-result a {
+  color: #1d4ed8;
+  font-weight: 600;
+  text-decoration: underline;
+  margin-top: 4px;
+  justify-self: start;
+}
+</style>
