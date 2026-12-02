@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-02 · 分座规则冲突诊断、工作台定位与场景说明弹窗拆解（`feat/seating-rule-diagnostics`）
+
+- `apps/admin-web`：
+  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：扩展 `evaluateRuleConflicts`，在桌台部门绑定与同桌避让之外增加 VIP 落在前 N 桌之外的规则冲突检测，并补充对应单元测试。
+  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [SeatingRulesDialog.vue](apps/admin-web/src/seating/SeatingRulesDialog.vue)：工作台顶部工具栏实时展示 `分座规则 · 冲突 N` 提示状态；规则弹窗每条冲突新增 `定位该桌` 按钮，点击后关闭弹窗并在画布直接选中对应桌台席位。
+  3. [VenueSceneInfoDialog.vue](apps/admin-web/src/venue/VenueSceneInfoDialog.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：将「场景说明」弹窗从 `ProductionVenue.vue` 拆分为独立组件 `VenueSceneInfoDialog.vue`。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 59 文件 393/393、`npm run build`、`npm run test:sites` 4/4）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（PC `1440×900`）复验 `场景说明` 弹窗、`分座规则 · 冲突 2` 实时更新及 `定位该桌` 选中席位均 `0` 控制台与 HTTP 报错；本机未安装 Maven 未执行 `verify-mysql.sh`。
+
 ### 2026-12-02 · 分座规则同桌避让、按方案持久化与 H5 弹窗拆解（`feat/seating-rules-avoid-and-h5-dialogs`）
 
 - `apps/admin-web`：

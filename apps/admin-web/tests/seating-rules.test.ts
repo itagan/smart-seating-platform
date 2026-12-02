@@ -90,24 +90,32 @@ describe('seating rules engine', () => {
     ]);
   });
 
-  it('detects table department binding conflicts and avoidPairs conflicts', () => {
-    const conflictPlan: PlanState = {
+  it('detects table department binding, avoidPairs, and VIP front-table conflicts', () => {
+    // 测试一个前排混桌冲突 + 一个后排 VIP 冲突。
+    const backVipPlan: PlanState = {
       ...mockPlan,
+      people: [
+        ...mockPlan.people,
+        { personId: 'p-4', externalId: 'E4', name: '丁', department: '市场商务', title: 'VP', vipLevel: 'VIP', status: 'ACTIVE' },
+      ],
       assignments: [
         { seatId: 's-1', personId: 'p-1', locked: false },
         { seatId: 's-2', personId: 'p-2', locked: false },
+        { seatId: 's-3', personId: 'p-4', locked: false },
       ],
     };
-    const projection = projectSeatingState(conflictPlan);
+    const projection = projectSeatingState(backVipPlan);
     const conflicts = evaluateRuleConflicts(projection, {
       ...createDefaultRuleConfig(),
       tableDepartmentBindings: { 'tbl-front': '市场商务' },
+      vipFrontTableCount: 1,
       avoidPairs: [{ deptA: '市场商务', deptB: '研发中心' }],
     });
 
     expect(conflicts.map(item => item.message)).toEqual([
       '01号前排桌 绑定「市场商务」，当前已入座其他部门 1 人',
       '01号前排桌 同时包含避让部门「市场商务」与「研发中心」',
+      '02号后排桌 位于前 1 桌之外，当前入座 VIP 1 人',
     ]);
   });
 
