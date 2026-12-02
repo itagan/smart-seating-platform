@@ -234,7 +234,7 @@ export function planRuleBasedAssignments(
 }
 
 /**
- * 核对当前排座结果与分座规则的冲突项，供规则面板即时提示。
+ * 核对当前排座结果与分座规则的冲突项，供规则面板与工作台工具栏即时提示。
  */
 export function evaluateRuleConflicts(
   projection: SeatingProjection,
@@ -247,15 +247,32 @@ export function evaluateRuleConflicts(
     byTable.set(seat.entityId, list);
   }
 
+  // 按桌中心 Z 坐标从前到后排序，用于判断 VIP 是否落在前排 N 桌之外。
+  const orderedTableIds = Array.from(byTable.entries())
+    .map(([entityId, seats]) => ({
+      entityId,
+      entityName: seats[0]?.entityName ?? entityId,
+      centerZ: tableCenterZ(seats),
+    }))
+    .sort((a, b) => a.centerZ - b.centerZ || a.entityName.localeCompare(b.entityName))
+    .map(item => item.entityId);
+  const frontTableIds = new Set(orderedTableIds.slice(0, Math.max(0, rules.vipFrontTableCount)));
+
   const conflicts: RuleConflictItem[] = [];
   for (const [entityId, seats] of byTable.entries()) {
     const entityName = seats[0]?.entityName ?? entityId;
     const boundDept = rules.tableDepartmentBindings[entityId];
     const seatedDepts = new Set<string>();
     let foreignCount = 0;
+    let outOfFrontVipCount = 0;
 
     for (const seat of seats) {
-      const dept = seat.person?.department;
+      const person = seat.person;
+      if (!person) continue;
+      if (rules.vipFrontTableCount > 0 && !frontTableIds.has(entityId) && isVip(person)) {
+        outOfFrontVipCount += 1;
+      }
+      const dept = person.department;
       if (!dept) continue;
       seatedDepts.add(dept);
       if (boundDept && dept !== boundDept) foreignCount += 1;
@@ -266,6 +283,13 @@ export function evaluateRuleConflicts(
         entityId,
         entityName,
         message: `${entityName} 绑定「${boundDept}」，当前已入座其他部门 ${foreignCount} 人`,
+      });
+    }
+    if (outOfFrontVipCount > 0) {
+      conflicts.push({
+        entityId,
+        entityName,
+        message: `${entityName} 位于前 ${rules.vipFrontTableCount} 桌之外，当前入座 VIP ${outOfFrontVipCount} 人`,
       });
     }
     for (const pair of rules.avoidPairs) {

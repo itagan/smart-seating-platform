@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
-import { ElDialog } from "element-plus";
-import "element-plus/es/components/dialog/style/css";
 import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconInfoCircle, IconKeyboard, IconLock, IconLockOpen } from '@tabler/icons-vue';
 import VenueSelectionSummary from "./VenueSelectionSummary.vue";
 import VenueObjectContextMenu from "./VenueObjectContextMenu.vue";
@@ -39,6 +37,7 @@ import VenueReviewScene from './VenueReviewScene.vue';
 import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import VenueShowcaseDialog from './VenueShowcaseDialog.vue';
 import VenueH5PublishDialog from './VenueH5PublishDialog.vue';
+import VenueSceneInfoDialog from './VenueSceneInfoDialog.vue';
 import type { SpatialIssue } from "./venue-spatial-review";
 import type { Viewport } from "../venue-viewport";
 import { featureBounds, intersects } from "../space-feature-rules";
@@ -2217,14 +2216,13 @@ watch(featureForm, () => {
                                @back="templates.back" @close="closeTemplates" @reload="templates.reload" />
     </div>
     <VenueShortcutDialog v-if="shortcutHelpOpen" :can-edit="!!event?.canEdit" @close="closeShortcuts" />
-    <ElDialog v-if="sceneInfoOpen && room" :model-value="true" title="场景说明" width="min(560px, calc(100vw - 32px))"
-              append-to-body align-center :lock-scroll="false" :close-on-click-modal="false" @close="closeSceneInfo">
-      <p><strong>{{ room.name }}</strong> · 已确认修订 {{ state?.revision }}</p>
-      <p>房间尺寸 {{ room.width }} × {{ room.depth }} × {{ room.height }} 米</p>
-      <p>尺寸来源 {{ room.source.detail }}</p>
-      <p>2D 与 3D 使用同一会场数据。空间检查状态 {{ spatialSummary }}。</p>
-      <template #footer><ElButton @click="closeSceneInfo">关闭场景说明</ElButton></template>
-    </ElDialog>
+    <VenueSceneInfoDialog
+      v-if="sceneInfoOpen && room"
+      :room="room"
+      :revision="state?.revision"
+      :spatial-summary="spatialSummary"
+      @close="closeSceneInfo"
+    />
     <VenueReviewVersionsDialog v-if="reviews.view.value" v-model:name="reviews.name.value"
       :items="reviews.items.value" :detail="reviews.detail.value" :current-revision="reviews.currentRevision.value"
       :can-edit="!!event?.canEdit" :busy="reviews.busy.value" :phase="reviews.phase.value" :error="reviews.error.value"

@@ -23,6 +23,7 @@ const emit = defineEmits<{
   close: [];
   updateRules: [rules: SeatingRuleConfig];
   runRules: [];
+  locateTable: [entityId: string];
 }>();
 
 const avoidDeptA = ref('');
@@ -148,9 +149,12 @@ function removeAvoidPair(index: number) {
         <header>
           <strong>规则冲突核对（{{ conflicts.length }} 项）</strong>
         </header>
-        <p v-if="!conflicts.length" class="hint ok">当前排座满足已配置的桌台部门绑定与避让规则。</p>
+        <p v-if="!conflicts.length" class="hint ok">当前排座满足已配置的桌台部门绑定、VIP 前排与避让规则。</p>
         <ul v-else class="rules-conflict-list">
-          <li v-for="(item, idx) in conflicts" :key="`${item.entityId}-${idx}`">{{ item.message }}</li>
+          <li v-for="(item, idx) in conflicts" :key="`${item.entityId}-${idx}`" class="rules-conflict-item">
+            <span>{{ item.message }}</span>
+            <ElButton link type="primary" size="small" @click="emit('locateTable', item.entityId)">定位该桌</ElButton>
+          </li>
         </ul>
       </section>
     </div>
@@ -222,6 +226,12 @@ function removeAvoidPair(index: number) {
   color: #b45309;
   max-height: 110px;
   overflow-y: auto;
+}
+.rules-conflict-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 .hint.ok { color: #15803d; }

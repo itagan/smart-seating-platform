@@ -10,6 +10,7 @@ import SeatingRulesDialog from './SeatingRulesDialog.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
 import { downloadSeatingCsv } from './seating-export';
 import { groupSeatsByTable, summarizeDepartmentProgress, summarizeTableSeats, type AutoAssignStrategy } from './seating-projection';
+import { evaluateRuleConflicts } from './seating-rules';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
 /**
@@ -72,6 +73,9 @@ const selectedTableSummary = computed(() =>
     : null,
 );
 const tableCardGroups = computed(() => (projection.value ? groupSeatsByTable(projection.value) : []));
+const ruleConflicts = computed(() =>
+  projection.value ? evaluateRuleConflicts(projection.value, props.workspace.ruleConfig.value) : [],
+);
 
 const sceneView3D = computed(() => {
   if (!activePlan.value) return undefined;
@@ -225,6 +229,12 @@ async function handleRunRules() {
   const assigned = await props.workspace.runRuleBasedAssign(50);
   if (assigned > 0) rulesOpen.value = false;
 }
+
+function locateRuleConflictTable(entityId: string) {
+  const firstSeat = projection.value?.seats.find(seat => seat.entityId === entityId);
+  if (firstSeat) props.workspace.selectedSeatId.value = firstSeat.seatId;
+  rulesOpen.value = false;
+}
 </script>
 
 <template>
@@ -327,8 +337,11 @@ async function handleRunRules() {
                     @click="workspace.runAutoAssign(50, autoStrategy)">
             一键智能补排
           </ElButton>
-          <ElButton v-if="activePlan && projection" size="small" @click="rulesOpen = true">
-            分座规则
+          <ElButton v-if="activePlan && projection" size="small"
+                    :type="ruleConflicts.length ? 'warning' : 'default'"
+                    :plain="ruleConflicts.length > 0"
+                    @click="rulesOpen = true">
+            {{ ruleConflicts.length ? `分座规则 · 冲突 ${ruleConflicts.length}` : '分座规则' }}
           </ElButton>
           <ElButton v-if="activePlan && projection" size="small" @click="downloadSeatingCsv(activePlan, projection)">
             导出名单 CSV
@@ -506,7 +519,8 @@ async function handleRunRules() {
                         :busy="workspace.busy.value"
                         @close="rulesOpen = false"
                         @update-rules="workspace.ruleConfig.value = $event"
-                        @run-rules="handleRunRules" />
+                        @run-rules="handleRunRules"
+                        @locate-table="locateRuleConflictTable" />
   </div>
 </template>
 
