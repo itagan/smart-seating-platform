@@ -32,6 +32,15 @@ const dragSourceSeatId = ref<string>();
 let dragOrigin: { seatId: string; x: number; y: number; moved: boolean } | null = null;
 let suppressNextClick = false;
 
+/**
+ * O(1) 席位索引映射，避免万席规模下指针悬停与拖拽命中触发线性扫描。
+ */
+const seatById = computed(() => {
+  const map = new Map<string, ProjectedSeat>();
+  for (const seat of props.seats) map.set(seat.seatId, seat);
+  return map;
+});
+
 function seatAtPoint(clientX: number, clientY: number): string | undefined {
   const el = document.elementFromPoint(clientX, clientY);
   return el?.closest<HTMLElement | SVGElement>('[data-seat-id]')?.dataset.seatId;
@@ -40,7 +49,7 @@ function seatAtPoint(clientX: number, clientY: number): string | undefined {
 function onPersonDragOver(event: DragEvent) {
   if (!props.canEdit) return;
   const targetId = seatAtPoint(event.clientX, event.clientY);
-  const target = targetId ? props.seats.find(item => item.seatId === targetId) : undefined;
+  const target = targetId ? seatById.value.get(targetId) : undefined;
   dragOverSeatId.value = target?.status === 'available' ? target.seatId : undefined;
 }
 
@@ -50,7 +59,7 @@ function onPersonDrop(event: DragEvent) {
   if (!props.canEdit || !targetId) return;
   const personId = event.dataTransfer?.getData('application/x-seating-person');
   if (!personId) return;
-  const target = props.seats.find(item => item.seatId === targetId);
+  const target = seatById.value.get(targetId);
   if (target?.status === 'available') emit('dropPerson', personId, targetId);
 }
 
@@ -68,7 +77,7 @@ function onHostPointerMove(event: PointerEvent) {
   if (!dragOrigin.moved) return;
   const targetId = seatAtPoint(event.clientX, event.clientY);
   const target = targetId && targetId !== dragOrigin.seatId
-    ? props.seats.find(item => item.seatId === targetId)
+    ? seatById.value.get(targetId)
     : undefined;
   dragOverSeatId.value = target && !target.disabled && !target.locked ? target.seatId : undefined;
 }
@@ -83,7 +92,7 @@ function onHostPointerUp(event: PointerEvent) {
   if (!origin.moved) return;
   suppressNextClick = true;
   if (targetId && targetId !== origin.seatId) {
-    const target = props.seats.find(item => item.seatId === targetId);
+    const target = seatById.value.get(targetId);
     if (target && !target.disabled && !target.locked) {
       emit('dragSwap', origin.seatId, targetId);
     }
@@ -103,16 +112,37 @@ const seatRadius = computed(() =>
 );
 
 const hoveredSeat = computed(() =>
-  hoveredSeatId.value ? props.seats.find(item => item.seatId === hoveredSeatId.value) : undefined,
+  hoveredSeatId.value ? seatById.value.get(hoveredSeatId.value) : undefined,
 );
 
 const customSelectedBounds = computed(() => {
   const targetId = props.selectedSeatId ?? props.highlightedSeatId;
-  const target = targetId ? props.seats.find(item => item.seatId === targetId) : undefined;
+  const target = targetId ? seatById.value.get(targetId) : undefined;
   return target
     ? { minX: target.x - 1, maxX: target.x + 1, minZ: target.z - 1, maxZ: target.z + 1 }
     : undefined;
 });
+
+/**
+ * 大场视口裁剪：当总席位超过 150 个时仅渲染当前视口包围盒（外扩 1.5m）内的席位，
+ * 并始终保留选中、高亮或正在互换拖拽的席位。
+ */
+function visibleSeatsForBounds(bounds: { minX: number; maxX: number; minZ: number; maxZ: number }): readonly ProjectedSeat[] {
+  if (props.seats.length <= 150) return props.seats;
+  const margin = 1.5;
+  const minX = bounds.minX - margin;
+  const maxX = bounds.maxX + margin;
+  const minZ = bounds.minZ - margin;
+  const maxZ = bounds.maxZ + margin;
+  return props.seats.filter(seat =>
+    (seat.x >= minX && seat.x <= maxX && seat.z >= minZ && seat.z <= maxZ)
+    || seat.seatId === props.selectedSeatId
+    || seat.seatId === props.highlightedSeatId
+    || seat.seatId === props.swapSourceSeatId
+    || seat.seatId === dragSourceSeatId.value
+    || seat.seatId === dragOverSeatId.value,
+  );
+}
 
 function seatStatusLabel(seat: ProjectedSeat): string {
   if (seat.disabled) return '不可用';
@@ -140,9 +170,9 @@ function seatStatusLabel(seat: ProjectedSeat): string {
       hide-help
       reviewable
     >
-      <template #svg-overlay="{ zoom }">
+      <template #svg-overlay="{ zoom, bounds }">
         <g class="seating-layer">
-          <g v-for="seat in seats" :key="seat.seatId" class="seat-node"
+          <g v-for="seat in visibleSeatsForBounds(bounds)" :key="seat.seatId" class="seat-node"
              :data-seat-id="seat.seatId"
              :class="[seat.status, {
                selected: seat.seatId === selectedSeatId,
@@ -164,7 +194,7 @@ function seatStatusLabel(seat: ProjectedSeat): string {
                   :font-size="seatRadius * 0.72" text-anchor="middle" class="seat-label">
               {{ seat.person ? seat.person.name.slice(0, 4) : seat.code }}
             </text>
-            <title>{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
+            <title v-if="seats.length <= 300">{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
           </g>
         </g>
       </template>

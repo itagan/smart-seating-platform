@@ -23,7 +23,9 @@ import VenueTableForm from "./VenueTableForm.vue";
 import VenueBatchForm from "./VenueBatchForm.vue";
 import VenueBatchImpact from "./VenueBatchImpact.vue";
 import { downloadFloorplanSvg } from "./venue-export";
-import { computeHorizontalCenterPose, computeMirrorCopyPlan, findSameKindEntityIds } from "./venue-arrange-helpers";
+import { useVenueArrangeActions } from "./useVenueArrangeActions";
+import { useVenueShowcase } from "./useVenueShowcase";
+import { useVenueSpatialPanel } from "./useVenueSpatialPanel";
 import VenueMeetingDialog from "./VenueMeetingDialog.vue";
 import VenueTemplateLibraryDialog from "./VenueTemplateLibraryDialog.vue";
 import VenueTemplateSaveDialog from "./VenueTemplateSaveDialog.vue";
@@ -38,14 +40,13 @@ import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import VenueShowcaseDialog from './VenueShowcaseDialog.vue';
 import VenueH5PublishDialog from './VenueH5PublishDialog.vue';
 import VenueSceneInfoDialog from './VenueSceneInfoDialog.vue';
-import type { SpatialIssue } from "./venue-spatial-review";
 import type { Viewport } from "../venue-viewport";
 import { featureBounds, intersects } from "../space-feature-rules";
 import { buildFeatureFormFromPreset, featureForm as buildFeatureFormFromFeature, featureKinds, zoneMembership, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
 import { newBatchForm, type BatchForm } from "./venue-batch";
 import { VENUE_MAX_OBJECTS } from "./venue-scale";
-import type { ObjectPose, ObjectPreset, PlacementInput, ShowcaseCase } from "./venue-draft-api";
+import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 import { angleLabel, stepYaw, footprintBounds } from "./venue-footprint";
@@ -110,9 +111,22 @@ async function closeShortcuts() {
  */
 const sceneInfoOpen = ref(false);
 const sceneInfoButton = ref<InstanceType<typeof ElButton>>();
-const showcaseDialogOpen = ref(false);
-const showcaseCases = ref<readonly ShowcaseCase[]>([]);
-const showcaseBusy = ref(false);
+const {
+  showcaseDialogOpen,
+  showcaseCases,
+  showcaseBusy,
+  openShowcaseDialog,
+  generateShowcase,
+  switchToShowcaseEvent,
+} = useVenueShowcase({
+  events,
+  drafts,
+  lockedNavigation,
+  loadShowcaseCases,
+  createShowcaseDraft,
+  chooseEvent,
+  openDraft,
+});
 /**
  * H5 查座发布弹窗状态：允许将当前编辑草稿一键生成排座方案并冻结为 H5 参会人可见发布态。
  */
@@ -201,42 +215,11 @@ async function confirmPublishToH5() {
   }
 }
 
-async function openShowcaseDialog() {
-  showcaseDialogOpen.value = true;
-  if (!showcaseCases.value.length) {
-    try {
-      showcaseCases.value = await loadShowcaseCases();
-    } catch {
-      showcaseCases.value = [];
-    }
-  }
-}
-
-async function generateShowcase(item: ShowcaseCase) {
-  if (showcaseBusy.value) return;
-  showcaseBusy.value = true;
-  try {
-    const ok = await createShowcaseDraft(item.caseKey);
-    if (ok) showcaseDialogOpen.value = false;
-  } finally {
-    showcaseBusy.value = false;
-  }
-}
-
-async function switchToShowcaseEvent(item: ShowcaseCase) {
-  if (!events.value.some(ev => ev.eventId === item.eventId) || lockedNavigation.value) return;
-  showcaseDialogOpen.value = false;
-  await chooseEvent(item.eventId);
-  const targetDraft = drafts.value[0];
-  if (targetDraft) await openDraft(targetDraft.draftId);
-}
 async function closeSceneInfo() {
   sceneInfoOpen.value = false;
   await nextTick();
   sceneInfoButton.value?.ref?.focus();
 }
-const reportView = ref(false);
-let reportTrigger: HTMLElement | undefined;
 const reviewButton = ref<InstanceType<typeof ElButton>>();
 async function closeReviews() {
   reviews.close();
@@ -247,54 +230,38 @@ async function closeReviews() {
   if (entry?.getClientRects().length) entry.focus();
   else sceneManagement.value?.querySelector('summary')?.focus();
 }
-const locatedIssueId = ref<string>();
-const spatialMarkers = computed(() => candidate.value ? [] : spatial.report.value?.issues.filter(i =>
-  i.status !== 'PASS' && i.x !== null && i.z !== null) ?? []);
-const spatialSummary = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '上次报告已过期，请重检' : '已有当前修订的受限报告');
-/**
- * 状态条上的短文案：完整说明保留在 aria-label 与 title，视觉上不再被固定宽度截断。
- * 文案只描述报告状态，不暗示“通过”，避免把受限检查说成场地认证。
- */
-const spatialBadge = computed(() => !spatial.report.value ? '尚未检查' : spatial.stale.value ? '已过期·请重检' : '受限报告·当前');
-/**
- * 状态栏与会场管理共享报告；关闭时把焦点还给本次触发者。
- * 若窗口变化让入口隐藏，回到工作区标题，保留原选择和画布。
- */
-async function openReport(click: MouseEvent) {
-  reportTrigger = click.currentTarget instanceof HTMLElement ? click.currentTarget : undefined;
-  reportView.value = true;
-  await spatial.load();
-}
-async function closeReport() {
-  reportView.value = false;
-  await nextTick();
-  const menuSummary = sceneManagement.value?.querySelector('summary') as HTMLElement | null | undefined;
-  const target = reportTrigger?.getClientRects().length ? reportTrigger
-    : reportTrigger && menuSummary && sceneManagement.value?.contains(reportTrigger) ? menuSummary : workspaceHeading.value;
-  reportTrigger = undefined;
-  target?.focus({ preventScroll:true });
-}
-/**
- * 报告定位先恢复目标分类，再按稳定引用选择；不改变报告或场景修订。
- */
-async function locateIssue(issue: SpatialIssue) {
-  sceneViewport.value?.show2d();
-  reportView.value = false; locatedIssueId.value = issue.issueId;
-  const entity = entities.value.find(item => issue.objectIds.includes(item.entityId));
-  // 报告引用按“主目标、关联障碍”排列，不能被当前空间列表的顺序抢走定位。
-  const feature = issue.featureIds.map(id => state.value?.document.features.find(item => item.featureId === id)).find(item => !!item);
-  if (feature && (issue.checkId === 'SP03' || !entity)) {
-    showSpaces.value = true; showLibrary.value = showObjects.value = false;
-    toggleFeatureLayer(feature.kind, true); features.select(feature.featureId);
-  } else if (entity) { changeLayer(entityDisplayLayer(entity), true); selectObject(entity.entityId); }
-  await nextTick();
-  document.querySelector<HTMLElement>('.room-canvas')?.focus({ preventScroll: true });
-}
-async function inputForReport(kind: FeatureKind) {
-  reportView.value = false; showSpaces.value = true; showLibrary.value = showObjects.value = false;
-  await startFeature(true);
-  if (featureMode.value === 'create') featureForm.value = { ...featureForm.value, kind };
-}
+const {
+  reportView,
+  locatedIssueId,
+  spatialMarkers,
+  spatialSummary,
+  spatialBadge,
+  openReport,
+  closeReport,
+  locateIssue,
+  inputForReport,
+} = useVenueSpatialPanel({
+  spatial,
+  candidate,
+  state,
+  getEntities: () => entities.value,
+  getSceneManagement: () => sceneManagement.value,
+  getWorkspaceHeading: () => workspaceHeading.value,
+  show2d: () => sceneViewport.value?.show2d(),
+  setPanelsForSpaces: () => {
+    showSpaces.value = true;
+    showLibrary.value = showObjects.value = false;
+  },
+  toggleFeatureLayer: (kind, value) => toggleFeatureLayer(kind, value),
+  selectFeature: (id?: string) => features.select(id),
+  changeLayer: (layer, value) => changeLayer(layer, value),
+  selectObject: id => selectObject(id),
+  startFeature: create => startFeature(create),
+  getFeatureMode: () => featureMode.value,
+  setFeatureKind: kind => {
+    featureForm.value = { ...featureForm.value, kind };
+  },
+});
 /**
  * 对象和空间候选使用同一份不可变命令，切换 2D/3D 或折叠属性时只改变承载视图。
  * 房间、模板和历史仍在原确认入口，避免把不同业务上下文压进对象浮层。
@@ -676,53 +643,23 @@ const filteredDrafts = computed(() => {
 });
 watch(() => event.value?.eventId, () => { draftSearch.value = ''; });
 
-/**
- * 将当前单选可编辑物品水平居中对齐到会场中线（room.width / 2），复用现行坐标提交链路。
- */
-function centerSelectedHorizontally() {
-  const entity = selectedEntity.value;
-  if (!entity || entity.locked || !room.value || !state.value || !event.value?.canEdit) return;
-  void commitGesture(entity.entityId, state.value.revision, computeHorizontalCenterPose(entity, room.value.width));
-}
-
-/**
- * 沿会场水平中轴（X = width / 2）对称镜像复制单个物品；若原物品带斜向朝向，则在复制后同步镜像其朝向角，
- * 便于快速搭建左右对称辅屏、双翼鱼骨桌或对称嘉宾席。
- */
-async function mirrorSelectedHorizontally() {
-  const entity = selectedEntity.value;
-  const draft = state.value;
-  const r = room.value;
-  if (!entity || entity.locked || !r || !draft || !event.value?.canEdit || !canTransform.value) return;
-  const plan = computeMirrorCopyPlan(entity, r, entities.value.length, VENUE_MAX_OBJECTS);
-  if (!plan.ok) {
-    if (plan.kind === 'notice') message.value = plan.message;
-    else error.value = plan.message;
-    return;
-  }
-  error.value = '';
-  const sourceId = entity.entityId;
-  const baseRevision = draft.revision;
-  await commitBatchGesture({ draftId: draft.draftId, revision: baseRevision, copy: true }, [sourceId], plan.dx, 0);
-  const copied = selectedEntity.value;
-  if (copied && copied.entityId !== sourceId && state.value && state.value.revision !== baseRevision && Math.abs(entity.rotationY) > 1e-4) {
-    await commitGesture(copied.entityId, state.value.revision, {
-      name: copied.name,
-      x: copied.x,
-      z: copied.z,
-      rotationY: plan.mirrorYaw,
-    });
-  }
-}
-
-/**
- * 一键选中当前场景内与所选对象相同类型的全部实体，便于百人/千人会场批量修改与对齐。
- */
-function selectSameKindEntities() {
-  const entity = selectedEntity.value;
-  if (!entity) return;
-  selectMany(findSameKindEntityIds(entities.value, entity));
-}
+const {
+  centerSelectedHorizontally,
+  mirrorSelectedHorizontally,
+  selectSameKindEntities,
+} = useVenueArrangeActions({
+  selectedEntity,
+  entities,
+  room,
+  state,
+  canEdit: () => !!event.value?.canEdit,
+  canTransform: () => canTransform.value,
+  message,
+  error,
+  selectMany,
+  commitGesture,
+  commitBatchGesture,
+});
 /**
  * 清单名称检索只属于当前草稿的阅读偏好，不能过滤确认事实或清除稳定选择。
  * 切草稿清空关键字，避免新草稿因旧筛选看似没有物品。

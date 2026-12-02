@@ -6,6 +6,7 @@ import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
+import SeatingRightPanel from './SeatingRightPanel.vue';
 import SeatingRulesDialog from './SeatingRulesDialog.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
 import { downloadSeatingCsv } from './seating-export';
@@ -36,8 +37,6 @@ const peopleFilter = ref<'all' | 'unassigned' | 'assigned'>('all');
 const deptFilter = ref('');
 const newPlanName = ref('');
 const carryOver = ref(true);
-const releaseName = ref('');
-const tableDeptFilter = ref('');
 const autoStrategy = ref<AutoAssignStrategy>('vip-first');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
@@ -77,6 +76,10 @@ const ruleConflicts = computed(() =>
   projection.value ? evaluateRuleConflicts(projection.value, props.workspace.ruleConfig.value) : [],
 );
 
+/**
+ * 3D 场景投影仅随方案几何文档变化而重算；席位点选高亮由 threeSelection 增量同步，
+ * 避免 2D 排座高频点选触发全场 3D 视图重投影，同时保持 3D 切换按钮可用。
+ */
 const sceneView3D = computed(() => {
   if (!activePlan.value) return undefined;
   const doc = activePlan.value.document;
@@ -84,7 +87,6 @@ const sceneView3D = computed(() => {
     room: doc.room,
     entities: doc.entities,
     features: doc.features,
-    selectedId: selectedSeat.value?.entityId,
   });
 });
 
@@ -195,14 +197,6 @@ async function createFromCurrentDraft() {
     carryOver.value,
   );
   if (created) newPlanName.value = '';
-}
-
-async function handlePublish() {
-  if (!activePlan.value) return;
-  const published = await props.workspace.publishCurrentPlan(
-    releaseName.value.trim() || `${activePlan.value.name} · 正式版`,
-  );
-  if (published) releaseName.value = '';
 }
 
 function onPersonDragStart(event: DragEvent, personId: string) {
@@ -414,100 +408,19 @@ function locateRuleConflictTable(entityId: string) {
       </div>
     </main>
 
-    <aside class="seating-right" aria-label="人席操作与版本发布">
-      <section class="seating-card">
-        <h2>席位与人员操作</h2>
-        <div v-if="selectedSeat" class="detail-box">
-          <p><strong>{{ selectedSeat.entityName }} · {{ selectedSeat.code }} 号席</strong></p>
-          <p class="hint">状态：{{ selectedSeat.disabled ? '不可用' : selectedSeat.person ? `已排给 ${selectedSeat.person.name}` : '空闲可用' }}{{ selectedSeat.locked ? ' · 已锁定' : '' }}</p>
-
-          <div v-if="canEdit" class="action-stack">
-            <ElButton v-if="selectedPerson && !selectedSeat.person && !selectedSeat.locked && !selectedSeat.disabled"
-                      type="primary" size="small" :disabled="workspace.busy.value"
-                      @click="workspace.assignPersonToSeat(selectedPerson.personId, selectedSeat.seatId)">
-              将「{{ selectedPerson.name }}」排入此席
-            </ElButton>
-            <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
-                      size="small" :disabled="workspace.busy.value"
-                      @click="workspace.unassignSeat(selectedSeat.seatId)">
-              取消此席排座
-            </ElButton>
-            <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
-                      size="small" :disabled="workspace.busy.value"
-                      @click="workspace.swapSourceSeatId.value = selectedSeat.seatId">
-              与其他席位互换
-            </ElButton>
-            <ElButton size="small" :disabled="workspace.busy.value || selectedSeat.disabled"
-                      @click="workspace.setSeatLock(selectedSeat.seatId, !selectedSeat.locked)">
-              {{ selectedSeat.locked ? '解锁此席' : '锁定此席' }}
-            </ElButton>
-            <ElButton v-if="!selectedSeat.person" size="small" :disabled="workspace.busy.value || selectedSeat.locked"
-                      @click="workspace.setSeatDisabled(selectedSeat.seatId, !selectedSeat.disabled)">
-              {{ selectedSeat.disabled ? '恢复此席可用' : '设为不可用' }}
-            </ElButton>
-          </div>
-
-          <div v-if="canEdit && selectedTableSummary" class="table-batch-box">
-            <small class="hint">
-              本桌汇总：{{ selectedTableSummary.total }} 席 · 空闲 {{ selectedTableSummary.available }} · 可清空 {{ selectedTableSummary.assignedUnlocked }}
-            </small>
-            <ElSelect v-if="departments.length" v-model="tableDeptFilter" size="small" clearable placeholder="本桌补排部门（全部）">
-              <ElOption v-for="dept in departments" :key="dept" :value="dept" :label="dept" />
-            </ElSelect>
-            <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.available || !projection?.counts.unassignedPeople"
-                      @click="workspace.runTableAutoAssign(selectedSeat.entityId, tableDeptFilter || undefined)">
-              整桌一键补排
-            </ElButton>
-            <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.assignedUnlocked"
-                      @click="workspace.clearTableAssignments(selectedSeat.entityId)">
-              清空本桌未锁定排座
-            </ElButton>
-            <div class="table-lock-row">
-              <ElButton size="small" :disabled="workspace.busy.value || (selectedTableSummary.total - selectedTableSummary.disabled - selectedTableSummary.locked) <= 0"
-                        @click="workspace.setTableLock(selectedSeat.entityId, true)">
-                锁定整桌
-              </ElButton>
-              <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.locked"
-                        @click="workspace.setTableLock(selectedSeat.entityId, false)">
-                解锁整桌
-              </ElButton>
-            </div>
-          </div>
-        </div>
-        <p v-else class="hint">点击画布中的任意席位查看详情；先选左侧人员再点空席即可快速指派。</p>
-
-        <div v-if="selectedPerson" class="person-focus-box">
-          <small class="hint">当前选中人员：<strong>{{ selectedPerson.name }}</strong>（{{ selectedPerson.department || '未分部门' }}）</small>
-          <ElButton v-if="highlightedSeatId && highlightedSeatId !== workspace.selectedSeatId.value" size="small"
-                    @click="props.workspace.selectedSeatId.value = highlightedSeatId">
-            选中其所在席位
-          </ElButton>
-        </div>
-      </section>
-
-      <section class="seating-card releases-card">
-        <div class="card-head">
-          <h2>正式发布与版本</h2>
-          <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
-            打开 H5 查座端
-          </a>
-        </div>
-        <div v-if="canEdit && activePlan" class="publish-box">
-          <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
-          <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="handlePublish">
-            发布不可变排座版本
-          </ElButton>
-        </div>
-        <ul v-if="workspace.releases.value.length" class="release-list">
-          <li v-for="rel in workspace.releases.value" :key="rel.releaseId"
-              :class="{ active: rel.releaseId === workspace.activeReleaseId.value }">
-            <strong>v{{ rel.versionNumber }} · {{ rel.name }}</strong>
-            <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
-          </li>
-        </ul>
-        <p v-else class="hint">尚未发布正式排座版本。</p>
-      </section>
-    </aside>
+    <SeatingRightPanel
+      :workspace="workspace"
+      :can-edit="canEdit"
+      :active-plan="!!activePlan"
+      :active-plan-name="activePlan?.name"
+      :projection="projection"
+      :selected-seat="selectedSeat"
+      :selected-person="selectedPerson"
+      :selected-table-summary="selectedTableSummary"
+      :departments="departments"
+      :highlighted-seat-id="highlightedSeatId"
+      :h5-url="h5Url"
+    />
     <SeatingTableCardsDialog v-if="tableCardsOpen && activePlan"
                              :plan-name="activePlan.name" :revision="activePlan.planRevision"
                              :groups="tableCardGroups" @close="tableCardsOpen = false" />

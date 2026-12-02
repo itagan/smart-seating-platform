@@ -1,0 +1,213 @@
+<script setup lang="ts">
+import { ref } from 'vue';
+import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
+import type { PersonSummary } from './seating-types';
+import type { useSeatingWorkspace } from './useSeatingWorkspace';
+
+type TableSeatSummary = NonNullable<ReturnType<typeof summarizeTableSeats>>;
+
+/**
+ * 排座工作台右栏面板：
+ * 承载单席操作（入座/取消/互换/锁定/不可用）、整桌批量操作（补排/清空/整桌锁定），
+ * 以及不可变正式排座版本发布与 H5 查座端跳转入口。
+ */
+const props = defineProps<{
+  workspace: ReturnType<typeof useSeatingWorkspace>;
+  canEdit: boolean;
+  activePlan: boolean;
+  activePlanName?: string;
+  projection: SeatingProjection | null;
+  selectedSeat?: ProjectedSeat | null;
+  selectedPerson?: PersonSummary | null;
+  selectedTableSummary: TableSeatSummary | null;
+  departments: readonly string[];
+  highlightedSeatId?: string;
+  h5Url?: string;
+}>();
+
+const tableDeptFilter = ref('');
+const releaseName = ref('');
+
+async function handlePublish() {
+  if (!props.activePlan) return;
+  const published = await props.workspace.publishCurrentPlan(
+    releaseName.value.trim() || `${props.activePlanName || '排座方案'} · 正式版`,
+  );
+  if (published) releaseName.value = '';
+}
+</script>
+
+<template>
+  <aside class="seating-right" aria-label="人席操作与版本发布">
+    <section class="seating-card">
+      <h2>席位与人员操作</h2>
+      <div v-if="selectedSeat" class="detail-box">
+        <p><strong>{{ selectedSeat.entityName }} · {{ selectedSeat.code }} 号席</strong></p>
+        <p class="hint">
+          状态：{{ selectedSeat.disabled ? '不可用' : selectedSeat.person ? `已排给 ${selectedSeat.person.name}` : '空闲可用' }}{{ selectedSeat.locked ? ' · 已锁定' : '' }}
+        </p>
+
+        <div v-if="canEdit" class="action-stack">
+          <ElButton v-if="selectedPerson && !selectedSeat.person && !selectedSeat.locked && !selectedSeat.disabled"
+                    type="primary" size="small" :disabled="workspace.busy.value"
+                    @click="workspace.assignPersonToSeat(selectedPerson.personId, selectedSeat.seatId)">
+            将「{{ selectedPerson.name }}」排入此席
+          </ElButton>
+          <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
+                    size="small" :disabled="workspace.busy.value"
+                    @click="workspace.unassignSeat(selectedSeat.seatId)">
+            取消此席排座
+          </ElButton>
+          <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
+                    size="small" :disabled="workspace.busy.value"
+                    @click="workspace.swapSourceSeatId.value = selectedSeat.seatId">
+            与其他席位互换
+          </ElButton>
+          <ElButton size="small" :disabled="workspace.busy.value || selectedSeat.disabled"
+                    @click="workspace.setSeatLock(selectedSeat.seatId, !selectedSeat.locked)">
+            {{ selectedSeat.locked ? '解锁此席' : '锁定此席' }}
+          </ElButton>
+          <ElButton v-if="!selectedSeat.person" size="small" :disabled="workspace.busy.value || selectedSeat.locked"
+                    @click="workspace.setSeatDisabled(selectedSeat.seatId, !selectedSeat.disabled)">
+            {{ selectedSeat.disabled ? '恢复此席可用' : '设为不可用' }}
+          </ElButton>
+        </div>
+
+        <div v-if="canEdit && selectedTableSummary" class="table-batch-box">
+          <small class="hint">
+            本桌汇总：{{ selectedTableSummary.total }} 席 · 空闲 {{ selectedTableSummary.available }} · 可清空 {{ selectedTableSummary.assignedUnlocked }}
+          </small>
+          <ElSelect v-if="departments.length" v-model="tableDeptFilter" size="small" clearable placeholder="本桌补排部门（全部）">
+            <ElOption v-for="dept in departments" :key="dept" :value="dept" :label="dept" />
+          </ElSelect>
+          <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.available || !projection?.counts.unassignedPeople"
+                    @click="workspace.runTableAutoAssign(selectedSeat.entityId, tableDeptFilter || undefined)">
+            整桌一键补排
+          </ElButton>
+          <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.assignedUnlocked"
+                    @click="workspace.clearTableAssignments(selectedSeat.entityId)">
+            清空本桌未锁定排座
+          </ElButton>
+          <div class="table-lock-row">
+            <ElButton size="small" :disabled="workspace.busy.value || (selectedTableSummary.total - selectedTableSummary.disabled - selectedTableSummary.locked) <= 0"
+                      @click="workspace.setTableLock(selectedSeat.entityId, true)">
+              锁定整桌
+            </ElButton>
+            <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.locked"
+                      @click="workspace.setTableLock(selectedSeat.entityId, false)">
+              解锁整桌
+            </ElButton>
+          </div>
+        </div>
+      </div>
+      <p v-else class="hint">点击画布中的任意席位查看详情；先选左侧人员再点空席即可快速指派。</p>
+
+      <div v-if="selectedPerson" class="person-focus-box">
+        <small class="hint">当前选中人员：<strong>{{ selectedPerson.name }}</strong>（{{ selectedPerson.department || '未分部门' }}）</small>
+        <ElButton v-if="highlightedSeatId && highlightedSeatId !== workspace.selectedSeatId.value" size="small"
+                  @click="workspace.selectedSeatId.value = highlightedSeatId">
+          选中其所在席位
+        </ElButton>
+      </div>
+    </section>
+
+    <section class="seating-card releases-card">
+      <div class="card-head">
+        <h2>正式发布与版本</h2>
+        <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
+          打开 H5 查座端
+        </a>
+      </div>
+      <div v-if="canEdit && activePlan" class="publish-box">
+        <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
+        <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="handlePublish">
+          发布不可变排座版本
+        </ElButton>
+      </div>
+      <ul v-if="workspace.releases.value.length" class="release-list">
+        <li v-for="rel in workspace.releases.value" :key="rel.releaseId"
+            :class="{ active: rel.releaseId === workspace.activeReleaseId.value }">
+          <strong>v{{ rel.versionNumber }} · {{ rel.name }}</strong>
+          <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
+        </li>
+      </ul>
+      <p v-else class="hint">尚未发布正式排座版本。</p>
+    </section>
+  </aside>
+</template>
+
+<style scoped>
+.seating-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+}
+.seating-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  background: #ffffff;
+  min-height: 0;
+}
+.seating-card h2 {
+  margin: 0;
+  font-size: 13px;
+  color: #0f172a;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.h5-link {
+  font-size: 12px;
+  color: #2563eb;
+  text-decoration: none;
+  font-weight: 500;
+}
+.h5-link:hover { text-decoration: underline; }
+.detail-box, .table-batch-box, .person-focus-box {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+}
+.detail-box p { margin: 0; font-size: 12px; color: #334155; }
+.table-batch-box { border-top: 1px solid #eef2f7; padding-top: 8px; margin-top: 4px; }
+.table-lock-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.table-lock-row :deep(.el-button) { margin-left: 0; }
+.person-focus-box { border-top: 1px solid #eef2f7; padding-top: 8px; }
+.publish-box, .action-stack {
+  display: grid;
+  gap: 6px;
+}
+.action-stack :deep(.el-button) { margin-left: 0; justify-content: flex-start; }
+.release-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.release-list li {
+  display: grid;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.release-list li.active { border-color: #2563eb; background: #eff6ff; }
+.release-list small { color: #64748b; }
+.hint { margin: 0; font-size: 12px; color: #64748b; }
+</style>
