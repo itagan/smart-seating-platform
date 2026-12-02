@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-02 · 分座规则同桌避让、按方案持久化与 H5 弹窗拆解（`feat/seating-rules-avoid-and-h5-dialogs`）
+
+- `apps/admin-web`：
+  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[SeatingRulesDialog.vue](apps/admin-web/src/seating/SeatingRulesDialog.vue)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：在分座规则弹窗补齐「同桌避让部门组合」增删配置与规则摘要计数，并新增 `loadPlanRules` / `savePlanRules` 按 `planId` 自动持久化与安全回退单测。
+- `apps/h5-web`：
+  1. [App.vue](apps/h5-web/src/App.vue)、[H5PublishDialog.vue](apps/h5-web/src/components/H5PublishDialog.vue) & [H5BindDraftDialog.vue](apps/h5-web/src/components/H5BindDraftDialog.vue)：抽离「发布为正式查座版本」与「从会场草稿创建排座方案」弹窗组件。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 59 文件 393/393、`npm run build`、`npm run test:sites` 4/4）、`apps/h5-web`（`npm run check`、`npm test` 4 文件 13/13、`npm run build`）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器双端（PC `1440×900` 避让增删、6 项冲突实时检出、刷新持久化与归零；H5 `390×844` 双弹窗回归）均 `0` 控制台与 HTTP 报错；本机未安装 Maven 未执行 `verify-mysql.sh`。
+
 ### 2026-12-02 · 架构拆分、会场搭建抛光与排座拖拽/轻量分座规则（`refactor/venue-h5-modularization`、`fix/venue-editing-ux-polish`、`feat/seating-dnd-and-rules`）
 
 - `apps/admin-web` & `apps/h5-web`（架构与代码质量）：

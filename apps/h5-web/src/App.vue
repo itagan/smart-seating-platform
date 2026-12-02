@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
 import H5Canvas2D from "./components/H5Canvas2D.vue";
 import H5Canvas3D from "./components/H5Canvas3D.vue";
 import H5LoginGate from "./components/H5LoginGate.vue";
+import H5PublishDialog from "./components/H5PublishDialog.vue";
 import H5SeatSheet from "./components/H5SeatSheet.vue";
 import H5StatsDialog from "./components/H5StatsDialog.vue";
-import { ElButton, ElDialog, ElInput, ElOption, ElSelect, ElTag } from "./lib/ep";
+import { ElButton, ElInput, ElOption, ElSelect, ElTag } from "./lib/ep";
 import { h5SeatingApi, SeatingHttpError } from "./lib/seating-api";
 import {
   buildSeatingProjection,
@@ -1268,38 +1270,22 @@ onMounted(() => {
         @select-zone="selectZoneChip"
       />
 
-      <ElDialog v-model="publishOpen" title="发布为正式查座版本" width="min(92vw, 380px)">
-        <div class="dialog-stack">
-          <p class="dialog-desc">将冻结当前方案（修订 r{{ planState?.planRevision }}）的人员、席位与锁定状态并设为生效查座快照；历史发布保持只读不变。</p>
-          <label for="h5-publish-name">发布版本名称</label>
-          <ElInput id="h5-publish-name" v-model="publishName" maxlength="120" />
-        </div>
-        <template #footer>
-          <ElButton @click="publishOpen = false">取消</ElButton>
-          <ElButton type="primary" :disabled="busy || !publishName.trim()" @click="confirmPublishRelease">确认发布</ElButton>
-        </template>
-      </ElDialog>
+      <H5PublishDialog
+        v-model:open="publishOpen"
+        v-model:publish-name="publishName"
+        :plan-revision="planState?.planRevision"
+        :busy="busy"
+        @confirm="confirmPublishRelease"
+      />
 
-      <ElDialog v-model="bindDraftOpen" title="从会场草稿创建排座方案" width="min(92vw, 380px)">
-        <div class="dialog-stack">
-          <p class="dialog-desc">读取当前活动在桌面会场端已保存的房间与席位骨架，保留全部稳定 entityId 与 seatId。</p>
-          <label for="h5-bind-draft">选择会场草稿</label>
-          <ElSelect id="h5-bind-draft" v-model="bindDraftId">
-            <ElOption
-              v-for="item in drafts"
-              :key="item.draftId"
-              :value="item.draftId"
-              :label="`${item.roomName}（修订 ${item.revision}）`"
-            />
-          </ElSelect>
-          <label for="h5-bind-name">方案名称</label>
-          <ElInput id="h5-bind-name" v-model="bindPlanName" maxlength="120" />
-        </div>
-        <template #footer>
-          <ElButton @click="bindDraftOpen = false">取消</ElButton>
-          <ElButton type="primary" :disabled="busy || !bindDraftId || !bindPlanName.trim()" @click="confirmCreatePlan">创建方案</ElButton>
-        </template>
-      </ElDialog>
+      <H5BindDraftDialog
+        v-model:open="bindDraftOpen"
+        v-model:draft-id="bindDraftId"
+        v-model:plan-name="bindPlanName"
+        :drafts="drafts"
+        :busy="busy"
+        @confirm="confirmCreatePlan"
+      />
     </div>
   </div>
 </template>

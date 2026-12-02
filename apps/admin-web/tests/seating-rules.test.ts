@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectSeatingState } from '../src/seating/seating-projection';
-import { createDefaultRuleConfig, evaluateRuleConflicts, planRuleBasedAssignments } from '../src/seating/seating-rules';
+import { createDefaultRuleConfig, evaluateRuleConflicts, loadPlanRules, planRuleBasedAssignments, savePlanRules } from '../src/seating/seating-rules';
 import type { PlanState } from '../src/seating/seating-types';
 
 const mockPlan: PlanState = {
@@ -109,5 +109,27 @@ describe('seating rules engine', () => {
       '01号前排桌 绑定「市场商务」，当前已入座其他部门 1 人',
       '01号前排桌 同时包含避让部门「市场商务」与「研发中心」',
     ]);
+  });
+
+  it('persists and restores per-plan seating rules safely', () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+    };
+    const config = {
+      tableDepartmentBindings: { 'tbl-front': '市场商务' },
+      vipFrontTableCount: 3,
+      clusterByDepartment: false,
+      avoidPairs: [{ deptA: '市场商务', deptB: '研发中心' }],
+    };
+
+    savePlanRules('plan-1', config, storage);
+    expect(loadPlanRules('plan-1', storage)).toEqual(config);
+
+    map.set('venue-seating-rules:broken', '{invalid-json');
+    expect(loadPlanRules('broken', storage)).toEqual(createDefaultRuleConfig());
   });
 });
