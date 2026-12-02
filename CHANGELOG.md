@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 2026-12-02 · 会场搭建与排座平台架构拆解及大场性能优化（`refactor/venue-seating-arch-and-perf`）
+
+- `apps/admin-web`（2D/3D 与大场性能）：
+  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) & [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)：`#svg-overlay` 透传当前视口世界包围盒 `bounds`；排座 2D 画布新增 `O(1)` `seatById` 映射消除悬停/拖拽线性查找，超过 `150` 席时启用视口裁剪（保留选中/高亮/互换席位），超过 `300` 席时省略冗余 `<title>` SVG 子节点。
+  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)：`sceneView3D` 移除对单席选中的多余依赖（由 `threeSelection` 增量同步），避免 2D 点选触发全场 3D 重投影并保持 3D 切换按钮可用；`venue-three-engine` 选中实体过滤改用 `Set` 查找。
+  3. [seating-scale.test.ts](apps/admin-web/tests/seating-scale.test.ts)：新增 5,000 席（500 桌 × 10 席 + 5,000 人）合成大场投影、部门统计、规则冲突核对与规则试排基线单测。
+- `apps/admin-web`（高内聚模块化拆分）：
+  1. 从 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 抽离 [useVenueShowcase.ts](apps/admin-web/src/venue/useVenueShowcase.ts)、[useVenueSpatialPanel.ts](apps/admin-web/src/venue/useVenueSpatialPanel.ts) 与 [useVenueArrangeActions.ts](apps/admin-web/src/venue/useVenueArrangeActions.ts)。
+  2. 从 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 抽离 [useVenueObjectContextMenu.ts](apps/admin-web/src/venue/useVenueObjectContextMenu.ts)；从 [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) 抽离 [SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 60 文件 394/394、`npm run build`、`npm run test:sites` 4/4）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（PC `1440×900`）复验「百至万人案例」、空间检查定位与回焦、选中同类、排座 2D 悬停/点选、`SeatingRightPanel` 与 `3D 观察` 切换均 `0` 控制台与 HTTP 报错；本机未安装 Maven 未执行 `verify-mysql.sh`。
+
 ### 2026-12-02 · 分座规则冲突诊断、工作台定位与场景说明弹窗拆解（`feat/seating-rule-diagnostics`）
 
 - `apps/admin-web`：

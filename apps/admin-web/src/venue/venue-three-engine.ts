@@ -101,7 +101,8 @@ export class VenueThreeEngine {
     this.applyTheme(theme);
     const changedRoom = this.environment.updateRoom(view.room, theme);
     this.visibleFeatures = view.features.filter(item => visibleKinds.includes(item.kind));
-    const selected = view.objects.filter(item => selection.entityIds.includes(item.businessId ?? item.sourceEntityId ?? '')).map(item => item.entityId);
+    const selectedEntitySet = new Set(selection.entityIds);
+    const selected = view.objects.filter(item => selectedEntitySet.has(item.businessId ?? item.sourceEntityId ?? '')).map(item => item.entityId);
     this.objects.sync(view.objects, { selectedIds: selected, selectedSeat: selection.seatId,
       occupied: selection.occupiedSeats,
       disabled: selection.disabledSeats,

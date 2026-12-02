@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import VenueObjectGlyph from "./VenueObjectGlyph.vue";
 import VenueMinimap from "./VenueMinimap.vue";
 import { useVenuePointer, type GestureBase } from "./useVenuePointer";
+import { useVenueObjectContextMenu } from "./useVenueObjectContextMenu";
 import { fitsVenueRoom, footprintBounds, rotationHandleGeometry, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import { computeDragSnapAndGuides, computePointSnapAndGuides } from "./venue-guides";
 import { evaluateClearanceWarnings, evaluateNearestTableClearance } from "./venue-clearance";
@@ -892,75 +893,38 @@ function toggleRulers() {
   if (props.display) emit('display', { ...props.display, scale: !props.display.scale });
   else rulers.value = !rulers.value;
 }
-/**
- * 右键只拥有菜单位置和当前确认选择。确认修订、选择、投影或交互模式改变时，
- * 关闭旧菜单；动作仍转发给工作台现有用例，菜单自身不提交命令。
- */
-const objectContext = ref<{ x: number; y: number; id: string }>();
-const objectContextRoot = ref<HTMLElement>();
 const slots = defineSlots<{
   tools?: () => unknown;
   empty?: () => unknown;
   'object-context'?: (props: { close: () => void }) => unknown;
-  'svg-overlay'?: (props: { scale: number; zoom: number; room: DisplayRoom }) => unknown;
+  'svg-overlay'?: (props: {
+    scale: number;
+    zoom: number;
+    room: DisplayRoom;
+    bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  }) => unknown;
 }>();
 const canOpenObjectContext = computed(() => !!slots['object-context'] && props.selectable && !props.inactive
   && !props.locating && !measure.active.value && !panMode.value);
-function closeObjectContext(restoreFocus = false) {
-  if (!objectContext.value) return;
-  objectContext.value = undefined;
-  if (restoreFocus) stage.value?.focus({ preventScroll: true });
-}
-async function openObjectContext(event: MouseEvent) {
-  if (!slots['object-context']) return;
-  event.preventDefault();
-  closeObjectContext();
-  if (!canOpenObjectContext.value || pointer.active() || panning.value) return;
-  const id = pointer.objectAt(event);
-  const rect = stage.value?.getBoundingClientRect();
-  if (!id || !rect) return;
-  const revision = props.revision;
-  const draftId = props.draftId;
-  if (!props.selectedIds?.includes(id)) emit('select', id);
-  await nextTick();
-  if (!canOpenObjectContext.value || props.revision !== revision || props.draftId !== draftId
-    || !props.selectedIds?.includes(id)) return;
-  objectContext.value = { id, x: event.clientX - rect.left, y: event.clientY - rect.top };
-  await nextTick();
-  const menu = objectContextRoot.value;
-  if (!menu || objectContext.value?.id !== id) return;
-  objectContext.value = { id, x: Math.max(4, Math.min(objectContext.value.x, rect.width - menu.offsetWidth - 4)),
-    y: Math.max(4, Math.min(objectContext.value.y, rect.height - menu.offsetHeight - 4)) };
-  menu.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-}
-watch([() => props.revision, () => props.draftId, () => props.selectedIds, canOpenObjectContext, viewBox], () => closeObjectContext());
-watch(objectContext, (open, _, onCleanup) => {
-  if (!open) return;
-  const outside = (event: PointerEvent) => {
-    if (event.target instanceof Node && !objectContextRoot.value?.contains(event.target)) closeObjectContext();
-  };
-  document.addEventListener('pointerdown', outside, true);
-  onCleanup(() => document.removeEventListener('pointerdown', outside, true));
+const {
+  objectContext,
+  objectContextRoot,
+  openObjectContext,
+  closeObjectContext,
+  objectContextFocusout,
+  objectContextKey,
+} = useVenueObjectContextMenu({
+  stage,
+  canOpen: canOpenObjectContext,
+  hasSlot: () => !!slots['object-context'],
+  isBusy: () => pointer.active() || panning.value,
+  revision: () => props.revision,
+  draftId: () => props.draftId,
+  selectedIds: () => props.selectedIds,
+  viewBox,
+  objectAt: event => pointer.objectAt(event),
+  emitSelect: id => emit('select', id),
 });
-function objectContextFocusout(event: FocusEvent) {
-  if (event.relatedTarget instanceof Node && objectContextRoot.value?.contains(event.relatedTarget)) return;
-  closeObjectContext();
-}
-function objectContextKey(event: KeyboardEvent) {
-  event.stopPropagation();
-  if (event.key === 'Escape') {
-    event.preventDefault(); closeObjectContext(true);
-    return;
-  }
-  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-  const buttons = Array.from(objectContextRoot.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
-  if (!buttons.length) return;
-  event.preventDefault();
-  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
-    : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
-  buttons[next]?.focus({ preventScroll:true });
-}
 
 /**
  * 展开的帮助消费一次 Esc，焦点留在摘要，外层编辑器保留现有选择与专注状态。
@@ -1162,7 +1126,12 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
           <circle v-for="(point, index) in measure.result.value.points" :key="index" :cx="point.x" :cy="point.z" :r="featureLabelSize * .3" />
         </g>
         <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
-        <slot name="svg-overlay" :scale="rulerScale" :zoom="zoom" :room="shown" />
+        <slot name="svg-overlay" :scale="rulerScale" :zoom="zoom" :room="shown" :bounds="{
+          minX: viewport.view.value.x,
+          maxX: viewport.view.value.x + viewport.view.value.width,
+          minZ: viewport.view.value.z,
+          maxZ: viewport.view.value.z + viewport.view.value.depth,
+        }" />
       </svg>
       <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget">
         <div class="canvas-observation" :class="{ hosted: !!toolbarTarget }">
