@@ -6,6 +6,7 @@ import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
+import SeatingRulesDialog from './SeatingRulesDialog.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
 import { downloadSeatingCsv } from './seating-export';
 import { groupSeatsByTable, summarizeDepartmentProgress, summarizeTableSeats, type AutoAssignStrategy } from './seating-projection';
@@ -39,6 +40,7 @@ const tableDeptFilter = ref('');
 const autoStrategy = ref<AutoAssignStrategy>('vip-first');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
+const rulesOpen = ref(false);
 /** 点选空席直接指派：选中未排人员后，点击空闲席位立即排入并自动跳至下一位未排人员。 */
 const quickAssignMode = ref(true);
 
@@ -198,6 +200,31 @@ async function handlePublish() {
   );
   if (published) releaseName.value = '';
 }
+
+function onPersonDragStart(event: DragEvent, personId: string) {
+  if (!props.canEdit || !activePlan.value || projection.value?.seatByPersonId.has(personId)) {
+    event.preventDefault();
+    return;
+  }
+  event.dataTransfer?.setData('application/x-seating-person', personId);
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  props.workspace.selectedPersonId.value = personId;
+}
+
+async function handleDropPerson(personId: string, seatId: string) {
+  if (!props.canEdit || props.workspace.busy.value) return;
+  await props.workspace.assignPersonToSeat(personId, seatId);
+}
+
+async function handleDragSwap(seatA: string, seatB: string) {
+  if (!props.canEdit || props.workspace.busy.value) return;
+  await props.workspace.swapSeats(seatA, seatB);
+}
+
+async function handleRunRules() {
+  const assigned = await props.workspace.runRuleBasedAssign(50);
+  if (assigned > 0) rulesOpen.value = false;
+}
 </script>
 
 <template>
@@ -218,7 +245,12 @@ async function handlePublish() {
         <p v-else class="hint">当前活动暂无排座方案，请从会场草稿生成。</p>
 
         <div v-if="canEdit && currentDraftId" class="create-plan-box">
-          <small class="hint">当前会场草稿：{{ currentDraftName || currentDraftId }}</small>
+          <small v-if="activePlan" class="hint">
+            当前方案会场：{{ activePlan.document.room.name }}（草稿 r{{ activePlan.draftRevision }}）
+          </small>
+          <small class="hint">
+            会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
+          </small>
           <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
           <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
           <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
@@ -251,6 +283,8 @@ async function handlePublish() {
           <li v-for="person in filteredPeople" :key="person.personId">
             <button type="button" class="person-row"
                     :class="{ selected: workspace.selectedPersonId.value === person.personId }"
+                    :draggable="canEdit && !!activePlan && !projection?.seatByPersonId.has(person.personId)"
+                    @dragstart="onPersonDragStart($event, person.personId)"
                     @click="selectPerson(person.personId)">
               <span class="person-main">
                 <strong>{{ person.name }}</strong>
@@ -292,6 +326,9 @@ async function handlePublish() {
                     :disabled="workspace.busy.value || !projection?.counts.unassignedPeople || !projection?.counts.availableSeats"
                     @click="workspace.runAutoAssign(50, autoStrategy)">
             一键智能补排
+          </ElButton>
+          <ElButton v-if="activePlan && projection" size="small" @click="rulesOpen = true">
+            分座规则
           </ElButton>
           <ElButton v-if="activePlan && projection" size="small" @click="downloadSeatingCsv(activePlan, projection)">
             导出名单 CSV
@@ -343,10 +380,13 @@ async function handlePublish() {
         <SeatingCanvas2D :document="activePlan.document" :plan-id="activePlan.planId"
                          :revision="activePlan.planRevision"
                          :seats="projection.seats"
+                         :can-edit="canEdit && !!activePlan"
                          :selected-seat-id="workspace.selectedSeatId.value"
                          :highlighted-seat-id="highlightedSeatId"
                          :swap-source-seat-id="swapSourceSeatId"
-                         @select-seat="handleSeatClick" />
+                         @select-seat="handleSeatClick"
+                         @drop-person="handleDropPerson"
+                         @drag-swap="handleDragSwap" />
       </VenueSceneViewport>
       <div v-else class="seating-empty">
         <strong>请先在左侧选择或绑定会场草稿创建排座方案</strong>
@@ -458,6 +498,15 @@ async function handlePublish() {
     <SeatingTableCardsDialog v-if="tableCardsOpen && activePlan"
                              :plan-name="activePlan.name" :revision="activePlan.planRevision"
                              :groups="tableCardGroups" @close="tableCardsOpen = false" />
+    <SeatingRulesDialog v-if="rulesOpen && activePlan && projection"
+                        :rules="workspace.ruleConfig.value"
+                        :projection="projection"
+                        :departments="departments"
+                        :can-edit="canEdit"
+                        :busy="workspace.busy.value"
+                        @close="rulesOpen = false"
+                        @update-rules="workspace.ruleConfig.value = $event"
+                        @run-rules="handleRunRules" />
   </div>
 </template>
 
