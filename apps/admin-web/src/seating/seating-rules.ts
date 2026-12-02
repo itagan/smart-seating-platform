@@ -36,6 +36,65 @@ export function createDefaultRuleConfig(): SeatingRuleConfig {
   };
 }
 
+const RULE_STORAGE_PREFIX = 'venue-seating-rules:';
+
+/**
+ * 按方案 ID 读取本地持久化的分座规则配置；无记录或结构损坏时安全回退默认规则。
+ */
+export function loadPlanRules(planId?: string | null, storage?: Pick<Storage, 'getItem'>): SeatingRuleConfig {
+  const fallback = createDefaultRuleConfig();
+  if (!planId) return fallback;
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!store) return fallback;
+  try {
+    const raw = store.getItem(`${RULE_STORAGE_PREFIX}${planId}`);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<SeatingRuleConfig>;
+    const bindings: Record<string, string> = {};
+    if (parsed.tableDepartmentBindings && typeof parsed.tableDepartmentBindings === 'object') {
+      for (const [k, v] of Object.entries(parsed.tableDepartmentBindings)) {
+        if (typeof v === 'string' && v.trim()) bindings[k] = v;
+      }
+    }
+    const avoidPairs = Array.isArray(parsed.avoidPairs)
+      ? parsed.avoidPairs.filter(
+          (item): item is { deptA: string; deptB: string } =>
+            Boolean(item && typeof item.deptA === 'string' && typeof item.deptB === 'string' && item.deptA !== item.deptB),
+        )
+      : [];
+    return {
+      tableDepartmentBindings: bindings,
+      vipFrontTableCount:
+        typeof parsed.vipFrontTableCount === 'number' && Number.isFinite(parsed.vipFrontTableCount)
+          ? Math.max(0, Math.round(parsed.vipFrontTableCount))
+          : fallback.vipFrontTableCount,
+      clusterByDepartment:
+        typeof parsed.clusterByDepartment === 'boolean' ? parsed.clusterByDepartment : fallback.clusterByDepartment,
+      avoidPairs,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * 按方案 ID 将分座规则配置写入本地存储，避免刷新页面或切换方案后丢失规则。
+ */
+export function savePlanRules(
+  planId: string | undefined | null,
+  rules: SeatingRuleConfig,
+  storage?: Pick<Storage, 'setItem'>,
+): void {
+  if (!planId) return;
+  const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!store) return;
+  try {
+    store.setItem(`${RULE_STORAGE_PREFIX}${planId}`, JSON.stringify(rules));
+  } catch {
+    // 存储空间受限时静默降级，不阻断排座主流程。
+  }
+}
+
 function isVip(person: PersonSummary): boolean {
   const level = (person.vipLevel || '').toUpperCase();
   return level !== '' && level !== 'NORMAL' && level !== 'STANDARD';

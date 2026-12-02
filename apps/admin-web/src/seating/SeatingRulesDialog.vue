@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
-import { ElButton, ElCheckbox, ElInputNumber, ElOption, ElSelect } from '../ep';
+import { ElButton, ElCheckbox, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
 import type { SeatingProjection } from './seating-projection';
 import { evaluateRuleConflicts, type SeatingRuleConfig } from './seating-rules';
 
 /**
  * 轻量分座规则编排弹窗：
- * 支持配置 VIP 优先前排桌数、同部门聚拢与桌台部门绑定，
+ * 支持配置 VIP 优先前排桌数、同部门聚拢、桌台部门绑定与同桌避让部门组合，
  * 实时展示当前排座的规则冲突核对，并一键按规则执行试排（预留独立 Solver 契约）。
  */
 const props = defineProps<{
@@ -24,6 +24,9 @@ const emit = defineEmits<{
   updateRules: [rules: SeatingRuleConfig];
   runRules: [];
 }>();
+
+const avoidDeptA = ref('');
+const avoidDeptB = ref('');
 
 const tables = computed(() => {
   const seen = new Map<string, { entityId: string; entityName: string; total: number; available: number }>();
@@ -42,6 +45,15 @@ const tables = computed(() => {
 });
 
 const conflicts = computed(() => evaluateRuleConflicts(props.projection, props.rules));
+const boundCount = computed(() => Object.keys(props.rules.tableDepartmentBindings).length);
+const canAddAvoidPair = computed(() => {
+  const a = avoidDeptA.value;
+  const b = avoidDeptB.value;
+  if (!a || !b || a === b) return false;
+  return !props.rules.avoidPairs.some(
+    pair => (pair.deptA === a && pair.deptB === b) || (pair.deptA === b && pair.deptB === a),
+  );
+});
 
 function setCluster(value: boolean) {
   emit('updateRules', { ...props.rules, clusterByDepartment: value });
@@ -57,10 +69,27 @@ function setTableBinding(entityId: string, dept: string) {
   else delete next[entityId];
   emit('updateRules', { ...props.rules, tableDepartmentBindings: next });
 }
+
+function addAvoidPair() {
+  if (!canAddAvoidPair.value) return;
+  emit('updateRules', {
+    ...props.rules,
+    avoidPairs: [...props.rules.avoidPairs, { deptA: avoidDeptA.value, deptB: avoidDeptB.value }],
+  });
+  avoidDeptA.value = '';
+  avoidDeptB.value = '';
+}
+
+function removeAvoidPair(index: number) {
+  emit('updateRules', {
+    ...props.rules,
+    avoidPairs: props.rules.avoidPairs.filter((_, idx) => idx !== index),
+  });
+}
 </script>
 
 <template>
-  <ElDialog :model-value="true" title="轻量分座规则编排" width="min(680px, calc(100vw - 32px))"
+  <ElDialog :model-value="true" title="轻量分座规则编排" width="min(700px, calc(100vw - 32px))"
             append-to-body align-center :lock-scroll="false" @close="emit('close')">
     <div class="rules-panel">
       <div class="rules-options">
@@ -72,6 +101,7 @@ function setTableBinding(entityId: string, dept: string) {
           <ElInputNumber :model-value="rules.vipFrontTableCount" :min="0" :max="Math.max(1, tables.length)"
                          size="small" :disabled="!canEdit" @update:model-value="setVipFrontCount" />
         </label>
+        <small class="rules-summary-tag">已绑定 {{ boundCount }} 桌 · {{ rules.avoidPairs.length }} 组避让</small>
       </div>
 
       <section class="rules-section">
@@ -88,6 +118,29 @@ function setTableBinding(entityId: string, dept: string) {
               <ElOption v-for="dept in departments" :key="dept" :value="dept" :label="dept" />
             </ElSelect>
           </div>
+        </div>
+      </section>
+
+      <section v-if="departments.length >= 2" class="rules-section">
+        <header>
+          <strong>同桌避让部门组合</strong>
+          <small>避免指定两个部门的人员在试排时落入同一桌</small>
+        </header>
+        <div v-if="canEdit" class="avoid-builder">
+          <ElSelect v-model="avoidDeptA" size="small" clearable placeholder="选择部门 A">
+            <ElOption v-for="dept in departments" :key="`a-${dept}`" :value="dept" :label="dept" />
+          </ElSelect>
+          <span class="avoid-sep">避让</span>
+          <ElSelect v-model="avoidDeptB" size="small" clearable placeholder="选择部门 B">
+            <ElOption v-for="dept in departments" :key="`b-${dept}`" :value="dept" :label="dept" />
+          </ElSelect>
+          <ElButton size="small" :disabled="!canAddAvoidPair" @click="addAvoidPair">添加避让</ElButton>
+        </div>
+        <div v-if="rules.avoidPairs.length" class="avoid-tags">
+          <ElTag v-for="(pair, idx) in rules.avoidPairs" :key="`${pair.deptA}-${pair.deptB}`"
+                 size="small" :closable="canEdit" @close="removeAvoidPair(idx)">
+            {{ pair.deptA }} ⇄ {{ pair.deptB }}
+          </ElTag>
         </div>
       </section>
 
@@ -127,6 +180,7 @@ function setTableBinding(entityId: string, dept: string) {
   border: 1px solid #e2e8f0;
 }
 .rules-inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; }
+.rules-summary-tag { font-size: 12px; color: #1d4ed8; font-weight: 600; }
 .rules-section { display: grid; gap: 6px; }
 .rules-section header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
 .rules-section header strong { font-size: 13px; color: #0f172a; }
@@ -135,7 +189,7 @@ function setTableBinding(entityId: string, dept: string) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 8px;
-  max-height: 240px;
+  max-height: 200px;
   overflow-y: auto;
 }
 .rules-table-row {
@@ -150,6 +204,15 @@ function setTableBinding(entityId: string, dept: string) {
 }
 .rules-table-name { font-size: 12px; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rules-table-row :deep(.el-select) { width: 130px; flex-shrink: 0; }
+.avoid-builder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.avoid-builder :deep(.el-select) { width: 150px; }
+.avoid-sep { font-size: 12px; color: #64748b; }
+.avoid-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .rules-conflict-list {
   margin: 0;
   padding-left: 18px;
@@ -157,7 +220,7 @@ function setTableBinding(entityId: string, dept: string) {
   gap: 4px;
   font-size: 12px;
   color: #b45309;
-  max-height: 120px;
+  max-height: 110px;
   overflow-y: auto;
 }
 .hint { margin: 0; font-size: 12px; color: #64748b; }

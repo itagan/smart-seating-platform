@@ -2,7 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
 import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
-import { createDefaultRuleConfig, planRuleBasedAssignments, type SeatingRuleConfig } from './seating-rules';
+import { createDefaultRuleConfig, loadPlanRules, planRuleBasedAssignments, savePlanRules, type SeatingRuleConfig } from './seating-rules';
 import type {
   PersonSummary,
   PlanState,
@@ -446,6 +446,24 @@ export function useSeatingWorkspace(options: {
   }
 
   const ruleConfig = ref<SeatingRuleConfig>(createDefaultRuleConfig());
+
+  watch(
+    () => activePlan.value?.planId,
+    (nextPlanId, prevPlanId) => {
+      if (nextPlanId !== prevPlanId) {
+        ruleConfig.value = loadPlanRules(nextPlanId);
+      }
+    },
+    { immediate: true },
+  );
+
+  watch(
+    ruleConfig,
+    nextRules => {
+      savePlanRules(activePlan.value?.planId, nextRules);
+    },
+    { deep: true },
+  );
 
   /**
    * 按当前配置的轻量分座规则顺序下发 AssignSeat 命令，
