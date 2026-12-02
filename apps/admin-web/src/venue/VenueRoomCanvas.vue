@@ -1227,7 +1227,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                       :enabled="!inactive && !panMode" :with-bottom-tools="!!$slots.tools" :above-viewport-tools="!toolbarTarget" />
       <!-- 大场鸟瞰小地图悬浮在右下角，候选确认或手势进行时自动避让。 -->
       <VenueMinimap v-if="toolbarTarget && shown && !inactive && !hideHelp && !measure.active.value && !frame && !drag"
-                    :class="{ 'with-bottom-tools': !!$slots.tools }"
+                    :class="{ 'with-bottom-tools': !!$slots.tools, 'with-rulers': (display ? display.scale : rulers) && !$slots.tools }"
                     :room-width="shown.width" :room-depth="shown.depth" :viewport="viewport.view.value"
                     :entities="drawnEntities" :features="features?.filter(f => !visibleFeatureKinds || visibleFeatureKinds.includes(f.kind))"
                     :selected-ids="selectedIds?.length ? selectedIds : (selectedId ? [selectedId] : [])"
@@ -1322,6 +1322,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .zone-jump-bar button:hover { background:#edf3ff; color:var(--blue, #1769ed); }
 .zone-jump-bar button[aria-pressed="true"] { background:#eef5ff; color:var(--blue, #1769ed); font-weight:600; }
 .venue-minimap.with-bottom-tools { bottom:58px; }
+.venue-minimap.with-rulers { bottom:32px; }
 .object-context { position:absolute; z-index:12; width:176px; max-width:calc(100% - 8px); max-height:calc(100% - 8px); overflow:auto; padding:5px; border:1px solid #dbe3ef; border-radius:6px; background:#fff; box-shadow:0 6px 18px #17233d12; }
 /*
  * 整场会议的拟新增物品沿用原型较淡的候选层级，保留虚线边界。
