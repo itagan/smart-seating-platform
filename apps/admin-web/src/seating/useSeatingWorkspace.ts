@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
 import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import { createDefaultRuleConfig, planRuleBasedAssignments, type SeatingRuleConfig } from './seating-rules';
 import type {
   PersonSummary,
   PlanState,
@@ -444,6 +445,51 @@ export function useSeatingWorkspace(options: {
     }
   }
 
+  const ruleConfig = ref<SeatingRuleConfig>(createDefaultRuleConfig());
+
+  /**
+   * 按当前配置的轻量分座规则顺序下发 AssignSeat 命令，
+   * 支持桌台部门绑定、VIP 前排桌范围与同部门聚拢。
+   */
+  async function runRuleBasedAssign(limit = 50) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
+    const pairs = planRuleBasedAssignments(projection.value, ruleConfig.value, limit);
+    if (!pairs.length) {
+      message.value = '当前规则下没有可自动试排的待排人员或可用空席。';
+      return 0;
+    }
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    let assigned = 0;
+    try {
+      for (const pair of pairs) {
+        const current = activePlan.value;
+        if (!current) break;
+        const result = await client.executeCommand(eventId, current.planId, {
+          type: 'AssignSeat',
+          commandId: nextId('rule'),
+          baseRevision: current.planRevision,
+          personId: pair.personId,
+          seatId: pair.seatId,
+        });
+        activePlan.value = result.state;
+        assigned += 1;
+      }
+      plans.value = await client.plans(eventId);
+      message.value = `已按分座规则完成 ${assigned} 位人员试排。`;
+      return assigned;
+    } catch (err) {
+      error.value = `已按规则安排 ${assigned} 人，随后遇到阻断：${describeError(err)}`;
+      return assigned;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   async function publishCurrentPlan(releaseName: string) {
     const client = api();
     const eventId = options.eventId.value;
@@ -521,6 +567,8 @@ export function useSeatingWorkspace(options: {
     runTableAutoAssign,
     clearTableAssignments,
     setTableLock,
+    ruleConfig,
+    runRuleBasedAssign,
     publishCurrentPlan,
     lookupPendingCommand,
   };

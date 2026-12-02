@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 2026-12-02 · 架构拆分、会场搭建抛光与排座拖拽/轻量分座规则（`refactor/venue-h5-modularization`、`fix/venue-editing-ux-polish`、`feat/seating-dnd-and-rules`）
+
+- `apps/admin-web` & `apps/h5-web`（架构与代码质量）：
+  1. 拆解超大组件：从 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 抽离 [VenueShowcaseDialog.vue](apps/admin-web/src/venue/VenueShowcaseDialog.vue) 与 [VenueH5PublishDialog.vue](apps/admin-web/src/venue/VenueH5PublishDialog.vue)；从 [App.vue](apps/h5-web/src/App.vue) 抽离 [H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue) 与 [H5StatsDialog.vue](apps/h5-web/src/components/H5StatsDialog.vue)。
+- `apps/admin-web`（会场搭建编辑 UI/交互）：
+  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueSelectionSummary.vue](apps/admin-web/src/venue/VenueSelectionSummary.vue) & [VenueSpatialReportDialog.vue](apps/admin-web/src/venue/VenueSpatialReportDialog.vue)：开启 2D 标尺时鸟瞰小地图自动上移 `32px` 避让底部刻度；修复右栏 `分配上下文未加载` 单字孤行折行；优化空间检查说明文案。
+- `apps/admin-web`（排座拖拽与轻量分座规则）：
+  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[SeatingRulesDialog.vue](apps/admin-web/src/seating/SeatingRulesDialog.vue) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：新增轻量分座规则引擎（桌台部门绑定、VIP 前排桌数、同部门聚拢与避让规则）、实时规则冲突核对及一键按规则试排。
+  2. [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)：支持未排人员拖放至空席入座及已排未锁定席位拖拽互换；左栏明确区分「当前方案会场」与「会场搭建草稿」。
+- **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（59 文件 392/392 通过）、`npm run build`、`npm run test:sites`（4/4 通过）、`apps/h5-web`（4 文件 13/13 通过）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`1440×900`）复验标尺避让、规则弹窗冲突核对及 2D 拖拽互换均 `0` 报错。另实测 `GET /api/v2/events/venue-event-a/scene-drafts/draft-h5-demo` 返回 `422 INVALID_JSON`（本地夹具草稿结构差异）；`2D` 画布合成右键在当前测试未触发自定义菜单（底部快捷条可用）；本机未安装 Maven 未执行 `verify-mysql.sh`。
+
 ### 2026-12-02 · 会场搭建、排座工作台与 H5 查座端 UI/交互全面巡检优化（`fix/ui-ux-audit-pc-h5`）
 
 - `apps/admin-web`：

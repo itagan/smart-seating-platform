@@ -17,13 +17,86 @@ const props = defineProps<{
   selectedSeatId?: string;
   highlightedSeatId?: string;
   swapSourceSeatId?: string;
+  canEdit?: boolean;
 }>();
 
 const emit = defineEmits<{
   selectSeat: [seatId: string];
+  dropPerson: [personId: string, seatId: string];
+  dragSwap: [seatA: string, seatB: string];
 }>();
 
 const hoveredSeatId = ref<string>();
+const dragOverSeatId = ref<string>();
+const dragSourceSeatId = ref<string>();
+let dragOrigin: { seatId: string; x: number; y: number; moved: boolean } | null = null;
+let suppressNextClick = false;
+
+function seatAtPoint(clientX: number, clientY: number): string | undefined {
+  const el = document.elementFromPoint(clientX, clientY);
+  return el?.closest<HTMLElement | SVGElement>('[data-seat-id]')?.dataset.seatId;
+}
+
+function onPersonDragOver(event: DragEvent) {
+  if (!props.canEdit) return;
+  const targetId = seatAtPoint(event.clientX, event.clientY);
+  const target = targetId ? props.seats.find(item => item.seatId === targetId) : undefined;
+  dragOverSeatId.value = target?.status === 'available' ? target.seatId : undefined;
+}
+
+function onPersonDrop(event: DragEvent) {
+  const targetId = dragOverSeatId.value ?? seatAtPoint(event.clientX, event.clientY);
+  dragOverSeatId.value = undefined;
+  if (!props.canEdit || !targetId) return;
+  const personId = event.dataTransfer?.getData('application/x-seating-person');
+  if (!personId) return;
+  const target = props.seats.find(item => item.seatId === targetId);
+  if (target?.status === 'available') emit('dropPerson', personId, targetId);
+}
+
+function onSeatPointerDown(event: PointerEvent, seat: ProjectedSeat) {
+  if (!props.canEdit || event.button !== 0 || seat.status !== 'assigned') return;
+  dragOrigin = { seatId: seat.seatId, x: event.clientX, y: event.clientY, moved: false };
+}
+
+function onHostPointerMove(event: PointerEvent) {
+  if (!dragOrigin) return;
+  if (!dragOrigin.moved && Math.hypot(event.clientX - dragOrigin.x, event.clientY - dragOrigin.y) > 8) {
+    dragOrigin.moved = true;
+    dragSourceSeatId.value = dragOrigin.seatId;
+  }
+  if (!dragOrigin.moved) return;
+  const targetId = seatAtPoint(event.clientX, event.clientY);
+  const target = targetId && targetId !== dragOrigin.seatId
+    ? props.seats.find(item => item.seatId === targetId)
+    : undefined;
+  dragOverSeatId.value = target && !target.disabled && !target.locked ? target.seatId : undefined;
+}
+
+function onHostPointerUp(event: PointerEvent) {
+  if (!dragOrigin) return;
+  const origin = dragOrigin;
+  dragOrigin = null;
+  dragSourceSeatId.value = undefined;
+  const targetId = dragOverSeatId.value ?? seatAtPoint(event.clientX, event.clientY);
+  dragOverSeatId.value = undefined;
+  if (!origin.moved) return;
+  suppressNextClick = true;
+  if (targetId && targetId !== origin.seatId) {
+    const target = props.seats.find(item => item.seatId === targetId);
+    if (target && !target.disabled && !target.locked) {
+      emit('dragSwap', origin.seatId, targetId);
+    }
+  }
+}
+
+function onSeatClick(seatId: string) {
+  if (suppressNextClick) {
+    suppressNextClick = false;
+    return;
+  }
+  emit('selectSeat', seatId);
+}
 
 const seatRadius = computed(() =>
   Math.max(0.16, Math.min(0.21, Math.min(props.document.room.width, props.document.room.depth) * 0.01)),
@@ -49,7 +122,13 @@ function seatStatusLabel(seat: ProjectedSeat): string {
 </script>
 
 <template>
-  <div class="seating-canvas-host" aria-label="2D 分座画布">
+  <div class="seating-canvas-host" aria-label="2D 分座画布"
+       @dragover.prevent="onPersonDragOver"
+       @dragleave="dragOverSeatId = undefined"
+       @drop.prevent="onPersonDrop"
+       @pointermove="onHostPointerMove"
+       @pointerup="onHostPointerUp"
+       @pointercancel="dragOrigin = null; dragSourceSeatId = undefined; dragOverSeatId = undefined">
     <VenueRoomCanvas
       :draft-id="`seating:${planId}`"
       :revision="revision"
@@ -64,19 +143,22 @@ function seatStatusLabel(seat: ProjectedSeat): string {
       <template #svg-overlay="{ zoom }">
         <g class="seating-layer">
           <g v-for="seat in seats" :key="seat.seatId" class="seat-node"
+             :data-seat-id="seat.seatId"
              :class="[seat.status, {
                selected: seat.seatId === selectedSeatId,
                highlighted: seat.seatId === highlightedSeatId,
-               swapping: seat.seatId === swapSourceSeatId,
+               swapping: seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId,
+               'drag-target': seat.seatId === dragOverSeatId,
              }]"
              role="button" tabindex="-1"
              :aria-label="`${seat.entityName} ${seat.code}号席 · ${seatStatusLabel(seat)}`"
-             @click.stop="emit('selectSeat', seat.seatId)"
+             @pointerdown="onSeatPointerDown($event, seat)"
+             @click.stop="onSeatClick(seat.seatId)"
              @pointerenter="hoveredSeatId = seat.seatId"
              @pointerleave="hoveredSeatId = undefined">
             <circle :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.45" class="seat-hit" />
             <circle :cx="seat.x" :cy="seat.z" :r="seatRadius" class="seat-dot" vector-effect="non-scaling-stroke" />
-            <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId"
+            <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId || seat.seatId === dragOverSeatId"
                     :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.32" class="seat-ring" vector-effect="non-scaling-stroke" />
             <text v-if="zoom >= 180" :x="seat.x" :y="seat.z + seatRadius * 1.55"
                   :font-size="seatRadius * 0.72" text-anchor="middle" class="seat-label">
@@ -118,6 +200,7 @@ function seatStatusLabel(seat: ProjectedSeat): string {
 .seat-node.highlighted .seat-ring { stroke: #059669; }
 .seat-node.selected .seat-ring { stroke: #0f172a; }
 .seat-node.swapping .seat-ring { stroke: #7c3aed; stroke-dasharray: 4 2; }
+.seat-node.drag-target .seat-ring { stroke: #059669; stroke-width: 2.8; }
 .seat-node:focus-visible .seat-ring { stroke: #1d4ed8; stroke-width: 2.5; }
 .seat-label { fill: #1e293b; stroke: #ffffff; stroke-width: 0.06; paint-order: stroke; pointer-events: none; font-weight: 500; }
 .seat-hover-tip {
