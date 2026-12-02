@@ -41,7 +41,7 @@ const suggestions = (issue: SpatialIssue) => issue.issueId.endsWith(':missing')
       <section ref="overview" class="overview" tabindex="-1" aria-label="空间检查摘要" aria-live="polite">
         <strong>{{ summary }}</strong>
         <p v-if="report">失败 {{ counts.fail }} · 未知 {{ counts.unknown }} · 受限通过 {{ counts.pass }}</p>
-        <p>{{ stale ? '布局已变化，下方仅保留旧报告；请重新检查当前布局。' : '仅按当前代理和输入计算，不代表实测核验、完整净宽或场地安全认证。' }}</p>
+        <p>{{ stale ? '布局已变化，下方仅保留旧报告；请重新检查当前布局。' : '仅按当前会场布局与声明尺寸计算，不代表实测核验、完整净宽或场地安全认证。' }}</p>
       </section>
       <p v-if="!canEdit" class="hint">当前活动只读，可查看最近报告。</p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>

@@ -43,14 +43,15 @@ const common = computed(() => {
     <p v-if="common">类型 {{ common.type }} · 尺寸 {{ common.dimensions }}</p>
     <p v-if="common">X {{ common.x }} · Z {{ common.z }} · 朝向 {{ common.yaw }}</p>
     <div v-if="protection" class="selection-protection" :class="{ quiet: !protection.objects && !protection.seats }">
-      <p>{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位<template v-if="inventory.seats"> · 分配上下文未加载</template></p>
+      <p>{{ protection.objects }} 件锁定物品 · {{ protection.seats }} 个锁定席位<template v-if="inventory.seats"> · <span class="nowrap-phrase">分配上下文未加载</span></template></p>
     </div>
     <p v-else-if="locked">选择包含已锁定物品</p>
   </div>
 </template>
 
 <style scoped>
-.object-selection-summary { display:grid; gap:5px; padding:10px; border-radius:10px; background:#f6f9fe; border:1px solid #e4ebf5; color:#415372; font-size:12px; overflow-wrap:anywhere; }
+.object-selection-summary { display:grid; gap:5px; padding:10px; border-radius:10px; background:#f6f9fe; border:1px solid #e4ebf5; color:#415372; font-size:12px; overflow-wrap:break-word; }
+.nowrap-phrase { white-space:nowrap; }
 .object-selection-summary p { margin:0; }
 .selection-protection { display:grid; gap:4px; color:#52617b; }
 .single { gap:6px; padding:0; background:transparent; border:0; border-radius:0; }
