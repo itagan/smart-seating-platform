@@ -1,0 +1,209 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * 通过真实 HTTP 和隔离 MySQL 验证规则状态、并发回执、活动权限及干跑输出。
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "spring.profiles.active=local")
+class SeatingRuleIntegrationTest {
+    private static final String ROOT = "/api/v2/events/venue-event-a/plans";
+
+    @Autowired
+    private TestRestTemplate http;
+
+    /**
+     * 复用排座用例的隔离库约束。
+     */
+    @BeforeAll
+    static void requireIsolatedDatabase() {
+        assertThat(System.getenv("DB_URL")).endsWith("/seating_test");
+    }
+
+    /**
+     * 首次读取可直接作为保存基线，回执保留首次响应及更新时间。
+     */
+    @Test
+    void readsAndSavesRulesWithIndependentRevisionsAndStableReceipts() {
+        String path = createPlan();
+        JsonNode empty = ok(get("viewer", path));
+        assertThat(empty.path("ruleRevision").asLong()).isZero();
+        assertThat(empty.at("/ruleSet/schemaVersion").asInt()).isEqualTo(1);
+        assertThat(empty.at("/ruleSet/rules").isArray()).isTrue();
+        assertThat(empty.at("/ruleSet/rules")).isEmpty();
+
+        Map<String, Object> fixed = fixed("first", "emp-001", "seat-005");
+        JsonNode first = ok(save("editor", path, "first", 0, fixed));
+        assertThat(first.path("ruleRevision").asLong()).isEqualTo(1);
+        assertThat(first.path("updatedBy").asText()).isEqualTo("editor");
+        assertThat(first.path("updatedAt").asText()).isNotBlank();
+        assertThat(ok(get("viewer", path))).isEqualTo(first);
+        JsonNode second = ok(save("editor", path, "second", 1));
+        assertThat(second.path("ruleRevision").asLong()).isEqualTo(2);
+        assertThat(ok(save("editor", path, "first", 0, fixed))).isEqualTo(first);
+        assertError(save("editor", path, "first", 0), 422, "IDEMPOTENCY_KEY_REUSED");
+        JsonNode conflict = assertError(save("editor", path, "stale", 1), 409, "REVISION_CONFLICT");
+        assertThat(conflict.path("currentRevision").asLong()).isEqualTo(2);
+        assertThat(ok(get("viewer", path))).isEqualTo(second);
+    }
+
+    /**
+     * 两次并发首写共享零修订，方案行锁使其中一个请求在比较修订时得到冲突。
+     */
+    @Test
+    void serializesConcurrentFirstWrites() throws Exception {
+        String path = createPlan();
+        var workers = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = workers.submit(() -> {
+                start.await();
+                return save("editor", path, "one", 0);
+            });
+            var second = workers.submit(() -> {
+                start.await();
+                return save("editor", path, "two", 0);
+            });
+            start.countDown();
+            assertThat(List.of(first.get(20, TimeUnit.SECONDS).getStatusCode().value(),
+                    second.get(20, TimeUnit.SECONDS).getStatusCode().value())).containsExactlyInAnyOrder(200, 409);
+            assertThat(ok(get("viewer", path)).path("ruleRevision").asLong()).isEqualTo(1);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    /**
+     * 权限和非法输入均在写入之前拒绝，失败后的首写仍可使用原命令键。
+     */
+    @Test
+    void rejectsUnauthorizedAndInvalidWritesWithoutConsumingRevision() {
+        String path = createPlan();
+        assertError(get("outsider", path), 403, "FORBIDDEN");
+        assertError(get("viewer", ROOT + "/missing-plan/rules"), 404, "PLAN_NOT_FOUND");
+        assertError(save("viewer", path, "first", 0), 403, "FORBIDDEN");
+        assertError(request("editor", path, HttpMethod.PUT, "first", Map.of(
+                "commandId", "first", "baseRevision", 0, "ruleSet", Map.of("schemaVersion", 2, "rules", List.of()))),
+                422, "INVALID_RULE_SET");
+        assertError(save("editor", path, "first", 0, rule("unknown", "UNKNOWN", Map.of())),
+                422, "INVALID_RULE_TYPE");
+        assertError(save("editor", path, "first", 0, fixed("missing-person", "unknown", "seat-005")),
+                422, "INVALID_RULE_REFERENCE");
+        assertError(save("editor", path, "first", 0, fixed("missing-seat", "emp-001", "unknown")),
+                422, "INVALID_RULE_REFERENCE");
+        assertError(save("editor", path, "first", 0, restricted("missing-entity", List.of("unknown"), List.of())),
+                422, "INVALID_RULE_REFERENCE");
+        assertError(save("editor", path, "first", 0, restricted("missing-zone", List.of(), List.of("entry-south"))),
+                422, "INVALID_RULE_REFERENCE");
+        assertThat(ok(save("editor", path, "first", 0)).path("ruleRevision").asLong()).isEqualTo(1);
+    }
+
+    /**
+     * 用本地冻结场景和当前方案的锁定、禁用及混部门座位覆盖可定位的干跑结果。
+     */
+    @Test
+    void reportsConflictsWithoutSavingCandidateRules() {
+        String path = ROOT + "/plan-h5-demo/rules";
+        JsonNode before = ok(get("viewer", path));
+        Map<String, Object> body = Map.of("ruleSet", ruleSet(List.of(
+                fixed("locked", "emp-002", "seat-001"),
+                fixed("duplicate", "emp-003", "seat-001"),
+                fixed("disabled", "emp-002", "seat-088"),
+                restricted("capacity", List.of("table-01"), List.of()),
+                rule("avoid", "AVOID_PAIRS", Map.of("deptA", "市场商务", "deptB", "综合行政")))));
+        assertError(request("outsider", path + "/validate", HttpMethod.POST, null, body), 403, "FORBIDDEN");
+        JsonNode issues = ok(request("viewer", path + "/validate", HttpMethod.POST, null, body)).path("issues");
+        assertIssue(issues, "locked", "锁定", "table-01");
+        assertIssue(issues, "duplicate", "多名人员", "table-01");
+        assertIssue(issues, "disabled", "多个席位", "table-08");
+        assertIssue(issues, "disabled", "禁用", "table-08");
+        assertIssue(issues, "capacity", "缺口", "table-01");
+        assertIssue(issues, "avoid", "同桌", "table-01");
+        assertThat(ok(get("viewer", path))).isEqualTo(before);
+    }
+
+    private static void assertIssue(JsonNode issues, String id, String message, String entity) {
+        assertThat(issues).anySatisfy(issue -> {
+            assertThat(issue.path("ruleId").asText()).isEqualTo(id);
+            assertThat(issue.path("message").asText()).contains(message);
+            assertThat(issue.path("entityId").asText()).isEqualTo(entity);
+            assertThat(issue.path("severity").asText()).isEqualTo("ERROR");
+            assertThat(issue.path("suggestion").asText()).isNotBlank();
+        });
+    }
+
+    private String createPlan() {
+        String id = "rules-" + UUID.randomUUID();
+        assertThat(request("editor", ROOT, HttpMethod.POST, "create", Map.of(
+                "planId", id, "commandId", "create", "draftId", "draft-h5-demo", "name", "规则测试"))
+                .getStatusCode().value()).isEqualTo(201);
+        return ROOT + "/" + id + "/rules";
+    }
+
+    private static Map<String, Object> fixed(String id, String person, String seat) {
+        return rule(id, "FIXED_SEAT", Map.of("personId", person, "seatId", seat));
+    }
+
+    private static Map<String, Object> restricted(String id, List<String> entities, List<String> zones) {
+        return Map.of("id", id, "name", id, "enabled", true, "strength", "HARD", "type", "RESTRICT_DOMAIN",
+                "selector", Map.of("kind", "ALL"),
+                "params", Map.of("allowedEntityIds", entities, "allowedZoneIds", zones));
+    }
+
+    private static Map<String, Object> rule(String id, String type, Map<String, Object> params) {
+        return Map.of("id", id, "name", id, "enabled", true, "strength", "HARD", "type", type, "params", params);
+    }
+
+    private static Map<String, Object> ruleSet(List<?> rules) {
+        return Map.of("schemaVersion", 1, "rules", rules);
+    }
+
+    private ResponseEntity<JsonNode> get(String actor, String path) {
+        return http.withBasicAuth(actor, actor + "-local").getForEntity(path, JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> save(String actor, String path, String key, long baseRevision, Object... rules) {
+        return request(actor, path, HttpMethod.PUT, key,
+                Map.of("commandId", key, "baseRevision", baseRevision, "ruleSet", ruleSet(List.of(rules))));
+    }
+
+    private ResponseEntity<JsonNode> request(String actor, String path, HttpMethod method, String key, Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        if (key != null) {
+            headers.set("Idempotency-Key", key);
+        }
+        return http.withBasicAuth(actor, actor + "-local")
+                .exchange(path, method, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private static JsonNode ok(ResponseEntity<JsonNode> response) {
+        assertThat(response.getStatusCode().value()).as("响应 %s", response.getBody()).isEqualTo(200);
+        return response.getBody();
+    }
+
+    private static JsonNode assertError(ResponseEntity<JsonNode> response, int status, String code) {
+        assertThat(response.getStatusCode().value()).as("响应 %s", response.getBody()).isEqualTo(status);
+        assertThat(response.getBody().path("code").asText()).isEqualTo(code);
+        return response.getBody();
+    }
+}

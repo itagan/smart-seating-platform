@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -163,6 +164,93 @@ class SeatingIntegrationTest {
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM seating_audit WHERE plan_id = ?", Integer.class, planId))
                 .isEqualTo(9);
+    }
+
+    /**
+     * 验证批量写入与重放只产生一次修订、一条回执和一条审计。
+     */
+    @Test
+    void batchAssignCommitsOnceAndReplaysOriginalReceipt() {
+        String planId = "batch-" + UUID.randomUUID();
+        String plan = create(planId);
+        Map<String, Object> body = batch("batch", 1, false, List.of(
+                batchItem("seat-005", "emp-001"), batchItem("seat-006", "emp-002")));
+        JsonNode result = accepted(plan, "batch", body, 2);
+        assertThat(result.at("/state/assignments")).hasSize(2);
+        assertAssignment(result, "seat-005", "emp-001");
+        assertAssignment(result, "seat-006", "emp-002");
+        assertThat(accepted(plan, "batch", body, 2)).isEqualTo(result);
+        assertBatchRecords(planId, "batch", 1);
+
+        JsonNode swapped = accepted(plan, "swap-batch", batch("swap-batch", 2, false, List.of(
+                batchItem("seat-005", "emp-002"), batchItem("seat-006", "emp-001"))), 3);
+        assertThat(swapped.at("/state/assignments")).hasSize(2);
+        assertAssignment(swapped, "seat-005", "emp-002");
+        assertAssignment(swapped, "seat-006", "emp-001");
+    }
+
+    /**
+     * 验证清理后可重新使用原席位和人员，并保留锁定分配及全部席位状态。
+     */
+    @Test
+    void batchClearRetainsLockedAssignmentsAndSeatStates() {
+        String plan = create("batch-clear-" + UUID.randomUUID());
+        accepted(plan, "seed", batch("seed", 1, false, List.of(
+                batchItem("seat-005", "emp-001"), batchItem("seat-006", "emp-002"))), 2);
+        accepted(plan, "lock", seatFlag("SetSeatLock", "lock", 2, "seat-005", "locked", true), 3);
+        JsonNode before = accepted(plan, "disable",
+                seatFlag("SetSeatDisabled", "disable", 3, "seat-007", "disabled", true), 4);
+
+        JsonNode reordered = accepted(plan, "reorder", batch("reorder", 4, true, List.of(
+                batchItem("seat-008", "emp-002"), batchItem("seat-006", "emp-003"))), 5);
+        assertThat(reordered.at("/state/assignments")).hasSize(3);
+        assertAssignment(reordered, "seat-005", "emp-001");
+        assertAssignment(reordered, "seat-008", "emp-002");
+        assertAssignment(reordered, "seat-006", "emp-003");
+        assertThat(reordered.at("/state/seatStates")).isEqualTo(before.at("/state/seatStates"));
+
+        JsonNode cleared = accepted(plan, "clear", batch("clear", 5, true, List.of()), 6);
+        assertThat(cleared.at("/state/assignments")).hasSize(1);
+        assertAssignment(cleared, "seat-005", "emp-001");
+        assertThat(cleared.at("/state/assignments/0/locked").asBoolean()).isTrue();
+        assertThat(cleared.at("/state/seatStates")).isEqualTo(before.at("/state/seatStates"));
+    }
+
+    /**
+     * 在首条分配合法的情况下令后续条目失败，检查已执行的清理也随事务回滚。
+     */
+    @Test
+    void invalidBatchRollsBackClearingAndLeavesNoPartialWrites() {
+        String planId = "batch-invalid-" + UUID.randomUUID();
+        String plan = create(planId);
+        accepted(plan, "seed", assign("seed", 1, "emp-001", "seat-005"), 2);
+        accepted(plan, "lock", seatFlag("SetSeatLock", "lock", 2, "seat-006", "locked", true), 3);
+        accepted(plan, "disable", seatFlag("SetSeatDisabled", "disable", 3, "seat-007", "disabled", true), 4);
+        JsonNode before = get("editor", plan).getBody();
+
+        Map<String, Map<String, String>> invalidItems = Map.of(
+                "SEAT_LOCKED", batchItem("seat-006", "emp-003"),
+                "SEAT_DISABLED", batchItem("seat-007", "emp-003"),
+                "DUPLICATE_SEAT", batchItem("seat-008", "emp-003"),
+                "DUPLICATE_PERSON", batchItem("seat-009", "emp-002"));
+        invalidItems.forEach((code, item) -> {
+            assertError(post("editor", plan + "/commands", code, batch(code, 4, true,
+                    List.of(batchItem("seat-008", "emp-002"), item))), 422, code);
+            assertThat(get("editor", plan).getBody()).isEqualTo(before);
+            assertBatchRecords(planId, code, 0);
+        });
+    }
+
+    /**
+     * 校验指定命令的幂等回执与审计条数。
+     */
+    private void assertBatchRecords(String planId, String commandId, int count) {
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM seating_command_result WHERE plan_id = ? AND command_id = ?",
+                Integer.class, planId, commandId)).isEqualTo(count);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM seating_audit WHERE plan_id = ? AND command_id = ?",
+                Integer.class, planId, commandId)).isEqualTo(count);
     }
 
     @Test
@@ -336,6 +424,22 @@ class SeatingIntegrationTest {
     private static Map<String, Object> assign(String key, int revision, String person, String seat) {
         return Map.of("type", "AssignSeat", "commandId", key, "baseRevision", revision, "personId", person,
                 "seatId", seat);
+    }
+
+    /**
+     * 构造通过真实 HTTP 反序列化的批量命令请求。
+     */
+    private static Map<String, Object> batch(String key, int revision, boolean clearUnlocked,
+                                             List<Map<String, String>> assignments) {
+        return Map.of("type", "BatchAssignSeats", "commandId", key, "baseRevision", revision,
+                "clearUnlocked", clearUnlocked, "assignments", assignments);
+    }
+
+    /**
+     * 构造批量命令中的单条目标分配。
+     */
+    private static Map<String, String> batchItem(String seat, String person) {
+        return Map.of("seatId", seat, "personId", person);
     }
 
     private static Map<String, Object> swap(String key, int revision, String first, String second) {

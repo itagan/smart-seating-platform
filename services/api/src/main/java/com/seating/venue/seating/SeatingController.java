@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,8 +29,11 @@ import static com.seating.venue.seating.SeatingContracts.*;
 class SeatingController {
     private final SeatingService service;
 
-    SeatingController(SeatingService service) {
+    private final SeatingRuleService ruleService;
+
+    SeatingController(SeatingService service, SeatingRuleService ruleService) {
         this.service = service;
+        this.ruleService = ruleService;
     }
 
     @GetMapping("/people")
@@ -67,6 +71,35 @@ class SeatingController {
     JsonNode command(@PathVariable String eventId, @PathVariable String planId, @PathVariable String commandId,
                      Principal actor) {
         return service.commandResult(eventId, planId, commandId, actorName(actor));
+    }
+
+    /**
+     * 读取当前规则集及编辑时所需的基线修订。
+     */
+    @GetMapping("/plans/{planId}/rules")
+    SeatingRuleContracts.PlanRuleSetState rules(@PathVariable String eventId, @PathVariable String planId,
+                                                Principal actor) {
+        return ruleService.getPlanRules(eventId, planId, actorName(actor));
+    }
+
+    /**
+     * 保存规则集，使用客户端命令键支持安全重试。
+     */
+    @PutMapping("/plans/{planId}/rules")
+    JsonNode saveRules(@PathVariable String eventId, @PathVariable String planId, Principal actor,
+                       @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                       @RequestBody(required = false) String body) throws JsonProcessingException {
+        return ruleService.savePlanRules(eventId, planId, actorName(actor), key, body);
+    }
+
+    /**
+     * 返回候选规则对当前方案的冲突诊断。
+     */
+    @PostMapping("/plans/{planId}/rules/validate")
+    SeatingRuleContracts.ValidationResult validateRules(@PathVariable String eventId, @PathVariable String planId,
+                                                        Principal actor, @RequestBody(required = false) String body)
+            throws JsonProcessingException {
+        return ruleService.validatePlanRules(eventId, planId, actorName(actor), body);
     }
 
     @GetMapping("/releases")

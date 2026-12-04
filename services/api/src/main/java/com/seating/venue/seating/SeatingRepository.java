@@ -110,6 +110,9 @@ class SeatingRepository {
                 """, String.class, event, excludePlanId).stream().findFirst();
     }
 
+    /**
+     * 分段执行 JDBC 批次以限制参数规模，所有批次由调用方在同一事务中提交。
+     */
     void saveAssignmentsBatch(String event, String plan, List<Assignment> items) {
         if (items.isEmpty()) return;
         jdbc.batchUpdate("""
@@ -154,6 +157,29 @@ class SeatingRepository {
     void removeAssignment(String event, String plan, String seat) {
         jdbc.update("DELETE FROM seating_assignment WHERE event_id = ? AND plan_id = ? AND seat_id = ?",
                 event, plan, seat);
+    }
+
+    /**
+     * 清空当前方案的未锁定分配。锁定分配和独立的席位状态继续保留。
+     */
+    void clearUnlockedAssignments(String event, String plan) {
+        jdbc.update("DELETE FROM seating_assignment WHERE event_id = ? AND plan_id = ? AND locked = FALSE",
+                event, plan);
+    }
+
+    /**
+     * 在同一方案事务中批量移除已校验可移动的人员的旧分配，为新分配释放唯一键。
+     */
+    void removeAssignmentsBatch(String event, String plan, List<String> seats) {
+        if (seats.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("DELETE FROM seating_assignment WHERE event_id = ? AND plan_id = ? AND seat_id = ?",
+                seats, 500, (statement, seat) -> {
+                    statement.setString(1, event);
+                    statement.setString(2, plan);
+                    statement.setString(3, seat);
+                });
     }
 
     void addAssignment(String event, String plan, String seat, String person) {

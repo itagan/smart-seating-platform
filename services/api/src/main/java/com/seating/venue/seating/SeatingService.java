@@ -289,7 +289,10 @@ class SeatingService {
                 .orElseThrow(() -> missing("RELEASE_NOT_FOUND", "活动内没有此发布"));
     }
 
-    private void authorize(String event, String actor, boolean edit) {
+    /**
+     * 按活动成员身份检查读取或编辑权限。编辑检查持有成员共享锁直到事务结束。
+     */
+    void authorize(String event, String actor, boolean edit) {
         authorize(event, actor, edit, edit);
     }
 
@@ -309,7 +312,10 @@ class SeatingService {
         }
     }
 
-    private Plan requirePlan(String event, String plan, boolean lock) {
+    /**
+     * 在活动范围内定位方案。写用例可锁住方案行以协调并发命令。
+     */
+    Plan requirePlan(String event, String plan, boolean lock) {
         return repository.plan(event, plan, lock)
                 .orElseThrow(() -> missing("PLAN_NOT_FOUND", "活动内没有此方案"));
     }
@@ -335,7 +341,10 @@ class SeatingService {
         return SeatingJson.tree(receipt.json());
     }
 
-    private static void requireKey(String key, String commandId) {
+    /**
+     * 校验客户端幂等键格式及其与请求命令身份的一致性。
+     */
+    static void requireKey(String key, String commandId) {
         if (key == null || !SAFE_ID.matcher(key).matches() || !key.equals(commandId)) {
             throw invalid("INVALID_IDEMPOTENCY_KEY", "幂等键须为合法身份且与命令身份一致");
         }
