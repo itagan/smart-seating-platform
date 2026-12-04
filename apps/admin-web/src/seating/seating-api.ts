@@ -1,10 +1,14 @@
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type {
   PeoplePage,
+  PlanRuleSetState,
   PlanState,
   PlanSummary,
   ReleaseList,
   ReleaseSummary,
+  RuleSetV1,
+  RuleValidationIssue,
+  SavePlanRuleSetInput,
   SeatingCommand,
   SeatingCommandResult,
 } from './seating-types';
@@ -16,9 +20,15 @@ import type {
 export function seatingApi(authorization: string) {
   const root = '/api/v2/events';
 
-  async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
+  async function request<T>(
+    url: string,
+    body?: object,
+    commandId?: string,
+    methodOverride?: 'GET' | 'POST' | 'PUT',
+  ): Promise<T> {
+    const method = methodOverride ?? (body ? 'POST' : 'GET');
     const response = await fetch(url, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         Authorization: authorization,
         Accept: 'application/json',
@@ -82,6 +92,22 @@ export function seatingApi(authorization: string) {
         `${eventRoot(eventId)}/releases`,
         input,
         input.commandId,
+      ),
+    getPlanRules: (eventId: string, planId: string) =>
+      request<PlanRuleSetState>(`${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/rules`),
+    savePlanRules: (eventId: string, planId: string, input: SavePlanRuleSetInput) =>
+      request<PlanRuleSetState>(
+        `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/rules`,
+        input,
+        input.commandId,
+        'PUT',
+      ),
+    validatePlanRules: (eventId: string, planId: string, ruleSet: RuleSetV1) =>
+      request<{ issues: readonly RuleValidationIssue[] }>(
+        `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/rules/validate`,
+        { ruleSet },
+        undefined,
+        'POST',
       ),
   };
 }

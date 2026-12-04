@@ -39,7 +39,7 @@ const emit = defineEmits<{
 <template>
   <ElDialog
     :model-value="true"
-    title="发布当前草稿到 H5 查座端"
+    title="会场快速预览（H5 查座端）"
     width="min(520px, calc(100vw - 32px))"
     append-to-body
     align-center
@@ -47,7 +47,7 @@ const emit = defineEmits<{
     @close="emit('close')"
   >
     <div class="h5-publish-form">
-      <p class="hint">将从当前草稿（{{ roomName }}）创建并冻结一份只读查座发布快照，参会人在 H5 端可立即按姓名、票号或 3D 视角查看。</p>
+      <p class="hint">将从当前草稿（{{ roomName }}）生成一份只读查座预览快照，便于在 H5 端核对 2D/3D 空间与延续排座效果；正式分座发布与版本管理请在「3. 排座与发布」中操作。</p>
       <label for="pc-h5-release-name">发布版本名称</label>
       <ElInput
         id="pc-h5-release-name"

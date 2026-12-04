@@ -55,6 +55,7 @@ import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, t
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import SeatingWorkspace from '../seating/SeatingWorkspace.vue';
+import SeatingRulesWorkspace from '../seating/SeatingRulesWorkspace.vue';
 import { useSeatingWorkspace } from '../seating/useSeatingWorkspace';
 import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
 import { DEFAULT_VENUE_LAYERS, type VenueLayer, type VenueLayers } from '../venue-layers';
@@ -88,13 +89,43 @@ const {
 } = templates;
 const account = ref("");
 const password = ref("");
-/** 顶栏工作台模式：同一登录会话与活动上下文下在「会场搭建」与「排座工作台」间切换。 */
-const workspaceTab = ref<'venue' | 'seating'>('venue');
+/** 顶栏工作台模式：同一登录会话与活动上下文下在「会场搭建」、「排座工作台」与「规则编排」间切换。 */
+const initialTabParam = new URLSearchParams(location.search).get('tab');
+const workspaceTab = ref<'venue' | 'seating' | 'rules'>(
+  location.pathname === '/seating-rules' || initialTabParam === 'rules'
+    ? 'rules'
+    : initialTabParam === 'seating'
+      ? 'seating'
+      : 'venue',
+);
+function handleGoToVenueFromRules(opts?: { openSpaces?: boolean }) {
+  workspaceTab.value = 'venue';
+  if (opts?.openSpaces) {
+    if (!resourcesVisible.value) togglePanel('resources');
+    showSpaces.value = true;
+    showObjects.value = false;
+    showLibrary.value = false;
+  }
+}
 const seatingWorkspace = useSeatingWorkspace({
   getAuth: authHeader,
   eventId: computed(() => event.value?.eventId),
   canEdit: computed(() => !!event.value?.canEdit),
-  active: computed(() => signedIn.value && workspaceTab.value === 'seating'),
+  active: computed(() => signedIn.value),
+});
+watch(workspaceTab, tab => {
+  const nextPath = tab === 'rules' ? '/seating-rules' : '/venue';
+  const nextSearch = tab === 'seating' ? '?tab=seating' : '';
+  const targetUrl = `${nextPath}${nextSearch}`;
+  if (`${location.pathname}${location.search}` !== targetUrl) {
+    history.replaceState(null, '', targetUrl);
+  }
+  document.title =
+    tab === 'rules'
+      ? '智能排座 · 规则编排平台'
+      : tab === 'seating'
+        ? '智能排座 · 排座工作台'
+        : '智能排座 · 会场搭建';
 });
 const inspector = ref<HTMLElement>();
 // 帮助只占独立弹窗，不改变画布布局或业务输入；打开时撤销正在按住的画布手势。
@@ -1445,14 +1476,31 @@ watch(featureForm, () => {
           </ElSelect>
         </div>
       </div>
-      <nav v-if="signedIn" class="header-tabs" aria-label="工作台模式">
+      <nav v-if="signedIn" class="header-tabs" aria-label="工作台主流程">
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'venue' }"
                 :aria-current="workspaceTab === 'venue' ? 'page' : undefined"
-                @click="workspaceTab = 'venue'">会场搭建</button>
+                @click="workspaceTab = 'venue'">
+          1. 会场搭建
+          <small v-if="room && !creatingRoom" class="tab-badge">{{ seatCount }}席</small>
+        </button>
+        <button type="button" class="header-tab" :class="{ active: workspaceTab === 'rules' }"
+                :aria-current="workspaceTab === 'rules' ? 'page' : undefined"
+                :disabled="lockedNavigation"
+                @click="workspaceTab = 'rules'">
+          2. 规则编排
+          <small v-if="seatingWorkspace.ruleSetV1.value.rules.length" class="tab-badge">
+            {{ seatingWorkspace.ruleSetV1.value.rules.length }}条
+          </small>
+        </button>
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'seating' }"
                 :aria-current="workspaceTab === 'seating' ? 'page' : undefined"
                 :disabled="lockedNavigation"
-                @click="workspaceTab = 'seating'">排座工作台</button>
+                @click="workspaceTab = 'seating'">
+          3. 排座与发布
+          <small v-if="seatingWorkspace.projection.value" class="tab-badge">
+            {{ seatingWorkspace.projection.value.counts.assignedSeats }}/{{ seatingWorkspace.projection.value.counts.totalSeats }}
+          </small>
+        </button>
       </nav>
       <span v-else class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
@@ -1485,7 +1533,15 @@ watch(featureForm, () => {
                       :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
                       :current-draft-id="state?.draftId" :current-draft-revision="state?.revision"
                       :current-draft-name="room?.name" :event-title="event?.name" :h5-url="h5PreviewUrl"
-                      @back-to-venue="workspaceTab = 'venue'" />
+                      @back-to-venue="workspaceTab = 'venue'"
+                      @open-rules-platform="workspaceTab = 'rules'" />
+    <SeatingRulesWorkspace v-else-if="workspaceTab === 'rules'"
+                           :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
+                           :current-draft-id="state?.draftId" :current-draft-revision="state?.revision"
+                           :current-draft-name="room?.name"
+                           :event-title="event?.name"
+                           @back-to-seating="workspaceTab = 'seating'"
+                           @go-to-venue="handleGoToVenueFromRules" />
     <!-- 保持会场工作台挂载并用 v-show 切换，避免卸载 Teleport 与 Element Plus 浮层引发 emitters/emitsOptions 空引用异常。 -->
     <div v-show="workspaceTab === 'venue'" class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">
       <aside id="production-resources" v-show="resourcesVisible" class="draft-list" aria-label="活动与会场草稿">
@@ -1513,6 +1569,10 @@ watch(featureForm, () => {
           <!-- 会议布局会生成内容，不是视图工具：从画布工具行移到资源动作区，腾出画布上方空间。 -->
           <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
+          <ElButton v-if="state && room && !creatingRoom" size="small" type="primary" plain
+                    :disabled="lockedNavigation" @click="workspaceTab = 'rules'">
+            下一步：规则编排 →
+          </ElButton>
         <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="management-menu">
@@ -1523,7 +1583,7 @@ watch(featureForm, () => {
         <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
         <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
-                  @click="openH5PublishDialog">发布到 H5 预览</ElButton>
+                  @click="openH5PublishDialog">会场快速预览 H5</ElButton>
         <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
                   @click="exportFloorplan">导出 2D 平面图</ElButton>
           </div>
@@ -2222,7 +2282,9 @@ watch(featureForm, () => {
 .header-actions { justify-self:end; }
 .header-current { display:grid; place-items:center; align-self:stretch; padding-inline:8px; border-bottom:2px solid var(--blue); color:var(--blue); font-weight:600; white-space:nowrap; }
 .header-tabs { display:flex; align-items:stretch; gap:12px; align-self:stretch; }
-.header-tab { display:grid; place-items:center; padding:0 10px; border:0; border-bottom:2px solid transparent; background:transparent; color:#52617b; font-size:14px; font-weight:500; cursor:pointer; white-space:nowrap; }
+.header-tab { display:inline-flex; align-items:center; gap:6px; padding:0 10px; border:0; border-bottom:2px solid transparent; background:transparent; color:#52617b; font-size:14px; font-weight:500; cursor:pointer; white-space:nowrap; }
+.tab-badge { font-size:11px; padding:1px 6px; border-radius:999px; background:#e2e8f0; color:#334155; font-weight:600; }
+.header-tab.active .tab-badge { background:#dbeafe; color:#1d4ed8; }
 .header-tab:hover:not(:disabled) { color:var(--blue); }
 .header-tab.active { border-bottom-color:var(--blue); color:var(--blue); font-weight:600; }
 .header-tab:disabled { opacity:.5; cursor:not-allowed; }

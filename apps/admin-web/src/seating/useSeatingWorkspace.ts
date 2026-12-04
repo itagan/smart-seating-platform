@@ -2,12 +2,25 @@ import { computed, ref, watch, type Ref } from 'vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
 import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
-import { createDefaultRuleConfig, loadPlanRules, planRuleBasedAssignments, savePlanRules, type SeatingRuleConfig } from './seating-rules';
+import {
+  createDefaultRuleSetV1,
+  loadPlanRuleSetV1,
+  migrateLegacyRulesToV1,
+  planRuleBasedAssignments,
+  planRuleSetAssignments,
+  rebaseRuleSetToDocument,
+  savePlanRules,
+  savePlanRuleSetV1,
+  toLegacyRuleConfig,
+  type SeatingRuleConfig,
+} from './seating-rules';
 import type {
   PersonSummary,
   PlanState,
   PlanSummary,
   ReleaseSummary,
+  RuleSetV1,
+  RuleValidationIssue,
   SeatingCommand,
 } from './seating-types';
 
@@ -39,6 +52,31 @@ export function useSeatingWorkspace(options: {
   const conflictNeedsReload = ref(false);
   const pendingCommandId = ref<string>();
 
+  /** 人工分座操作的有界撤销/重做栈（上限 30 步，切换方案或遇到 409 冲突时清空）。 */
+  type UndoEntry = Readonly<{
+    label: string;
+    undo: (baseRevision: number) => SeatingCommand;
+    redo: (baseRevision: number) => SeatingCommand;
+  }>;
+  const MAX_UNDO_STEPS = 30;
+  const undoStack = ref<UndoEntry[]>([]);
+  const redoStack = ref<UndoEntry[]>([]);
+  const canUndo = computed(() => undoStack.value.length > 0 && !busy.value && options.canEdit.value);
+  const canRedo = computed(() => redoStack.value.length > 0 && !busy.value && options.canEdit.value);
+  const lastUndoLabel = computed(() => undoStack.value[undoStack.value.length - 1]?.label);
+  const lastRedoLabel = computed(() => redoStack.value[redoStack.value.length - 1]?.label);
+
+  function clearUndoHistory() {
+    undoStack.value = [];
+    redoStack.value = [];
+  }
+
+  function pushUndoEntry(entry: UndoEntry) {
+    const next = [...undoStack.value, entry];
+    undoStack.value = next.length > MAX_UNDO_STEPS ? next.slice(next.length - MAX_UNDO_STEPS) : next;
+    redoStack.value = [];
+  }
+
   const projection = computed(() => (activePlan.value ? projectSeatingState(activePlan.value) : null));
   const selectedSeat = computed(() =>
     selectedSeatId.value && projection.value ? projection.value.seatsById.get(selectedSeatId.value) : undefined,
@@ -61,6 +99,7 @@ export function useSeatingWorkspace(options: {
     if (err instanceof VenueHttpError) {
       if (err.status === 409) {
         conflictNeedsReload.value = true;
+        clearUndoHistory();
         return `${err.message}（排座方案版本已更新，请重新加载最新方案后再试）`;
       }
       return err.message;
@@ -93,8 +132,11 @@ export function useSeatingWorkspace(options: {
           ? activePlan.value.planId
           : planList[0]?.planId;
       if (targetId) {
-        activePlan.value = await client.plan(eventId, targetId);
+        const nextPlan = await client.plan(eventId, targetId);
+        if (activePlan.value?.planId !== nextPlan.planId) clearUndoHistory();
+        activePlan.value = nextPlan;
       } else {
+        clearUndoHistory();
         activePlan.value = null;
       }
     } catch (err) {
@@ -111,6 +153,7 @@ export function useSeatingWorkspace(options: {
     busy.value = true;
     error.value = '';
     swapSourceSeatId.value = undefined;
+    clearUndoHistory();
     try {
       activePlan.value = await client.plan(eventId, planId);
       message.value = `已加载排座方案「${activePlan.value.name}」（修订 ${activePlan.value.planRevision}）。`;
@@ -125,9 +168,11 @@ export function useSeatingWorkspace(options: {
     const client = api();
     const eventId = options.eventId.value;
     if (!client || !eventId || !options.canEdit.value) return null;
+    const previousRuleSet = activePlan.value && ruleSetV1.value.rules.length > 0 ? ruleSetV1.value : null;
     busy.value = true;
     error.value = '';
     swapSourceSeatId.value = undefined;
+    clearUndoHistory();
     try {
       const result = await client.createPlan(
         eventId,
@@ -139,9 +184,32 @@ export function useSeatingWorkspace(options: {
         },
         carryOverAssignments,
       );
+
+      let ruleNotice = '';
+      if (previousRuleSet) {
+        const rebased = rebaseRuleSetToDocument(previousRuleSet, result.state.document, result.state.people);
+        // 先写入本地缓存再更新 activePlan，避免 planId watcher 读到空规则集
+        savePlanRuleSetV1(result.state.planId, rebased.ruleSet);
+        ruleSetV1.value = rebased.ruleSet;
+        try {
+          const saved = await client.savePlanRules(eventId, result.state.planId, {
+            commandId: nextId('rulesave'),
+            baseRevision: 0,
+            ruleSet: rebased.ruleSet,
+          });
+          ruleSetRevision.value = saved.ruleRevision;
+          ruleSyncStatus.value = 'synced';
+        } catch {
+          ruleSyncStatus.value = 'local-only';
+        }
+        ruleNotice = rebased.prunedCount > 0
+          ? `；已继承 ${rebased.ruleSet.rules.length} 条规则（${rebased.prunedCount} 条规则中的失效席位/分区引用已自动清理）`
+          : `；已同步继承 ${rebased.ruleSet.rules.length} 条规则`;
+      }
+
       activePlan.value = result.state;
       plans.value = await client.plans(eventId);
-      message.value = `已绑定会场草稿创建排座方案「${result.state.name}」。`;
+      message.value = `已绑定会场草稿创建排座方案「${result.state.name}」${ruleNotice}。`;
       return result.state;
     } catch (err) {
       error.value = describeError(err);
@@ -213,10 +281,10 @@ export function useSeatingWorkspace(options: {
     }
   }
 
-  function assignPersonToSeat(personId: string, seatId: string) {
+  async function assignPersonToSeat(personId: string, seatId: string) {
     const personName = peopleList.value.find(item => item.personId === personId)?.name ?? personId;
     const seatCode = projection.value?.seatsById.get(seatId)?.code ?? seatId;
-    return runCommand(
+    const ok = await runCommand(
       baseRevision => ({
         type: 'AssignSeat',
         commandId: nextId('assign'),
@@ -226,12 +294,21 @@ export function useSeatingWorkspace(options: {
       }),
       `已将「${personName}」安排到 ${seatCode} 号席。`,
     );
+    if (ok) {
+      pushUndoEntry({
+        label: `安排「${personName}」到 ${seatCode} 号席`,
+        undo: baseRevision => ({ type: 'UnassignSeat', commandId: nextId('undo'), baseRevision, seatId }),
+        redo: baseRevision => ({ type: 'AssignSeat', commandId: nextId('redo'), baseRevision, personId, seatId }),
+      });
+    }
+    return ok;
   }
 
-  function unassignSeat(seatId: string) {
+  async function unassignSeat(seatId: string) {
     const seat = projection.value?.seatsById.get(seatId);
+    const prevPersonId = seat?.person?.personId;
     const label = seat?.person ? `${seat.person.name}（${seat.code} 号席）` : `${seatId} 号席`;
-    return runCommand(
+    const ok = await runCommand(
       baseRevision => ({
         type: 'UnassignSeat',
         commandId: nextId('unassign'),
@@ -240,29 +317,53 @@ export function useSeatingWorkspace(options: {
       }),
       `已取消 ${label} 的排座。`,
     );
+    if (ok && prevPersonId) {
+      pushUndoEntry({
+        label: `取消 ${label} 的排座`,
+        undo: baseRevision => ({
+          type: 'AssignSeat',
+          commandId: nextId('undo'),
+          baseRevision,
+          personId: prevPersonId,
+          seatId,
+        }),
+        redo: baseRevision => ({ type: 'UnassignSeat', commandId: nextId('redo'), baseRevision, seatId }),
+      });
+    }
+    return ok;
   }
 
-  function swapSeats(seatA: string, seatB: string) {
-    if (seatA === seatB) return Promise.resolve(false);
+  async function swapSeats(seatA: string, seatB: string) {
+    if (seatA === seatB) return false;
     const a = projection.value?.seatsById.get(seatA);
     const b = projection.value?.seatsById.get(seatB);
-    return runCommand(
-      baseRevision => ({
-        type: 'SwapSeats',
-        commandId: nextId('swap'),
-        baseRevision,
-        seatA,
-        seatB,
-      }),
-      `已互换「${a?.code ?? seatA}」与「${b?.code ?? seatB}」的人席安排。`,
-    ).finally(() => {
+    try {
+      const ok = await runCommand(
+        baseRevision => ({
+          type: 'SwapSeats',
+          commandId: nextId('swap'),
+          baseRevision,
+          seatA,
+          seatB,
+        }),
+        `已互换「${a?.code ?? seatA}」与「${b?.code ?? seatB}」的人席安排。`,
+      );
+      if (ok) {
+        pushUndoEntry({
+          label: `互换 ${a?.code ?? seatA} 与 ${b?.code ?? seatB}`,
+          undo: baseRevision => ({ type: 'SwapSeats', commandId: nextId('undo'), baseRevision, seatA, seatB }),
+          redo: baseRevision => ({ type: 'SwapSeats', commandId: nextId('redo'), baseRevision, seatA, seatB }),
+        });
+      }
+      return ok;
+    } finally {
       swapSourceSeatId.value = undefined;
-    });
+    }
   }
 
-  function setSeatLock(seatId: string, locked: boolean) {
+  async function setSeatLock(seatId: string, locked: boolean) {
     const seat = projection.value?.seatsById.get(seatId);
-    return runCommand(
+    const ok = await runCommand(
       baseRevision => ({
         type: 'SetSeatLock',
         commandId: nextId('lock'),
@@ -272,11 +373,31 @@ export function useSeatingWorkspace(options: {
       }),
       locked ? `已锁定 ${seat?.code ?? seatId} 号席。` : `已解锁 ${seat?.code ?? seatId} 号席。`,
     );
+    if (ok) {
+      pushUndoEntry({
+        label: locked ? `锁定 ${seat?.code ?? seatId} 号席` : `解锁 ${seat?.code ?? seatId} 号席`,
+        undo: baseRevision => ({
+          type: 'SetSeatLock',
+          commandId: nextId('undo'),
+          baseRevision,
+          seatId,
+          locked: !locked,
+        }),
+        redo: baseRevision => ({
+          type: 'SetSeatLock',
+          commandId: nextId('redo'),
+          baseRevision,
+          seatId,
+          locked,
+        }),
+      });
+    }
+    return ok;
   }
 
-  function setSeatDisabled(seatId: string, disabled: boolean) {
+  async function setSeatDisabled(seatId: string, disabled: boolean) {
     const seat = projection.value?.seatsById.get(seatId);
-    return runCommand(
+    const ok = await runCommand(
       baseRevision => ({
         type: 'SetSeatDisabled',
         commandId: nextId('disable'),
@@ -286,6 +407,54 @@ export function useSeatingWorkspace(options: {
       }),
       disabled ? `已将 ${seat?.code ?? seatId} 号席设为不可用。` : `已恢复 ${seat?.code ?? seatId} 号席可用。`,
     );
+    if (ok) {
+      pushUndoEntry({
+        label: disabled ? `禁用 ${seat?.code ?? seatId} 号席` : `恢复 ${seat?.code ?? seatId} 号席`,
+        undo: baseRevision => ({
+          type: 'SetSeatDisabled',
+          commandId: nextId('undo'),
+          baseRevision,
+          seatId,
+          disabled: !disabled,
+        }),
+        redo: baseRevision => ({
+          type: 'SetSeatDisabled',
+          commandId: nextId('redo'),
+          baseRevision,
+          seatId,
+          disabled,
+        }),
+      });
+    }
+    return ok;
+  }
+
+  /**
+   * 撤销最近一次人工分座操作，执行对应逆向命令并将条目移入重做栈。
+   */
+  async function undoLastAction() {
+    const entry = undoStack.value[undoStack.value.length - 1];
+    if (!entry || busy.value || !options.canEdit.value) return false;
+    const ok = await runCommand(entry.undo, `已撤销：${entry.label}。`);
+    if (ok) {
+      undoStack.value = undoStack.value.slice(0, -1);
+      redoStack.value = [...redoStack.value, entry];
+    }
+    return ok;
+  }
+
+  /**
+   * 重做最近一次被撤销的人工分座操作。
+   */
+  async function redoLastAction() {
+    const entry = redoStack.value[redoStack.value.length - 1];
+    if (!entry || busy.value || !options.canEdit.value) return false;
+    const ok = await runCommand(entry.redo, `已重做：${entry.label}。`);
+    if (ok) {
+      redoStack.value = redoStack.value.slice(0, -1);
+      undoStack.value = [...undoStack.value, entry];
+    }
+    return ok;
   }
 
   /**
@@ -445,25 +614,186 @@ export function useSeatingWorkspace(options: {
     }
   }
 
-  const ruleConfig = ref<SeatingRuleConfig>(createDefaultRuleConfig());
+  const ruleSetV1 = ref<RuleSetV1>(createDefaultRuleSetV1());
+  const ruleSetRevision = ref(0);
+  const ruleSyncStatus = ref<'synced' | 'dirty' | 'local-only'>('local-only');
+  const serverValidationIssues = ref<readonly RuleValidationIssue[]>([]);
+
+  const ruleConfig = computed<SeatingRuleConfig>({
+    get: () => toLegacyRuleConfig(ruleSetV1.value),
+    set: nextRules => {
+      savePlanRules(activePlan.value?.planId, nextRules);
+      const nextV1 = migrateLegacyRulesToV1(nextRules);
+      ruleSetV1.value = nextV1;
+      savePlanRuleSetV1(activePlan.value?.planId, nextV1);
+      if (ruleSyncStatus.value === 'synced') ruleSyncStatus.value = 'dirty';
+    },
+  });
+
+  async function loadServerRuleSet(planId?: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !planId) {
+      ruleSyncStatus.value = 'local-only';
+      ruleSetRevision.value = 0;
+      return;
+    }
+    try {
+      const state = await client.getPlanRules(eventId, planId);
+      if (state.ruleRevision === 0 && state.ruleSet.rules.length === 0) {
+        const local = loadPlanRuleSetV1(planId);
+        ruleSetV1.value = local;
+      } else {
+        ruleSetV1.value = state.ruleSet;
+        savePlanRuleSetV1(planId, state.ruleSet);
+      }
+      ruleSetRevision.value = state.ruleRevision;
+      ruleSyncStatus.value = 'synced';
+    } catch {
+      ruleSyncStatus.value = 'local-only';
+    }
+  }
 
   watch(
     () => activePlan.value?.planId,
     (nextPlanId, prevPlanId) => {
       if (nextPlanId !== prevPlanId) {
-        ruleConfig.value = loadPlanRules(nextPlanId);
+        ruleSetV1.value = loadPlanRuleSetV1(nextPlanId);
+        serverValidationIssues.value = [];
+        void loadServerRuleSet(nextPlanId);
       }
     },
     { immediate: true },
   );
 
-  watch(
-    ruleConfig,
-    nextRules => {
-      savePlanRules(activePlan.value?.planId, nextRules);
-    },
-    { deep: true },
-  );
+  function updateRuleSetV1(next: RuleSetV1) {
+    ruleSetV1.value = next;
+    savePlanRuleSetV1(activePlan.value?.planId, next);
+    if (ruleSyncStatus.value === 'synced') ruleSyncStatus.value = 'dirty';
+  }
+
+  async function saveRuleSetToServer() {
+    const client = api();
+    const eventId = options.eventId.value;
+    const planId = activePlan.value?.planId;
+    if (!planId) return false;
+    savePlanRuleSetV1(planId, ruleSetV1.value);
+    if (!client || !eventId || !options.canEdit.value) {
+      ruleSyncStatus.value = 'local-only';
+      message.value = '已保存规则集至本地会话缓存（当前未连接编辑权限或服务端）。';
+      return false;
+    }
+    busy.value = true;
+    error.value = '';
+    try {
+      const saved = await client.savePlanRules(eventId, planId, {
+        commandId: nextId('rulesave'),
+        baseRevision: ruleSetRevision.value,
+        ruleSet: ruleSetV1.value,
+      });
+      ruleSetRevision.value = saved.ruleRevision;
+      ruleSetV1.value = saved.ruleSet;
+      ruleSyncStatus.value = 'synced';
+      savePlanRuleSetV1(planId, saved.ruleSet);
+      message.value = `规则集已保存至服务端（修订 ${saved.ruleRevision}）。`;
+      return true;
+    } catch (err) {
+      if (err instanceof VenueHttpError && err.status === 404) {
+        ruleSyncStatus.value = 'local-only';
+        message.value = '规则集已保存至本地缓存（服务端规则接口尚未启用）。';
+        return false;
+      }
+      error.value = describeError(err);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function validateRuleSetOnServer() {
+    const client = api();
+    const eventId = options.eventId.value;
+    const planId = activePlan.value?.planId;
+    if (!client || !eventId || !planId) return null;
+    try {
+      const reply = await client.validatePlanRules(eventId, planId, ruleSetV1.value);
+      serverValidationIssues.value = reply.issues;
+      return reply.issues;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 按当前 RuleSetV1（硬约束优先、软约束分层）生成排座计划，优先通过单次原子 `BatchAssignSeats` 事务提交；
+   * 若连接旧版服务暂不支持批量命令，则安全降级为逐条 `AssignSeat` 提交。
+   */
+  async function runRuleSetBasedAssign(limit = 50, clearUnlocked = false) {
+    const client = api();
+    const eventId = options.eventId.value;
+    const current = activePlan.value;
+    if (!client || !eventId || !current || !projection.value || !options.canEdit.value) return 0;
+    const pairs = planRuleSetAssignments(
+      projection.value,
+      ruleSetV1.value,
+      current.document,
+      limit,
+      clearUnlocked,
+    );
+    if (!pairs.length && !clearUnlocked) {
+      message.value = '当前规则集下没有可自动试排的待排人员或可用空席。';
+      return 0;
+    }
+    busy.value = true;
+    error.value = '';
+    conflictNeedsReload.value = false;
+    pendingCommandId.value = undefined;
+    try {
+      const batchCmd: SeatingCommand = {
+        type: 'BatchAssignSeats',
+        commandId: nextId('batchrule'),
+        baseRevision: current.planRevision,
+        clearUnlocked,
+        assignments: pairs.map(p => ({ seatId: p.seatId, personId: p.personId })),
+      };
+      const result = await client.executeCommand(eventId, current.planId, batchCmd);
+      activePlan.value = result.state;
+      plans.value = await client.plans(eventId);
+      message.value = clearUnlocked
+        ? `已原子重排并应用 ${pairs.length} 位人员分配（保留已锁定席位）。`
+        : `已按规则集原子完成 ${pairs.length} 位人员分座。`;
+      return pairs.length;
+    } catch (err) {
+      if (err instanceof VenueHttpError && err.status === 422 && err.code === 'INVALID_JSON' && !clearUnlocked) {
+        let assigned = 0;
+        try {
+          for (const pair of pairs) {
+            const latest = activePlan.value;
+            if (!latest) break;
+            const res = await client.executeCommand(eventId, latest.planId, {
+              type: 'AssignSeat',
+              commandId: nextId('ruleset'),
+              baseRevision: latest.planRevision,
+              personId: pair.personId,
+              seatId: pair.seatId,
+            });
+            activePlan.value = res.state;
+            assigned += 1;
+          }
+          plans.value = await client.plans(eventId);
+          message.value = `已按规则集完成 ${assigned} 位人员试排。`;
+          return assigned;
+        } catch (fallbackErr) {
+          error.value = `已按规则集安排 ${assigned} 人，随后遇到阻断：${describeError(fallbackErr)}`;
+          return assigned;
+        }
+      }
+      error.value = describeError(err);
+      return 0;
+    } finally {
+      busy.value = false;
+    }
+  }
 
   /**
    * 按当前配置的轻量分座规则顺序下发 AssignSeat 命令，
@@ -581,11 +911,25 @@ export function useSeatingWorkspace(options: {
     swapSeats,
     setSeatLock,
     setSeatDisabled,
+    canUndo,
+    canRedo,
+    lastUndoLabel,
+    lastRedoLabel,
+    undoLastAction,
+    redoLastAction,
     runAutoAssign,
     runTableAutoAssign,
     clearTableAssignments,
     setTableLock,
     ruleConfig,
+    ruleSetV1,
+    ruleSetRevision,
+    ruleSyncStatus,
+    serverValidationIssues,
+    updateRuleSetV1,
+    saveRuleSetToServer,
+    validateRuleSetOnServer,
+    runRuleSetBasedAssign,
     runRuleBasedAssign,
     publishCurrentPlan,
     lookupPendingCommand,

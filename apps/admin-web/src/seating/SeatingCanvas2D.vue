@@ -18,10 +18,15 @@ const props = defineProps<{
   highlightedSeatId?: string;
   swapSourceSeatId?: string;
   canEdit?: boolean;
+  tablePickMode?: boolean;
+  highlightedEntityIds?: readonly string[];
+  conflictEntityIds?: readonly string[];
+  highlightedZoneIds?: readonly string[];
 }>();
 
 const emit = defineEmits<{
   selectSeat: [seatId: string];
+  selectEntity: [entityId: string];
   dropPerson: [personId: string, seatId: string];
   dragSwap: [seatA: string, seatB: string];
 }>();
@@ -149,6 +154,34 @@ function seatStatusLabel(seat: ProjectedSeat): string {
   if (seat.person) return seat.locked ? `${seat.person.name}（已锁定）` : seat.person.name;
   return seat.locked ? '空席（已锁定）' : '空闲可用';
 }
+
+const highlightedZoneFeatures = computed(() => {
+  if (!props.highlightedZoneIds?.length) return [];
+  const set = new Set(props.highlightedZoneIds);
+  return props.document.features.filter(f => f.kind === 'ZONE' && set.has(f.featureId));
+});
+
+const highlightedEntities = computed(() => {
+  if (!props.highlightedEntityIds?.length) return [];
+  const set = new Set(props.highlightedEntityIds);
+  return props.document.entities.filter(e => set.has(e.entityId));
+});
+
+const conflictEntities = computed(() => {
+  if (!props.conflictEntityIds?.length) return [];
+  const set = new Set(props.conflictEntityIds);
+  return props.document.entities.filter(e => set.has(e.entityId));
+});
+
+const pickableTables = computed(() =>
+  props.tablePickMode ? props.document.entities.filter(e => e.anchors.length > 0) : [],
+);
+
+function tableTransform(entity: DraftState['document']['entities'][number]): string | undefined {
+  if (!entity.rotationY) return undefined;
+  const deg = (entity.rotationY * 180) / Math.PI;
+  return `rotate(${deg} ${entity.x} ${entity.z})`;
+}
 </script>
 
 <template>
@@ -172,6 +205,28 @@ function seatStatusLabel(seat: ProjectedSeat): string {
     >
       <template #svg-overlay="{ zoom, bounds }">
         <g class="seating-layer">
+          <rect v-for="zone in highlightedZoneFeatures" :key="`hz-${zone.featureId}`"
+                :x="zone.x - zone.width / 2" :y="zone.z - zone.depth / 2"
+                :width="zone.width" :height="zone.depth"
+                fill="#10b981" fill-opacity="0.08" stroke="#059669" stroke-width="2"
+                stroke-dasharray="6 4" vector-effect="non-scaling-stroke" pointer-events="none" />
+          <rect v-for="entity in highlightedEntities" :key="`he-${entity.entityId}`"
+                :x="entity.x - entity.width / 2 - 0.16" :y="entity.z - entity.depth / 2 - 0.16"
+                :width="entity.width + 0.32" :height="entity.depth + 0.32" rx="0.14"
+                fill="none" stroke="#10b981" stroke-width="2.2"
+                stroke-dasharray="5 3" vector-effect="non-scaling-stroke" pointer-events="none" />
+          <rect v-for="entity in conflictEntities" :key="`ce-${entity.entityId}`"
+                :x="entity.x - entity.width / 2 - 0.22" :y="entity.z - entity.depth / 2 - 0.22"
+                :width="entity.width + 0.44" :height="entity.depth + 0.44" rx="0.16"
+                fill="#ef4444" fill-opacity="0.08" stroke="#dc2626" stroke-width="2.4"
+                vector-effect="non-scaling-stroke" pointer-events="none" />
+          <rect v-for="entity in pickableTables" :key="`tp-${entity.entityId}`"
+                :data-pick-entity="entity.entityId"
+                :x="entity.x - entity.width / 2" :y="entity.z - entity.depth / 2"
+                :width="entity.width" :height="entity.depth" rx="0.12"
+                :transform="tableTransform(entity)"
+                fill="transparent" pointer-events="all" style="cursor: pointer"
+                @click.stop="emit('selectEntity', entity.entityId)" />
           <g v-for="seat in visibleSeatsForBounds(bounds)" :key="seat.seatId" class="seat-node"
              :data-seat-id="seat.seatId"
              :class="[seat.status, {
