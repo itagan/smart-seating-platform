@@ -2,6 +2,54 @@
 
 ## 未发布
 
+### 2026-12-04 · 会场搭建、规则编排与分座全链路协同及交互深化（`feat/seating-rules-platform`）
+
+- `apps/admin-web`：
+  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)：新增 `rebaseRuleSetToDocument` 与 `findRuleStaleReferences`，同步新版会场草稿生成新方案时自动无损继承既有 `RuleSetV1` 规则集并裁剪失效席位/桌台/分区引用；规则页 `draftOutdated` 横幅新增一键「同步新版会场并继承规则」，规则卡与参数面板展示「引用失效」提醒，「应用并去排座」前自动保存未提交规则，「前往会场搭建划分区」直达左栏「空间要素」面板。
+  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)：新增人工分座有界撤销/重做栈（上限 30 步，支持工具栏按钮与 `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` / `Ctrl/Cmd+Y`，遇到 `409` 或切换方案自动清空）、`Esc`（取消互换/人员选中）与 `Delete/Backspace`（快捷退座）快捷键；左侧人员列表超过 `120` 人自动启用分页窗口展开；移除已废弃的 `SeatingRulesDialog.vue`。
+  3. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) & [VenueH5PublishDialog.vue](apps/admin-web/src/venue/VenueH5PublishDialog.vue)：将「会场管理 → 发布到 H5 预览」更名为「会场快速预览 H5」并补充引导文案，明确正式分座发布统一在「3. 排座与发布」执行。
+  4. [seating-rules-v1.test.ts](apps/admin-web/tests/seating-rules-v1.test.ts)：新增新版会场草稿同步时失效引用检出与自动裁剪单元测试。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 61 文件 402/402、`npm run build`、`npm run test:sites` 4/4）与 `python3 docs/scripts/check_docs.py`（45 份 Markdown）全部通过；真实浏览器（`1440×900`）复验「会场快速预览 H5 → 2. 规则编排试排预览 → 3. 排座与发布锁定/撤销/重做」全流程 `0` 控制台报错（注：本机 `:8080` 运行的旧版后端 `/rules` 返回 `404` 并按预期降级本地缓存；「会场管理」下拉菜单在左栏内左侧边缘略有视觉裁切）。
+
+### 2026-12-03 · 规则画布直选、顶栏徽标预加载与批量/筛选交互优化（`feat/seating-rules-platform`）
+
+- `apps/admin-web`：
+  1. [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue) & [SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)：为 `SeatingCanvas2D` 新增 `tablePickMode` 与 `selectEntity` 事件，在规则编排选桌模式下叠加透明旋转桌台热区，支持直接点击 2D 桌台中心或席位双命中整桌（排座工作台单席点选与拖拽互换保持不变）。
+  2. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：`seatingWorkspace` 在登录后即加载只读概览，使「1. 会场搭建 N席 | 2. 规则编排 N条 | 3. 排座与发布 已排/总席」三步徽标在首屏即完整可见。
+  3. [SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)：左栏新增「全启用 / 全暂停 / 清空」批量管理；右栏冲突诊断新增「全部 / 阻断 / 提醒」筛选胶囊，点击「画布定位」同步选中左栏对应规则卡；支持 `Esc` 键快捷取消试排预览。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 61 文件 401/401、`npm run build`、`npm run test:sites` 4/4）与 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`1440×900`）复验首屏三步徽标、2D 桌台中心点击增减、全暂停/全启用、冲突分级筛选与联动选中、`Esc` 取消试排预览均 `0` 控制台报错。
+
+### 2026-12-02 · 全链路运营交互对齐（`1. 会场搭建 → 2. 规则编排 → 3. 排座与发布`）（`feat/seating-rules-platform`）
+
+- `apps/admin-web`：
+  1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：顶栏主流程调整为 `1. 会场搭建（席位徽标）→ 2. 规则编排（规则条数徽标）→ 3. 排座与发布（已排/总席徽标）`，并在「1. 会场搭建」资源操作区新增「下一步：规则编排 →」直达入口。
+  2. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts) & [seating-rules-v1.test.ts](apps/admin-web/tests/seating-rules-v1.test.ts)：新增 `summarizeRulePlain`（规则卡一句话业务摘要）与 `estimateTrialConflictDelta`（试排前后冲突变化估算）。
+  3. [SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)：统一运营业务语言（「必须满足（红线）/ 尽量满足（偏好）」「第 N 顺位」「同时满足所有条件 / 满足任意一条」）；左栏规则卡展示一句话摘要与「复制」按钮；空方案支持一键绑定当前会场草稿创建方案，会场草稿更新同步提示；无 `ZONE` 分区时提供「前往会场搭建划分区 →」直达；画布点击选座/选桌提供实时提示与反馈；试排预览条展示「冲突 X → Y」对比及「应用并去排座 →」直达按钮。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 61 文件 401/401、`npm run build`、`npm run test:sites` 4/4）与 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`1440×900`）复验 `1. 会场搭建 → 2. 规则编排 → 3. 排座与发布` 全链路跳转、规则复制、2D 画布点选增减桌台、清空未锁定试排预览（`冲突 5 → 1`）均 `0` 控制台报错。
+
+### 2026-12-02 · 排座规则原子批量执行、复合条件与工作台统一（`feat/seating-rules-platform`）
+
+- `services/api`（由本机 `codex-cli` 开发并经 `verify-mysql.sh` 实测通过）：
+  1. [SeatingContracts.java](services/api/src/main/java/com/seating/venue/seating/SeatingContracts.java)、[SeatingAdjustment.java](services/api/src/main/java/com/seating/venue/seating/SeatingAdjustment.java) & [SeatingRepository.java](services/api/src/main/java/com/seating/venue/seating/SeatingRepository.java)：新增 `BatchAssignSeats` 原子批量分配命令（单次上限 5,000 条，支持 `clearUnlocked` 清空未锁定席位并保留已锁定席位与停用状态），整批在单事务内校验并落盘，仅递增 1 次 `planRevision`、写入 1 条幂等回执与 1 条审计记录；任一条目冲突整批 422 回滚、零半批写入。
+  2. [SeatingIntegrationTest.java](services/api/src/test/java/com/seating/venue/seating/SeatingIntegrationTest.java)：新增 `BatchAssignSeats` 批量成功与幂等重放、`clearUnlocked=true` 保留锁定席位重排、锁定/禁用/重复条目整批回滚 3 项 HTTP 集成测试。
+- `apps/admin-web`（高自定义 × 高性能 × 易用性统一）：
+  1. [seating-types.ts](apps/admin-web/src/seating/seating-types.ts) & [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)：新增 `MATCH` 复合条件选择器（支持 `department`/`title`/`vipLevel`/`status` 多条件 `ALL`/`ANY` 组合与 `countSelectorMatches`）、3 套开箱即用 `RULE_SCENARIO_PRESETS`（礼宾前排型/部门聚拢型/避让隔离型）、`planRuleSetAssignments` `clearUnlocked` 预览支持，以及 `evaluateRuleHits` 预建 `seatsByEntityId`/`peopleById` `O(N)` 索引优化。
+  2. [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue) & [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)：`runRuleSetBasedAssign` 优先调用单次 `BatchAssignSeats` 原子命令（旧版服务自动降级）；规则编排页新增「一键场景预设」、`MATCH` 条件编辑器与「清空未锁定重排」试排预览；排座工作台「一键智能补排」默认接入 `rule-set`（按规则编排分座），并统一「规则编排 / 冲突 N」入口。
+  3. [seating-rules-v1.test.ts](apps/admin-web/tests/seating-rules-v1.test.ts) & [seating-scale.test.ts](apps/admin-web/tests/seating-scale.test.ts)：新增 `MATCH` 选择器、场景预设、`clearUnlocked` 重排及 5,000 席 `RuleSetV1` `O(N)` 性能基线测试。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 61 文件 401/401、`npm run build`、`npm run test:sites` 4/4）、`services/api`（`bash services/api/scripts/verify-mysql.sh` 111 运行通过、0 失败、2 既有跳过）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`1440×900`）复验「一键场景预设 → `MATCH` 复合条件实时命中 → 清空未锁定重排预览 → 排座工作台统一入口」均 `0` 控制台报错。
+
+### 2026-12-02 · 独立排座规则编排平台与服务端 RuleSetV1 持久化（`feat/seating-rules-platform`）
+
+- `apps/admin-web`（独立规则编排工作区与引擎）：
+  1. [seating-types.ts](apps/admin-web/src/seating/seating-types.ts) & [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)：新增 `RuleSetV1` DSL（`schemaVersion=1`，支持 `HARD`/`SOFT` 分层、`priorityTier` 与 `weight`），覆盖 6 类核心模板（`FIXED_SEAT`、`RESTRICT_DOMAIN`、`VIP_FRONT_TABLES`、`CLUSTER_BY_DEPARTMENT`、`AVOID_PAIRS`、`RESERVED_SEAT_POLICY`），提供旧版 `SeatingRuleConfig` 双向无损迁移、实时命中范围计算（`evaluateRuleHits`）、确定性冲突诊断（`evaluateRuleSetConflicts`）、`planRuleSetAssignments` 与 `parseRuleSetV1Json` 导入校验。
+  2. [SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [main.ts](apps/admin-web/src/main.ts)：新增三栏式独立规则编排工作区（左：模板库与优先级清单；中：2D/3D 绿框命中与红框冲突预览画布；右：参数编辑器与可定位冲突诊断），支持顶栏 `会场搭建 | 排座工作台 | 规则编排` 切换与 `/seating-rules`、`?tab=rules` URL 双向同步；完成 UI/交互巡检抛光（移除重复 2D/3D 切换按钮、修正「试排预览」按钮对比度、修复左栏横向溢出/卡片裁切与右栏「画布定位」按钮拉伸），并新增「试排预览（预览→确认应用/取消）」与规则集 JSON 导入导出。
+  3. [seating-api.ts](apps/admin-web/src/seating/seating-api.ts) & [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)：对接 `GET/PUT /api/v2/events/{eventId}/plans/{planId}/rules` 与 `POST .../rules/validate`，后端未启用时透明降级 `localStorage` 会话缓存，并采用 `computed` 双向投影消除异步 watcher 覆盖竞态。
+  4. [seating-rules-v1.test.ts](apps/admin-web/tests/seating-rules-v1.test.ts)：新增 `RuleSetV1` 迁移、分区/固定席命中预览、冲突诊断、优先级试排与 JSON 导入校验单元测试。
+- `services/api`（由本机 `codex-cli` 开发并经集成测试验证）：
+  1. [V13__seating_plan_rules.sql](services/api/src/main/resources/db/migration/V13__seating_plan_rules.sql)：新增 `seating_plan_rule_set` 与 `seating_rule_command_result` 表。
+  2. `com.seating.venue.seating`：新增 `SeatingRuleContracts`、`SeatingRuleRepository`、`SeatingRuleService`、`SeatingRuleDefinition`、`SeatingRuleDiagnostics` 并扩展 [SeatingController.java](services/api/src/main/java/com/seating/venue/seating/SeatingController.java)，实现权限校验、乐观锁（409）、幂等重放、白名单与人员/场景引用校验（422）及冲突干跑预检；新增 [SeatingRuleIntegrationTest.java](services/api/src/test/java/com/seating/venue/seating/SeatingRuleIntegrationTest.java)。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 61 文件 398/398、`npm run build`、`npm run test:sites` 4/4）、`services/api`（`bash services/api/scripts/verify-mysql.sh` 108 项运行通过、2 项既有跳过、`SeatingRuleIntegrationTest` 4/4 通过）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`1440×900`）复验 `http://127.0.0.1:5173/seating-rules` 登录、6 类模板添加与参数编辑、2D 绿框命中/红框冲突高亮及 `.rules-banner` 提示均 `0` 控制台报错（注：浏览器联调时本机旧版后端进程未重启，`/rules` 返回 404 并按预期降级本地缓存）。
+
 ### 2026-12-02 · 会场搭建与排座平台架构拆解及大场性能优化（`refactor/venue-seating-arch-and-perf`）
 
 - `apps/admin-web`（2D/3D 与大场性能）：
@@ -17,14 +65,14 @@
 
 - `apps/admin-web`：
   1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：扩展 `evaluateRuleConflicts`，在桌台部门绑定与同桌避让之外增加 VIP 落在前 N 桌之外的规则冲突检测，并补充对应单元测试。
-  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [SeatingRulesDialog.vue](apps/admin-web/src/seating/SeatingRulesDialog.vue)：工作台顶部工具栏实时展示 `分座规则 · 冲突 N` 提示状态；规则弹窗每条冲突新增 `定位该桌` 按钮，点击后关闭弹窗并在画布直接选中对应桌台席位。
+  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & `SeatingRulesDialog.vue`（已于后续迭代移除）：工作台顶部工具栏实时展示 `分座规则 · 冲突 N` 提示状态；规则弹窗每条冲突新增 `定位该桌` 按钮，点击后关闭弹窗并在画布直接选中对应桌台席位。
   3. [VenueSceneInfoDialog.vue](apps/admin-web/src/venue/VenueSceneInfoDialog.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：将「场景说明」弹窗从 `ProductionVenue.vue` 拆分为独立组件 `VenueSceneInfoDialog.vue`。
 - **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 59 文件 393/393、`npm run build`、`npm run test:sites` 4/4）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（PC `1440×900`）复验 `场景说明` 弹窗、`分座规则 · 冲突 2` 实时更新及 `定位该桌` 选中席位均 `0` 控制台与 HTTP 报错；本机未安装 Maven 未执行 `verify-mysql.sh`。
 
 ### 2026-12-02 · 分座规则同桌避让、按方案持久化与 H5 弹窗拆解（`feat/seating-rules-avoid-and-h5-dialogs`）
 
 - `apps/admin-web`：
-  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[SeatingRulesDialog.vue](apps/admin-web/src/seating/SeatingRulesDialog.vue)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：在分座规则弹窗补齐「同桌避让部门组合」增删配置与规则摘要计数，并新增 `loadPlanRules` / `savePlanRules` 按 `planId` 自动持久化与安全回退单测。
+  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、`SeatingRulesDialog.vue`、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：在分座规则弹窗补齐「同桌避让部门组合」增删配置与规则摘要计数，并新增 `loadPlanRules` / `savePlanRules` 按 `planId` 自动持久化与安全回退单测。
 - `apps/h5-web`：
   1. [App.vue](apps/h5-web/src/App.vue)、[H5PublishDialog.vue](apps/h5-web/src/components/H5PublishDialog.vue) & [H5BindDraftDialog.vue](apps/h5-web/src/components/H5BindDraftDialog.vue)：抽离「发布为正式查座版本」与「从会场草稿创建排座方案」弹窗组件。
 - **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 59 文件 393/393、`npm run build`、`npm run test:sites` 4/4）、`apps/h5-web`（`npm run check`、`npm test` 4 文件 13/13、`npm run build`）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器双端（PC `1440×900` 避让增删、6 项冲突实时检出、刷新持久化与归零；H5 `390×844` 双弹窗回归）均 `0` 控制台与 HTTP 报错；本机未安装 Maven 未执行 `verify-mysql.sh`。
@@ -36,7 +84,7 @@
 - `apps/admin-web`（会场搭建编辑 UI/交互）：
   1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueSelectionSummary.vue](apps/admin-web/src/venue/VenueSelectionSummary.vue) & [VenueSpatialReportDialog.vue](apps/admin-web/src/venue/VenueSpatialReportDialog.vue)：开启 2D 标尺时鸟瞰小地图自动上移 `32px` 避让底部刻度；修复右栏 `分配上下文未加载` 单字孤行折行；优化空间检查说明文案。
 - `apps/admin-web`（排座拖拽与轻量分座规则）：
-  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[SeatingRulesDialog.vue](apps/admin-web/src/seating/SeatingRulesDialog.vue) & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：新增轻量分座规则引擎（桌台部门绑定、VIP 前排桌数、同部门聚拢与避让规则）、实时规则冲突核对及一键按规则试排。
+  1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、`SeatingRulesDialog.vue` & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：新增轻量分座规则引擎（桌台部门绑定、VIP 前排桌数、同部门聚拢与避让规则）、实时规则冲突核对及一键按规则试排。
   2. [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)：支持未排人员拖放至空席入座及已排未锁定席位拖拽互换；左栏明确区分「当前方案会场」与「会场搭建草稿」。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（59 文件 392/392 通过）、`npm run build`、`npm run test:sites`（4/4 通过）、`apps/h5-web`（4 文件 13/13 通过）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`1440×900`）复验标尺避让、规则弹窗冲突核对及 2D 拖拽互换均 `0` 报错。另实测 `GET /api/v2/events/venue-event-a/scene-drafts/draft-h5-demo` 返回 `422 INVALID_JSON`（本地夹具草稿结构差异）；`2D` 画布合成右键在当前测试未触发自定义菜单（底部快捷条可用）；本机未安装 Maven 未执行 `verify-mysql.sh`。
 
