@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2026-12-05 · 全链路降复杂度与交互精简（`feat/seating-rules-platform`）
+
+- `apps/admin-web`：
+  1. [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：新增 `overviewLoaded` 与 `ensureDefaultPlanForDraft`，切入「2. 规则编排」或「3. 排座与发布」时若当前活动尚无方案且存在可用草稿，自动初始化默认排座方案；为 `RuleSetV1` 编辑增加 800ms 防抖静默自动保存（`saving`/`error` 状态与失败重试）。
+  2. [SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)：移除手动「保存规则集」按钮，升级顶栏为实时自动保存状态胶囊；将「校验冲突」「导出规则 JSON」「导入规则 JSON」收纳进「更多 ▾」菜单，主操作区保持单行清爽。
+  3. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)：左侧「绑定新版草稿或新建方案…」在已有方案时默认折叠收纳；中央工具栏移除重复的「返回会场搭建」按钮，并将「导出名单 CSV」「桌签预览」收纳进「更多 ▾」菜单。
+  4. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：修复「会场管理」下拉菜单 `.management-menu` `left: 0` 对齐，消除左栏内左边缘裁切。
+- **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 61 文件全量通过、`npm run build`、`npm run test:sites` 4/4）与 `python3 docs/scripts/check_docs.py`（45 份 Markdown）全部通过；真实浏览器（`1440×900`）复验「会场管理」无裁切、规则页单行顶栏与编辑触发自动 `PUT .../rules` 防抖保存、排座页单行工具栏与「更多 ▾」/折叠面板均 `0` 控制台报错（注：本机 `:8080` 旧版后端 `/rules` 返回 `404` 并按预期降级本地缓存）。
+
 ### 2026-12-04 · 会场搭建、规则编排与分座全链路协同及交互深化（`feat/seating-rules-platform`）
 
 - `apps/admin-web`：
