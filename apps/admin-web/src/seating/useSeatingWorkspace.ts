@@ -51,6 +51,8 @@ export function useSeatingWorkspace(options: {
   /** 记录 409 修订冲突或待查回的命令，供工作台提供显式重载/查回恢复入口。 */
   const conflictNeedsReload = ref(false);
   const pendingCommandId = ref<string>();
+  const overviewLoaded = ref(false);
+  const autoInitAttemptedKey = ref('');
 
   /** 人工分座操作的有界撤销/重做栈（上限 30 步，切换方案或遇到 409 冲突时清空）。 */
   type UndoEntry = Readonly<{
@@ -139,11 +141,35 @@ export function useSeatingWorkspace(options: {
         clearUndoHistory();
         activePlan.value = null;
       }
+      overviewLoaded.value = true;
     } catch (err) {
       error.value = describeError(err);
     } finally {
       busy.value = false;
     }
+  }
+
+  /**
+   * 当活动尚无排座方案且已有可用会场草稿时，自动初始化一个默认方案，
+   * 避免运营切入「规则编排」或「排座与发布」时被空状态页阻断。
+   */
+  async function ensureDefaultPlanForDraft(draftId: string, roomName?: string) {
+    const eventId = options.eventId.value;
+    if (
+      !eventId
+      || !draftId
+      || !overviewLoaded.value
+      || plans.value.length > 0
+      || activePlan.value
+      || busy.value
+      || !options.canEdit.value
+    ) {
+      return null;
+    }
+    const key = `${eventId}:${draftId}`;
+    if (autoInitAttemptedKey.value === key) return null;
+    autoInitAttemptedKey.value = key;
+    return createPlanFromDraft(draftId, `${roomName || '会场'} · 默认排座方案`, true);
   }
 
   async function openPlan(planId: string) {
@@ -616,8 +642,26 @@ export function useSeatingWorkspace(options: {
 
   const ruleSetV1 = ref<RuleSetV1>(createDefaultRuleSetV1());
   const ruleSetRevision = ref(0);
-  const ruleSyncStatus = ref<'synced' | 'dirty' | 'local-only'>('local-only');
+  const ruleSyncStatus = ref<'synced' | 'saving' | 'dirty' | 'local-only' | 'error'>('local-only');
   const serverValidationIssues = ref<readonly RuleValidationIssue[]>([]);
+  let ruleAutoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelPendingRuleAutoSave() {
+    if (ruleAutoSaveTimer) {
+      clearTimeout(ruleAutoSaveTimer);
+      ruleAutoSaveTimer = null;
+    }
+  }
+
+  function scheduleRuleAutoSave() {
+    cancelPendingRuleAutoSave();
+    if (!options.canEdit.value || !activePlan.value?.planId) return;
+    ruleSyncStatus.value = 'dirty';
+    ruleAutoSaveTimer = setTimeout(() => {
+      ruleAutoSaveTimer = null;
+      void saveRuleSetToServer({ silent: true });
+    }, 800);
+  }
 
   const ruleConfig = computed<SeatingRuleConfig>({
     get: () => toLegacyRuleConfig(ruleSetV1.value),
@@ -626,7 +670,7 @@ export function useSeatingWorkspace(options: {
       const nextV1 = migrateLegacyRulesToV1(nextRules);
       ruleSetV1.value = nextV1;
       savePlanRuleSetV1(activePlan.value?.planId, nextV1);
-      if (ruleSyncStatus.value === 'synced') ruleSyncStatus.value = 'dirty';
+      scheduleRuleAutoSave();
     },
   });
 
@@ -658,6 +702,7 @@ export function useSeatingWorkspace(options: {
     () => activePlan.value?.planId,
     (nextPlanId, prevPlanId) => {
       if (nextPlanId !== prevPlanId) {
+        cancelPendingRuleAutoSave();
         ruleSetV1.value = loadPlanRuleSetV1(nextPlanId);
         serverValidationIssues.value = [];
         void loadServerRuleSet(nextPlanId);
@@ -669,10 +714,11 @@ export function useSeatingWorkspace(options: {
   function updateRuleSetV1(next: RuleSetV1) {
     ruleSetV1.value = next;
     savePlanRuleSetV1(activePlan.value?.planId, next);
-    if (ruleSyncStatus.value === 'synced') ruleSyncStatus.value = 'dirty';
+    scheduleRuleAutoSave();
   }
 
-  async function saveRuleSetToServer() {
+  async function saveRuleSetToServer(opts?: { silent?: boolean }) {
+    cancelPendingRuleAutoSave();
     const client = api();
     const eventId = options.eventId.value;
     const planId = activePlan.value?.planId;
@@ -680,11 +726,15 @@ export function useSeatingWorkspace(options: {
     savePlanRuleSetV1(planId, ruleSetV1.value);
     if (!client || !eventId || !options.canEdit.value) {
       ruleSyncStatus.value = 'local-only';
-      message.value = '已保存规则集至本地会话缓存（当前未连接编辑权限或服务端）。';
+      if (!opts?.silent) message.value = '已保存规则集至本地会话缓存（当前未连接编辑权限或服务端）。';
       return false;
     }
-    busy.value = true;
-    error.value = '';
+    if (opts?.silent) {
+      ruleSyncStatus.value = 'saving';
+    } else {
+      busy.value = true;
+      error.value = '';
+    }
     try {
       const saved = await client.savePlanRules(eventId, planId, {
         commandId: nextId('rulesave'),
@@ -695,18 +745,19 @@ export function useSeatingWorkspace(options: {
       ruleSetV1.value = saved.ruleSet;
       ruleSyncStatus.value = 'synced';
       savePlanRuleSetV1(planId, saved.ruleSet);
-      message.value = `规则集已保存至服务端（修订 ${saved.ruleRevision}）。`;
+      if (!opts?.silent) message.value = `规则集已保存至服务端（修订 ${saved.ruleRevision}）。`;
       return true;
     } catch (err) {
       if (err instanceof VenueHttpError && err.status === 404) {
         ruleSyncStatus.value = 'local-only';
-        message.value = '规则集已保存至本地缓存（服务端规则接口尚未启用）。';
+        if (!opts?.silent) message.value = '规则集已保存至本地缓存（服务端规则接口尚未启用）。';
         return false;
       }
+      ruleSyncStatus.value = 'error';
       error.value = describeError(err);
       return false;
     } finally {
-      busy.value = false;
+      if (!opts?.silent) busy.value = false;
     }
   }
 
@@ -871,6 +922,9 @@ export function useSeatingWorkspace(options: {
   watch(
     () => [options.eventId.value, options.active.value] as const,
     ([eventId, active]) => {
+      cancelPendingRuleAutoSave();
+      overviewLoaded.value = false;
+      autoInitAttemptedKey.value = '';
       if (!eventId) {
         plans.value = [];
         activePlan.value = null;
@@ -903,9 +957,11 @@ export function useSeatingWorkspace(options: {
     swapSourceSeatId,
     conflictNeedsReload,
     pendingCommandId,
+    overviewLoaded,
     refreshOverview,
     openPlan,
     createPlanFromDraft,
+    ensureDefaultPlanForDraft,
     assignPersonToSeat,
     unassignSeat,
     swapSeats,

@@ -56,6 +56,11 @@ const trialPreview = ref<readonly RuleAssignmentPlan[] | null>(null);
 const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | null>(null);
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
+const moreMenuRef = ref<HTMLDetailsElement>();
+
+function closeMoreMenu() {
+  if (moreMenuRef.value) moreMenuRef.value.open = false;
+}
 
 const activePlan = computed(() => props.workspace.activePlan.value);
 const projection = computed(() => props.workspace.projection.value);
@@ -657,16 +662,29 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
         <ElTag size="small" type="info">
           {{ ruleSet.rules.length }} 条规则 · 必须 {{ hardCount }} / 尽量 {{ softCount }}
         </ElTag>
+        <ElButton
+          v-if="ruleSyncStatus === 'error'"
+          size="small"
+          type="danger"
+          plain
+          :disabled="!activePlan || !canEdit || workspace.busy.value"
+          @click="handleSave"
+        >
+          保存失败 · 点击重试
+        </ElButton>
         <ElTag
+          v-else
           size="small"
           :type="ruleSyncStatus === 'synced' ? 'success' : ruleSyncStatus === 'dirty' ? 'warning' : 'info'"
         >
           {{
             ruleSyncStatus === 'synced'
-              ? `服务端已同步 r${ruleRevision}`
-              : ruleSyncStatus === 'dirty'
-                ? '存在未保存变更'
-                : '本地会话缓存'
+              ? `已自动保存 r${ruleRevision}`
+              : ruleSyncStatus === 'saving'
+                ? '自动保存中…'
+                : ruleSyncStatus === 'dirty'
+                  ? '待自动保存'
+                  : '本地会话缓存'
           }}
         </ElTag>
         <ElTag v-if="allConflicts.length" size="small" type="danger">
@@ -683,25 +701,27 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
           style="display: none"
           @change="onImportFileChange"
         />
-        <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="handleExportJson">
-          导出规则
-        </ElButton>
-        <ElButton size="small" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="triggerImportJson">
-          导入规则
-        </ElButton>
-        <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="handleValidate">
-          校验冲突
-        </ElButton>
-        <ElButton size="small" type="primary" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handleSave">
-          保存规则集
-        </ElButton>
         <ElCheckbox v-model="clearUnlockedOnTrial" size="small" :disabled="!activePlan || !canEdit || workspace.busy.value">
           清空未锁定重排
         </ElCheckbox>
-        <ElButton size="small" type="primary" plain :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
+        <ElButton size="small" type="primary" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
           试排预览
         </ElButton>
         <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
+        <details ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
+          <summary>更多 ▾</summary>
+          <div class="more-menu-panel">
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleValidate()">
+              校验冲突
+            </ElButton>
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleExportJson()">
+              导出规则 JSON
+            </ElButton>
+            <ElButton size="small" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="closeMoreMenu(); triggerImportJson()">
+              导入规则 JSON
+            </ElButton>
+          </div>
+        </details>
       </div>
     </header>
 
@@ -1249,6 +1269,50 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
 .rules-brand {
   font-size: 14px;
   color: #111827;
+}
+.rules-more-menu {
+  position: relative;
+}
+.rules-more-menu summary {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #606266;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.rules-more-menu summary:hover {
+  border-color: #c6e2ff;
+  color: #409eff;
+  background: #ecf5ff;
+}
+.rules-more-menu summary::-webkit-details-marker {
+  display: none;
+}
+.more-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 4px;
+  min-width: 136px;
+  padding: 6px;
+  border: 1px solid #dbe2ee;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+.more-menu-panel :deep(.el-button) {
+  margin-left: 0;
+  justify-content: flex-start;
+  width: 100%;
 }
 .rules-banner {
   margin: 0;

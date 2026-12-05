@@ -127,6 +127,15 @@ watch(workspaceTab, tab => {
         ? '智能排座 · 排座工作台'
         : '智能排座 · 会场搭建';
 });
+watch(
+  [workspaceTab, seatingWorkspace.overviewLoaded, () => state.value?.draftId],
+  ([tab, loaded, draftId]) => {
+    if ((tab === 'rules' || tab === 'seating') && loaded && draftId && event.value?.canEdit) {
+      void seatingWorkspace.ensureDefaultPlanForDraft(draftId, room.value?.name);
+    }
+  },
+  { immediate: true },
+);
 const inspector = ref<HTMLElement>();
 // 帮助只占独立弹窗，不改变画布布局或业务输入；打开时撤销正在按住的画布手势。
 const shortcutHelpOpen = ref(false);
@@ -2523,7 +2532,7 @@ watch(featureForm, () => {
 .scene-management summary:hover { border-color:#9ebff0; color:var(--blue); }
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
-.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); right:0; display:grid; gap:4px; width:174px; max-width:calc(200% + 4px); padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
+.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; right:auto; display:grid; gap:4px; width:174px; max-width:calc(200% + 4px); padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 /*
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。

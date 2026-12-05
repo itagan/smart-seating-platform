@@ -40,6 +40,11 @@ const carryOver = ref(true);
 const autoStrategy = ref<AutoAssignStrategy | 'rule-set'>('rule-set');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
+const moreMenuRef = ref<HTMLDetailsElement>();
+
+function closeMoreMenu() {
+  if (moreMenuRef.value) moreMenuRef.value.open = false;
+}
 /** 点选空席直接指派：选中未排人员后，点击空闲席位立即排入并自动跳至下一位未排人员。 */
 const quickAssignMode = ref(true);
 const PEOPLE_PAGE_SIZE = 120;
@@ -288,19 +293,34 @@ async function handleDragSwap(seatA: string, seatB: string) {
         </ElSelect>
         <p v-else class="hint">当前活动暂无排座方案，请从会场草稿生成。</p>
 
-        <div v-if="canEdit && currentDraftId" class="create-plan-box">
-          <small v-if="activePlan" class="hint">
-            当前方案会场：{{ activePlan.document.room.name }}（草稿 r{{ activePlan.draftRevision }}）
-          </small>
-          <small class="hint">
-            会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
-          </small>
-          <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
-          <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
-          <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
-            绑定当前草稿新建方案
-          </ElButton>
-        </div>
+        <template v-if="canEdit && currentDraftId">
+          <details v-if="activePlan" class="advanced-plan-details">
+            <summary>绑定新版草稿或新建方案…</summary>
+            <div class="create-plan-box">
+              <small class="hint">
+                当前方案会场：{{ activePlan.document.room.name }}（草稿 r{{ activePlan.draftRevision }}）
+              </small>
+              <small class="hint">
+                会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
+              </small>
+              <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
+              <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
+              <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
+                绑定当前草稿新建方案
+              </ElButton>
+            </div>
+          </details>
+          <div v-else class="create-plan-box">
+            <small class="hint">
+              会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
+            </small>
+            <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
+            <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
+            <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
+              绑定当前草稿新建方案
+            </ElButton>
+          </div>
+        </template>
         <ElButton v-else-if="canEdit" size="small" @click="emit('backToVenue')">前往会场搭建选择草稿</ElButton>
       </section>
 
@@ -395,13 +415,18 @@ async function handleDragSwap(seatA: string, seatB: string) {
                     @click="emit('openRulesPlatform')">
             {{ ruleConflicts.length ? `规则编排 · 冲突 ${ruleConflicts.length}` : '规则编排' }}
           </ElButton>
-          <ElButton v-if="activePlan && projection" size="small" @click="downloadSeatingCsv(activePlan, projection)">
-            导出名单 CSV
-          </ElButton>
-          <ElButton v-if="activePlan && projection" size="small" @click="tableCardsOpen = true">
-            桌签预览
-          </ElButton>
-          <ElButton size="small" @click="emit('backToVenue')">返回会场搭建</ElButton>
+          <details v-if="activePlan && projection" ref="moreMenuRef" class="seating-more-menu"
+                   @keydown.esc.stop.prevent="closeMoreMenu">
+            <summary>更多 ▾</summary>
+            <div class="more-menu-panel">
+              <ElButton size="small" @click="closeMoreMenu(); downloadSeatingCsv(activePlan, projection)">
+                导出名单 CSV
+              </ElButton>
+              <ElButton size="small" @click="closeMoreMenu(); tableCardsOpen = true">
+                桌签预览
+              </ElButton>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -588,6 +613,41 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .person-seat { font-size: 11px; color: #94a3b8; }
 .person-seat.assigned { color: #1d4ed8; font-weight: 500; }
 .people-more-row { display: flex; justify-content: center; padding: 6px 0 2px; }
+.advanced-plan-details { font-size: 12px; color: #475569; }
+.advanced-plan-details summary { cursor: pointer; user-select: none; color: #2563eb; padding: 2px 0; }
+.advanced-plan-details .create-plan-box { margin-top: 6px; display: grid; gap: 6px; }
+.seating-more-menu { position: relative; }
+.seating-more-menu summary {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #606266;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.seating-more-menu summary:hover { border-color: #c6e2ff; color: #409eff; background: #ecf5ff; }
+.seating-more-menu summary::-webkit-details-marker { display: none; }
+.more-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 4px;
+  min-width: 130px;
+  padding: 6px;
+  border: 1px solid #dbe2ee;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+.more-menu-panel :deep(.el-button) { margin-left: 0; justify-content: flex-start; width: 100%; }
 .seating-center {
   position: relative;
   display: flex;
