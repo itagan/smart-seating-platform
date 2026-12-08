@@ -183,6 +183,31 @@ class SeatingRuleIntegrationTest {
         }
     }
 
+    @Test
+    void savesImmutablePrivatePresetVersionsWithoutChangingPlanRules() {
+        String rules = createPlan();
+        String path = rules.replaceFirst("/rules$", "/rule-presets");
+        String library = ROOT.replaceFirst("/plans$", "/rule-presets");
+        String name = UUID.randomUUID().toString();
+        String key = UUID.randomUUID().toString();
+        var body = Map.of("commandId", key, "name", name, "baseVersion", 0,
+                "ruleSet", ruleSet(List.of(fixed("first", "emp-001", "seat-005"))));
+        assertError(request("viewer", path, HttpMethod.POST, key, body), 403, "FORBIDDEN");
+        JsonNode first = ok(request("editor", path, HttpMethod.POST, key, body));
+        assertThat(first.path("version").asInt()).isOne();
+        String nextKey = UUID.randomUUID().toString();
+        var second = Map.of("commandId", nextKey, "name", name, "baseVersion", 1, "ruleSet", ruleSet(List.of()));
+        assertThat(ok(request("editor", path, HttpMethod.POST, nextKey, second)).path("version").asInt()).isEqualTo(2);
+        assertThat(ok(request("editor", path, HttpMethod.POST, key, body))).isEqualTo(first);
+        String late = UUID.randomUUID().toString();
+        assertError(request("editor", path, HttpMethod.POST, late,
+                Map.of("commandId", late, "name", name, "baseVersion", 1, "ruleSet", ruleSet(List.of()))),
+                409, "PRESET_CHANGED");
+        assertThat(ok(get("editor", library))).contains(first);
+        assertThat(ok(get("viewer", library))).isEmpty();
+        assertThat(ok(get("editor", rules)).path("ruleRevision").asLong()).isZero();
+    }
+
     private static void assertIssue(JsonNode issues, String id, String message, String entity) {
         assertThat(issues).anySatisfy(issue -> {
             assertThat(issue.path("ruleId").asText()).isEqualTo(id);

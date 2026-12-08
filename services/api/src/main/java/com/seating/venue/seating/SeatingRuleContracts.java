@@ -27,6 +27,12 @@ final class SeatingRuleContracts {
      */
     record SavePlanRuleSetInput(String commandId, long baseRevision, RuleSetV1 ruleSet) { }
 
+    /** 预设保存的是本次明确选择的配置。递增版本前须匹配运营看到的基础版本。 */
+    record SavePreset(String commandId, String name, int baseVersion, RuleSetV1 ruleSet) { }
+
+    /** 来源方案随不可变版本冻结，即使后来改名，也能辨认保存时的来源。 */
+    record PresetVersion(String name, int version, String sourcePlanId, String sourcePlanName, RuleSetV1 ruleSet) { }
+
     /**
      * 干跑请求，可携带尚未保存的规则集。
      */

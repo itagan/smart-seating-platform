@@ -55,6 +55,40 @@ class SeatingRuleRepository {
                 Timestamp.from(Instant.parse(state.updatedAt())));
     }
 
+    /** 限定到当前活动和创建者，按名称及版本降序列出个人规则预设。 */
+    java.util.List<JsonNode> presets(String event, String actor) {
+        return jdbc.query("""
+                SELECT snapshot FROM seating_rule_preset_version WHERE event_id=? AND actor=?
+                ORDER BY preset_name, version DESC
+                """, (row, index) -> SeatingJson.tree(row.getString(1)), event, actor);
+    }
+
+    /** 查询同一用户的原命令，保证丢响应后可取回当时的版本。 */
+    Optional<SeatingRepository.Receipt> presetReceipt(String event, String actor, String key) {
+        return jdbc.query("""
+                SELECT request_hash, snapshot FROM seating_rule_preset_version
+                WHERE event_id=? AND actor=? AND command_id=?
+                """, (row, index) -> new SeatingRepository.Receipt(actor, row.getString(1), row.getString(2)),
+                event, actor, key).stream().findFirst();
+    }
+
+    /** 上层持活动行锁后读取最新版本，再追加，不覆盖历史快照。 */
+    int latestVersion(String event, String actor, String name) {
+        return jdbc.queryForObject("""
+                SELECT COALESCE(MAX(version), 0) FROM seating_rule_preset_version
+                WHERE event_id=? AND actor=? AND preset_name=?
+                """, Integer.class, event, actor, name);
+    }
+
+    void appendPreset(String event, String actor, String key, String hash, SeatingRuleContracts.PresetVersion preset) {
+        jdbc.update("""
+                INSERT INTO seating_rule_preset_version
+                (event_id, actor, preset_name, version, plan_id, command_id, request_hash, snapshot)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, event, actor, preset.name(), preset.version(), preset.sourcePlanId(), key, hash,
+                SeatingJson.write(preset));
+    }
+
     /**
      * 查询首次执行时保存的响应及请求身份，用于校验重放。
      */

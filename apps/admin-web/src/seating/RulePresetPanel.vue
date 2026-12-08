@@ -1,0 +1,189 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
+import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import { VenueHttpError } from '../venue/venue-draft-api';
+import { RULE_SCENARIO_PRESETS, summarizeRulePlain } from './seating-rules';
+import { presetChanges, presetReferenceChoices, presetReferences } from './rule-preset-review';
+import type { RulePresetVersion, RuleSetV1, SeatingRule } from './seating-types';
+import type { useSeatingWorkspace } from './useSeatingWorkspace';
+
+const props = defineProps<{workspace: ReturnType<typeof useSeatingWorkspace>; canEdit: boolean; departments: readonly string[] }>();
+const plan = computed(() => props.workspace.activePlan.value);
+const rules = computed(() => props.workspace.ruleSetV1.value);
+const mode = ref<'library' | 'save' | 'review'>('library');
+const open = ref(false);
+const versions = ref<readonly RulePresetVersion[]>([]);
+const name = ref('');
+const title = ref('');
+const candidate = ref<RuleSetV1>();
+const error = ref('');
+const pending = ref(false);
+const loaded = ref(false);
+const currentVersion = computed(() => versions.value.find(item => item.name === name.value.trim())?.version ?? 0);
+const changes = computed(() => candidate.value ? presetChanges(rules.value, candidate.value) : []);
+const choices = computed(() => plan.value && presetReferenceChoices(plan.value));
+const references = computed(() => candidate.value?.rules.flatMap(rule =>
+  presetReferences(rule, choices.value!).map(slot => ({rule, slot, target:slot.choices.find(item => item.id === slot.id)}))) ?? []);
+const missing = computed(() => references.value.filter(item => !item.target));
+let generation = 0;
+let retry: {commandId: string; name: string; baseVersion: number; ruleSet: RuleSetV1} | undefined;
+
+/** 切换活动、方案或编辑基线时关闭旧对话框；迟到的请求不能操作新现场。 */
+watch([plan, rules, () => props.workspace.eventId.value, () => props.canEdit], () => { open.value = false; }, {flush:'sync'});
+watch(open, visible => {
+  generation++;
+  if (!visible) {
+    candidate.value = undefined;
+    retry = undefined;
+    pending.value = false;
+  }
+}, {flush:'sync'});
+
+async function refresh() {
+  const session = generation;
+  pending.value = true;
+  loaded.value = false;
+  error.value = '';
+  try {
+    const result = await props.workspace.presetLibrary().list();
+    if (session === generation) {
+      versions.value = result;
+      loaded.value = true;
+    }
+  } catch (err) {
+    if (session === generation) error.value = err instanceof Error ? err.message : '预设读取失败';
+  } finally {
+    if (session === generation) pending.value = false;
+  }
+}
+
+function showLibrary() {
+  mode.value = 'library';
+  open.value = true;
+  name.value = '';
+  versions.value = [];
+  void refresh();
+}
+
+function review(label: string, next: RuleSetV1) {
+  mode.value = 'review';
+  title.value = label;
+  error.value = '';
+  candidate.value = next;
+  open.value = true;
+}
+
+function replaceReference(id: string, updated: SeatingRule) {
+  if (candidate.value) candidate.value = {schemaVersion:1, rules:candidate.value.rules.map(r => r.id === id ? updated : r)};
+}
+
+function summary(rule: SeatingRule) {
+  return props.workspace.projection.value ? summarizeRulePlain(rule, props.workspace.projection.value, plan.value?.document) : rule.name;
+}
+
+/** 回包未知时重放原命令；同名新版本必须以用户刚刚看到的版本为基础。 */
+async function save() {
+  if (!props.canEdit || pending.value || !loaded.value || !name.value.trim()) return;
+  const session = generation;
+  const baseVersion = currentVersion.value;
+  const label = name.value.trim();
+  if (!retry || retry.name !== label || retry.baseVersion !== baseVersion || retry.ruleSet !== rules.value) {
+    retry = {commandId:crypto.randomUUID(), name:label, baseVersion, ruleSet:rules.value};
+  }
+  pending.value = true;
+  error.value = '';
+  try {
+    const saved = await props.workspace.presetLibrary().save(retry);
+    if (session !== generation) return;
+    versions.value = [saved, ...versions.value];
+    retry = undefined;
+    mode.value = 'library';
+    props.workspace.message.value = '已保存预设「' + saved.name + '」v' + saved.version;
+  } catch (err) {
+    if (session !== generation) return;
+    if (err instanceof VenueHttpError && err.status === 409) {
+      retry = undefined;
+      await refresh();
+    }
+    if (session === generation) error.value = err instanceof Error ? err.message : '预设保存失败';
+  } finally {
+    if (session === generation) pending.value = false;
+  }
+}
+
+function apply() {
+  if (!props.canEdit || !candidate.value || !changes.value.length || missing.value.length) return;
+  const next = candidate.value;
+  open.value = false;
+  props.workspace.updateRuleSetV1(next);
+  props.workspace.message.value = '已套用「' + title.value + '」，请试排并核对座次。';
+}
+</script>
+
+<template>
+  <div class="presets">
+    <button v-for="preset in RULE_SCENARIO_PRESETS" :key="preset.id" class="pill" type="button"
+      :title="preset.description" :disabled="!canEdit" @click="review(preset.label, preset.build(departments,
+        plan?.document.features.filter(f => f.kind === 'ZONE').map(f => f.featureId) ?? []))">{{ preset.label }}</button>
+    <ElButton size="small" @click="showLibrary">我的规则预设</ElButton>
+  </div>
+  <ElDialog v-model="open" :title="mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
+    width="min(600px, 92vw)" append-to-body :close-on-click-modal="false">
+    <div v-if="error" role="alert">{{ error }}</div>
+    <template v-if="mode === 'library'">
+      <p v-if="pending">正在读取本场活动的个人预设…</p>
+      <p v-else-if="loaded && !versions.length">本场活动还没有个人预设。</p>
+      <ElButton v-if="!pending && !loaded" @click="refresh">重新读取</ElButton>
+      <div v-for="item in versions" :key="JSON.stringify([item.name,item.version])" class="version">
+        <span><strong>{{ item.name }} · v{{ item.version }}</strong><br>来源：{{ item.sourcePlanName }} · {{ item.ruleSet.rules.length }} 条规则</span>
+        <ElButton size="small" @click="review(item.name + ' v' + item.version, item.ruleSet)">查看差异</ElButton>
+      </div>
+    </template>
+    <template v-else-if="mode === 'save'">
+      <label for="personal-preset-name">预设名称</label>
+      <ElInput id="personal-preset-name" v-model="name" maxlength="80" :disabled="pending"/>
+      <p>来源：{{ plan?.name }} · {{ rules.rules.length }} 条规则</p>
+      <p v-if="currentVersion">同名预设当前为 v{{ currentVersion }}。可保存新版本，或修改名称另存。</p>
+      <ElButton v-if="!loaded && !pending" @click="refresh">重新读取</ElButton>
+    </template>
+    <template v-else>
+      <strong>{{ title }}</strong>
+      <p>当前 {{ rules.rules.length }} 条，套用后 {{ candidate?.rules.length }} 条。本次仅替换规则。</p>
+      <p v-if="!changes.length">配置与顺序均相同。</p>
+      <ol><li v-for="change in changes" :key="(change.after ?? change.before)?.id">
+        {{ change.label }} · <template v-if="change.before && change.after && change.before.name !== change.after.name">{{ change.before.name }} → </template>{{ (change.after ?? change.before)?.name }}
+        <details><summary>核对参数</summary>
+          <div v-for="(rule, label) in {原规则:change.before, 新规则:change.after}" :key="label">
+            <template v-if="rule"><strong>{{ label }}</strong> · {{ summary(rule) }}<br>
+              {{ rule.enabled ? '已启用' : '已暂停' }} · {{ rule.strength === 'HARD' ? '必须满足' : '尽量满足' }} · 优先层 {{ rule.priorityTier }} · 权重 {{ rule.weight }}
+              <pre>{{ JSON.stringify(rule, null, 2) }}</pre></template>
+          </div>
+        </details>
+      </li></ol>
+      <details v-if="references.length" :open="!!missing.length"><summary>引用检查（{{ missing.length }} 项待重新选择）</summary>
+        <div v-for="item in references" :key="JSON.stringify([item.rule.id,item.slot.label,item.slot.id])">
+          {{ item.rule.name }} · {{ item.slot.label }} · {{ item.target?.name ?? ('已失效：' + item.slot.id) }}
+          <ElSelect v-if="!item.target" :aria-label="'重新选择' + item.slot.label" placeholder="请选择替代项" filterable
+            @change="(id:string) => replaceReference(item.rule.id, item.slot.replace(id))">
+            <ElOption v-for="choice in item.slot.choices" :key="choice.id" :value="choice.id" :label="choice.name"/>
+          </ElSelect>
+        </div>
+      </details>
+    </template>
+    <template #footer>
+      <ElButton @click="open = false">{{ mode === 'library' ? '关闭' : '取消' }}</ElButton>
+      <ElButton v-if="mode === 'library'" type="primary" :disabled="!canEdit || !loaded" @click="mode = 'save'">保存当前规则为预设</ElButton>
+      <ElButton v-else-if="mode === 'save'" type="primary" :disabled="!loaded || pending || !name.trim() || !canEdit" @click="save">
+        保存为 v{{ currentVersion + 1 }}</ElButton>
+      <ElButton v-else type="primary" :disabled="!canEdit || !changes.length || !!missing.length" @click="apply">确认套用</ElButton>
+    </template>
+  </ElDialog>
+</template>
+<style scoped>
+.presets { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.pill { border:1px solid var(--el-border-color); border-radius:14px; padding:4px 8px; background:white; cursor:pointer; }
+.version { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--el-border-color-light); }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+</style>

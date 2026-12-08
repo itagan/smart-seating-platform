@@ -19,7 +19,6 @@ import java.util.TreeMap;
 import static com.seating.venue.seating.SeatingContracts.Person;
 import static com.seating.venue.seating.SeatingFailure.invalid;
 import static com.seating.venue.seating.SeatingRuleContracts.RuleSetV1;
-import static com.seating.venue.seating.SeatingRuleContracts.SavePlanRuleSetInput;
 
 /**
  * 规则 DSL 的版本、结构和引用校验。空间身份取自方案冻结场景，人员身份取自活动人员名册。
@@ -270,7 +269,7 @@ final class SeatingRuleDefinition {
     /**
      * 计算规范化请求摘要。对象字段顺序及空白不影响幂等，规则与参数数组仍按顺序比较。
      */
-    static String requestHash(SavePlanRuleSetInput input) {
+    static String requestHash(Object input) {
         return SeatingJson.hash(canonical(SeatingJson.tree(SeatingJson.write(input))));
     }
 

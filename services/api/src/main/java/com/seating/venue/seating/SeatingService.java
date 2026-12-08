@@ -330,7 +330,7 @@ class SeatingService {
         }
     }
 
-    private void lockEventForWrite(String event, String actor) {
+    void lockEventForWrite(String event, String actor) {
         authorize(event, actor, true);
         if (!repository.lockEvent(event)) {
             throw missing("EVENT_NOT_FOUND", "活动不存在");

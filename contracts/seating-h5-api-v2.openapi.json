@@ -11,6 +11,97 @@
     }
   ],
   "paths": {
+    "/api/v2/events/{eventId}/rule-presets": {
+      "parameters": [
+        {
+          "name": "eventId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listPersonalRulePresetVersions",
+        "responses": {
+          "200": {
+            "description": "Versions owned by the authenticated member in this event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RulePresetVersion"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/plans/{planId}/rule-presets": {
+      "parameters": [
+        {
+          "name": "eventId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "planId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "savePersonalRulePresetVersion",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRulePreset"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved immutable version or replay of original response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePresetVersion"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Base version is stale"
+          },
+          "422": {
+            "description": "Invalid rule configuration, reference, name or command identity"
+          }
+        }
+      }
+    },
     "/api/v2/events/{eventId}/people": {
       "parameters": [
         { "name": "eventId", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -200,6 +291,79 @@
       "localBasic": { "type": "http", "scheme": "basic" }
     },
     "schemas": {
+      "RulePresetConfig": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "rules"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "V1 seating rule definition"
+            }
+          }
+        }
+      },
+      "RulePresetVersion": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "sourcePlanId",
+          "sourcePlanName",
+          "ruleSet"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourcePlanId": {
+            "type": "string"
+          },
+          "sourcePlanName": {
+            "type": "string"
+          },
+          "ruleSet": {
+            "$ref": "#/components/schemas/RulePresetConfig"
+          }
+        }
+      },
+      "SaveRulePreset": {
+        "type": "object",
+        "required": [
+          "commandId",
+          "name",
+          "baseVersion",
+          "ruleSet"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "baseVersion": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ruleSet": {
+            "$ref": "#/components/schemas/RulePresetConfig"
+          }
+        }
+      },
       "PersonSummary": {
         "type": "object",
         "required": ["personId", "externalId", "name", "department", "title", "vipLevel", "status"],

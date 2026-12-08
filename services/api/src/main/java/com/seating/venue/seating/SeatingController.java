@@ -102,6 +102,18 @@ class SeatingController {
         return ruleService.validatePlanRules(eventId, planId, actorName(actor), body);
     }
 
+    @GetMapping("/rule-presets")
+    List<JsonNode> presets(@PathVariable String eventId, Principal actor) {
+        return ruleService.presets(eventId, actorName(actor));
+    }
+
+    @PostMapping("/plans/{planId}/rule-presets")
+    JsonNode savePreset(@PathVariable String eventId, @PathVariable String planId, Principal actor,
+                        @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                        @RequestBody(required = false) String body) throws JsonProcessingException {
+        return ruleService.savePreset(eventId, planId, actorName(actor), key, body);
+    }
+
     @GetMapping("/releases")
     ReleaseList releases(@PathVariable String eventId, Principal actor) {
         return service.releases(eventId, actorName(actor));

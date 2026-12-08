@@ -74,6 +74,42 @@ class SeatingRuleService {
         return SeatingJson.tree(SeatingJson.write(state));
     }
 
+    /** 我的预设始终从认证身份取所有者。 */
+    public List<JsonNode> presets(String event, String actor) {
+        seating.authorize(event, actor, false);
+        return repository.presets(event, actor);
+    }
+
+    /** 保存规则副本。活动锁串行化来自不同来源方案的同名版本，规则及座次修订均不改变。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode savePreset(String event, String planId, String actor, String key, String body)
+            throws JsonProcessingException {
+        seating.lockEventForWrite(event, actor);
+        SavePreset input = SeatingJson.request(body, SavePreset.class);
+        SeatingService.requireKey(key, input.commandId());
+        var plan = seating.requirePlan(event, planId, false);
+        String name = input.name() == null ? "" : input.name().strip();
+        if (name.isEmpty() || name.length() > 80 || input.baseVersion() < 0) {
+            throw SeatingFailure.invalid("INVALID_PRESET", "请填写 1 至 80 字的预设名称并核对版本");
+        }
+        String hash = SeatingJson.hash(List.of(planId, SeatingRuleDefinition.requestHash(input)));
+        var receipt = repository.presetReceipt(event, actor, key);
+        if (receipt.isPresent()) {
+            if (!receipt.get().requestHash().equals(hash)) {
+                throw SeatingFailure.invalid("IDEMPOTENCY_KEY_REUSED", "此命令身份已用于另一预设");
+            }
+            return SeatingJson.tree(receipt.get().json());
+        }
+        int current = repository.latestVersion(event, actor, name);
+        if (current != input.baseVersion()) {
+            throw new SeatingFailure(409, "PRESET_CHANGED", "同名预设已有新版本，请重新查看后保存", (long) current);
+        }
+        new SeatingRuleDefinition(plan.document(), seatingRepository.people(event)).validate(input.ruleSet());
+        PresetVersion version = new PresetVersion(name, current + 1, planId, plan.name(), input.ruleSet());
+        repository.appendPreset(event, actor, key, hash, version);
+        return SeatingJson.tree(SeatingJson.write(version));
+    }
+
     /**
      * 在同一个一致性快照中校验草稿规则和当前分配，不产生任何持久化结果。
      */

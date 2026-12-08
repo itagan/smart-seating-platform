@@ -642,6 +642,18 @@ export function useSeatingWorkspace(options: {
     updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
     useSeatingRuleDraft(options, activePlan, api, error, describeError, nextId);
 
+  /** 读取和保存均捕获当前活动及方案，服务端据认证身份隔离个人版本。 */
+  function presetLibrary() {
+    const client = api();
+    const event = options.eventId.value;
+    const plan = activePlan.value;
+    if (!client || !event || !plan) throw new Error('请先选择本场活动的排座方案');
+    return {
+      list: () => client.rulePresets(event),
+      save: (input: Parameters<typeof client.savePreset>[2]) => client.savePreset(event, plan.planId, input),
+    };
+  }
+
   /**
    * 仅发送候选生成时冻结的分配和基线。未知响应可用同一命令重放；
    * 旧服务拒绝新命令时保留候选，避免部分分配。
@@ -773,6 +785,8 @@ export function useSeatingWorkspace(options: {
     updateRuleSetV1,
     saveRuleSetToServer,
     validateRuleSetOnServer,
+    presetLibrary,
+    eventId: options.eventId,
     applyRuleCandidate,
     publishCurrentPlan,
     lookupPendingCommand,

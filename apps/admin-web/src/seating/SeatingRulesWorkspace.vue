@@ -5,6 +5,7 @@ import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
+import RulePresetPanel from './RulePresetPanel.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import { groupSeatsByTable } from './seating-projection';
 import {
@@ -15,10 +16,8 @@ import {
   findRuleStaleReferences,
   parseRuleSetV1Json,
   planRuleSetAssignments,
-  RULE_SCENARIO_PRESETS,
   summarizeRulePlain,
   type RuleAssignmentPlan,
-  type RuleScenarioPreset,
 } from './seating-rules';
 import type {
   RuleCondition,
@@ -411,17 +410,6 @@ function setSelectorKind(kind: RulePersonSelector['kind']) {
   });
 }
 
-function applyScenarioPreset(preset: RuleScenarioPreset) {
-  if (!props.canEdit) return;
-  const next = preset.build(
-    departments.value,
-    zones.value.map(z => z.featureId),
-  );
-  props.workspace.updateRuleSetV1(next);
-  trialPreview.value = null;
-  props.workspace.message.value = `已套用场景预设「${preset.label}」（共 ${next.rules.length} 条规则，可继续微调或保存）。`;
-}
-
 function updateMatchMode(matchMode: 'ALL' | 'ANY') {
   patchSelectedRule(rule => {
     if (
@@ -812,20 +800,8 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
       <!-- 左栏：场景预设、模板库与规则清单 -->
       <aside class="rules-left-rail" aria-label="规则模板与清单">
         <div class="rail-section">
-          <div class="rail-title">一键场景预设（快速开局）</div>
-          <div class="preset-pills">
-            <button
-              v-for="preset in RULE_SCENARIO_PRESETS"
-              :key="preset.id"
-              type="button"
-              class="preset-pill"
-              :title="preset.description"
-              :disabled="!canEdit"
-              @click="applyScenarioPreset(preset)"
-            >
-              {{ preset.label }}
-            </button>
-          </div>
+          <div class="rail-title">场景预设</div>
+          <RulePresetPanel :workspace="workspace" :can-edit="canEdit" :departments="departments" />
         </div>
 
         <div class="rail-section">
@@ -1796,29 +1772,6 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
   display: flex;
   justify-content: flex-start;
   margin-top: 2px;
-}
-.preset-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.preset-pill {
-  border: 1px solid #cbd5e1;
-  background: #f8fafc;
-  color: #1e293b;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-.preset-pill:hover:not(:disabled) {
-  border-color: #2563eb;
-  color: #1d4ed8;
-  background: #eff6ff;
-}
-.preset-pill:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 .match-builder {
   display: grid;

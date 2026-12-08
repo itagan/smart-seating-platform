@@ -255,3 +255,12 @@ export type SavePlanRuleSetInput = Readonly<{
   baseRevision: number;
   ruleSet: RuleSetV1;
 }>;
+
+/** 活动成员自己的不可变预设版本，来源与规则一起保存。 */
+export type RulePresetVersion = Readonly<{
+  name: string;
+  version: number;
+  sourcePlanId: string;
+  sourcePlanName: string;
+  ruleSet: RuleSetV1;
+}>;
