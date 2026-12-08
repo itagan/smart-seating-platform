@@ -81,9 +81,177 @@ export type SeatingCommand =
   | { type: 'UnassignSeat'; commandId: string; baseRevision: number; seatId: string }
   | { type: 'SwapSeats'; commandId: string; baseRevision: number; seatA: string; seatB: string }
   | { type: 'SetSeatLock'; commandId: string; baseRevision: number; seatId: string; locked: boolean }
-  | { type: 'SetSeatDisabled'; commandId: string; baseRevision: number; seatId: string; disabled: boolean };
+  | { type: 'SetSeatDisabled'; commandId: string; baseRevision: number; seatId: string; disabled: boolean }
+  | { type: 'ApplyRuleCandidate'; commandId: string; baseRevision: number; ruleRevision: number;
+      people: readonly PersonSummary[]; clearUnlocked: boolean; assignments: readonly {seatId: string; personId: string}[] }
+  | {
+      type: 'BatchAssignSeats';
+      commandId: string;
+      baseRevision: number;
+      clearUnlocked: boolean;
+      assignments: readonly { seatId: string; personId: string }[];
+    };
 
 export type SeatingCommandResult = Readonly<{
   commandId: string;
   state: PlanState;
+}>;
+
+/**
+ * 排座规则约束强度：
+ * - HARD：硬约束，完整可行方案必须满足；
+ * - SOFT：软约束，按 priorityTier（越小越优先）与 weight 优化。
+ */
+export type RuleStrength = 'HARD' | 'SOFT';
+
+export type RuleConditionField = 'department' | 'title' | 'vipLevel' | 'status';
+export type RuleConditionOp = 'EQUALS' | 'CONTAINS' | 'NOT_EQUALS';
+export type RuleCondition = Readonly<{
+  field: RuleConditionField;
+  op: RuleConditionOp;
+  value: string;
+}>;
+
+export type RulePersonSelector =
+  | { kind: 'ALL' }
+  | { kind: 'VIP' }
+  | { kind: 'DEPARTMENT'; department: string }
+  | { kind: 'PERSON'; personId: string }
+  | { kind: 'MATCH'; matchMode: 'ALL' | 'ANY'; conditions: readonly RuleCondition[] };
+
+export type FixedSeatRule = Readonly<{
+  id: string;
+  name: string;
+  enabled: boolean;
+  strength: RuleStrength;
+  priorityTier: number;
+  weight: number;
+  type: 'FIXED_SEAT';
+  params: Readonly<{
+    personId: string;
+    seatId: string;
+  }>;
+}>;
+
+export type RestrictDomainRule = Readonly<{
+  id: string;
+  name: string;
+  enabled: boolean;
+  strength: RuleStrength;
+  priorityTier: number;
+  weight: number;
+  type: 'RESTRICT_DOMAIN';
+  selector: RulePersonSelector;
+  params: Readonly<{
+    allowedZoneIds: readonly string[];
+    allowedEntityIds: readonly string[];
+  }>;
+}>;
+
+export type VipFrontTablesRule = Readonly<{
+  id: string;
+  name: string;
+  enabled: boolean;
+  strength: RuleStrength;
+  priorityTier: number;
+  weight: number;
+  type: 'VIP_FRONT_TABLES';
+  params: Readonly<{
+    frontTableCount: number;
+  }>;
+}>;
+
+export type ClusterByDepartmentRule = Readonly<{
+  id: string;
+  name: string;
+  enabled: boolean;
+  strength: RuleStrength;
+  priorityTier: number;
+  weight: number;
+  type: 'CLUSTER_BY_DEPARTMENT';
+  params: Readonly<{
+    department?: string;
+    strictSameTable?: boolean;
+  }>;
+}>;
+
+export type AvoidPairsRule = Readonly<{
+  id: string;
+  name: string;
+  enabled: boolean;
+  strength: RuleStrength;
+  priorityTier: number;
+  weight: number;
+  type: 'AVOID_PAIRS';
+  params: Readonly<{
+    deptA: string;
+    deptB: string;
+  }>;
+}>;
+
+export type ReservedSeatPolicyRule = Readonly<{
+  id: string;
+  name: string;
+  enabled: boolean;
+  strength: RuleStrength;
+  priorityTier: number;
+  weight: number;
+  type: 'RESERVED_SEAT_POLICY';
+  selector: RulePersonSelector;
+  params: Readonly<{
+    tableEntityIds: readonly string[];
+    requireVip: boolean;
+  }>;
+}>;
+
+export type SeatingRule =
+  | FixedSeatRule
+  | RestrictDomainRule
+  | VipFrontTablesRule
+  | ClusterByDepartmentRule
+  | AvoidPairsRule
+  | ReservedSeatPolicyRule;
+
+export type SeatingRuleType = SeatingRule['type'];
+
+/**
+ * 排座规则集 DSL v1（前后端共享契约）。
+ */
+export type RuleSetV1 = Readonly<{
+  schemaVersion: 1;
+  rules: readonly SeatingRule[];
+}>;
+
+export type RuleHitSummary = Readonly<{
+  ruleId: string;
+  matchedPersonIds: readonly string[];
+  matchedEntityIds: readonly string[];
+  matchedSeatIds: readonly string[];
+  matchedZoneIds: readonly string[];
+}>;
+
+export type RuleValidationIssue = Readonly<{
+  ruleId: string;
+  ruleName: string;
+  severity: 'ERROR' | 'WARN';
+  entityId?: string;
+  seatId?: string;
+  personId?: string;
+  message: string;
+  suggestion: string;
+}>;
+
+export type PlanRuleSetState = Readonly<{
+  eventId: string;
+  planId: string;
+  ruleRevision: number;
+  ruleSet: RuleSetV1;
+  updatedBy?: string;
+  updatedAt?: string;
+}>;
+
+export type SavePlanRuleSetInput = Readonly<{
+  commandId: string;
+  baseRevision: number;
+  ruleSet: RuleSetV1;
 }>;

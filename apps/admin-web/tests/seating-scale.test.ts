@@ -6,8 +6,12 @@ import {
 } from '../src/seating/seating-projection';
 import {
   createDefaultRuleConfig,
+  createDefaultRuleSetV1,
   evaluateRuleConflicts,
+  evaluateRuleHits,
+  evaluateRuleSetConflicts,
   planRuleBasedAssignments,
+  planRuleSetAssignments,
 } from '../src/seating/seating-rules';
 import type { PlanState } from '../src/seating/seating-types';
 
@@ -124,5 +128,44 @@ describe('seating 5000-seat scale baseline', () => {
     expect(conflicts.length).toBeGreaterThan(0);
     expect(planned.length).toBe(200);
     expect(elapsedMs).toBeLessThan(2000);
+  });
+
+  it('evaluates RuleSetV1 hits, conflicts, and 1000-person batch plan on 5,000 seats within bounded time', () => {
+    const plan = buildLargePlan(500, 10);
+    const projection = projectSeatingState(plan);
+    const ruleSet = {
+      ...createDefaultRuleSetV1(),
+      rules: [
+        ...createDefaultRuleSetV1().rules,
+        {
+          id: 'scale-domain',
+          name: '研发高管限前桌',
+          enabled: true,
+          strength: 'HARD' as const,
+          priorityTier: 1,
+          weight: 100,
+          type: 'RESTRICT_DOMAIN' as const,
+          selector: {
+            kind: 'MATCH' as const,
+            matchMode: 'ALL' as const,
+            conditions: [
+              { field: 'department' as const, op: 'EQUALS' as const, value: '研发中心' },
+              { field: 'vipLevel' as const, op: 'EQUALS' as const, value: 'VIP' },
+            ],
+          },
+          params: { allowedZoneIds: [], allowedEntityIds: ['tbl-1', 'tbl-2', 'tbl-3'] },
+        },
+      ],
+    };
+    const start = performance.now();
+    const hits = evaluateRuleHits(projection, ruleSet, plan.document);
+    const issues = evaluateRuleSetConflicts(projection, ruleSet, plan.document);
+    const planned = planRuleSetAssignments(projection, ruleSet, plan.document, 1000);
+    const elapsedMs = performance.now() - start;
+
+    expect(hits['scale-domain'].matchedEntityIds.length).toBe(3);
+    expect(issues.length).toBeGreaterThanOrEqual(0);
+    expect(planned.length).toBe(1000);
+    expect(elapsedMs).toBeLessThan(1500);
   });
 });

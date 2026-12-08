@@ -1,0 +1,1857 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ElButton, ElCheckbox, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
+import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
+import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
+import { projectVenueView } from '../venue/venue-view-projection';
+import type { ThreeSelection } from '../venue/venue-three-engine';
+import SeatingCanvas2D from './SeatingCanvas2D.vue';
+import { groupSeatsByTable } from './seating-projection';
+import {
+  countSelectorMatches,
+  estimateTrialConflictDelta,
+  evaluateRuleHits,
+  evaluateRuleSetConflicts,
+  findRuleStaleReferences,
+  parseRuleSetV1Json,
+  planRuleSetAssignments,
+  RULE_SCENARIO_PRESETS,
+  summarizeRulePlain,
+  type RuleAssignmentPlan,
+  type RuleScenarioPreset,
+} from './seating-rules';
+import type {
+  RuleCondition,
+  RuleConditionField,
+  RuleConditionOp,
+  RulePersonSelector,
+  RuleStrength,
+  SeatingRule,
+  SeatingRuleType,
+} from './seating-types';
+import type { useSeatingWorkspace } from './useSeatingWorkspace';
+
+/**
+ * 独立排座规则编排平台工作区：
+ * 采用三栏式布局（左：规则模板库与规则清单；中：2D/3D 命中与冲突预览画布；右：规则参数编辑与冲突诊断）。
+ */
+const props = defineProps<{
+  workspace: ReturnType<typeof useSeatingWorkspace>;
+  canEdit: boolean;
+  currentDraftId?: string;
+  currentDraftRevision?: number;
+  currentDraftName?: string;
+  eventTitle?: string;
+}>();
+
+const emit = defineEmits<{
+  backToSeating: [];
+  goToVenue: [opts?: { openSpaces?: boolean }];
+}>();
+
+const viewMode = ref<'2d' | '3d'>('2d');
+const selectedRuleId = ref<string>();
+const clearUnlockedOnTrial = ref(false);
+const trialPreview = ref<readonly RuleAssignmentPlan[] | null>(null);
+const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | null>(null);
+const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
+const importInputRef = ref<HTMLInputElement>();
+const moreMenuRef = ref<HTMLDetailsElement>();
+
+function closeMoreMenu() {
+  if (moreMenuRef.value) moreMenuRef.value.open = false;
+}
+
+const activePlan = computed(() => props.workspace.activePlan.value);
+const projection = computed(() => props.workspace.projection.value);
+const draftOutdated = computed(() =>
+  !!activePlan.value &&
+  !!props.currentDraftId &&
+  props.currentDraftId === activePlan.value.draftId &&
+  !!props.currentDraftRevision &&
+  props.currentDraftRevision > activePlan.value.draftRevision,
+);
+const ruleSet = computed(() => props.workspace.ruleSetV1.value);
+const ruleSyncStatus = computed(() => props.workspace.ruleSyncStatus.value);
+const ruleRevision = computed(() => props.workspace.ruleSetRevision.value);
+
+/** 确认期间只使用当前候选的命令身份，输入变化即撤销确认资格。 */
+let candidateCommandId = '';
+let candidateRuleRevision: number | undefined;
+watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevision], () => {
+  if (!trialPreview.value) return;
+  candidateCommandId = '';
+  trialPreview.value = null;
+  trialDelta.value = null;
+  props.workspace.message.value = '输入已变化，请重新试排。';
+}, { flush: 'sync' });
+
+/** 核对清空范围时显式列出新席、原席及将被退回未排的人员。 */
+const trialChanges = computed(() => {
+  if (!trialPreview.value || !activePlan.value || !projection.value) return [];
+  const targets = new Map(trialPreview.value.map(pair => [pair.personId, pair.seatId]));
+  return activePlan.value.people.flatMap(person => {
+    const previous = projection.value?.seatByPersonId.get(person.personId);
+    const next = targets.get(person.personId);
+    if (!next && (!clearUnlockedOnTrial.value || !previous || previous.locked)) return [];
+    if (next === previous?.seatId) return [];
+    const seat = next ? projection.value?.seatsById.get(next) : undefined;
+    return [person.name + '：' + (previous?.code ?? '未排') + ' → ' + (seat?.code ?? '未排')];
+  });
+});
+
+const selectedRule = computed(() =>
+  ruleSet.value.rules.find(r => r.id === selectedRuleId.value) ?? ruleSet.value.rules[0],
+);
+
+watch(
+  () => ruleSet.value.rules,
+  rules => {
+    if (!rules.length) {
+      selectedRuleId.value = undefined;
+      return;
+    }
+    if (!selectedRuleId.value || !rules.some(r => r.id === selectedRuleId.value)) {
+      selectedRuleId.value = rules[0].id;
+    }
+  },
+  { immediate: true },
+);
+
+const departments = computed(() => {
+  const set = new Set<string>();
+  for (const person of props.workspace.peopleList.value) {
+    if (person.department.trim()) set.add(person.department.trim());
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+});
+
+const zones = computed(() =>
+  (activePlan.value?.document.features ?? []).filter(f => f.kind === 'ZONE'),
+);
+
+const tables = computed(() =>
+  projection.value ? groupSeatsByTable(projection.value) : [],
+);
+
+const hitsByRule = computed(() =>
+  projection.value
+    ? evaluateRuleHits(projection.value, ruleSet.value, activePlan.value?.document)
+    : {},
+);
+
+const selectedHit = computed(() =>
+  selectedRule.value ? hitsByRule.value[selectedRule.value.id] : undefined,
+);
+
+const staleRefsByRule = computed<Record<string, readonly string[]>>(() => {
+  const doc = activePlan.value?.document;
+  const people = props.workspace.peopleList.value;
+  const result: Record<string, readonly string[]> = {};
+  for (const rule of ruleSet.value.rules) {
+    const reasons = findRuleStaleReferences(rule, doc, people);
+    if (reasons.length) result[rule.id] = reasons;
+  }
+  return result;
+});
+
+const selectedStaleRefs = computed(() =>
+  selectedRule.value ? (staleRefsByRule.value[selectedRule.value.id] ?? []) : [],
+);
+
+const localConflicts = computed(() =>
+  projection.value
+    ? evaluateRuleSetConflicts(projection.value, ruleSet.value, activePlan.value?.document)
+    : [],
+);
+
+const allConflicts = computed(() =>
+  props.workspace.serverValidationIssues.value.length
+    ? props.workspace.serverValidationIssues.value
+    : localConflicts.value,
+);
+
+const filteredConflicts = computed(() =>
+  conflictFilter.value === 'ALL'
+    ? allConflicts.value
+    : allConflicts.value.filter(c => c.severity === conflictFilter.value),
+);
+
+const errorConflictCount = computed(() =>
+  allConflicts.value.filter(c => c.severity === 'ERROR').length,
+);
+
+const warnConflictCount = computed(() =>
+  allConflicts.value.filter(c => c.severity === 'WARN').length,
+);
+
+const conflictEntityIds = computed(() =>
+  Array.from(new Set(allConflicts.value.map(c => c.entityId).filter((v): v is string => Boolean(v)))),
+);
+
+const hardCount = computed(() => ruleSet.value.rules.filter(r => r.enabled && r.strength === 'HARD').length);
+const softCount = computed(() => ruleSet.value.rules.filter(r => r.enabled && r.strength === 'SOFT').length);
+
+const sceneView3D = computed(() =>
+  activePlan.value
+    ? projectVenueView({
+      room: activePlan.value.document.room,
+      entities: activePlan.value.document.entities,
+      features: activePlan.value.document.features,
+    })
+    : undefined,
+);
+
+const threeSelection = computed<ThreeSelection>(() => {
+  const seats = projection.value?.seats ?? [];
+  return {
+    entityId: selectedHit.value?.matchedEntityIds[0],
+    entityIds: selectedHit.value?.matchedEntityIds ?? [],
+    seatId: selectedHit.value?.matchedSeatIds[0],
+    enabled: true,
+    occupiedSeats: seats.filter(s => !!s.person && !s.locked && !s.disabled).map(s => s.seatId),
+    lockedSeats: seats.filter(s => s.locked && !s.disabled).map(s => s.seatId),
+    disabledSeats: seats.filter(s => s.disabled).map(s => s.seatId),
+  };
+});
+
+const RULE_TEMPLATES: readonly {
+  type: SeatingRuleType;
+  label: string;
+  desc: string;
+  defaultStrength: RuleStrength;
+}[] = [
+  { type: 'FIXED_SEAT', label: '固定席位', desc: '指定人员锁定到具体席位', defaultStrength: 'HARD' },
+  { type: 'RESTRICT_DOMAIN', label: '分区/桌台限定', desc: '限定人群只落入指定区域或桌台', defaultStrength: 'HARD' },
+  { type: 'VIP_FRONT_TABLES', label: 'VIP 前排', desc: 'VIP 优先排入最前排 N 张桌', defaultStrength: 'SOFT' },
+  { type: 'CLUSTER_BY_DEPARTMENT', label: '同组聚拢', desc: '同部门尽量集中至同一桌台', defaultStrength: 'SOFT' },
+  { type: 'AVOID_PAIRS', label: '同桌避让', desc: '禁止指定两个部门同桌就座', defaultStrength: 'HARD' },
+  { type: 'RESERVED_SEAT_POLICY', label: '保留席资格', desc: '限定指定桌台仅允许特定资格入座', defaultStrength: 'HARD' },
+];
+
+function nextRuleId(prefix: string) {
+  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function updateRules(nextRules: readonly SeatingRule[]) {
+  props.workspace.updateRuleSetV1({ schemaVersion: 1, rules: nextRules });
+}
+
+function addRuleFromTemplate(type: SeatingRuleType) {
+  if (!props.canEdit) return;
+  const firstPerson = props.workspace.peopleList.value[0]?.personId ?? '';
+  const firstSeat = projection.value?.seats.find(s => !s.disabled)?.seatId ?? '';
+  const firstDept = departments.value[0] ?? '';
+  const secondDept = departments.value[1] ?? '';
+  const firstTable = tables.value[0]?.entityId ?? '';
+  const firstZone = zones.value[0]?.featureId ?? '';
+
+  let created: SeatingRule;
+  if (type === 'FIXED_SEAT') {
+    created = {
+      id: nextRuleId('fixed'),
+      name: '固定席位绑定',
+      enabled: true,
+      strength: 'HARD',
+      priorityTier: 1,
+      weight: 100,
+      type: 'FIXED_SEAT',
+      params: { personId: firstPerson, seatId: firstSeat },
+    };
+  } else if (type === 'RESTRICT_DOMAIN') {
+    created = {
+      id: nextRuleId('domain'),
+      name: firstDept ? `「${firstDept}」限定落座范围` : '限定落座范围',
+      enabled: true,
+      strength: 'HARD',
+      priorityTier: 1,
+      weight: 100,
+      type: 'RESTRICT_DOMAIN',
+      selector: firstDept ? { kind: 'DEPARTMENT', department: firstDept } : { kind: 'VIP' },
+      params: {
+        allowedZoneIds: firstZone ? [firstZone] : [],
+        allowedEntityIds: !firstZone && firstTable ? [firstTable] : [],
+      },
+    };
+  } else if (type === 'VIP_FRONT_TABLES') {
+    created = {
+      id: nextRuleId('vip'),
+      name: 'VIP 优先前排',
+      enabled: true,
+      strength: 'SOFT',
+      priorityTier: 1,
+      weight: 100,
+      type: 'VIP_FRONT_TABLES',
+      params: { frontTableCount: 2 },
+    };
+  } else if (type === 'CLUSTER_BY_DEPARTMENT') {
+    created = {
+      id: nextRuleId('cluster'),
+      name: '同部门同桌聚拢',
+      enabled: true,
+      strength: 'SOFT',
+      priorityTier: 2,
+      weight: 80,
+      type: 'CLUSTER_BY_DEPARTMENT',
+      params: { strictSameTable: false },
+    };
+  } else if (type === 'AVOID_PAIRS') {
+    created = {
+      id: nextRuleId('avoid'),
+      name: '部门同桌避让',
+      enabled: true,
+      strength: 'HARD',
+      priorityTier: 1,
+      weight: 100,
+      type: 'AVOID_PAIRS',
+      params: { deptA: firstDept, deptB: secondDept },
+    };
+  } else {
+    created = {
+      id: nextRuleId('reserved'),
+      name: '保留桌台资格限定',
+      enabled: true,
+      strength: 'HARD',
+      priorityTier: 1,
+      weight: 100,
+      type: 'RESERVED_SEAT_POLICY',
+      selector: { kind: 'VIP' },
+      params: { tableEntityIds: firstTable ? [firstTable] : [], requireVip: true },
+    };
+  }
+  updateRules([...ruleSet.value.rules, created]);
+  selectedRuleId.value = created.id;
+}
+
+function patchSelectedRule(updater: (rule: SeatingRule) => SeatingRule) {
+  if (!props.canEdit || !selectedRule.value) return;
+  const targetId = selectedRule.value.id;
+  updateRules(ruleSet.value.rules.map(r => (r.id === targetId ? updater(r) : r)));
+}
+
+function toggleRuleEnabled(ruleId: string, enabled: boolean) {
+  if (!props.canEdit) return;
+  updateRules(ruleSet.value.rules.map(r => (r.id === ruleId ? { ...r, enabled } : r)));
+}
+
+function moveRule(index: number, delta: -1 | 1) {
+  if (!props.canEdit) return;
+  const next = [...ruleSet.value.rules];
+  const target = index + delta;
+  if (target < 0 || target >= next.length) return;
+  const [item] = next.splice(index, 1);
+  next.splice(target, 0, item);
+  updateRules(next);
+}
+
+function removeRule(ruleId: string) {
+  if (!props.canEdit) return;
+  updateRules(ruleSet.value.rules.filter(r => r.id !== ruleId));
+}
+
+function duplicateRule(rule: SeatingRule) {
+  if (!props.canEdit) return;
+  const copy: SeatingRule = {
+    ...rule,
+    id: nextRuleId(rule.type.toLowerCase().slice(0, 6)),
+    name: `${rule.name}（副本）`,
+  };
+  const idx = ruleSet.value.rules.findIndex(r => r.id === rule.id);
+  const next = [...ruleSet.value.rules];
+  next.splice(idx + 1, 0, copy);
+  updateRules(next);
+  selectedRuleId.value = copy.id;
+  props.workspace.message.value = `已复制规则「${rule.name}」，请在右侧修改对应人员或区域。`;
+}
+
+async function createPlanFromVenueDraft() {
+  if (!props.currentDraftId || !props.canEdit) return;
+  const created = await props.workspace.createPlanFromDraft(
+    props.currentDraftId,
+    props.currentDraftName ? `${props.currentDraftName} · 排座方案` : '新建排座方案',
+    true,
+  );
+  if (created) {
+    props.workspace.message.value = `已绑定会场草稿「${props.currentDraftName || props.currentDraftId}」创建方案，现在可以编排规则并试排。`;
+  }
+}
+
+const canvasGuidance = computed(() => {
+  const rule = selectedRule.value;
+  if (!rule) return '请在左侧选择或添加一条规则，即可在画布预览命中范围';
+  if (rule.type === 'FIXED_SEAT') {
+    return `正在配置「${rule.name}」：直接点击 2D 画布任意席位即可绑定目标座位（绿框=命中，红框=冲突）`;
+  }
+  if (rule.type === 'RESTRICT_DOMAIN' || rule.type === 'RESERVED_SEAT_POLICY') {
+    return `正在配置「${rule.name}」：直接点击 2D 画布桌台可快速加入或移出允许范围（绿框=命中，红框=冲突）`;
+  }
+  return `当前预览「${rule.name}」：绿框=命中分区/桌台，红框=规则冲突`;
+});
+
+function setSelectorKind(kind: RulePersonSelector['kind']) {
+  patchSelectedRule(rule => {
+    if (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') return rule;
+    const nextSelector: RulePersonSelector =
+      kind === 'ALL'
+        ? { kind: 'ALL' }
+        : kind === 'VIP'
+          ? { kind: 'VIP' }
+          : kind === 'DEPARTMENT'
+            ? { kind: 'DEPARTMENT', department: departments.value[0] ?? '' }
+            : kind === 'PERSON'
+              ? { kind: 'PERSON', personId: props.workspace.peopleList.value[0]?.personId ?? '' }
+              : {
+                  kind: 'MATCH',
+                  matchMode: 'ALL',
+                  conditions: [
+                    { field: 'department', op: 'EQUALS', value: departments.value[0] ?? '' },
+                  ],
+                };
+    return { ...rule, selector: nextSelector };
+  });
+}
+
+function applyScenarioPreset(preset: RuleScenarioPreset) {
+  if (!props.canEdit) return;
+  const next = preset.build(
+    departments.value,
+    zones.value.map(z => z.featureId),
+  );
+  props.workspace.updateRuleSetV1(next);
+  trialPreview.value = null;
+  props.workspace.message.value = `已套用场景预设「${preset.label}」（共 ${next.rules.length} 条规则，可继续微调或保存）。`;
+}
+
+function updateMatchMode(matchMode: 'ALL' | 'ANY') {
+  patchSelectedRule(rule => {
+    if (
+      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
+      rule.selector.kind !== 'MATCH'
+    ) {
+      return rule;
+    }
+    return { ...rule, selector: { ...rule.selector, matchMode } };
+  });
+}
+
+function addMatchCondition() {
+  patchSelectedRule(rule => {
+    if (
+      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
+      rule.selector.kind !== 'MATCH'
+    ) {
+      return rule;
+    }
+    const nextCond: RuleCondition = { field: 'vipLevel', op: 'NOT_EQUALS', value: 'NONE' };
+    return {
+      ...rule,
+      selector: { ...rule.selector, conditions: [...rule.selector.conditions, nextCond] },
+    };
+  });
+}
+
+function updateMatchCondition(index: number, patch: Partial<RuleCondition>) {
+  patchSelectedRule(rule => {
+    if (
+      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
+      rule.selector.kind !== 'MATCH'
+    ) {
+      return rule;
+    }
+    const next = rule.selector.conditions.map((c, idx) => (idx === index ? { ...c, ...patch } : c));
+    return { ...rule, selector: { ...rule.selector, conditions: next } };
+  });
+}
+
+function removeMatchCondition(index: number) {
+  patchSelectedRule(rule => {
+    if (
+      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
+      rule.selector.kind !== 'MATCH'
+    ) {
+      return rule;
+    }
+    const next = rule.selector.conditions.filter((_, idx) => idx !== index);
+    return { ...rule, selector: { ...rule.selector, conditions: next } };
+  });
+}
+
+function setAllRulesEnabled(enabled: boolean) {
+  if (!props.canEdit || !ruleSet.value.rules.length) return;
+  updateRules(ruleSet.value.rules.map(r => ({ ...r, enabled })));
+  props.workspace.message.value = enabled ? '已启用全部规则。' : '已暂停全部规则。';
+}
+
+function clearAllRules() {
+  if (!props.canEdit || !ruleSet.value.rules.length) return;
+  updateRules([]);
+  trialPreview.value = null;
+  trialDelta.value = null;
+  props.workspace.message.value = '已清空当前规则清单（未保存前可从服务端重新加载恢复）。';
+}
+
+function toggleEntityInSelectedRule(entityId: string) {
+  if (!props.canEdit || !selectedRule.value) return;
+  const tableName = tables.value.find(t => t.entityId === entityId)?.entityName ?? entityId;
+  if (selectedRule.value.type === 'RESTRICT_DOMAIN') {
+    const exists = selectedRule.value.params.allowedEntityIds.includes(entityId);
+    const nextIds = exists
+      ? selectedRule.value.params.allowedEntityIds.filter(id => id !== entityId)
+      : [...selectedRule.value.params.allowedEntityIds, entityId];
+    patchSelectedRule(rule =>
+      rule.type === 'RESTRICT_DOMAIN'
+        ? { ...rule, params: { ...rule.params, allowedEntityIds: nextIds } }
+        : rule,
+    );
+    props.workspace.message.value = exists
+      ? `已将「${tableName}」移出「${selectedRule.value.name}」允许范围。`
+      : `已将「${tableName}」加入「${selectedRule.value.name}」允许范围。`;
+  } else if (selectedRule.value.type === 'RESERVED_SEAT_POLICY') {
+    const exists = selectedRule.value.params.tableEntityIds.includes(entityId);
+    const nextIds = exists
+      ? selectedRule.value.params.tableEntityIds.filter(id => id !== entityId)
+      : [...selectedRule.value.params.tableEntityIds, entityId];
+    patchSelectedRule(rule =>
+      rule.type === 'RESERVED_SEAT_POLICY'
+        ? { ...rule, params: { ...rule.params, tableEntityIds: nextIds } }
+        : rule,
+    );
+    props.workspace.message.value = exists
+      ? `已将「${tableName}」移出保留桌台。`
+      : `已将「${tableName}」设为保留桌台。`;
+  }
+}
+
+function onCanvasSelectSeat(seatId: string) {
+  props.workspace.selectedSeatId.value = seatId;
+  const seat = projection.value?.seatsById.get(seatId);
+  if (!seat || !props.canEdit || !selectedRule.value) return;
+  if (selectedRule.value.type === 'FIXED_SEAT') {
+    patchSelectedRule(rule =>
+      rule.type === 'FIXED_SEAT' ? { ...rule, params: { ...rule.params, seatId } } : rule,
+    );
+    props.workspace.message.value = `已为「${selectedRule.value.name}」绑定席位：${seat.entityName} · ${seat.code} 号。`;
+  } else if (
+    selectedRule.value.type === 'RESTRICT_DOMAIN' ||
+    selectedRule.value.type === 'RESERVED_SEAT_POLICY'
+  ) {
+    toggleEntityInSelectedRule(seat.entityId);
+  }
+}
+
+function locateConflict(entityId?: string, seatId?: string, ruleId?: string) {
+  if (ruleId && ruleSet.value.rules.some(r => r.id === ruleId)) {
+    selectedRuleId.value = ruleId;
+  }
+  if (seatId) {
+    props.workspace.selectedSeatId.value = seatId;
+    return;
+  }
+  if (!entityId || !projection.value) return;
+  const seat = projection.value.seats.find(s => s.entityId === entityId);
+  if (seat) props.workspace.selectedSeatId.value = seat.seatId;
+}
+
+function onKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && trialPreview.value) {
+    trialPreview.value = null;
+    trialDelta.value = null;
+    props.workspace.message.value = '已按 Esc 取消试排预览。';
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown));
+onBeforeUnmount(() => {
+  trialPreview.value = null;
+  window.removeEventListener('keydown', onKeyDown);
+});
+
+async function handleSave() {
+  await props.workspace.saveRuleSetToServer({resolveConflict: ruleSyncStatus.value === 'conflict'});
+}
+
+async function handleValidate() {
+  const issues = await props.workspace.validateRuleSetOnServer();
+  if (issues === null) {
+    props.workspace.message.value = `已完成本地确定性校验，共发现 ${localConflicts.value.length} 项提示/冲突。`;
+  } else {
+    props.workspace.message.value = `已完成服务端规则校验，共发现 ${issues.length} 项提示/冲突。`;
+  }
+}
+
+async function handlePreviewAssign() {
+  if (!projection.value || !activePlan.value) return;
+  const plan = activePlan.value;
+  const clear = clearUnlockedOnTrial.value;
+  if (clear && plan.people.length > 5000) {
+    props.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
+    return;
+  }
+  candidateCommandId = crypto.randomUUID();
+  candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
+  const pairs = planRuleSetAssignments(
+    projection.value,
+    ruleSet.value,
+    activePlan.value.document,
+    5000,
+    clearUnlockedOnTrial.value,
+  );
+  if (!pairs.length) {
+    trialPreview.value = null;
+    trialDelta.value = null;
+    props.workspace.message.value =
+      '当前没有符合规则的可用空席。请检查硬限定范围、锁定与人员资格。';
+    return;
+  }
+  trialPreview.value = pairs;
+  trialDelta.value = estimateTrialConflictDelta(
+    projection.value,
+    ruleSet.value,
+    activePlan.value.document,
+    pairs,
+    clearUnlockedOnTrial.value,
+  );
+  props.workspace.message.value = `已生成试排预览：预计${clearUnlockedOnTrial.value ? '重排' : '新排'} ${pairs.length} 位人员（尚未写入方案，请确认应用或取消）。`;
+}
+
+async function handleConfirmTrial(goSeating = false) {
+  const pairs = trialPreview.value;
+  const plan = activePlan.value;
+  if (!pairs || !plan) return;
+  const rules = ruleSet.value;
+  const mode = clearUnlockedOnTrial.value;
+  const commandId = candidateCommandId;
+  if (ruleSyncStatus.value !== 'synced') {
+    if (!await props.workspace.saveRuleSetToServer()) return;
+    // 保存只推进当前规则修订。输入在等待期间变化时须重新查看差异。
+    if (pairs !== trialPreview.value || rules !== ruleSet.value || plan !== activePlan.value || mode !== clearUnlockedOnTrial.value
+        || commandId !== candidateCommandId || !props.canEdit) return;
+  }
+  candidateRuleRevision ??= ruleRevision.value;
+  const applied = await props.workspace.applyRuleCandidate(plan, candidateRuleRevision, pairs,
+    clearUnlockedOnTrial.value, candidateCommandId);
+  if (!applied && props.workspace.conflictNeedsReload.value) {
+    trialPreview.value = null;
+    trialDelta.value = null;
+  }
+  if (applied && goSeating) emit('backToSeating');
+}
+
+async function syncPlanFromVenueDraft() {
+  if (!props.currentDraftId || !props.canEdit) return;
+  const created = await props.workspace.createPlanFromDraft(
+    props.currentDraftId,
+    `${props.currentDraftName || '会场'} · 同步方案`,
+    true,
+  );
+  if (created) trialPreview.value = null;
+}
+
+function handleExportJson() {
+  const blob = new Blob([JSON.stringify(ruleSet.value, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${activePlan.value?.planId ?? 'seating'}-rules-v1.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  props.workspace.message.value = '已导出当前 RuleSetV1 规则集 JSON 文件。';
+}
+
+function triggerImportJson() {
+  importInputRef.value?.click();
+}
+
+async function onImportFileChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const imported = parseRuleSetV1Json(text);
+    props.workspace.updateRuleSetV1(imported);
+    trialPreview.value = null;
+    props.workspace.error.value = '';
+    props.workspace.message.value = `已导入 ${imported.rules.length} 条规则（请点击「保存规则集」提交至服务端）。`;
+  } catch (err) {
+    props.workspace.error.value = err instanceof Error ? err.message : '导入规则文件失败。';
+  }
+}
+
+function formatTrialItem(item: RuleAssignmentPlan): string {
+  const personName =
+    props.workspace.peopleList.value.find(p => p.personId === item.personId)?.name ?? item.personId;
+  const seat = projection.value?.seatsById.get(item.seatId);
+  const seatLabel = seat ? `${seat.entityName}·${seat.code}` : item.seatId;
+  return `${personName} → ${seatLabel}`;
+}
+</script>
+
+<template>
+  <section class="rules-workspace" aria-label="排座规则编排平台">
+    <header class="rules-topbar">
+      <div class="rules-topbar-left">
+        <strong class="rules-brand">排座规则编排平台</strong>
+        <ElSelect
+          v-if="workspace.plans.value.length"
+          :model-value="activePlan?.planId"
+          size="small"
+          style="width: 220px"
+          aria-label="选择排座方案"
+          @update:model-value="workspace.openPlan(String($event))"
+        >
+          <ElOption
+            v-for="p in workspace.plans.value"
+            :key="p.planId"
+            :value="p.planId"
+            :label="`${p.name}（r${p.planRevision}）`"
+          />
+        </ElSelect>
+        <ElTag size="small" type="info">
+          {{ ruleSet.rules.length }} 条规则 · 必须 {{ hardCount }} / 尽量 {{ softCount }}
+        </ElTag>
+        <ElButton
+          v-if="ruleSyncStatus === 'error' || ruleSyncStatus === 'conflict'"
+          size="small"
+          type="danger"
+          plain
+          :disabled="!activePlan || !canEdit || workspace.busy.value"
+          @click="handleSave"
+        >
+          {{ ruleSyncStatus === 'conflict' ? '以本地草稿覆盖最新修订' : '保存失败 · 点击重试' }}
+        </ElButton>
+        <ElTag
+          v-else
+          size="small"
+          :type="ruleSyncStatus === 'synced' ? 'success' : ruleSyncStatus === 'dirty' ? 'warning' : 'info'"
+        >
+          {{
+            ruleSyncStatus === 'synced'
+              ? `已自动保存 r${ruleRevision}`
+              : ruleSyncStatus === 'saving'
+                ? '自动保存中…'
+                : ruleSyncStatus === 'dirty'
+                  ? '待自动保存'
+                  : '本地会话缓存'
+          }}
+        </ElTag>
+        <ElTag v-if="allConflicts.length" size="small" type="danger">
+          规则冲突 {{ allConflicts.length }}
+        </ElTag>
+        <ElTag v-else size="small" type="success">规则无冲突</ElTag>
+      </div>
+
+      <div class="rules-topbar-actions">
+        <input
+          ref="importInputRef"
+          type="file"
+          accept=".json,application/json"
+          style="display: none"
+          @change="onImportFileChange"
+        />
+        <ElCheckbox v-model="clearUnlockedOnTrial" size="small" :disabled="!activePlan || !canEdit || workspace.busy.value">
+          清空未锁定重排
+        </ElCheckbox>
+        <ElButton size="small" type="primary" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
+          试排预览
+        </ElButton>
+        <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
+        <details ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
+          <summary>更多 ▾</summary>
+          <div class="more-menu-panel">
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleValidate()">
+              校验冲突
+            </ElButton>
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleExportJson()">
+              导出规则 JSON
+            </ElButton>
+            <ElButton size="small" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="closeMoreMenu(); triggerImportJson()">
+              导入规则 JSON
+            </ElButton>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <p v-if="workspace.error.value" class="rules-banner error" role="alert">{{ workspace.error.value }}
+      <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small"
+        @click="workspace.refreshOverview(activePlan.planId)">重新加载方案</ElButton>
+    </p>
+    <p v-else-if="draftOutdated" class="rules-banner warn" role="status">
+      <span>
+        会场草稿「{{ currentDraftName || currentDraftId }}」已更新至 r{{ currentDraftRevision }}，当前规则基于方案旧版快照（r{{ activePlan?.draftRevision }}）。
+      </span>
+      <ElButton v-if="canEdit && currentDraftId" size="small" type="primary" plain :disabled="workspace.busy.value"
+                @click="syncPlanFromVenueDraft">
+        同步新版会场并继承规则
+      </ElButton>
+    </p>
+    <p v-else-if="workspace.message.value" class="rules-banner info" role="status">{{ workspace.message.value }}</p>
+
+    <div v-if="!activePlan" class="rules-empty">
+      <template v-if="currentDraftId && canEdit">
+        <p>当前活动暂无排座方案。可一键基于当前会场草稿「{{ currentDraftName || currentDraftId }}」创建方案并开始编排规则：</p>
+        <div class="empty-actions">
+          <ElButton type="primary" :disabled="workspace.busy.value" @click="createPlanFromVenueDraft">
+            一键绑定当前会场创建方案
+          </ElButton>
+          <ElButton @click="emit('goToVenue')">返回会场搭建</ElButton>
+        </div>
+      </template>
+      <template v-else>
+        <p>当前活动暂无已绑定的排座方案。请先在「1. 会场搭建」确认草稿，或前往「3. 排座与发布」创建方案后再编排规则。</p>
+        <div class="empty-actions">
+          <ElButton type="primary" @click="emit('backToSeating')">前往排座与发布</ElButton>
+          <ElButton @click="emit('goToVenue')">前往会场搭建</ElButton>
+        </div>
+      </template>
+    </div>
+
+    <div v-else class="rules-body">
+      <!-- 左栏：场景预设、模板库与规则清单 -->
+      <aside class="rules-left-rail" aria-label="规则模板与清单">
+        <div class="rail-section">
+          <div class="rail-title">一键场景预设（快速开局）</div>
+          <div class="preset-pills">
+            <button
+              v-for="preset in RULE_SCENARIO_PRESETS"
+              :key="preset.id"
+              type="button"
+              class="preset-pill"
+              :title="preset.description"
+              :disabled="!canEdit"
+              @click="applyScenarioPreset(preset)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="rail-section">
+          <div class="rail-title">规则模板库（点击添加）</div>
+          <div class="template-grid">
+            <button
+              v-for="tpl in RULE_TEMPLATES"
+              :key="tpl.type"
+              type="button"
+              class="template-card"
+              :disabled="!canEdit"
+              @click="addRuleFromTemplate(tpl.type)"
+            >
+              <div class="template-card-head">
+                <strong>{{ tpl.label }}</strong>
+                <span class="strength-pill" :class="tpl.defaultStrength.toLowerCase()">
+                  {{ tpl.defaultStrength === 'HARD' ? '硬' : '软' }}
+                </span>
+              </div>
+              <small>{{ tpl.desc }}</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="rail-section rail-list-wrap">
+          <div class="rail-title-row">
+            <span class="rail-title">已配置规则（按优先级排序）</span>
+            <span v-if="ruleSet.rules.length" class="rail-batch-ops">
+              <button type="button" :disabled="!canEdit" @click="setAllRulesEnabled(true)">全启用</button>
+              <button type="button" :disabled="!canEdit" @click="setAllRulesEnabled(false)">全暂停</button>
+              <button type="button" class="danger" :disabled="!canEdit" @click="clearAllRules">清空</button>
+            </span>
+          </div>
+          <div v-if="!ruleSet.rules.length" class="empty-hint">暂无规则，请从上方模板添加。</div>
+          <div class="rule-list">
+            <div
+              v-for="(rule, idx) in ruleSet.rules"
+              :key="rule.id"
+              class="rule-card"
+              :class="{ active: selectedRule?.id === rule.id, disabled: !rule.enabled }"
+              role="button"
+              tabindex="0"
+              @click="selectedRuleId = rule.id"
+              @keydown.enter="selectedRuleId = rule.id"
+            >
+              <div class="rule-card-top">
+                <ElCheckbox
+                  :model-value="rule.enabled"
+                  :disabled="!canEdit"
+                  @click.stop
+                  @update:model-value="toggleRuleEnabled(rule.id, Boolean($event))"
+                />
+                <span class="rule-card-name" :title="rule.name">{{ rule.name }}</span>
+                <ElTag v-if="staleRefsByRule[rule.id]?.length" size="small" type="danger">引用失效</ElTag>
+                <ElTag size="small" :type="rule.strength === 'HARD' ? 'danger' : 'warning'">
+                  {{ rule.strength === 'HARD' ? '必须' : `尽量·${rule.priorityTier}顺位` }}
+                </ElTag>
+              </div>
+              <div v-if="projection" class="rule-card-summary" :title="summarizeRulePlain(rule, projection, activePlan?.document)">
+                {{ summarizeRulePlain(rule, projection, activePlan?.document) }}
+              </div>
+              <div class="rule-card-meta">
+                <span>
+                  命中 {{ hitsByRule[rule.id]?.matchedPersonIds.length ?? 0 }} 人 /
+                  {{ hitsByRule[rule.id]?.matchedEntityIds.length ?? 0 }} 桌
+                </span>
+                <span class="rule-card-ops" @click.stop>
+                  <button type="button" :disabled="!canEdit" title="复制规则" @click="duplicateRule(rule)">复制</button>
+                  <button type="button" :disabled="!canEdit || idx === 0" title="上移" @click="moveRule(idx, -1)">↑</button>
+                  <button type="button" :disabled="!canEdit || idx === ruleSet.rules.length - 1" title="下移" @click="moveRule(idx, 1)">↓</button>
+                  <button type="button" :disabled="!canEdit" class="danger" title="删除" @click="removeRule(rule.id)">×</button>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 中栏：2D/3D 规则命中与冲突预览画布 -->
+      <main class="rules-canvas-stage">
+        <div class="canvas-stage-bar">
+          <span class="stage-tip">{{ canvasGuidance }}</span>
+        </div>
+
+        <div v-if="trialPreview?.length" class="trial-preview-bar" role="region" aria-label="规则试排差异预览">
+          <div class="trial-preview-info">
+            <strong>试排预览（预计{{ clearUnlockedOnTrial ? '重排' : '新排' }} {{ trialPreview.length }} 人）：</strong>
+            <ElTag v-if="trialDelta" size="small" :type="trialDelta.afterConflicts <= trialDelta.beforeConflicts ? 'success' : 'warning'">
+              冲突 {{ trialDelta.beforeConflicts }} → {{ trialDelta.afterConflicts }}
+            </ElTag>
+            <span class="trial-chips">
+              <ElTag v-for="item in trialPreview.slice(0, 5)" :key="item.personId" size="small" type="success">
+                {{ formatTrialItem(item) }}
+              </ElTag>
+              <span v-if="trialPreview.length > 5" class="trial-more">等 {{ trialPreview.length }} 人</span>
+            </span>
+          </div>
+          <details><summary>核对全部变更（{{ trialChanges.length }}）</summary>
+            <ul style="max-height: 10rem; overflow: auto"><li v-for="(change, index) in trialChanges" :key="index">{{ change }}</li></ul>
+          </details>
+          <div class="trial-preview-actions">
+            <ElButton size="small" type="primary" :disabled="workspace.busy.value" @click="handleConfirmTrial(false)">
+              确认应用
+            </ElButton>
+            <ElButton size="small" type="primary" plain :disabled="workspace.busy.value" @click="handleConfirmTrial(true)">
+              应用并去排座 →
+            </ElButton>
+            <ElButton size="small" :disabled="workspace.busy.value" @click="trialPreview = null; trialDelta = null">
+              取消预览
+            </ElButton>
+          </div>
+        </div>
+
+        <div class="canvas-host-wrap">
+          <VenueSceneViewport
+            v-if="activePlan && projection"
+            compact-observation
+            :readonly="viewMode === '3d'"
+            :view="sceneView3D"
+            :selection="threeSelection"
+            :visible-kinds="Object.keys(DEFAULT_VENUE_LAYERS)"
+            :context-key="`rules:${activePlan.planId}`"
+            :revision="activePlan.planRevision"
+            :source-label="activePlan.document.room.source.detail"
+            :event-title="eventTitle"
+            @mode="viewMode = $event"
+            @select="() => {}"
+          >
+            <template #summary>
+              <span class="rules-view-badge">{{ viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览' }}</span>
+            </template>
+            <SeatingCanvas2D
+              :document="activePlan.document"
+              :plan-id="activePlan.planId"
+              :revision="activePlan.planRevision"
+              :seats="projection.seats"
+              :selected-seat-id="workspace.selectedSeatId.value"
+              :table-pick-mode="canEdit && (selectedRule?.type === 'RESTRICT_DOMAIN' || selectedRule?.type === 'RESERVED_SEAT_POLICY')"
+              :highlighted-entity-ids="selectedHit?.matchedEntityIds"
+              :highlighted-zone-ids="selectedHit?.matchedZoneIds"
+              :conflict-entity-ids="conflictEntityIds"
+              :can-edit="false"
+              @select-seat="onCanvasSelectSeat"
+              @select-entity="toggleEntityInSelectedRule"
+            />
+          </VenueSceneViewport>
+        </div>
+
+        <div class="rules-legend" aria-hidden="true">
+          <span><i class="dot hit" />命中分区/桌台</span>
+          <span><i class="dot conflict" />规则冲突</span>
+          <span><i class="dot available" />空闲可用</span>
+          <span><i class="dot assigned" />已排座</span>
+          <span><i class="dot locked" />已锁定</span>
+        </div>
+      </main>
+
+      <!-- 右栏：规则参数编辑与冲突诊断 -->
+      <aside class="rules-right-rail" aria-label="规则参数与冲突诊断">
+        <div v-if="selectedRule" class="rail-section">
+          <div class="rail-title">规则参数编辑</div>
+          <p v-if="selectedStaleRefs.length" class="stale-ref-alert" role="alert">
+            引用已失效：{{ selectedStaleRefs.join('；') }}，请重新选择有效对象或保存清理。
+          </p>
+          <div class="prop-form">
+            <label>
+              <span>规则名称</span>
+              <ElInput
+                :model-value="selectedRule.name"
+                size="small"
+                :disabled="!canEdit"
+                @update:model-value="v => patchSelectedRule(r => ({ ...r, name: String(v) }))"
+              />
+            </label>
+
+            <div class="prop-row-2">
+              <label>
+                <span>约束强度</span>
+                <ElSelect
+                  :model-value="selectedRule.strength"
+                  size="small"
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => ({ ...r, strength: v as RuleStrength }))"
+                >
+                  <ElOption value="HARD" label="必须满足（红线）" />
+                  <ElOption value="SOFT" label="尽量满足（偏好）" />
+                </ElSelect>
+              </label>
+              <label>
+                <span>优先级顺位</span>
+                <ElInputNumber
+                  :model-value="selectedRule.priorityTier"
+                  size="small"
+                  style="width: 100%"
+                  :min="1"
+                  :max="10"
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => ({ ...r, priorityTier: Number(v ?? 1) }))"
+                />
+              </label>
+            </div>
+
+            <!-- 按规则类型渲染差异化参数 -->
+            <template v-if="selectedRule.type === 'FIXED_SEAT'">
+              <label>
+                <span>固定人员</span>
+                <ElSelect
+                  :model-value="selectedRule.params.personId"
+                  size="small"
+                  filterable
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => r.type === 'FIXED_SEAT' ? { ...r, params: { ...r.params, personId: String(v) } } : r)"
+                >
+                  <ElOption
+                    v-for="p in workspace.peopleList.value"
+                    :key="p.personId"
+                    :value="p.personId"
+                    :label="`${p.name}（${p.department || '未分部门'}）`"
+                  />
+                </ElSelect>
+              </label>
+              <label>
+                <span>目标席位（也可直接点击 2D 画布席位）</span>
+                <ElSelect
+                  :model-value="selectedRule.params.seatId"
+                  size="small"
+                  filterable
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => r.type === 'FIXED_SEAT' ? { ...r, params: { ...r.params, seatId: String(v) } } : r)"
+                >
+                  <ElOption
+                    v-for="s in projection?.seats ?? []"
+                    :key="s.seatId"
+                    :value="s.seatId"
+                    :label="`${s.entityName} · ${s.code}`"
+                  />
+                </ElSelect>
+              </label>
+            </template>
+
+            <template v-else-if="selectedRule.type === 'RESTRICT_DOMAIN' || selectedRule.type === 'RESERVED_SEAT_POLICY'">
+              <label>
+                <span>适用人员范围（当前命中 {{ countSelectorMatches(workspace.peopleList.value, selectedRule.selector) }} 人）</span>
+                <ElSelect
+                  :model-value="selectedRule.selector.kind"
+                  size="small"
+                  :disabled="!canEdit"
+                  @update:model-value="v => setSelectorKind(v as RulePersonSelector['kind'])"
+                >
+                  <ElOption value="DEPARTMENT" label="按部门筛选" />
+                  <ElOption value="VIP" label="全部 VIP 嘉宾" />
+                  <ElOption value="PERSON" label="指定单人" />
+                  <ElOption value="MATCH" label="复合条件组合（高级）" />
+                  <ElOption value="ALL" label="全部应排人员" />
+                </ElSelect>
+              </label>
+              <div v-if="selectedRule.selector.kind === 'MATCH'" class="match-builder">
+                <div class="match-head">
+                  <span>条件关系</span>
+                  <ElSelect
+                    :model-value="selectedRule.selector.matchMode"
+                    size="small"
+                    style="width: 136px"
+                    :disabled="!canEdit"
+                    @update:model-value="v => updateMatchMode(v as 'ALL' | 'ANY')"
+                  >
+                    <ElOption value="ALL" label="同时满足所有条件" />
+                    <ElOption value="ANY" label="满足任意一条" />
+                  </ElSelect>
+                </div>
+                <div v-for="(cond, cIdx) in selectedRule.selector.conditions" :key="cIdx" class="match-row">
+                  <ElSelect
+                    :model-value="cond.field"
+                    size="small"
+                    :disabled="!canEdit"
+                    @update:model-value="v => updateMatchCondition(cIdx, { field: v as RuleConditionField })"
+                  >
+                    <ElOption value="department" label="部门" />
+                    <ElOption value="title" label="职务" />
+                    <ElOption value="vipLevel" label="VIP等级" />
+                    <ElOption value="status" label="状态" />
+                  </ElSelect>
+                  <ElSelect
+                    :model-value="cond.op"
+                    size="small"
+                    :disabled="!canEdit"
+                    @update:model-value="v => updateMatchCondition(cIdx, { op: v as RuleConditionOp })"
+                  >
+                    <ElOption value="EQUALS" label="等于" />
+                    <ElOption value="CONTAINS" label="包含" />
+                    <ElOption value="NOT_EQUALS" label="不等于" />
+                  </ElSelect>
+                  <ElInput
+                    :model-value="cond.value"
+                    size="small"
+                    placeholder="值"
+                    :disabled="!canEdit"
+                    @update:model-value="v => updateMatchCondition(cIdx, { value: String(v) })"
+                  />
+                  <button type="button" class="match-del" :disabled="!canEdit || selectedRule.selector.conditions.length <= 1" @click="removeMatchCondition(cIdx)">×</button>
+                </div>
+                <ElButton size="small" :disabled="!canEdit" @click="addMatchCondition">+ 添加条件</ElButton>
+              </div>
+              <label v-if="selectedRule.selector.kind === 'DEPARTMENT'">
+                <span>目标部门</span>
+                <ElSelect
+                  :model-value="selectedRule.selector.department"
+                  size="small"
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => (r.type === 'RESTRICT_DOMAIN' || r.type === 'RESERVED_SEAT_POLICY') ? { ...r, selector: { kind: 'DEPARTMENT', department: String(v) } } : r)"
+                >
+                  <ElOption v-for="d in departments" :key="d" :value="d" :label="d" />
+                </ElSelect>
+              </label>
+              <label v-if="selectedRule.selector.kind === 'PERSON'">
+                <span>指定人员</span>
+                <ElSelect
+                  :model-value="selectedRule.selector.personId"
+                  size="small"
+                  filterable
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => (r.type === 'RESTRICT_DOMAIN' || r.type === 'RESERVED_SEAT_POLICY') ? { ...r, selector: { kind: 'PERSON', personId: String(v) } } : r)"
+                >
+                  <ElOption v-for="p in workspace.peopleList.value" :key="p.personId" :value="p.personId" :label="p.name" />
+                </ElSelect>
+              </label>
+
+              <template v-if="selectedRule.type === 'RESTRICT_DOMAIN'">
+                <label v-if="zones.length">
+                  <span>允许分区（ZONE）</span>
+                  <ElSelect
+                    :model-value="[...selectedRule.params.allowedZoneIds]"
+                    size="small"
+                    multiple
+                    :disabled="!canEdit"
+                    @update:model-value="v => patchSelectedRule(r => r.type === 'RESTRICT_DOMAIN' ? { ...r, params: { ...r.params, allowedZoneIds: v as string[] } } : r)"
+                  >
+                    <ElOption v-for="z in zones" :key="z.featureId" :value="z.featureId" :label="z.name" />
+                  </ElSelect>
+                </label>
+                <div v-else class="no-zone-tip">
+                  <span>当前会场暂无分区，</span>
+                  <button type="button" class="link-btn" @click="emit('goToVenue', { openSpaces: true })">前往会场搭建划分区 →</button>
+                </div>
+                <label>
+                  <span>允许桌台（可点击 2D 画布桌台增减）</span>
+                  <ElSelect
+                    :model-value="[...selectedRule.params.allowedEntityIds]"
+                    size="small"
+                    multiple
+                    :disabled="!canEdit"
+                    @update:model-value="v => patchSelectedRule(r => r.type === 'RESTRICT_DOMAIN' ? { ...r, params: { ...r.params, allowedEntityIds: v as string[] } } : r)"
+                  >
+                    <ElOption v-for="t in tables" :key="t.entityId" :value="t.entityId" :label="`${t.entityName}（${t.totalSeats}席）`" />
+                  </ElSelect>
+                </label>
+              </template>
+
+              <template v-else>
+                <label>
+                  <span>保留桌台</span>
+                  <ElSelect
+                    :model-value="[...selectedRule.params.tableEntityIds]"
+                    size="small"
+                    multiple
+                    :disabled="!canEdit"
+                    @update:model-value="v => patchSelectedRule(r => r.type === 'RESERVED_SEAT_POLICY' ? { ...r, params: { ...r.params, tableEntityIds: v as string[] } } : r)"
+                  >
+                    <ElOption v-for="t in tables" :key="t.entityId" :value="t.entityId" :label="t.entityName" />
+                  </ElSelect>
+                </label>
+                <ElCheckbox
+                  :model-value="selectedRule.params.requireVip"
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => r.type === 'RESERVED_SEAT_POLICY' ? { ...r, params: { ...r.params, requireVip: Boolean(v) } } : r)"
+                >
+                  仅限 VIP 嘉宾入座
+                </ElCheckbox>
+              </template>
+            </template>
+
+            <template v-else-if="selectedRule.type === 'VIP_FRONT_TABLES'">
+              <label>
+                <span>VIP 优先最前排桌数（按 Z 轴由近及远）</span>
+                <ElInputNumber
+                  :model-value="selectedRule.params.frontTableCount"
+                  size="small"
+                  :min="0"
+                  :max="50"
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => r.type === 'VIP_FRONT_TABLES' ? { ...r, params: { frontTableCount: Math.max(0, Number(v ?? 0)) } } : r)"
+                />
+              </label>
+            </template>
+
+            <template v-else-if="selectedRule.type === 'AVOID_PAIRS'">
+              <div class="prop-row-2">
+                <label>
+                  <span>部门 A</span>
+                  <ElSelect
+                    :model-value="selectedRule.params.deptA"
+                    size="small"
+                    :disabled="!canEdit"
+                    @update:model-value="v => patchSelectedRule(r => r.type === 'AVOID_PAIRS' ? { ...r, params: { ...r.params, deptA: String(v) } } : r)"
+                  >
+                    <ElOption v-for="d in departments" :key="d" :value="d" :label="d" />
+                  </ElSelect>
+                </label>
+                <label>
+                  <span>部门 B</span>
+                  <ElSelect
+                    :model-value="selectedRule.params.deptB"
+                    size="small"
+                    :disabled="!canEdit"
+                    @update:model-value="v => patchSelectedRule(r => r.type === 'AVOID_PAIRS' ? { ...r, params: { ...r.params, deptB: String(v) } } : r)"
+                  >
+                    <ElOption v-for="d in departments" :key="d" :value="d" :label="d" />
+                  </ElSelect>
+                </label>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <div class="rail-section rail-list-wrap">
+          <div class="rail-title-row">
+            <span class="rail-title">冲突诊断与修复建议（{{ allConflicts.length }}）</span>
+            <span v-if="allConflicts.length" class="conflict-filters">
+              <button type="button" :class="{ active: conflictFilter === 'ALL' }" @click="conflictFilter = 'ALL'">
+                全部
+              </button>
+              <button type="button" :class="{ active: conflictFilter === 'ERROR' }" @click="conflictFilter = 'ERROR'">
+                阻断 {{ errorConflictCount }}
+              </button>
+              <button type="button" :class="{ active: conflictFilter === 'WARN' }" @click="conflictFilter = 'WARN'">
+                提醒 {{ warnConflictCount }}
+              </button>
+            </span>
+          </div>
+          <div v-if="!filteredConflicts.length" class="empty-hint">
+            {{ allConflicts.length ? '当前筛选下无匹配冲突。' : '当前规则与已排席位无冲突。' }}
+          </div>
+          <div v-else class="conflict-list">
+            <div v-for="(issue, idx) in filteredConflicts" :key="`${issue.ruleId}-${idx}`" class="conflict-card">
+              <div class="conflict-head">
+                <ElTag size="small" :type="issue.severity === 'ERROR' ? 'danger' : 'warning'">
+                  {{ issue.severity === 'ERROR' ? '阻断' : '提醒' }}
+                </ElTag>
+                <strong>{{ issue.ruleName }}</strong>
+              </div>
+              <p class="conflict-msg">{{ issue.message }}</p>
+              <p class="conflict-sug">{{ issue.suggestion }}</p>
+              <div v-if="issue.entityId || issue.seatId || issue.ruleId" class="conflict-actions">
+                <ElButton
+                  size="small"
+                  @click="locateConflict(issue.entityId, issue.seatId, issue.ruleId)"
+                >
+                  画布定位
+                </ElButton>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.rules-workspace {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--product-header-height, 54px));
+  box-sizing: border-box;
+  background: #f1f5f9;
+  color: #1f2937;
+  overflow: hidden;
+}
+.rules-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 8px 14px;
+  background: #ffffff;
+  border-bottom: 1px solid #dbe2ee;
+  flex-wrap: wrap;
+}
+.rules-topbar-left,
+.rules-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rules-brand {
+  font-size: 14px;
+  color: #111827;
+}
+.rules-more-menu {
+  position: relative;
+}
+.rules-more-menu summary {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #606266;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.rules-more-menu summary:hover {
+  border-color: #c6e2ff;
+  color: #409eff;
+  background: #ecf5ff;
+}
+.rules-more-menu summary::-webkit-details-marker {
+  display: none;
+}
+.more-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 4px;
+  min-width: 136px;
+  padding: 6px;
+  border: 1px solid #dbe2ee;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+.more-menu-panel :deep(.el-button) {
+  margin-left: 0;
+  justify-content: flex-start;
+  width: 100%;
+}
+.rules-banner {
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 12px;
+  border-bottom: 1px solid #dbe2ee;
+}
+.rules-banner.info {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.rules-banner.error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.rules-banner.warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: #fffbeb;
+  color: #b45309;
+}
+.stale-ref-alert {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.rule-card-summary {
+  font-size: 11px;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.no-zone-tip {
+  font-size: 11px;
+  color: #64748b;
+}
+.link-btn {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  cursor: pointer;
+  padding: 0;
+  font-size: 11px;
+  text-decoration: underline;
+}
+.rules-empty {
+  margin: auto;
+  text-align: center;
+  color: #6b7280;
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.rules-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(276px, 310px) minmax(0, 1fr) minmax(292px, 324px);
+  gap: 10px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+}
+.rules-left-rail,
+.rules-right-rail {
+  background: #ffffff;
+  border: 1px solid #dbe2ee;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}
+.rail-section {
+  padding: 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.rail-list-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-bottom: none;
+}
+.rail-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 8px;
+}
+.rail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.rail-title-row .rail-title {
+  margin-bottom: 0;
+}
+.rail-batch-ops,
+.conflict-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rail-batch-ops button,
+.conflict-filters button {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.rail-batch-ops button.danger {
+  color: #dc2626;
+}
+.conflict-filters button.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.template-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.template-card {
+  text-align: left;
+  padding: 7px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #f8fafc;
+  cursor: pointer;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.template-card:hover:not(:disabled) {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+.template-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.template-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12px;
+  color: #0f172a;
+  min-width: 0;
+}
+.template-card small {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: break-word;
+}
+.strength-pill {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.strength-pill.hard {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.strength-pill.soft {
+  background: #fef3c7;
+  color: #b45309;
+}
+.rule-list,
+.conflict-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rule-card {
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+  cursor: pointer;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.rule-card.active {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+.rule-card.disabled {
+  opacity: 0.6;
+}
+.rule-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rule-card-top :deep(.el-tag) {
+  flex-shrink: 0;
+}
+.rule-card-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #64748b;
+}
+.rule-card-ops {
+  display: flex;
+  gap: 4px;
+}
+.rule-card-ops button {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.rule-card-ops button.danger {
+  color: #dc2626;
+}
+.rules-canvas-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+  border: 1px solid #dbe2ee;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.canvas-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 12px;
+  color: #475569;
+}
+.view-switch {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.view-switch button {
+  border: none;
+  background: #ffffff;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.view-switch button.active {
+  background: #2563eb;
+  color: #ffffff;
+}
+.canvas-host-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.rules-view-badge {
+  font-size: 12px;
+  color: #475569;
+  font-weight: 500;
+}
+.rules-legend {
+  display: flex;
+  gap: 14px;
+  padding: 6px 12px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 11px;
+  color: #475569;
+}
+.rules-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rules-legend .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  display: inline-block;
+  border: 1.5px solid transparent;
+}
+.rules-legend .dot.hit {
+  background: #d1fae5;
+  border-color: #059669;
+}
+.rules-legend .dot.conflict {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+.rules-legend .dot.available {
+  background: #fff;
+  border-color: #2563eb;
+}
+.rules-legend .dot.assigned {
+  background: #2563eb;
+  border-color: #1e40af;
+}
+.rules-legend .dot.locked {
+  background: #f59e0b;
+  border-color: #b45309;
+}
+.prop-form {
+  display: grid;
+  gap: 10px;
+}
+.prop-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: #334155;
+}
+.prop-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.conflict-card {
+  padding: 8px 10px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+}
+.conflict-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.conflict-msg {
+  margin: 0;
+  font-size: 12px;
+  color: #991b1b;
+}
+.conflict-sug {
+  margin: 0;
+  font-size: 11px;
+  color: #64748b;
+}
+.trial-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #ecfdf5;
+  border-bottom: 1px solid #a7f3d0;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.trial-preview-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: #065f46;
+}
+.trial-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.trial-more {
+  font-size: 11px;
+  color: #047857;
+}
+.trial-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.conflict-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
+}
+.preset-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preset-pill {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.preset-pill:hover:not(:disabled) {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+.preset-pill:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.match-builder {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+.match-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #475569;
+}
+.match-row {
+  display: grid;
+  grid-template-columns: 74px 68px 1fr 22px;
+  gap: 4px;
+  align-items: center;
+}
+.match-del {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #dc2626;
+  border-radius: 4px;
+  height: 24px;
+  cursor: pointer;
+}
+.empty-hint {
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 8px 0;
+}
+</style>

@@ -1,0 +1,61 @@
+import { nextTick, ref } from 'vue';
+import { afterEach, expect, it, vi } from 'vitest';
+import { useSeatingWorkspace } from '../src/seating/useSeatingWorkspace';
+import { createDefaultRuleSetV1 } from '../src/seating/seating-rules';
+import type { PlanState } from '../src/seating/seating-types';
+
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status});
+const initial = createDefaultRuleSetV1();
+const revision = (n: number) => ({ruleSet: initial, ruleRevision: n});
+const plan = (id: string) => ({ planId: id, planRevision: 1, people: [],
+  document: {entities:[], features:[]}, assignments:[], seatStates:[] } as unknown as PlanState);
+
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+it('同一草稿串行保存；迟到回包不覆盖新输入或另一方案', async () => {
+  vi.useFakeTimers();
+  let finish!: (r: Response) => void;
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(2)))
+    .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}))
+    .mockResolvedValueOnce(reply(revision(7)));
+  vi.stubGlobal('fetch', transport);
+  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture', eventId:ref('event'),
+    canEdit:ref(true), active:ref(false)});
+  workspace.activePlan.value = plan('A');
+  await nextTick();
+  workspace.updateRuleSetV1(initial);
+  const pending = workspace.saveRuleSetToServer();
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+  workspace.updateRuleSetV1({schemaVersion:1, rules:[]});
+  workspace.activePlan.value = plan('B');
+  await nextTick();
+  await vi.waitFor(() => expect(workspace.ruleSetRevision.value).toBe(7));
+  finish(reply(revision(3)));
+  await pending;
+  expect(workspace.ruleSetRevision.value).toBe(7);
+  workspace.activePlan.value = plan('A');
+  await nextTick();
+  expect(workspace.ruleSetRevision.value).toBe(3);
+  expect(workspace.ruleSetV1.value.rules).toEqual([]);
+  transport.mockResolvedValueOnce(reply({ruleSet:{schemaVersion:1,rules:[]},ruleRevision:4}));
+  await workspace.saveRuleSetToServer();
+  expect(JSON.parse(String(transport.mock.calls.at(-1)?.[1]?.body))).toMatchObject({baseRevision:3,ruleSet:{rules:[]}});
+});
+
+it('丢响应后以相同键和载荷重放，再保存更新后的内容', async () => {
+  vi.useFakeTimers();
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(0)))
+    .mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValueOnce(reply(revision(1)))
+    .mockResolvedValueOnce(reply(revision(2)));
+  vi.stubGlobal('fetch',transport);
+  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture', eventId:ref('event'),
+    canEdit:ref(true), active:ref(false)});
+  workspace.activePlan.value = plan('A');
+  await nextTick();
+  workspace.updateRuleSetV1(initial);
+  expect(await workspace.saveRuleSetToServer()).toBe(false);
+  workspace.updateRuleSetV1({schemaVersion:1,rules:[]});
+  expect(await workspace.saveRuleSetToServer()).toBe(true);
+  expect(transport.mock.calls[2][1]?.body).toBe(transport.mock.calls[1][1]?.body);
+  expect(workspace.ruleSetRevision.value).toBe(2);
+});

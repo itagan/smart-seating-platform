@@ -286,6 +286,20 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "required": ["type","commandId","baseRevision","ruleRevision","people","clearUnlocked","assignments"],
+            "properties": {
+              "type": {"const": "ApplyRuleCandidate"},
+              "commandId": {"type": "string"},
+              "baseRevision": {"type": "integer","minimum": 1},
+              "ruleRevision": {"type": "integer","minimum": 0},
+              "people": {"type": "array","items": {"$ref": "#/components/schemas/PersonSummary"}},
+              "clearUnlocked": {"type": "boolean"},
+              "assignments": {"type": "array","maxItems": 5000,"items": {"type": "object","required": ["personId","seatId"],"properties": {"personId": {"type":"string"},"seatId": {"type":"string"}},"additionalProperties":false}}
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "required": ["type", "commandId", "baseRevision", "personId", "seatId"],
             "properties": {
               "type": { "const": "AssignSeat" },

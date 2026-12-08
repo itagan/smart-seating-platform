@@ -2,7 +2,9 @@ package com.seating.venue.seating;
 
 import com.seating.venue.model.VenueSceneDocument.SeatAnchor;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +18,11 @@ import static com.seating.venue.seating.SeatingFailure.invalid;
  * 索引仅用于本次命令，身份始终取自活动人员与方案冻结布局。
  */
 final class SeatingAdjustment {
+    /**
+     * 单次命令可接收的分配条数上限。
+     */
+    private static final int MAX_BATCH_ASSIGNMENTS = 5000;
+
     private final SeatingRepository repository;
     private final String event;
     private final String plan;
@@ -38,9 +45,14 @@ final class SeatingAdjustment {
         state.seatStates().forEach(seatState -> states.put(seatState.seatId(), seatState));
     }
 
+    /**
+     * 在调用方持有方案锁的事务中执行命令，修订和回执由调用方统一写入。
+     */
     void apply(Command command) {
         if (command instanceof AssignSeat input) {
             assign(input.seatId(), input.personId());
+        } else if (command instanceof BatchAssignSeats input) {
+            assignBatch(input);
         } else if (command instanceof UnassignSeat input) {
             unassign(input.seatId());
         } else if (command instanceof SwapSeats input) {
@@ -58,6 +70,60 @@ final class SeatingAdjustment {
         } else {
             throw new IllegalArgumentException("未实现的排座命令");
         }
+    }
+
+    /**
+     * 整批校验后先移除旧分配，再批量写入目标分配，使批内互换不受输入顺序
+     * 或数据库即时唯一约束影响。启用清理时，后续失败由调用方的事务回滚清理。
+     */
+    private void assignBatch(BatchAssignSeats input) {
+        List<BatchAssignmentItem> items = input.assignments();
+        if (items == null || (items.isEmpty() && !input.clearUnlocked())
+                || items.size() > MAX_BATCH_ASSIGNMENTS) {
+            throw invalid("INVALID_BATCH_ASSIGNMENTS", "请提供有效的分配列表，最多 5000 条，仅清空时可传空列表");
+        }
+
+        if (input.clearUnlocked()) {
+            repository.clearUnlockedAssignments(event, plan);
+            occupied.values().removeIf(assignment -> !assignment.locked());
+            assigned.values().removeIf(assignment -> !assignment.locked());
+        }
+
+        Set<String> targetSeats = new HashSet<>();
+        Set<String> movingPeople = new HashSet<>();
+        List<Assignment> targets = new ArrayList<>(items.size());
+        List<String> previousSeats = new ArrayList<>();
+        for (BatchAssignmentItem item : items) {
+            if (item == null) {
+                throw invalid("INVALID_BATCH_ASSIGNMENTS", "分配条目不能为空");
+            }
+            requireMovable(item.seatId());
+            if (item.personId() == null || !people.contains(item.personId())) {
+                throw invalid("PERSON_NOT_FOUND", "活动内没有此人员");
+            }
+            if (!targetSeats.add(item.seatId())) {
+                throw invalid("DUPLICATE_SEAT", "同一批内席位不能重复");
+            }
+            if (!movingPeople.add(item.personId())) {
+                throw invalid("DUPLICATE_PERSON", "同一批内人员不能重复");
+            }
+            Assignment previous = assigned.get(item.personId());
+            if (previous != null) {
+                requireMovable(previous.seatId());
+                previousSeats.add(previous.seatId());
+            }
+            targets.add(new Assignment(item.seatId(), item.personId(), false));
+        }
+
+        // 只有同批已通过移动校验的人员才能让出目标席位。
+        for (Assignment target : targets) {
+            Assignment occupant = occupied.get(target.seatId());
+            if (occupant != null && !movingPeople.contains(occupant.personId())) {
+                throw invalid("SEAT_OCCUPIED", "目标席位已有人员");
+            }
+        }
+        repository.removeAssignmentsBatch(event, plan, previousSeats);
+        repository.saveAssignmentsBatch(event, plan, targets);
     }
 
     private void assign(String seat, String person) {

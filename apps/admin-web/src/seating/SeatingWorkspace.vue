@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
@@ -7,11 +7,10 @@ import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import SeatingRightPanel from './SeatingRightPanel.vue';
-import SeatingRulesDialog from './SeatingRulesDialog.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
 import { downloadSeatingCsv } from './seating-export';
 import { groupSeatsByTable, summarizeDepartmentProgress, summarizeTableSeats, type AutoAssignStrategy } from './seating-projection';
-import { evaluateRuleConflicts } from './seating-rules';
+import { evaluateRuleSetConflicts } from './seating-rules';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
 /**
@@ -30,6 +29,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   backToVenue: [];
+  openRulesPlatform: [];
 }>();
 
 const peopleQuery = ref('');
@@ -37,12 +37,18 @@ const peopleFilter = ref<'all' | 'unassigned' | 'assigned'>('all');
 const deptFilter = ref('');
 const newPlanName = ref('');
 const carryOver = ref(true);
-const autoStrategy = ref<AutoAssignStrategy>('vip-first');
+const autoStrategy = ref<AutoAssignStrategy | 'rule-set'>('rule-set');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
-const rulesOpen = ref(false);
+const moreMenuRef = ref<HTMLDetailsElement>();
+
+function closeMoreMenu() {
+  if (moreMenuRef.value) moreMenuRef.value.open = false;
+}
 /** 点选空席直接指派：选中未排人员后，点击空闲席位立即排入并自动跳至下一位未排人员。 */
 const quickAssignMode = ref(true);
+const PEOPLE_PAGE_SIZE = 120;
+const peopleVisibleLimit = ref(PEOPLE_PAGE_SIZE);
 
 const projection = computed(() => props.workspace.projection.value);
 const activePlan = computed(() => props.workspace.activePlan.value);
@@ -73,7 +79,9 @@ const selectedTableSummary = computed(() =>
 );
 const tableCardGroups = computed(() => (projection.value ? groupSeatsByTable(projection.value) : []));
 const ruleConflicts = computed(() =>
-  projection.value ? evaluateRuleConflicts(projection.value, props.workspace.ruleConfig.value) : [],
+  projection.value
+    ? evaluateRuleSetConflicts(projection.value, props.workspace.ruleSetV1.value, activePlan.value?.document)
+    : [],
 );
 
 /**
@@ -131,6 +139,54 @@ const filteredPeople = computed(() => {
     return `${person.name} ${person.department} ${person.title} ${person.externalId}`.toLocaleLowerCase().includes(q);
   });
 });
+
+watch([peopleQuery, peopleFilter, deptFilter], () => {
+  peopleVisibleLimit.value = PEOPLE_PAGE_SIZE;
+});
+
+const visiblePeople = computed(() => filteredPeople.value.slice(0, peopleVisibleLimit.value));
+const remainingPeopleCount = computed(() => Math.max(0, filteredPeople.value.length - visiblePeople.value.length));
+
+function isEditableInputTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function onWorkspaceKeyDown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    if (swapSourceSeatId.value) {
+      props.workspace.swapSourceSeatId.value = undefined;
+      props.workspace.message.value = '已取消席位互换。';
+      return;
+    }
+    if (selectedPerson.value) {
+      props.workspace.selectedPersonId.value = undefined;
+      return;
+    }
+  }
+  if (!props.canEdit || isEditableInputTarget(event.target)) return;
+
+  const isMod = event.metaKey || event.ctrlKey;
+  if (isMod && event.key.toLowerCase() === 'z') {
+    event.preventDefault();
+    if (event.shiftKey) void props.workspace.redoLastAction();
+    else void props.workspace.undoLastAction();
+    return;
+  }
+  if (isMod && event.key.toLowerCase() === 'y') {
+    event.preventDefault();
+    void props.workspace.redoLastAction();
+    return;
+  }
+  if ((event.key === 'Delete' || event.key === 'Backspace') && selectedSeat.value?.person && !selectedSeat.value.locked) {
+    event.preventDefault();
+    void props.workspace.unassignSeat(selectedSeat.value.seatId);
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onWorkspaceKeyDown));
+onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeyDown));
 
 const highlightedSeatId = computed(() => {
   if (!selectedPerson.value || !projection.value) return undefined;
@@ -218,17 +274,6 @@ async function handleDragSwap(seatA: string, seatB: string) {
   if (!props.canEdit || props.workspace.busy.value) return;
   await props.workspace.swapSeats(seatA, seatB);
 }
-
-async function handleRunRules() {
-  const assigned = await props.workspace.runRuleBasedAssign(50);
-  if (assigned > 0) rulesOpen.value = false;
-}
-
-function locateRuleConflictTable(entityId: string) {
-  const firstSeat = projection.value?.seats.find(seat => seat.entityId === entityId);
-  if (firstSeat) props.workspace.selectedSeatId.value = firstSeat.seatId;
-  rulesOpen.value = false;
-}
 </script>
 
 <template>
@@ -248,19 +293,34 @@ function locateRuleConflictTable(entityId: string) {
         </ElSelect>
         <p v-else class="hint">当前活动暂无排座方案，请从会场草稿生成。</p>
 
-        <div v-if="canEdit && currentDraftId" class="create-plan-box">
-          <small v-if="activePlan" class="hint">
-            当前方案会场：{{ activePlan.document.room.name }}（草稿 r{{ activePlan.draftRevision }}）
-          </small>
-          <small class="hint">
-            会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
-          </small>
-          <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
-          <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
-          <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
-            绑定当前草稿新建方案
-          </ElButton>
-        </div>
+        <template v-if="canEdit && currentDraftId">
+          <details v-if="activePlan" class="advanced-plan-details">
+            <summary>绑定新版草稿或新建方案…</summary>
+            <div class="create-plan-box">
+              <small class="hint">
+                当前方案会场：{{ activePlan.document.room.name }}（草稿 r{{ activePlan.draftRevision }}）
+              </small>
+              <small class="hint">
+                会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
+              </small>
+              <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
+              <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
+              <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
+                绑定当前草稿新建方案
+              </ElButton>
+            </div>
+          </details>
+          <div v-else class="create-plan-box">
+            <small class="hint">
+              会场搭建草稿：{{ currentDraftName || currentDraftId }}（修订 r{{ currentDraftRevision ?? '-' }}）
+            </small>
+            <ElInput v-model="newPlanName" size="small" placeholder="新方案名称（可选）" :disabled="workspace.busy.value" />
+            <ElCheckbox v-model="carryOver" :disabled="workspace.busy.value">保留同席位已有分配</ElCheckbox>
+            <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="createFromCurrentDraft">
+              绑定当前草稿新建方案
+            </ElButton>
+          </div>
+        </template>
         <ElButton v-else-if="canEdit" size="small" @click="emit('backToVenue')">前往会场搭建选择草稿</ElButton>
       </section>
 
@@ -284,7 +344,7 @@ function locateRuleConflictTable(entityId: string) {
           </button>
         </div>
         <ul class="people-list">
-          <li v-for="person in filteredPeople" :key="person.personId">
+          <li v-for="person in visiblePeople" :key="person.personId">
             <button type="button" class="person-row"
                     :class="{ selected: workspace.selectedPersonId.value === person.personId }"
                     :draggable="canEdit && !!activePlan && !projection?.seatByPersonId.has(person.personId)"
@@ -301,6 +361,11 @@ function locateRuleConflictTable(entityId: string) {
                   : '未排座' }}
               </small>
             </button>
+          </li>
+          <li v-if="remainingPeopleCount > 0" class="people-more-row">
+            <ElButton size="small" plain @click="peopleVisibleLimit += PEOPLE_PAGE_SIZE">
+              显示更多（还有 {{ remainingPeopleCount }} 人）
+            </ElButton>
           </li>
         </ul>
       </section>
@@ -322,28 +387,46 @@ function locateRuleConflictTable(entityId: string) {
                       title="选中未排人员后，点击画布空席立即安排并自动跳至下一位">
             点选空席即排
           </ElCheckbox>
+          <ElButton v-if="canEdit && activePlan" size="small"
+                    :disabled="!workspace.canUndo.value"
+                    :title="workspace.lastUndoLabel.value ? `撤销：${workspace.lastUndoLabel.value}（Ctrl/Cmd+Z）` : '暂无可撤销操作'"
+                    @click="workspace.undoLastAction()">
+            撤销
+          </ElButton>
+          <ElButton v-if="canEdit && activePlan" size="small"
+                    :disabled="!workspace.canRedo.value"
+                    :title="workspace.lastRedoLabel.value ? `重做：${workspace.lastRedoLabel.value}（Ctrl/Cmd+Shift+Z）` : '暂无可重做操作'"
+                    @click="workspace.redoLastAction()">
+            重做
+          </ElButton>
           <ElSelect v-if="canEdit && activePlan" v-model="autoStrategy" size="small" class="strategy-select" aria-label="智能补排策略">
+            <ElOption value="rule-set" label="按规则编排分座" />
             <ElOption value="vip-first" label="VIP 优先前排" />
             <ElOption value="department-cluster" label="同部门同桌聚拢" />
           </ElSelect>
           <ElButton v-if="canEdit && activePlan" type="primary" size="small"
                     :disabled="workspace.busy.value || !projection?.counts.unassignedPeople || !projection?.counts.availableSeats"
-                    @click="workspace.runAutoAssign(50, autoStrategy)">
-            一键智能补排
+                    @click="autoStrategy === 'rule-set' ? emit('openRulesPlatform') : workspace.runAutoAssign(50, autoStrategy)">
+            {{ autoStrategy === 'rule-set' ? '前往规则试排' : '一键智能补排' }}
           </ElButton>
           <ElButton v-if="activePlan && projection" size="small"
-                    :type="ruleConflicts.length ? 'warning' : 'default'"
-                    :plain="ruleConflicts.length > 0"
-                    @click="rulesOpen = true">
-            {{ ruleConflicts.length ? `分座规则 · 冲突 ${ruleConflicts.length}` : '分座规则' }}
+                    :type="ruleConflicts.length ? 'warning' : 'primary'"
+                    plain
+                    @click="emit('openRulesPlatform')">
+            {{ ruleConflicts.length ? `规则编排 · 冲突 ${ruleConflicts.length}` : '规则编排' }}
           </ElButton>
-          <ElButton v-if="activePlan && projection" size="small" @click="downloadSeatingCsv(activePlan, projection)">
-            导出名单 CSV
-          </ElButton>
-          <ElButton v-if="activePlan && projection" size="small" @click="tableCardsOpen = true">
-            桌签预览
-          </ElButton>
-          <ElButton size="small" @click="emit('backToVenue')">返回会场搭建</ElButton>
+          <details v-if="activePlan && projection" ref="moreMenuRef" class="seating-more-menu"
+                   @keydown.esc.stop.prevent="closeMoreMenu">
+            <summary>更多 ▾</summary>
+            <div class="more-menu-panel">
+              <ElButton size="small" @click="closeMoreMenu(); downloadSeatingCsv(activePlan, projection)">
+                导出名单 CSV
+              </ElButton>
+              <ElButton size="small" @click="closeMoreMenu(); tableCardsOpen = true">
+                桌签预览
+              </ElButton>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -424,16 +507,6 @@ function locateRuleConflictTable(entityId: string) {
     <SeatingTableCardsDialog v-if="tableCardsOpen && activePlan"
                              :plan-name="activePlan.name" :revision="activePlan.planRevision"
                              :groups="tableCardGroups" @close="tableCardsOpen = false" />
-    <SeatingRulesDialog v-if="rulesOpen && activePlan && projection"
-                        :rules="workspace.ruleConfig.value"
-                        :projection="projection"
-                        :departments="departments"
-                        :can-edit="canEdit"
-                        :busy="workspace.busy.value"
-                        @close="rulesOpen = false"
-                        @update-rules="workspace.ruleConfig.value = $event"
-                        @run-rules="handleRunRules"
-                        @locate-table="locateRuleConflictTable" />
   </div>
 </template>
 
@@ -539,6 +612,42 @@ function locateRuleConflictTable(entityId: string) {
 .person-meta { font-size: 11px; color: #64748b; }
 .person-seat { font-size: 11px; color: #94a3b8; }
 .person-seat.assigned { color: #1d4ed8; font-weight: 500; }
+.people-more-row { display: flex; justify-content: center; padding: 6px 0 2px; }
+.advanced-plan-details { font-size: 12px; color: #475569; }
+.advanced-plan-details summary { cursor: pointer; user-select: none; color: #2563eb; padding: 2px 0; }
+.advanced-plan-details .create-plan-box { margin-top: 6px; display: grid; gap: 6px; }
+.seating-more-menu { position: relative; }
+.seating-more-menu summary {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #606266;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.seating-more-menu summary:hover { border-color: #c6e2ff; color: #409eff; background: #ecf5ff; }
+.seating-more-menu summary::-webkit-details-marker { display: none; }
+.more-menu-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 4px;
+  min-width: 130px;
+  padding: 6px;
+  border: 1px solid #dbe2ee;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+.more-menu-panel :deep(.el-button) { margin-left: 0; justify-content: flex-start; width: 100%; }
 .seating-center {
   position: relative;
   display: flex;

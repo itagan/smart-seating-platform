@@ -39,8 +39,11 @@ class SeatingService {
 
     private final SeatingRepository repository;
 
-    SeatingService(SeatingRepository repository) {
+    private final SeatingRuleRepository rules;
+
+    SeatingService(SeatingRepository repository, SeatingRuleRepository rules) {
         this.repository = repository;
+        this.rules = rules;
     }
 
     PeoplePage people(String event, String actor, String query, String rawLimit) {
@@ -207,7 +210,29 @@ class SeatingService {
         }
         requireRevision(input.baseRevision(), plan.revision());
         PlanState before = state(event, plan);
-        new SeatingAdjustment(repository, event, before, anchors(plan.document())).apply(input);
+        SeatingAdjustment adjustment = new SeatingAdjustment(repository, event, before, anchors(plan.document()));
+        if (input instanceof ApplyRuleCandidate candidate) {
+            var saved = rules.find(event, planId, true);
+            requireRevision(candidate.ruleRevision(), saved.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L));
+            if (!before.people().equals(candidate.people())) {
+                throw new SeatingFailure(409, "ROSTER_CHANGED", "名单已变化，请重新试排", plan.revision());
+            }
+            adjustment.apply(new BatchAssignSeats(candidate.commandId(), candidate.baseRevision(),
+                    candidate.clearUnlocked(), candidate.assignments()));
+        } else {
+            adjustment.apply(input);
+        }
+        // 在同一事务中检查最终分配；任何硬约束失败会连同清理和批量写入一起回滚。
+        if (input instanceof ApplyRuleCandidate || input instanceof BatchAssignSeats) {
+            rules.find(event, planId, true).ifPresent(saved -> {
+                var definition = new SeatingRuleDefinition(plan.document(), before.people());
+                definition.validate(saved.ruleSet());
+                var diagnostics = new SeatingRuleDiagnostics(definition, repository.assignments(event, planId), before.seatStates());
+                diagnostics.inspect(saved.ruleSet()).issues().stream()
+                        .filter(issue -> "ERROR".equals(issue.severity())).findFirst()
+                        .ifPresent(issue -> { throw invalid("HARD_RULE_CONFLICT", issue.message()); });
+            });
+        }
         Instant updated = now();
         long revision = plan.revision() + 1;
         repository.touchPlan(event, planId, revision, updated);
@@ -289,7 +314,10 @@ class SeatingService {
                 .orElseThrow(() -> missing("RELEASE_NOT_FOUND", "活动内没有此发布"));
     }
 
-    private void authorize(String event, String actor, boolean edit) {
+    /**
+     * 按活动成员身份检查读取或编辑权限。编辑检查持有成员共享锁直到事务结束。
+     */
+    void authorize(String event, String actor, boolean edit) {
         authorize(event, actor, edit, edit);
     }
 
@@ -309,7 +337,10 @@ class SeatingService {
         }
     }
 
-    private Plan requirePlan(String event, String plan, boolean lock) {
+    /**
+     * 在活动范围内定位方案。写用例可锁住方案行以协调并发命令。
+     */
+    Plan requirePlan(String event, String plan, boolean lock) {
         return repository.plan(event, plan, lock)
                 .orElseThrow(() -> missing("PLAN_NOT_FOUND", "活动内没有此方案"));
     }
@@ -335,7 +366,10 @@ class SeatingService {
         return SeatingJson.tree(receipt.json());
     }
 
-    private static void requireKey(String key, String commandId) {
+    /**
+     * 校验客户端幂等键格式及其与请求命令身份的一致性。
+     */
+    static void requireKey(String key, String commandId) {
         if (key == null || !SAFE_ID.matcher(key).matches() || !key.equals(commandId)) {
             throw invalid("INVALID_IDEMPOTENCY_KEY", "幂等键须为合法身份且与命令身份一致");
         }

@@ -23,17 +23,36 @@ final class SeatingContracts {
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
     @JsonSubTypes({
         @JsonSubTypes.Type(value = AssignSeat.class, name = "AssignSeat"),
+        @JsonSubTypes.Type(value = ApplyRuleCandidate.class, name = "ApplyRuleCandidate"),
+        @JsonSubTypes.Type(value = BatchAssignSeats.class, name = "BatchAssignSeats"),
         @JsonSubTypes.Type(value = UnassignSeat.class, name = "UnassignSeat"),
         @JsonSubTypes.Type(value = SwapSeats.class, name = "SwapSeats"),
         @JsonSubTypes.Type(value = SetSeatLock.class, name = "SetSeatLock"),
         @JsonSubTypes.Type(value = SetSeatDisabled.class, name = "SetSeatDisabled")
     })
-    sealed interface Command permits AssignSeat, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
+    sealed interface Command permits AssignSeat, BatchAssignSeats, ApplyRuleCandidate, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
         String commandId();
         long baseRevision();
     }
 
     record AssignSeat(String commandId, long baseRevision, String personId, String seatId) implements Command { }
+
+    /**
+     * 用冻结布局的席位 ID 与活动人员 ID 描述一条目标分配。
+     */
+    record BatchAssignmentItem(String seatId, String personId) { }
+
+    /**
+     * 在指定方案修订上一次提交整批目标分配。启用清理时允许传入空列表，
+     * 用于仅删除未锁定分配。命令 ID 标识整批提交及其回执。
+     */
+    record BatchAssignSeats(String commandId, long baseRevision, boolean clearUnlocked,
+                            List<BatchAssignmentItem> assignments) implements Command { }
+    /**
+     * 仅采纳用户预览过的分配。方案修订覆盖席位与锁，规则修订和名单单独核对。
+     */
+    record ApplyRuleCandidate(String commandId, long baseRevision, long ruleRevision, List<Person> people,
+                              boolean clearUnlocked, List<BatchAssignmentItem> assignments) implements Command { }
     record UnassignSeat(String commandId, long baseRevision, String seatId) implements Command { }
     record SwapSeats(String commandId, long baseRevision, String seatA, String seatB) implements Command { }
     record SetSeatLock(String commandId, long baseRevision, String seatId, boolean locked) implements Command { }
