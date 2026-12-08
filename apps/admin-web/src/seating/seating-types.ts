@@ -82,6 +82,8 @@ export type SeatingCommand =
   | { type: 'SwapSeats'; commandId: string; baseRevision: number; seatA: string; seatB: string }
   | { type: 'SetSeatLock'; commandId: string; baseRevision: number; seatId: string; locked: boolean }
   | { type: 'SetSeatDisabled'; commandId: string; baseRevision: number; seatId: string; disabled: boolean }
+  | { type: 'ApplyRuleCandidate'; commandId: string; baseRevision: number; ruleRevision: number;
+      people: readonly PersonSummary[]; clearUnlocked: boolean; assignments: readonly {seatId: string; personId: string}[] }
   | {
       type: 'BatchAssignSeats';
       commandId: string;

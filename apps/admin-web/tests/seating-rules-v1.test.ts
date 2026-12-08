@@ -199,6 +199,16 @@ describe('RuleSetV1 DSL 引擎与诊断', () => {
     expect(issues.some(i => i.ruleId === 'r-avoid' && i.entityId === 'table-2')).toBe(true);
   });
 
+  it('限定域无可用席时，普通补排仍须保留未排', () => {
+    const plan = makePlanState();
+    const projection = projectSeatingState({...plan, seatStates: ['s-1', 's-2'].map(seatId =>
+      ({ seatId, locked: false, disabled: true }))});
+    const rules: RuleSetV1 = {schemaVersion: 1, rules: [{id: 'domain', name: '仅一桌',
+      enabled: true, strength: 'HARD', priorityTier: 1, weight: 100, type: 'RESTRICT_DOMAIN',
+      selector: {kind: 'PERSON', personId: 'p-1'}, params: {allowedEntityIds: ['table-1'], allowedZoneIds: []}}]};
+    expect(planRuleSetAssignments(projection, rules, plan.document).some(pair => pair.personId === 'p-1')).toBe(false);
+  });
+
   it('按固定席 -> 限定域 -> VIP前排 -> 避让顺序执行 RuleSetV1 试排', () => {
     const plan = makePlanState();
     const projection = projectSeatingState(plan);

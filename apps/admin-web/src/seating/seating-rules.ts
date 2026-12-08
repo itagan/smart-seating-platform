@@ -106,7 +106,7 @@ export function savePlanRules(
 
 function isVip(person: PersonSummary): boolean {
   const level = (person.vipLevel || '').toUpperCase();
-  return level !== '' && level !== 'NORMAL' && level !== 'STANDARD';
+  return level !== '' && level !== 'NONE' && level !== 'NORMAL' && level !== 'STANDARD';
 }
 
 function tableCenterZ(seats: readonly ProjectedSeat[]): number {
@@ -442,6 +442,7 @@ export function toLegacyRuleConfig(ruleSet: RuleSetV1): SeatingRuleConfig {
 export function loadPlanRuleSetV1(
   planId?: string | null,
   storage?: Pick<Storage, 'getItem'>,
+  legacyPlanId?: string,
 ): RuleSetV1 {
   const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
   if (planId && store) {
@@ -457,6 +458,7 @@ export function loadPlanRuleSetV1(
       // 解析失败时安全回退旧版迁移或默认规则集。
     }
   }
+  if (legacyPlanId && legacyPlanId !== planId) return loadPlanRuleSetV1(legacyPlanId, storage);
   const legacy = loadPlanRules(planId, storage);
   const hasLegacyCustom =
     Object.keys(legacy.tableDepartmentBindings).length > 0 || legacy.avoidPairs.length > 0;
@@ -483,8 +485,8 @@ function evalCondition(person: PersonSummary, cond: RuleCondition): boolean {
   const raw = String(person[cond.field] ?? '');
   const target = cond.value.trim();
   if (!target) return true;
-  if (cond.op === 'EQUALS') return raw.localeCompare(target, undefined, { sensitivity: 'accent' }) === 0;
-  if (cond.op === 'NOT_EQUALS') return raw.localeCompare(target, undefined, { sensitivity: 'accent' }) !== 0;
+  if (cond.op === 'EQUALS') return raw.toLowerCase() === target.toLowerCase();
+  if (cond.op === 'NOT_EQUALS') return raw.toLowerCase() !== target.toLowerCase();
   return raw.toLowerCase().includes(target.toLowerCase());
 }
 
@@ -655,6 +657,11 @@ function resolveZoneEntityIds(
   return result;
 }
 
+function compareTableKey(left: string, right: string) {
+  // 与服务端 String.compareTo 保持一致，同深度的前排边界在不同语言环境下也稳定。
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function orderedTablesFromProjection(projection: SeatingProjection) {
   const byTable = new Map<string, ProjectedSeat[]>();
   for (const seat of projection.seats) {
@@ -669,7 +676,7 @@ function orderedTablesFromProjection(projection: SeatingProjection) {
       centerZ: tableCenterZ(seats),
       seats,
     }))
-    .sort((a, b) => a.centerZ - b.centerZ || a.entityName.localeCompare(b.entityName));
+    .sort((a, b) => a.centerZ - b.centerZ || compareTableKey(a.entityName, b.entityName) || compareTableKey(a.entityId, b.entityId));
 }
 
 function collectAllPeople(projection: SeatingProjection): PersonSummary[] {
@@ -1058,7 +1065,32 @@ export function planRuleSetAssignments(
       r.type === 'RESERVED_SEAT_POLICY',
   );
 
+  /** 所有优先策略和最后补排共用的硬限定，区域集合只解析一次。 */
+  const hardDomains = enabledRules.flatMap(rule =>
+    rule.strength === 'HARD' && rule.type === 'RESTRICT_DOMAIN'
+      ? [{ selector: rule.selector, allowed: new Set([...rule.params.allowedEntityIds,
+          ...resolveZoneEntityIds(rule.params.allowedZoneIds, document)]) }]
+      : []);
+  const hardFixed = enabledRules.flatMap(rule =>
+    rule.strength === 'HARD' && rule.type === 'FIXED_SEAT' ? [rule.params] : []);
+  const frontLimits = enabledRules.flatMap(rule =>
+    rule.strength === 'HARD' && rule.type === 'VIP_FRONT_TABLES'
+      ? [new Set(orderedTables.slice(0, rule.params.frontTableCount).map(table => table.entityId))] : []);
+  const strictGroups = enabledRules.flatMap(rule =>
+    rule.strength === 'HARD' && rule.type === 'CLUSTER_BY_DEPARTMENT' && rule.params.strictSameTable
+      ? [rule.params] : []);
+  const canUseSeat = (person: PersonSummary, seat: ProjectedSeat) =>
+    !usedSeatIds.has(seat.seatId) && hardFixed.every(fixed =>
+      (fixed.personId === person.personId) === (fixed.seatId === seat.seatId));
+
   const canEnterTable = (person: PersonSummary, entityId: string): boolean => {
+    if (hardDomains.some(domain => matchesSelector(person, domain.selector) && !domain.allowed.has(entityId))) return false;
+    if (isVip(person) && frontLimits.some(front => !front.has(entityId))) return false;
+    if (person.department && strictGroups.some(group => !group.department || group.department === person.department)) {
+      for (const [table, departments] of deptsByTable) {
+        if (table !== entityId && departments.has(person.department)) return false;
+      }
+    }
     if (hasAvoidConflict(person.department, deptsByTable.get(entityId) ?? new Set(), avoidPairs)) {
       return false;
     }
@@ -1078,7 +1110,7 @@ export function planRuleSetAssignments(
     if (usedPersonIds.has(rule.params.personId) || usedSeatIds.has(rule.params.seatId)) continue;
     const person = unassigned.find(p => p.personId === rule.params.personId);
     const seat = projection.seatsById.get(rule.params.seatId);
-    if (person && seat && isSeatAvailable(seat)) {
+    if (person && seat && isSeatAvailable(seat) && canEnterTable(person, seat.entityId) && canUseSeat(person, seat)) {
       assign(person, seat, `固定席「${rule.name}」`);
     }
   }
@@ -1095,9 +1127,9 @@ export function planRuleSetAssignments(
     for (const person of candidates) {
       if (result.length >= limit) return result;
       const table = tables.find(
-        t => canEnterTable(person, t.entityId) && t.seats.some(s => !usedSeatIds.has(s.seatId)),
+        t => canEnterTable(person, t.entityId) && t.seats.some(s => canUseSeat(person, s)),
       );
-      const seat = table?.seats.find(s => !usedSeatIds.has(s.seatId));
+      const seat = table?.seats.find(s => canUseSeat(person, s));
       if (seat) assign(person, seat, `限定域「${rule.name}」`);
     }
   }
@@ -1120,12 +1152,12 @@ export function planRuleSetAssignments(
           t =>
             frontIds.has(t.entityId) &&
             canEnterTable(person, t.entityId) &&
-            t.seats.some(s => !usedSeatIds.has(s.seatId)),
+            t.seats.some(s => canUseSeat(person, s)),
         ) ??
         orderedTables.find(
-          t => canEnterTable(person, t.entityId) && t.seats.some(s => !usedSeatIds.has(s.seatId)),
+          t => canEnterTable(person, t.entityId) && t.seats.some(s => canUseSeat(person, s)),
         );
-      const seat = table?.seats.find(s => !usedSeatIds.has(s.seatId));
+      const seat = table?.seats.find(s => canUseSeat(person, s));
       if (seat) assign(person, seat, `VIP 前排「${vipFrontRule.name}」`);
     }
   }
@@ -1138,14 +1170,14 @@ export function planRuleSetAssignments(
   for (const person of remaining) {
     if (result.length >= limit) return result;
     const pool = orderedTables.filter(
-      t => canEnterTable(person, t.entityId) && t.seats.some(s => !usedSeatIds.has(s.seatId)),
+      t => canEnterTable(person, t.entityId) && t.seats.some(s => canUseSeat(person, s)),
     );
     if (!pool.length) continue;
     const chosen =
       (hasCluster && person.department
         ? pool.find(t => deptsByTable.get(t.entityId)?.has(person.department))
         : undefined) ?? pool[0];
-    const seat = chosen.seats.find(s => !usedSeatIds.has(s.seatId));
+    const seat = chosen.seats.find(s => canUseSeat(person, s));
     if (seat) assign(person, seat, hasCluster ? '同部门聚拢补排' : '规则补排');
   }
 

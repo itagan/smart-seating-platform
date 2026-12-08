@@ -75,6 +75,31 @@ const ruleSet = computed(() => props.workspace.ruleSetV1.value);
 const ruleSyncStatus = computed(() => props.workspace.ruleSyncStatus.value);
 const ruleRevision = computed(() => props.workspace.ruleSetRevision.value);
 
+/** 确认期间只使用当前候选的命令身份，输入变化即撤销确认资格。 */
+let candidateCommandId = '';
+let candidateRuleRevision: number | undefined;
+watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevision], () => {
+  if (!trialPreview.value) return;
+  candidateCommandId = '';
+  trialPreview.value = null;
+  trialDelta.value = null;
+  props.workspace.message.value = '输入已变化，请重新试排。';
+}, { flush: 'sync' });
+
+/** 核对清空范围时显式列出新席、原席及将被退回未排的人员。 */
+const trialChanges = computed(() => {
+  if (!trialPreview.value || !activePlan.value || !projection.value) return [];
+  const targets = new Map(trialPreview.value.map(pair => [pair.personId, pair.seatId]));
+  return activePlan.value.people.flatMap(person => {
+    const previous = projection.value?.seatByPersonId.get(person.personId);
+    const next = targets.get(person.personId);
+    if (!next && (!clearUnlockedOnTrial.value || !previous || previous.locked)) return [];
+    if (next === previous?.seatId) return [];
+    const seat = next ? projection.value?.seatsById.get(next) : undefined;
+    return [person.name + '：' + (previous?.code ?? '未排') + ' → ' + (seat?.code ?? '未排')];
+  });
+});
+
 const selectedRule = computed(() =>
   ruleSet.value.rules.find(r => r.id === selectedRuleId.value) ?? ruleSet.value.rules[0],
 );
@@ -536,10 +561,13 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener('keydown', onKeyDown));
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown));
+onBeforeUnmount(() => {
+  trialPreview.value = null;
+  window.removeEventListener('keydown', onKeyDown);
+});
 
 async function handleSave() {
-  await props.workspace.saveRuleSetToServer();
+  await props.workspace.saveRuleSetToServer({resolveConflict: ruleSyncStatus.value === 'conflict'});
 }
 
 async function handleValidate() {
@@ -553,6 +581,14 @@ async function handleValidate() {
 
 async function handlePreviewAssign() {
   if (!projection.value || !activePlan.value) return;
+  const plan = activePlan.value;
+  const clear = clearUnlockedOnTrial.value;
+  if (clear && plan.people.length > 5000) {
+    props.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
+    return;
+  }
+  candidateCommandId = crypto.randomUUID();
+  candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
   const pairs = planRuleSetAssignments(
     projection.value,
     ruleSet.value,
@@ -564,7 +600,7 @@ async function handlePreviewAssign() {
     trialPreview.value = null;
     trialDelta.value = null;
     props.workspace.message.value =
-      '当前没有可试排的待排人员或可用空席（可勾选「清空未锁定重排」后再试）。';
+      '当前没有符合规则的可用空席。请检查硬限定范围、锁定与人员资格。';
     return;
   }
   trialPreview.value = pairs;
@@ -579,13 +615,26 @@ async function handlePreviewAssign() {
 }
 
 async function handleConfirmTrial(goSeating = false) {
-  trialPreview.value = null;
-  trialDelta.value = null;
-  if (goSeating && ruleSyncStatus.value === 'dirty' && props.canEdit) {
-    await props.workspace.saveRuleSetToServer();
+  const pairs = trialPreview.value;
+  const plan = activePlan.value;
+  if (!pairs || !plan) return;
+  const rules = ruleSet.value;
+  const mode = clearUnlockedOnTrial.value;
+  const commandId = candidateCommandId;
+  if (ruleSyncStatus.value !== 'synced') {
+    if (!await props.workspace.saveRuleSetToServer()) return;
+    // 保存只推进当前规则修订。输入在等待期间变化时须重新查看差异。
+    if (pairs !== trialPreview.value || rules !== ruleSet.value || plan !== activePlan.value || mode !== clearUnlockedOnTrial.value
+        || commandId !== candidateCommandId || !props.canEdit) return;
   }
-  await props.workspace.runRuleSetBasedAssign(5000, clearUnlockedOnTrial.value);
-  if (goSeating) emit('backToSeating');
+  candidateRuleRevision ??= ruleRevision.value;
+  const applied = await props.workspace.applyRuleCandidate(plan, candidateRuleRevision, pairs,
+    clearUnlockedOnTrial.value, candidateCommandId);
+  if (!applied && props.workspace.conflictNeedsReload.value) {
+    trialPreview.value = null;
+    trialDelta.value = null;
+  }
+  if (applied && goSeating) emit('backToSeating');
 }
 
 async function syncPlanFromVenueDraft() {
@@ -663,14 +712,14 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
           {{ ruleSet.rules.length }} 条规则 · 必须 {{ hardCount }} / 尽量 {{ softCount }}
         </ElTag>
         <ElButton
-          v-if="ruleSyncStatus === 'error'"
+          v-if="ruleSyncStatus === 'error' || ruleSyncStatus === 'conflict'"
           size="small"
           type="danger"
           plain
           :disabled="!activePlan || !canEdit || workspace.busy.value"
           @click="handleSave"
         >
-          保存失败 · 点击重试
+          {{ ruleSyncStatus === 'conflict' ? '以本地草稿覆盖最新修订' : '保存失败 · 点击重试' }}
         </ElButton>
         <ElTag
           v-else
@@ -725,7 +774,10 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
       </div>
     </header>
 
-    <p v-if="workspace.error.value" class="rules-banner error" role="alert">{{ workspace.error.value }}</p>
+    <p v-if="workspace.error.value" class="rules-banner error" role="alert">{{ workspace.error.value }}
+      <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small"
+        @click="workspace.refreshOverview(activePlan.planId)">重新加载方案</ElButton>
+    </p>
     <p v-else-if="draftOutdated" class="rules-banner warn" role="status">
       <span>
         会场草稿「{{ currentDraftName || currentDraftId }}」已更新至 r{{ currentDraftRevision }}，当前规则基于方案旧版快照（r{{ activePlan?.draftRevision }}）。
@@ -871,6 +923,9 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
               <span v-if="trialPreview.length > 5" class="trial-more">等 {{ trialPreview.length }} 人</span>
             </span>
           </div>
+          <details><summary>核对全部变更（{{ trialChanges.length }}）</summary>
+            <ul style="max-height: 10rem; overflow: auto"><li v-for="(change, index) in trialChanges" :key="index">{{ change }}</li></ul>
+          </details>
           <div class="trial-preview-actions">
             <ElButton size="small" type="primary" :disabled="workspace.busy.value" @click="handleConfirmTrial(false)">
               确认应用

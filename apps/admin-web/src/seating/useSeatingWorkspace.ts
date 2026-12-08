@@ -1,26 +1,18 @@
+import { useSeatingRuleDraft } from './useSeatingRuleDraft';
 import { computed, ref, watch, type Ref } from 'vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
 import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
 import {
-  createDefaultRuleSetV1,
-  loadPlanRuleSetV1,
-  migrateLegacyRulesToV1,
-  planRuleBasedAssignments,
-  planRuleSetAssignments,
+  type RuleAssignmentPlan,
   rebaseRuleSetToDocument,
-  savePlanRules,
   savePlanRuleSetV1,
-  toLegacyRuleConfig,
-  type SeatingRuleConfig,
 } from './seating-rules';
 import type {
   PersonSummary,
   PlanState,
   PlanSummary,
   ReleaseSummary,
-  RuleSetV1,
-  RuleValidationIssue,
   SeatingCommand,
 } from './seating-types';
 
@@ -109,10 +101,15 @@ export function useSeatingWorkspace(options: {
     return err instanceof Error ? err.message : '排座操作未完成';
   }
 
+  /** 快速切换活动或方案时，只接纳最后一次读取的结果。 */
+  let planReadGeneration = 0;
+
   async function refreshOverview(preferredPlanId?: string) {
     const client = api();
     const eventId = options.eventId.value;
     if (!client || !eventId) return;
+    const generation = ++planReadGeneration;
+    const current = () => generation === planReadGeneration && eventId === options.eventId.value;
     busy.value = true;
     error.value = '';
     conflictNeedsReload.value = false;
@@ -123,6 +120,7 @@ export function useSeatingWorkspace(options: {
         client.releases(eventId),
         client.people(eventId, undefined, 200),
       ]);
+      if (!current()) return;
       plans.value = planList;
       releases.value = releaseReply.items;
       activeReleaseId.value = releaseReply.activeReleaseId;
@@ -135,6 +133,7 @@ export function useSeatingWorkspace(options: {
           : planList[0]?.planId;
       if (targetId) {
         const nextPlan = await client.plan(eventId, targetId);
+        if (!current()) return;
         if (activePlan.value?.planId !== nextPlan.planId) clearUndoHistory();
         activePlan.value = nextPlan;
       } else {
@@ -143,9 +142,9 @@ export function useSeatingWorkspace(options: {
       }
       overviewLoaded.value = true;
     } catch (err) {
-      error.value = describeError(err);
+      if (current()) error.value = describeError(err);
     } finally {
-      busy.value = false;
+      if (current()) busy.value = false;
     }
   }
 
@@ -176,17 +175,21 @@ export function useSeatingWorkspace(options: {
     const client = api();
     const eventId = options.eventId.value;
     if (!client || !eventId || !planId) return;
+    const generation = ++planReadGeneration;
+    const current = () => generation === planReadGeneration && eventId === options.eventId.value;
     busy.value = true;
     error.value = '';
     swapSourceSeatId.value = undefined;
     clearUndoHistory();
     try {
-      activePlan.value = await client.plan(eventId, planId);
+      const plan = await client.plan(eventId, planId);
+      if (!current()) return;
+      activePlan.value = plan;
       message.value = `已加载排座方案「${activePlan.value.name}」（修订 ${activePlan.value.planRevision}）。`;
     } catch (err) {
-      error.value = describeError(err);
+      if (current()) error.value = describeError(err);
     } finally {
-      busy.value = false;
+      if (current()) busy.value = false;
     }
   }
 
@@ -215,20 +218,15 @@ export function useSeatingWorkspace(options: {
       if (previousRuleSet) {
         const rebased = rebaseRuleSetToDocument(previousRuleSet, result.state.document, result.state.people);
         // 先写入本地缓存再更新 activePlan，避免 planId watcher 读到空规则集
-        savePlanRuleSetV1(result.state.planId, rebased.ruleSet);
-        ruleSetV1.value = rebased.ruleSet;
+        savePlanRuleSetV1(JSON.stringify([eventId, result.state.planId]), rebased.ruleSet);
         try {
-          const saved = await client.savePlanRules(eventId, result.state.planId, {
-            commandId: nextId('rulesave'),
-            baseRevision: 0,
-            ruleSet: rebased.ruleSet,
+          await client.savePlanRules(eventId, result.state.planId, {
+            commandId: nextId('rulesave'), baseRevision: 0, ruleSet: rebased.ruleSet,
           });
-          ruleSetRevision.value = saved.ruleRevision;
-          ruleSyncStatus.value = 'synced';
         } catch {
-          ruleSyncStatus.value = 'local-only';
+          ruleNotice = '；继承的规则仅存于本地';
         }
-        ruleNotice = rebased.prunedCount > 0
+        ruleNotice += rebased.prunedCount > 0
           ? `；已继承 ${rebased.ruleSet.rules.length} 条规则（${rebased.prunedCount} 条规则中的失效席位/分区引用已自动清理）`
           : `；已同步继承 ${rebased.ruleSet.rules.length} 条规则`;
       }
@@ -640,250 +638,41 @@ export function useSeatingWorkspace(options: {
     }
   }
 
-  const ruleSetV1 = ref<RuleSetV1>(createDefaultRuleSetV1());
-  const ruleSetRevision = ref(0);
-  const ruleSyncStatus = ref<'synced' | 'saving' | 'dirty' | 'local-only' | 'error'>('local-only');
-  const serverValidationIssues = ref<readonly RuleValidationIssue[]>([]);
-  let ruleAutoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  const { ruleSetV1, ruleSetRevision, ruleSyncStatus, serverValidationIssues,
+    updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
+    useSeatingRuleDraft(options, activePlan, api, error, describeError, nextId);
 
-  function cancelPendingRuleAutoSave() {
-    if (ruleAutoSaveTimer) {
-      clearTimeout(ruleAutoSaveTimer);
-      ruleAutoSaveTimer = null;
-    }
-  }
-
-  function scheduleRuleAutoSave() {
-    cancelPendingRuleAutoSave();
-    if (!options.canEdit.value || !activePlan.value?.planId) return;
-    ruleSyncStatus.value = 'dirty';
-    ruleAutoSaveTimer = setTimeout(() => {
-      ruleAutoSaveTimer = null;
-      void saveRuleSetToServer({ silent: true });
-    }, 800);
-  }
-
-  const ruleConfig = computed<SeatingRuleConfig>({
-    get: () => toLegacyRuleConfig(ruleSetV1.value),
-    set: nextRules => {
-      savePlanRules(activePlan.value?.planId, nextRules);
-      const nextV1 = migrateLegacyRulesToV1(nextRules);
-      ruleSetV1.value = nextV1;
-      savePlanRuleSetV1(activePlan.value?.planId, nextV1);
-      scheduleRuleAutoSave();
-    },
-  });
-
-  async function loadServerRuleSet(planId?: string) {
+  /**
+   * 仅发送候选生成时冻结的分配和基线。未知响应可用同一命令重放；
+   * 旧服务拒绝新命令时保留候选，避免部分分配。
+   */
+  async function applyRuleCandidate(current: PlanState, ruleRevision: number, pairs: readonly RuleAssignmentPlan[],
+      clearUnlocked: boolean, commandId: string) {
     const client = api();
     const eventId = options.eventId.value;
-    if (!client || !eventId || !planId) {
-      ruleSyncStatus.value = 'local-only';
-      ruleSetRevision.value = 0;
-      return;
-    }
+    if (!client || !eventId || activePlan.value !== current || !options.canEdit.value || busy.value) return false;
+    busy.value = true;
+    error.value = '';
     try {
-      const state = await client.getPlanRules(eventId, planId);
-      if (state.ruleRevision === 0 && state.ruleSet.rules.length === 0) {
-        const local = loadPlanRuleSetV1(planId);
-        ruleSetV1.value = local;
-      } else {
-        ruleSetV1.value = state.ruleSet;
-        savePlanRuleSetV1(planId, state.ruleSet);
-      }
-      ruleSetRevision.value = state.ruleRevision;
-      ruleSyncStatus.value = 'synced';
-    } catch {
-      ruleSyncStatus.value = 'local-only';
-    }
-  }
-
-  watch(
-    () => activePlan.value?.planId,
-    (nextPlanId, prevPlanId) => {
-      if (nextPlanId !== prevPlanId) {
-        cancelPendingRuleAutoSave();
-        ruleSetV1.value = loadPlanRuleSetV1(nextPlanId);
-        serverValidationIssues.value = [];
-        void loadServerRuleSet(nextPlanId);
-      }
-    },
-    { immediate: true },
-  );
-
-  function updateRuleSetV1(next: RuleSetV1) {
-    ruleSetV1.value = next;
-    savePlanRuleSetV1(activePlan.value?.planId, next);
-    scheduleRuleAutoSave();
-  }
-
-  async function saveRuleSetToServer(opts?: { silent?: boolean }) {
-    cancelPendingRuleAutoSave();
-    const client = api();
-    const eventId = options.eventId.value;
-    const planId = activePlan.value?.planId;
-    if (!planId) return false;
-    savePlanRuleSetV1(planId, ruleSetV1.value);
-    if (!client || !eventId || !options.canEdit.value) {
-      ruleSyncStatus.value = 'local-only';
-      if (!opts?.silent) message.value = '已保存规则集至本地会话缓存（当前未连接编辑权限或服务端）。';
-      return false;
-    }
-    if (opts?.silent) {
-      ruleSyncStatus.value = 'saving';
-    } else {
-      busy.value = true;
-      error.value = '';
-    }
-    try {
-      const saved = await client.savePlanRules(eventId, planId, {
-        commandId: nextId('rulesave'),
-        baseRevision: ruleSetRevision.value,
-        ruleSet: ruleSetV1.value,
+      const result = await client.executeCommand(eventId, current.planId, {
+        type: 'ApplyRuleCandidate', commandId, baseRevision: current.planRevision, ruleRevision,
+        people: current.people, clearUnlocked,
+        assignments: pairs.map(({ seatId, personId }) => ({ seatId, personId })),
       });
-      ruleSetRevision.value = saved.ruleRevision;
-      ruleSetV1.value = saved.ruleSet;
-      ruleSyncStatus.value = 'synced';
-      savePlanRuleSetV1(planId, saved.ruleSet);
-      if (!opts?.silent) message.value = `规则集已保存至服务端（修订 ${saved.ruleRevision}）。`;
+      if (options.eventId.value !== eventId || activePlan.value !== current) return false;
+      activePlan.value = result.state;
+      message.value = `已原子应用核对过的 ${pairs.length} 项分配。`;
       return true;
     } catch (err) {
-      if (err instanceof VenueHttpError && err.status === 404) {
-        ruleSyncStatus.value = 'local-only';
-        if (!opts?.silent) message.value = '规则集已保存至本地缓存（服务端规则接口尚未启用）。';
-        return false;
+      if (options.eventId.value !== eventId || activePlan.value !== current) return false;
+      error.value = err instanceof VenueHttpError && (err.status === 404 || err.code === 'INVALID_JSON')
+        ? '服务无法读取原子采纳命令。请核对服务版本，升级旧服务后可重试当前预览。'
+        : describeError(err);
+      if (err instanceof VenueHttpError && err.status === 409) {
+        conflictNeedsReload.value = true;
+        invalidateSavedRules();
       }
-      ruleSyncStatus.value = 'error';
-      error.value = describeError(err);
       return false;
-    } finally {
-      if (!opts?.silent) busy.value = false;
-    }
-  }
-
-  async function validateRuleSetOnServer() {
-    const client = api();
-    const eventId = options.eventId.value;
-    const planId = activePlan.value?.planId;
-    if (!client || !eventId || !planId) return null;
-    try {
-      const reply = await client.validatePlanRules(eventId, planId, ruleSetV1.value);
-      serverValidationIssues.value = reply.issues;
-      return reply.issues;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * 按当前 RuleSetV1（硬约束优先、软约束分层）生成排座计划，优先通过单次原子 `BatchAssignSeats` 事务提交；
-   * 若连接旧版服务暂不支持批量命令，则安全降级为逐条 `AssignSeat` 提交。
-   */
-  async function runRuleSetBasedAssign(limit = 50, clearUnlocked = false) {
-    const client = api();
-    const eventId = options.eventId.value;
-    const current = activePlan.value;
-    if (!client || !eventId || !current || !projection.value || !options.canEdit.value) return 0;
-    const pairs = planRuleSetAssignments(
-      projection.value,
-      ruleSetV1.value,
-      current.document,
-      limit,
-      clearUnlocked,
-    );
-    if (!pairs.length && !clearUnlocked) {
-      message.value = '当前规则集下没有可自动试排的待排人员或可用空席。';
-      return 0;
-    }
-    busy.value = true;
-    error.value = '';
-    conflictNeedsReload.value = false;
-    pendingCommandId.value = undefined;
-    try {
-      const batchCmd: SeatingCommand = {
-        type: 'BatchAssignSeats',
-        commandId: nextId('batchrule'),
-        baseRevision: current.planRevision,
-        clearUnlocked,
-        assignments: pairs.map(p => ({ seatId: p.seatId, personId: p.personId })),
-      };
-      const result = await client.executeCommand(eventId, current.planId, batchCmd);
-      activePlan.value = result.state;
-      plans.value = await client.plans(eventId);
-      message.value = clearUnlocked
-        ? `已原子重排并应用 ${pairs.length} 位人员分配（保留已锁定席位）。`
-        : `已按规则集原子完成 ${pairs.length} 位人员分座。`;
-      return pairs.length;
-    } catch (err) {
-      if (err instanceof VenueHttpError && err.status === 422 && err.code === 'INVALID_JSON' && !clearUnlocked) {
-        let assigned = 0;
-        try {
-          for (const pair of pairs) {
-            const latest = activePlan.value;
-            if (!latest) break;
-            const res = await client.executeCommand(eventId, latest.planId, {
-              type: 'AssignSeat',
-              commandId: nextId('ruleset'),
-              baseRevision: latest.planRevision,
-              personId: pair.personId,
-              seatId: pair.seatId,
-            });
-            activePlan.value = res.state;
-            assigned += 1;
-          }
-          plans.value = await client.plans(eventId);
-          message.value = `已按规则集完成 ${assigned} 位人员试排。`;
-          return assigned;
-        } catch (fallbackErr) {
-          error.value = `已按规则集安排 ${assigned} 人，随后遇到阻断：${describeError(fallbackErr)}`;
-          return assigned;
-        }
-      }
-      error.value = describeError(err);
-      return 0;
-    } finally {
-      busy.value = false;
-    }
-  }
-
-  /**
-   * 按当前配置的轻量分座规则顺序下发 AssignSeat 命令，
-   * 支持桌台部门绑定、VIP 前排桌范围与同部门聚拢。
-   */
-  async function runRuleBasedAssign(limit = 50) {
-    const client = api();
-    const eventId = options.eventId.value;
-    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
-    const pairs = planRuleBasedAssignments(projection.value, ruleConfig.value, limit);
-    if (!pairs.length) {
-      message.value = '当前规则下没有可自动试排的待排人员或可用空席。';
-      return 0;
-    }
-    busy.value = true;
-    error.value = '';
-    conflictNeedsReload.value = false;
-    pendingCommandId.value = undefined;
-    let assigned = 0;
-    try {
-      for (const pair of pairs) {
-        const current = activePlan.value;
-        if (!current) break;
-        const result = await client.executeCommand(eventId, current.planId, {
-          type: 'AssignSeat',
-          commandId: nextId('rule'),
-          baseRevision: current.planRevision,
-          personId: pair.personId,
-          seatId: pair.seatId,
-        });
-        activePlan.value = result.state;
-        assigned += 1;
-      }
-      plans.value = await client.plans(eventId);
-      message.value = `已按分座规则完成 ${assigned} 位人员试排。`;
-      return assigned;
-    } catch (err) {
-      error.value = `已按规则安排 ${assigned} 人，随后遇到阻断：${describeError(err)}`;
-      return assigned;
     } finally {
       busy.value = false;
     }
@@ -921,8 +710,8 @@ export function useSeatingWorkspace(options: {
 
   watch(
     () => [options.eventId.value, options.active.value] as const,
-    ([eventId, active]) => {
-      cancelPendingRuleAutoSave();
+    ([eventId, active], previous) => {
+      if (eventId !== previous?.[0]) activePlan.value = null;
       overviewLoaded.value = false;
       autoInitAttemptedKey.value = '';
       if (!eventId) {
@@ -977,7 +766,6 @@ export function useSeatingWorkspace(options: {
     runTableAutoAssign,
     clearTableAssignments,
     setTableLock,
-    ruleConfig,
     ruleSetV1,
     ruleSetRevision,
     ruleSyncStatus,
@@ -985,8 +773,7 @@ export function useSeatingWorkspace(options: {
     updateRuleSetV1,
     saveRuleSetToServer,
     validateRuleSetOnServer,
-    runRuleSetBasedAssign,
-    runRuleBasedAssign,
+    applyRuleCandidate,
     publishCurrentPlan,
     lookupPendingCommand,
   };

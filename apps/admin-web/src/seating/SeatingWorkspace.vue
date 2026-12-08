@@ -406,8 +406,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
           </ElSelect>
           <ElButton v-if="canEdit && activePlan" type="primary" size="small"
                     :disabled="workspace.busy.value || !projection?.counts.unassignedPeople || !projection?.counts.availableSeats"
-                    @click="autoStrategy === 'rule-set' ? workspace.runRuleSetBasedAssign(500) : workspace.runAutoAssign(50, autoStrategy)">
-            一键智能补排
+                    @click="autoStrategy === 'rule-set' ? emit('openRulesPlatform') : workspace.runAutoAssign(50, autoStrategy)">
+            {{ autoStrategy === 'rule-set' ? '前往规则试排' : '一键智能补排' }}
           </ElButton>
           <ElButton v-if="activePlan && projection" size="small"
                     :type="ruleConflicts.length ? 'warning' : 'primary'"
