@@ -39,8 +39,11 @@ class SeatingService {
 
     private final SeatingRepository repository;
 
-    SeatingService(SeatingRepository repository) {
+    private final SeatingRuleRepository rules;
+
+    SeatingService(SeatingRepository repository, SeatingRuleRepository rules) {
         this.repository = repository;
+        this.rules = rules;
     }
 
     PeoplePage people(String event, String actor, String query, String rawLimit) {
@@ -207,7 +210,29 @@ class SeatingService {
         }
         requireRevision(input.baseRevision(), plan.revision());
         PlanState before = state(event, plan);
-        new SeatingAdjustment(repository, event, before, anchors(plan.document())).apply(input);
+        SeatingAdjustment adjustment = new SeatingAdjustment(repository, event, before, anchors(plan.document()));
+        if (input instanceof ApplyRuleCandidate candidate) {
+            var saved = rules.find(event, planId, true);
+            requireRevision(candidate.ruleRevision(), saved.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L));
+            if (!before.people().equals(candidate.people())) {
+                throw new SeatingFailure(409, "ROSTER_CHANGED", "名单已变化，请重新试排", plan.revision());
+            }
+            adjustment.apply(new BatchAssignSeats(candidate.commandId(), candidate.baseRevision(),
+                    candidate.clearUnlocked(), candidate.assignments()));
+        } else {
+            adjustment.apply(input);
+        }
+        // 在同一事务中检查最终分配；任何硬约束失败会连同清理和批量写入一起回滚。
+        if (input instanceof ApplyRuleCandidate || input instanceof BatchAssignSeats) {
+            rules.find(event, planId, true).ifPresent(saved -> {
+                var definition = new SeatingRuleDefinition(plan.document(), before.people());
+                definition.validate(saved.ruleSet());
+                var diagnostics = new SeatingRuleDiagnostics(definition, repository.assignments(event, planId), before.seatStates());
+                diagnostics.inspect(saved.ruleSet()).issues().stream()
+                        .filter(issue -> "ERROR".equals(issue.severity())).findFirst()
+                        .ifPresent(issue -> { throw invalid("HARD_RULE_CONFLICT", issue.message()); });
+            });
+        }
         Instant updated = now();
         long revision = plan.revision() + 1;
         repository.touchPlan(event, planId, revision, updated);

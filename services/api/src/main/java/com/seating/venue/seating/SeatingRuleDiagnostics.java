@@ -88,6 +88,9 @@ final class SeatingRuleDiagnostics {
         if (otherSeat != null && !otherSeat.equals(seat)) {
             issue(rule, entity, seat, person, "同一人员被固定到多个席位", "请仅保留一个固定席位。");
         }
+        if (previouslyMisplaced(person, seat)) {
+            issue(rule, entity, seat, person, "固定席的人席关系不符", "请重新核对固定席位。");
+        }
         if (disabled(seat)) {
             issue(rule, entity, seat, person, "固定席位已禁用", "请选择可用席位或恢复该席位。");
         }
@@ -100,6 +103,16 @@ final class SeatingRuleDiagnostics {
             issue(rule, entityOf(previous.seatId()), previous.seatId(), person,
                     "指定人员已锁定在其他席位", "请解锁原席位或修改固定席规则。");
         }
+    }
+
+    /**
+     * 人或席已被分配时，双方必须与固定关系一致。
+     */
+    private boolean previouslyMisplaced(String person, String seat) {
+        Assignment seated = byPerson.get(person);
+        Assignment occupant = bySeat.get(seat);
+        return seated != null && !seat.equals(seated.seatId())
+                || occupant != null && !person.equals(occupant.personId());
     }
 
     /**

@@ -126,6 +126,19 @@ final class SeatingRuleDefinition {
     private static void validateSelector(JsonNode selector) {
         switch (requiredText(selector, "kind")) {
             case "ALL", "VIP" -> { }
+            case "MATCH" -> {
+                if (!Set.of("ALL", "ANY").contains(requiredText(selector, "matchMode"))) {
+                    throw invalid("INVALID_RULE", "组合匹配模式无效");
+                }
+                requiredArray(selector, "conditions");
+                for (JsonNode condition : selector.path("conditions")) {
+                    if (!Set.of("department", "title", "vipLevel", "status").contains(requiredText(condition, "field"))
+                            || !Set.of("EQUALS", "NOT_EQUALS", "CONTAINS").contains(requiredText(condition, "op"))
+                            || !condition.path("value").isTextual()) {
+                        throw invalid("INVALID_RULE", "组合条件的字段、操作符或值无效");
+                    }
+                }
+            }
             case "PERSON" -> requiredText(selector, "personId");
             case "DEPARTMENT" -> requiredText(selector, "department");
             default -> throw invalid("INVALID_RULE", "人员选择器类型不受支持");
@@ -203,6 +216,7 @@ final class SeatingRuleDefinition {
     static boolean matches(Person person, JsonNode selector) {
         return switch (selector.path("kind").asText()) {
             case "ALL" -> true;
+            case "MATCH" -> matchesConditions(person, selector);
             case "VIP" -> isVip(person);
             case "DEPARTMENT" -> selector.path("department").asText().equals(person.department());
             case "PERSON" -> selector.path("personId").asText().equals(person.personId());
@@ -211,11 +225,37 @@ final class SeatingRuleDefinition {
     }
 
     /**
+     * 空条件组不命中；空条件值和缺失人员字段沿用表单预览语义。
+     */
+    private static boolean matchesConditions(Person person, JsonNode selector) {
+        boolean all = "ALL".equals(selector.path("matchMode").asText());
+        for (JsonNode condition : selector.path("conditions")) {
+            String raw = switch (condition.path("field").asText()) {
+                case "department" -> person.department();
+                case "title" -> person.title();
+                case "vipLevel" -> person.vipLevel();
+                default -> person.status();
+            };
+            String value = raw == null ? "" : raw.toLowerCase(Locale.ROOT);
+            String target = condition.path("value").asText().strip().toLowerCase(Locale.ROOT);
+            boolean match = target.isEmpty() || switch (condition.path("op").asText()) {
+                case "EQUALS" -> value.equals(target);
+                case "NOT_EQUALS" -> !value.equals(target);
+                default -> value.contains(target);
+            };
+            if (match != all) {
+                return match;
+            }
+        }
+        return all && !selector.path("conditions").isEmpty();
+    }
+
+    /**
      * 与排座工作台使用相同的 VIP 等级识别口径。
      */
     static boolean isVip(Person person) {
         String level = person.vipLevel() == null ? "" : person.vipLevel().toUpperCase(Locale.ROOT);
-        return !level.isEmpty() && !"NORMAL".equals(level) && !"STANDARD".equals(level);
+        return !level.isEmpty() && !"NONE".equals(level) && !"NORMAL".equals(level) && !"STANDARD".equals(level);
     }
 
     /**

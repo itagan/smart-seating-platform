@@ -141,6 +141,48 @@ class SeatingRuleIntegrationTest {
         assertThat(ok(get("viewer", path))).isEqualTo(before);
     }
 
+    /**
+     * 无论发起者是否经过 UI，规则约束仍在批量事务中验证；失败不推进修订。
+     */
+    @Test
+    void rejectsOutsideFixedSeatAndReplaysExactCandidate() {
+        String rules = createPlan();
+        String plan = rules.substring(0, rules.length() - "/rules".length());
+        JsonNode before = ok(get("editor", plan));
+        ok(save("editor", rules, "fixed", 0, fixed("fixed", "emp-001", "seat-005")));
+        var command = new java.util.HashMap<String, Object>();
+        command.put("type", "ApplyRuleCandidate");
+        command.put("baseRevision", before.path("planRevision"));
+        command.put("ruleRevision", 1);
+        command.put("people", before.path("people"));
+        command.put("clearUnlocked", true);
+        command.put("commandId", "outside");
+        command.put("assignments", List.of(Map.of("personId", "emp-001", "seatId", "seat-006")));
+        assertError(request("editor", plan + "/commands", HttpMethod.POST, "outside", command), 422, "HARD_RULE_CONFLICT");
+        assertThat(ok(get("editor", plan))).isEqualTo(before);
+        command.put("assignments", List.of(Map.of("personId", "emp-001", "seatId", "seat-005")));
+        command.put("commandId", "accepted");
+        JsonNode after = ok(request("editor", plan + "/commands", HttpMethod.POST, "accepted", command));
+        assertThat(ok(request("editor", plan + "/commands", HttpMethod.POST, "accepted", command))).isEqualTo(after);
+    }
+
+    /**
+     * 按已知名册构建匹配/不匹配条件，零容量限定域的诊断反映实际命中数量。
+     */
+    @Test
+    void matchesCompositeSelectorsAgainstRoster() {
+        String path = createPlan();
+        var first = Map.of("field", "department", "op", "EQUALS", "value", "市场商务");
+        var second = Map.of("field", "title", "op", "CONTAINS", "value", "不可能存在的职务");
+        for (String mode : List.of("ALL", "ANY")) {
+            var rule = new java.util.HashMap<>(restricted("match", List.of(), List.of()));
+            rule.put("selector", Map.of("kind", "MATCH", "matchMode", mode, "conditions", List.of(first, second)));
+            var issues = ok(request("editor", path + "/validate", HttpMethod.POST, null,
+                    Map.of("ruleSet", ruleSet(List.of(rule))))).path("issues");
+            assertThat(issues.isEmpty()).isEqualTo("ALL".equals(mode));
+        }
+    }
+
     private static void assertIssue(JsonNode issues, String id, String message, String entity) {
         assertThat(issues).anySatisfy(issue -> {
             assertThat(issue.path("ruleId").asText()).isEqualTo(id);

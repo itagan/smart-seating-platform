@@ -23,13 +23,14 @@ final class SeatingContracts {
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
     @JsonSubTypes({
         @JsonSubTypes.Type(value = AssignSeat.class, name = "AssignSeat"),
+        @JsonSubTypes.Type(value = ApplyRuleCandidate.class, name = "ApplyRuleCandidate"),
         @JsonSubTypes.Type(value = BatchAssignSeats.class, name = "BatchAssignSeats"),
         @JsonSubTypes.Type(value = UnassignSeat.class, name = "UnassignSeat"),
         @JsonSubTypes.Type(value = SwapSeats.class, name = "SwapSeats"),
         @JsonSubTypes.Type(value = SetSeatLock.class, name = "SetSeatLock"),
         @JsonSubTypes.Type(value = SetSeatDisabled.class, name = "SetSeatDisabled")
     })
-    sealed interface Command permits AssignSeat, BatchAssignSeats, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
+    sealed interface Command permits AssignSeat, BatchAssignSeats, ApplyRuleCandidate, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
         String commandId();
         long baseRevision();
     }
@@ -47,6 +48,11 @@ final class SeatingContracts {
      */
     record BatchAssignSeats(String commandId, long baseRevision, boolean clearUnlocked,
                             List<BatchAssignmentItem> assignments) implements Command { }
+    /**
+     * 仅采纳用户预览过的分配。方案修订覆盖席位与锁，规则修订和名单单独核对。
+     */
+    record ApplyRuleCandidate(String commandId, long baseRevision, long ruleRevision, List<Person> people,
+                              boolean clearUnlocked, List<BatchAssignmentItem> assignments) implements Command { }
     record UnassignSeat(String commandId, long baseRevision, String seatId) implements Command { }
     record SwapSeats(String commandId, long baseRevision, String seatA, String seatB) implements Command { }
     record SetSeatLock(String commandId, long baseRevision, String seatId, boolean locked) implements Command { }
