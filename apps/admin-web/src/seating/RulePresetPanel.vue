@@ -3,18 +3,23 @@ import { computed, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import CrossEventPresetMapping from './CrossEventPresetMapping.vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { RULE_SCENARIO_PRESETS, summarizeRulePlain } from './seating-rules';
 import { presetChanges, presetReferenceChoices, presetReferences } from './rule-preset-review';
 import type { RulePresetVersion, RuleSetV1, SeatingRule } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
-const props = defineProps<{workspace: ReturnType<typeof useSeatingWorkspace>; canEdit: boolean; departments: readonly string[] }>();
+const props = defineProps<{workspace: ReturnType<typeof useSeatingWorkspace>; canEdit: boolean; events: readonly {eventId:string; name:string}[]; departments: readonly string[] }>();
 const plan = computed(() => props.workspace.activePlan.value);
 const rules = computed(() => props.workspace.ruleSetV1.value);
-const mode = ref<'library' | 'save' | 'review'>('library');
+const mode = ref<'library' | 'save' | 'review' | 'mapping'>('library');
 const open = ref(false);
 const versions = ref<readonly RulePresetVersion[]>([]);
+const sourceEvent = ref('');
+const selectedVersion = ref<RulePresetVersion>();
+const sourceName = computed(() => props.events.find(e => e.eventId === sourceEvent.value)?.name);
+const external = computed(() => !!sourceEvent.value && sourceEvent.value !== props.workspace.eventId.value);
 const name = ref('');
 const title = ref('');
 const candidate = ref<RuleSetV1>();
@@ -28,6 +33,8 @@ const references = computed(() => candidate.value?.rules.flatMap(rule =>
   presetReferences(rule, choices.value!).map(slot => ({rule, slot, target:slot.choices.find(item => item.id === slot.id)}))) ?? []);
 const missing = computed(() => references.value.filter(item => !item.target));
 let generation = 0;
+/** 列表读取序号独立于对话框会话，同名保存冲突重载后仍能展示原错误。 */
+let listRequest = 0;
 let retry: {commandId: string; name: string; baseVersion: number; ruleSet: RuleSetV1} | undefined;
 
 /** 切换活动、方案或编辑基线时关闭旧对话框；迟到的请求不能操作新现场。 */
@@ -43,19 +50,22 @@ watch(open, visible => {
 
 async function refresh() {
   const session = generation;
+  const request = ++listRequest;
+  const isCurrent = () => session === generation && request === listRequest;
+  versions.value = [];
   pending.value = true;
   loaded.value = false;
   error.value = '';
   try {
-    const result = await props.workspace.presetLibrary().list();
-    if (session === generation) {
+    const result = await props.workspace.presetLibrary().list(sourceEvent.value);
+    if (isCurrent()) {
       versions.value = result;
       loaded.value = true;
     }
   } catch (err) {
-    if (session === generation) error.value = err instanceof Error ? err.message : '预设读取失败';
+    if (isCurrent()) error.value = err instanceof Error ? err.message : '预设读取失败';
   } finally {
-    if (session === generation) pending.value = false;
+    if (isCurrent()) pending.value = false;
   }
 }
 
@@ -63,8 +73,18 @@ function showLibrary() {
   mode.value = 'library';
   open.value = true;
   name.value = '';
+  sourceEvent.value = props.workspace.eventId.value ?? '';
+  selectedVersion.value = undefined;
   versions.value = [];
   void refresh();
+}
+
+function openVersion(item: RulePresetVersion) {
+  selectedVersion.value = item;
+  if (external.value) {
+    mode.value = 'mapping';
+    title.value = sourceName.value + ' · ' + item.name + ' v' + item.version;
+  } else review(item.name + ' v' + item.version, item.ruleSet);
 }
 
 function review(label: string, next: RuleSetV1) {
@@ -85,7 +105,7 @@ function summary(rule: SeatingRule) {
 
 /** 回包未知时重放原命令；同名新版本必须以用户刚刚看到的版本为基础。 */
 async function save() {
-  if (!props.canEdit || pending.value || !loaded.value || !name.value.trim()) return;
+  if (!props.canEdit || external.value || pending.value || !loaded.value || !name.value.trim()) return;
   const session = generation;
   const baseVersion = currentVersion.value;
   const label = name.value.trim();
@@ -129,16 +149,20 @@ function apply() {
         plan?.document.features.filter(f => f.kind === 'ZONE').map(f => f.featureId) ?? []))">{{ preset.label }}</button>
     <ElButton size="small" @click="showLibrary">我的规则预设</ElButton>
   </div>
-  <ElDialog v-model="open" :title="mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
+  <ElDialog v-model="open" :title="mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
     width="min(600px, 92vw)" append-to-body :close-on-click-modal="false">
     <div v-if="error" role="alert">{{ error }}</div>
     <template v-if="mode === 'library'">
-      <p v-if="pending">正在读取本场活动的个人预设…</p>
-      <p v-else-if="loaded && !versions.length">本场活动还没有个人预设。</p>
+      <label for="preset-source-event">预设来源活动</label>
+      <ElSelect id="preset-source-event" v-model="sourceEvent" aria-label="预设来源活动" @change="refresh">
+        <ElOption v-for="event in events" :key="event.eventId" :value="event.eventId" :label="event.name"/>
+      </ElSelect>
+      <p v-if="pending">正在读取个人预设…</p>
+      <p v-else-if="loaded && !versions.length">所选活动还没有个人预设。</p>
       <ElButton v-if="!pending && !loaded" @click="refresh">重新读取</ElButton>
       <div v-for="item in versions" :key="JSON.stringify([item.name,item.version])" class="version">
         <span><strong>{{ item.name }} · v{{ item.version }}</strong><br>来源：{{ item.sourcePlanName }} · {{ item.ruleSet.rules.length }} 条规则</span>
-        <ElButton size="small" @click="review(item.name + ' v' + item.version, item.ruleSet)">查看差异</ElButton>
+        <ElButton size="small" @click="openVersion(item)">{{ external ? '映射到当前活动' : '查看差异' }}</ElButton>
       </div>
     </template>
     <template v-else-if="mode === 'save'">
@@ -147,6 +171,11 @@ function apply() {
       <p>来源：{{ plan?.name }} · {{ rules.rules.length }} 条规则</p>
       <p v-if="currentVersion">同名预设当前为 v{{ currentVersion }}。可保存新版本，或修改名称另存。</p>
       <ElButton v-if="!loaded && !pending" @click="refresh">重新读取</ElButton>
+    </template>
+    <template v-else-if="mode === 'mapping' && selectedVersion && plan">
+      <strong>{{ title }}</strong><p>目标方案：{{ plan.name }}</p>
+      <CrossEventPresetMapping :source="selectedVersion.ruleSet" :target="plan" :validate="workspace.presetLibrary().validate"
+        @review="next => review(title,next)"/>
     </template>
     <template v-else>
       <strong>{{ title }}</strong>
@@ -174,10 +203,10 @@ function apply() {
     </template>
     <template #footer>
       <ElButton @click="open = false">{{ mode === 'library' ? '关闭' : '取消' }}</ElButton>
-      <ElButton v-if="mode === 'library'" type="primary" :disabled="!canEdit || !loaded" @click="mode = 'save'">保存当前规则为预设</ElButton>
+      <ElButton v-if="mode === 'library'" type="primary" :disabled="external || !canEdit || !loaded" @click="mode = 'save'">保存当前规则为预设</ElButton>
       <ElButton v-else-if="mode === 'save'" type="primary" :disabled="!loaded || pending || !name.trim() || !canEdit" @click="save">
         保存为 v{{ currentVersion + 1 }}</ElButton>
-      <ElButton v-else type="primary" :disabled="!canEdit || !changes.length || !!missing.length" @click="apply">确认套用</ElButton>
+      <ElButton v-else-if="mode === 'review'" type="primary" :disabled="!canEdit || !changes.length || !!missing.length" @click="apply">确认套用</ElButton>
     </template>
   </ElDialog>
 </template>

@@ -1545,7 +1545,7 @@ watch(featureForm, () => {
                       @back-to-venue="workspaceTab = 'venue'"
                       @open-rules-platform="workspaceTab = 'rules'" />
     <SeatingRulesWorkspace v-else-if="workspaceTab === 'rules'"
-                           :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
+                           :workspace="seatingWorkspace" :can-edit="!!event?.canEdit" :events="events"
                            :current-draft-id="state?.draftId" :current-draft-revision="state?.revision"
                            :current-draft-name="room?.name"
                            :event-title="event?.name"

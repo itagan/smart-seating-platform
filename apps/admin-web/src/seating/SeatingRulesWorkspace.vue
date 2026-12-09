@@ -41,6 +41,7 @@ const props = defineProps<{
   currentDraftRevision?: number;
   currentDraftName?: string;
   eventTitle?: string;
+  events: readonly {eventId:string; name:string}[];
 }>();
 
 const emit = defineEmits<{
@@ -801,7 +802,7 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
       <aside class="rules-left-rail" aria-label="规则模板与清单">
         <div class="rail-section">
           <div class="rail-title">场景预设</div>
-          <RulePresetPanel :workspace="workspace" :can-edit="canEdit" :departments="departments" />
+          <RulePresetPanel :events="events" :workspace="workspace" :can-edit="canEdit" :departments="departments" />
         </div>
 
         <div class="rail-section">

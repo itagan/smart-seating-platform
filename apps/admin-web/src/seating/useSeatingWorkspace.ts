@@ -649,7 +649,8 @@ export function useSeatingWorkspace(options: {
     const plan = activePlan.value;
     if (!client || !event || !plan) throw new Error('请先选择本场活动的排座方案');
     return {
-      list: () => client.rulePresets(event),
+      list: (sourceEvent = event) => client.rulePresets(sourceEvent),
+      validate: (rules: Parameters<typeof client.validatePlanRules>[2]) => client.validatePlanRules(event, plan.planId, rules),
       save: (input: Parameters<typeof client.savePreset>[2]) => client.savePreset(event, plan.planId, input),
     };
   }
