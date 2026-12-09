@@ -185,7 +185,11 @@ export class RoomObjectProjection {
       });
       const visible=visibleLabelKeys(boxes,{x:0,y:0,width,height:pixelHeight},this.labelLimit);entries=entries.filter(e=>visible.has(e.entityId+':'+e.seatId));
     }
-    const labelKey=entries.map(e=>e.entityId+':'+e.seatId+':'+e.code+':'+e.chunk+':'+e.local.elements[12]+','+e.local.elements[14]).join('|');if(labelKey===this.labelsKey)return;this.labelsKey=labelKey;
+    const labelKey=entries.map(e=>e.entityId+':'+e.seatId+':'+e.code+':'+e.chunk+':'+e.local.elements[12]+','+e.local.elements[14]).join('|');
+    // 标准档隐藏标签会保留图集以便恢复；进入低配时，即便可见集合仍为空也须释放缓存。
+    const releaseCachedAtlas = !this.standard && this.atlas.pages.length > 0;
+    if (labelKey === this.labelsKey && !releaseCachedAtlas) return;
+    this.labelsKey = labelKey;
     const currentCodes=new Set(entries.map(e=>e.code));
     const resetAtlas=!this.standard||new Set([...this.atlas.cells.keys(),...currentCodes]).size>Math.max(this.cachedCodes,currentCodes.size);
     if(resetAtlas){for(const [key,b] of this.batches)if(b.label)this.drop(key);this.atlas.dispose();}
@@ -204,6 +208,6 @@ export class RoomObjectProjection {
     }
     this.labelCount=entries.length;this.labelBuilds++;
   }
-  stats(){return {renderModel:VENUE_MODEL_VERSION,materialProfile:this.standard?'lambert':'flat',labelLayout:this.labelMode==='adaptive'?'screen-auto-v2':'world-full-v1',bodyInstances:[...this.batches.values()].filter(b=>!b.label).reduce((n,b)=>n+b.bindings.length,0),previewCount:this.previews.size,selectedCount:this.selected.size,topologyBuilds:this.topologyBuilds,matrixUpdates:this.matrixUpdates,colorUpdates:this.colorUpdates,labelBuilds:this.labelBuilds,labelCount:this.labelCount,labelMode:this.labelMode,atlasBytes:this.atlas.bytes,atlasCodes:this.atlas.cells.size};}
+  stats(){return {renderModel:VENUE_MODEL_VERSION,materialProfile:this.standard?'standard':'flat',labelLayout:this.labelMode==='adaptive'?'screen-auto-v2':'world-full-v1',bodyInstances:[...this.batches.values()].filter(b=>!b.label).reduce((n,b)=>n+b.bindings.length,0),previewCount:this.previews.size,selectedCount:this.selected.size,topologyBuilds:this.topologyBuilds,matrixUpdates:this.matrixUpdates,colorUpdates:this.colorUpdates,labelBuilds:this.labelBuilds,labelCount:this.labelCount,labelMode:this.labelMode,atlasBytes:this.atlas.bytes,atlasCodes:this.atlas.cells.size};}
   dispose(){if(this.disposed)return;this.disposed=true;for(const key of [...this.batches.keys()])this.drop(key);this.box.dispose();this.cylinder.dispose();this.material.dispose();this.flatMaterial.dispose();this.atlas.dispose();this.handles.clear();this.groups.clear();this.root.removeFromParent();}
 }

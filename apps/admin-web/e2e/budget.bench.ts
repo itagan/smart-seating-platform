@@ -88,7 +88,7 @@ async function enter3D(page:Page){
   await expect(page.locator('.room-three canvas')).toBeVisible({timeout:30000});
   await expect(page.locator('.room-three canvas')).toHaveAttribute('data-draw-calls',/\d+/);
   if(await page.getByRole('button',{name:'切换标准画质',exact:true}).isVisible())await page.getByRole('button',{name:'切换标准画质',exact:true}).click();
-  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-material-profile','lambert');
+  await expect(page.locator('.room-three canvas')).toHaveAttribute('data-material-profile','standard');
   // 8b9a017 迁移 ElSelect 后无原生 select/单值 input：经下拉点选并在关闭后读 canvas 诊断属性。
   const canvas3d=page.locator('.room-three canvas');
   if(await canvas3d.getAttribute('data-label-mode')!==requestedLabelMode){
