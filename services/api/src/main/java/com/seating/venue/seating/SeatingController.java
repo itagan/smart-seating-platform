@@ -31,7 +31,10 @@ class SeatingController {
 
     private final SeatingRuleService ruleService;
 
-    SeatingController(SeatingService service, SeatingRuleService ruleService) {
+    private final EventTemplateLibrary eventTemplates;
+
+    SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates) {
+        this.eventTemplates = eventTemplates;
         this.service = service;
         this.ruleService = ruleService;
     }
@@ -100,6 +103,18 @@ class SeatingController {
                                                         Principal actor, @RequestBody(required = false) String body)
             throws JsonProcessingException {
         return ruleService.validatePlanRules(eventId, planId, actorName(actor), body);
+    }
+
+    @GetMapping("/event-templates")
+    List<EventTemplateLibrary.Version> eventTemplates(@PathVariable String eventId, Principal actor) {
+        return eventTemplates.list(eventId, actorName(actor));
+    }
+
+    @PostMapping("/event-templates")
+    EventTemplateLibrary.Version saveEventTemplate(@PathVariable String eventId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return eventTemplates.save(eventId, actorName(actor), key, body);
     }
 
     @GetMapping("/rule-presets")

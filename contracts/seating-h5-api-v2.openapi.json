@@ -11,6 +11,25 @@
     }
   ],
   "paths": {
+    "/api/v2/events/{eventId}/event-templates": {
+      "parameters": [{"name": "eventId", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listPersonalEventTemplateVersions",
+        "responses": {"200": {"description": "Fixed source versions owned by this event member",
+          "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/EventTemplateVersion"}}}}}}
+      },
+      "post": {
+        "operationId": "savePersonalEventTemplateVersion",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SaveEventTemplate"}}}},
+        "responses": {
+          "200": {"description": "Saved combination or replay of the original command", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EventTemplateVersion"}}}},
+          "403": {"description": "Event write permission required"},
+          "409": {"description": "Reload the current combination version before saving"},
+          "422": {"description": "Invalid name, source version or command identity"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/rule-presets": {
       "parameters": [
         {
@@ -291,6 +310,26 @@
       "localBasic": { "type": "http", "scheme": "basic" }
     },
     "schemas": {
+      "EventTemplateVersion": {
+        "type": "object", "required": ["name", "version", "roomId", "roomName", "roomVersion", "presetName", "presetVersion", "bindings"],
+        "properties": {
+          "bindings": {"type": "array", "items": {"type": "object", "required": ["ruleId","ruleName","path","kind","sourceKey"], "properties": {
+            "ruleId": {"type":"string"}, "ruleName": {"type":"string"}, "path": {"type":"string"}, "kind": {"enum":["PERSON","SEAT","TABLE","ZONE","CONDITION","DEPARTMENT"]}, "sourceKey": {"type":["string","null"]}
+          }}},
+          "name": {"type": "string"}, "version": {"type": "integer", "minimum": 1},
+          "roomId": {"type": "string"}, "roomName": {"type": "string"}, "roomVersion": {"type": "integer", "minimum": 1},
+          "presetName": {"type": "string"}, "presetVersion": {"type": "integer", "minimum": 1}
+        }
+      },
+      "SaveEventTemplate": {
+        "type": "object", "additionalProperties": false,
+        "required": ["commandId", "name", "baseVersion", "roomId", "roomVersion", "presetName", "presetVersion"],
+        "properties": {
+          "commandId": {"type": "string"}, "name": {"type": "string", "minLength": 1, "maxLength": 80},
+          "baseVersion": {"type": "integer", "minimum": 0}, "roomId": {"type": "string"},
+          "roomVersion": {"type": "integer", "minimum": 1}, "presetName": {"type": "string"}, "presetVersion": {"type": "integer", "minimum": 1}
+        }
+      },
       "RulePresetConfig": {
         "type": "object",
         "required": [

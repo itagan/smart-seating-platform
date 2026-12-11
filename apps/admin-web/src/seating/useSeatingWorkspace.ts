@@ -1,6 +1,6 @@
 import { useSeatingRuleDraft } from './useSeatingRuleDraft';
 import { computed, ref, watch, type Ref } from 'vue';
-import { VenueHttpError } from '../venue/venue-draft-api';
+import { venueDraftApi, VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
 import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
 import {
@@ -644,11 +644,15 @@ export function useSeatingWorkspace(options: {
 
   /** 读取和保存均捕获当前活动及方案，服务端据认证身份隔离个人版本。 */
   function presetLibrary() {
-    const client = api();
+    const auth = options.getAuth();
     const event = options.eventId.value;
     const plan = activePlan.value;
-    if (!client || !event || !plan) throw new Error('请先选择本场活动的排座方案');
+    if (!auth || !event || !plan) throw new Error('请先选择本场活动的排座方案');
+    const client = seatingApi(auth);
     return {
+      rooms: () => venueDraftApi(auth).templates(event),
+      combinations: () => client.eventTemplates(event),
+      saveCombination: (input: Parameters<typeof client.saveEventTemplate>[1]) => client.saveEventTemplate(event, input),
       list: (sourceEvent = event) => client.rulePresets(sourceEvent),
       validate: (rules: Parameters<typeof client.validatePlanRules>[2]) => client.validatePlanRules(event, plan.planId, rules),
       save: (input: Parameters<typeof client.savePreset>[2]) => client.savePreset(event, plan.planId, input),

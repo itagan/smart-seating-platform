@@ -264,3 +264,28 @@ export type RulePresetVersion = Readonly<{
   sourcePlanName: string;
   ruleSet: RuleSetV1;
 }>;
+
+/** 固定场馆与规则来源的个人组合，版本号各自独立。 */
+export interface EventTemplateBinding {
+  ruleId: string;
+  ruleName: string;
+  path: string;
+  kind: 'PERSON' | 'SEAT' | 'TABLE' | 'ZONE' | 'CONDITION' | 'DEPARTMENT';
+  sourceKey: string | null;
+}
+
+export interface EventTemplateVersion {
+  bindings: readonly EventTemplateBinding[];
+  name: string;
+  version: number;
+  roomId: string;
+  roomName: string;
+  roomVersion: number;
+  presetName: string;
+  presetVersion: number;
+}
+
+export type SaveEventTemplate = Omit<EventTemplateVersion, 'version' | 'roomName' | 'bindings'> & {
+  baseVersion: number;
+  commandId: string;
+};

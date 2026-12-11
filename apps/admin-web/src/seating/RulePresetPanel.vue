@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import EventTemplateLibrary from './EventTemplateLibrary.vue';
 import CrossEventPresetMapping from './CrossEventPresetMapping.vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import { RULE_SCENARIO_PRESETS, summarizeRulePlain } from './seating-rules';
@@ -13,7 +14,7 @@ import type { useSeatingWorkspace } from './useSeatingWorkspace';
 const props = defineProps<{workspace: ReturnType<typeof useSeatingWorkspace>; canEdit: boolean; events: readonly {eventId:string; name:string}[]; departments: readonly string[] }>();
 const plan = computed(() => props.workspace.activePlan.value);
 const rules = computed(() => props.workspace.ruleSetV1.value);
-const mode = ref<'library' | 'save' | 'review' | 'mapping'>('library');
+const mode = ref<'library' | 'save' | 'review' | 'mapping' | 'combination'>('library');
 const open = ref(false);
 const versions = ref<readonly RulePresetVersion[]>([]);
 const sourceEvent = ref('');
@@ -149,8 +150,8 @@ function apply() {
         plan?.document.features.filter(f => f.kind === 'ZONE').map(f => f.featureId) ?? []))">{{ preset.label }}</button>
     <ElButton size="small" @click="showLibrary">我的规则预设</ElButton>
   </div>
-  <ElDialog v-model="open" :title="mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
-    width="min(600px, 92vw)" append-to-body :close-on-click-modal="false">
+  <ElDialog v-model="open" :title="mode === 'combination' ? '我的活动模板' : mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
+    :top="mode === 'combination' ? '4vh' : undefined" width="min(600px, 92vw)" append-to-body :close-on-click-modal="false">
     <div v-if="error" role="alert">{{ error }}</div>
     <template v-if="mode === 'library'">
       <label for="preset-source-event">预设来源活动</label>
@@ -165,6 +166,7 @@ function apply() {
         <ElButton size="small" @click="openVersion(item)">{{ external ? '映射到当前活动' : '查看差异' }}</ElButton>
       </div>
     </template>
+    <EventTemplateLibrary v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
     <template v-else-if="mode === 'save'">
       <label for="personal-preset-name">预设名称</label>
       <ElInput id="personal-preset-name" v-model="name" maxlength="80" :disabled="pending"/>
@@ -202,7 +204,8 @@ function apply() {
       </details>
     </template>
     <template #footer>
-      <ElButton @click="open = false">{{ mode === 'library' ? '关闭' : '取消' }}</ElButton>
+      <ElButton @click="open = false">{{ mode === 'library' || mode === 'combination' ? '关闭' : '取消' }}</ElButton>
+      <ElButton v-if="mode === 'library' && !external && loaded" @click="mode = 'combination'">我的活动模板</ElButton>
       <ElButton v-if="mode === 'library'" type="primary" :disabled="external || !canEdit || !loaded" @click="mode = 'save'">保存当前规则为预设</ElButton>
       <ElButton v-else-if="mode === 'save'" type="primary" :disabled="!loaded || pending || !name.trim() || !canEdit" @click="save">
         保存为 v{{ currentVersion + 1 }}</ElButton>

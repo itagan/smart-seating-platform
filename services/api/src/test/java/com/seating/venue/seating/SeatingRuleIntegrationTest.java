@@ -208,6 +208,52 @@ class SeatingRuleIntegrationTest {
         assertThat(ok(get("editor", rules)).path("ruleRevision").asLong()).isZero();
     }
 
+    @Test
+    void bindsExactRoomAndPrivatePresetVersionsAndReplaysOriginalCombination() {
+        String rules = createPlan();
+        String path = rules.replaceFirst("/rules$", "/rule-presets");
+        String library = ROOT.replaceFirst("/plans$", "/event-templates");
+        String draft = ROOT.replaceFirst("/plans$", "/scene-drafts/draft-h5-demo");
+        String name = UUID.randomUUID().toString();
+        String roomCommand = UUID.randomUUID().toString();
+        var roomInput = new java.util.HashMap<String, Object>(Map.of("commandId", roomCommand,
+                "name", name, "kind", "ROOM", "baseRevision", ok(get("editor", draft)).path("revision").asLong()));
+        roomInput.put("templateId", null);
+        roomInput.put("entityId", null);
+        roomInput.put("expectedLatestVersion", null);
+        var room = request("editor", draft + "/template-versions", HttpMethod.POST, roomCommand, roomInput);
+        assertThat(room.getStatusCode().value()).as("场馆模板 %s", room.getBody()).isEqualTo(201);
+        String roomId = room.getBody().path("templateId").asText();
+        for (int base = 0; base < 2; base++) {
+            String key = UUID.randomUUID().toString();
+            ok(request("editor", path, HttpMethod.POST, key, Map.of("commandId", key, "name", name,
+                    "baseVersion", base, "ruleSet", ruleSet(List.of(fixed("host", "emp-001", "seat-005"))))));
+        }
+        String key = UUID.randomUUID().toString();
+        var input = new java.util.HashMap<String, Object>(Map.of("commandId", key, "name", name, "baseVersion", 0,
+                "roomId", roomId, "roomVersion", 1, "presetName", name, "presetVersion", 1));
+        assertError(request("viewer", library, HttpMethod.POST, key, input), 403, "FORBIDDEN");
+        JsonNode first = ok(request("editor", library, HttpMethod.POST, key, input));
+        assertThat(first.path("presetVersion").asInt()).isOne();
+        assertThat(first.at("/bindings/0/kind").asText()).isEqualTo("PERSON");
+        assertThat(first.at("/bindings/0/sourceKey").isNull()).isTrue();
+        assertThat(first.at("/bindings/1/sourceKey").textValue()).isNotBlank().isNotEqualTo("seat-005");
+        assertThat(first.toString()).doesNotContain("emp-001");
+        String next = UUID.randomUUID().toString();
+        var updated = new java.util.HashMap<>(input);
+        updated.put("commandId", next);
+        updated.put("presetVersion", 2);
+        assertError(request("editor", library, HttpMethod.POST, next, updated), 409, "TEMPLATE_CHANGED");
+        updated.put("baseVersion", 1);
+        updated.put("roomVersion", 3);
+        assertError(request("editor", library, HttpMethod.POST, next, updated), 422, "INVALID_TEMPLATE_SOURCE");
+        updated.put("roomVersion", 1);
+        assertThat(ok(request("editor", library, HttpMethod.POST, next, updated)).path("version").asInt()).isEqualTo(2);
+        assertThat(ok(request("editor", library, HttpMethod.POST, key, input))).isEqualTo(first);
+        assertThat(ok(get("editor", library))).contains(first);
+        assertThat(ok(get("viewer", library))).isEmpty();
+    }
+
     private static void assertIssue(JsonNode issues, String id, String message, String entity) {
         assertThat(issues).anySatisfy(issue -> {
             assertThat(issue.path("ruleId").asText()).isEqualTo(id);

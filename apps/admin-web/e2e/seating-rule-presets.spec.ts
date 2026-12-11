@@ -133,3 +133,66 @@ test('跨活动规则重新映射，取消零写入，确认只更新目标规�
   expect((await get(path)).assignments).toEqual(before.assignments);
   expect((await get(source + '/rule-presets')).find((v:{name:string}) => v.name === name).ruleSet.rules[0]).toEqual(rule);
 });
+
+test('组合模板固定场馆与规则版本并可从个人库重新查看', async ({ page, request }, info) => {
+  const root = '/api/v2/events/showcase-100';
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const id = crypto.randomUUID();
+  const label = '宴会组合-' + id.slice(0, 8);
+  const post = async (path: string, body: object) => {
+    const commandId = crypto.randomUUID();
+    const response = await request.post(root + path, {headers:{...headers, 'Idempotency-Key':commandId},
+      data:{...body, commandId}});
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const draft = '/scene-drafts/draft-case-100';
+  const scene = await request.get(root + draft, {headers});
+  expect(scene.ok()).toBeTruthy();
+  const room = await post(draft + '/template-versions', {name:label, baseRevision:(await scene.json()).revision,
+    kind:'ROOM', entityId:null, templateId:null, expectedLatestVersion:null});
+  await post('/plans', {draftId:'draft-case-100', planId:id, name:label});
+  const plan = await (await request.get(root + '/plans/' + id, {headers})).json();
+  const rule = {id:'host', name:'主持人固定席', type:'FIXED_SEAT', enabled:true, strength:'HARD',
+    params:{personId:plan.people[0].personId, seatId:plan.document.entities.find((e:{anchors:unknown[]}) => e.anchors.length).anchors[0].seatId}};
+  await post('/plans/' + id + '/rule-presets', {name:label, baseVersion:0, ruleSet:{schemaVersion:1, rules:[rule]}});
+  await page.setViewportSize({width:1280, height:720});
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('/seating-rules');
+  await page.getByLabel('服务账户', {exact:true}).fill('editor');
+  await page.getByLabel('服务密码', {exact:true}).fill('editor-local');
+  const button = (name: string) => page.getByRole('button', {name, exact:true});
+  await button('连接会场服务').click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(label));
+  await button('我的规则预设').click();
+  await button('我的活动模板').click();
+  await expect(button('保存为 v1')).toBeDisabled();
+  await pickOption(page, '场馆模板', label);
+  await pickOption(page, '规则预设版本', label + ' · v1');
+  await page.getByLabel('活动模板名称', {exact:true}).fill(label);
+  await button('保存为 v1').click();
+  await expect(page.getByRole('status').filter({hasText:'已保存「' + label + '」v1'})).toBeVisible();
+  const entry = page.getByRole('listitem').filter({hasText:label + ' · v1'});
+  await entry.getByText('引用核对（1 项需在新活动指定）', {exact:true}).click();
+  await expect(entry.getByText('主持人固定席 · 固定席 · 已关联场馆模板')).toBeVisible();
+  const footer = await button('关闭').boundingBox();
+  expect(footer!.y + footer!.height).toBeLessThanOrEqual(720);
+  await page.screenshot({path:info.outputPath('event-template-versions.jpg')});
+  // 另一会话先追加同名版本；工作台须保留名称和来源，更新确认版本号。
+  await post('/event-templates', {name:label, baseVersion:1, roomId:room.templateId, roomVersion:1,
+    presetName:label, presetVersion:1});
+  await button('保存为 v2').click();
+  await expect(page.getByRole('alert')).toContainText('同名模板已有新版本');
+  await expect(page.getByLabel('活动模板名称', {exact:true})).toHaveValue(label);
+  await button('保存为 v3').click();
+  await expect(page.getByRole('status').filter({hasText:'已保存「' + label + '」v3'})).toBeVisible();
+  await button('关闭').click();
+  await button('我的规则预设').click();
+  await button('我的活动模板').click();
+  await expect(page.getByRole('list', {name:'已保存活动模板'})).toContainText('场馆：' + label + ' v1 · 规则：' + label + ' v1');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
