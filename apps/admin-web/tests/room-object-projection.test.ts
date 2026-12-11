@@ -81,6 +81,9 @@ test('adaptive labels prioritize selection, pressure mode stays distinct, and lo
   const picked=[...layer.batches.values()].filter(b=>b.label).flatMap(b=>b.bindings);expect(picked.filter(b=>b.entityId==='99').length).toBeGreaterThan(0);
   camera.position.set(20,10,25);camera.lookAt(20,0,20);camera.updateMatrixWorld(true);layer.sync(objects,{selected:'55'},true,'adaptive');layer.prepareLabels(camera,900);expect(layer.labelCount).toBeGreaterThan(0);expect(layer.labelCount).toBeLessThanOrEqual(30);
   layer.sync(objects,{selected:'99'},true,'full');layer.prepareLabels(camera,900);expect(layer.labelCount).toBe(1000);expect(layer.atlas.cells.size).toBe(10);
+  // 标准画质隐藏标签时允许缓存图集，随后切低配仍必须释放已占用的页。
+  layer.sync(objects,{},true,'hidden');layer.prepareLabels(camera,900);
+  expect(layer.labelCount).toBe(0);expect(layer.atlas.pages.length).toBeGreaterThan(0);
   layer.sync(objects,{},false,'adaptive');layer.prepareLabels(camera,900);expect(layer.labelCount).toBe(0);expect(layer.atlas.pages).toHaveLength(0);
   expect([...layer.batches.values()].flatMap(b=>b.bindings).filter(b=>b.seatId)).toHaveLength(1000);
  }finally{layer.dispose();vi.unstubAllGlobals();}

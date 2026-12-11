@@ -8,7 +8,11 @@ test('adaptive/full/low label modes preserve all seats and canvas dimensions',as
  await page.locator('.three-view-details summary').click();await pickOption(page, '3D标签显示', '全席号压力对照');
  await expect(canvas).toHaveAttribute('data-label-count','1724');expect((await canvas.boundingBox())!.height).toBe(box.height);
  await page.locator('.three-view-details summary').click();await page.getByRole('button',{name:'切换低配',exact:true}).click();
- await expect(canvas).toHaveAttribute('data-label-count','0');await expect(canvas).toHaveAttribute('data-textures','0');
+ // 该样例的标准材质会初始化 Three.js 共享的 DFG 查找纹理；单独核对席号资源与渲染器总量。
+ await expect(canvas).toHaveAttribute('data-label-count','0');
+ await expect(canvas).toHaveAttribute('data-atlas-codes','0');
+ await expect(canvas).toHaveAttribute('data-atlas-bytes','0');
+ await expect(canvas).toHaveAttribute('data-textures','1');
  await expect(page.locator('.inventory-bar')).toContainText('1724');expect((await canvas.boundingBox())!.height).toBe(box.height);
  await page.getByRole('button',{name:'2D',exact:true}).click();await expect(objects(page)).toHaveCount(200);await expect(page.locator('[data-seat-id]')).toHaveCount(1724);
 });
