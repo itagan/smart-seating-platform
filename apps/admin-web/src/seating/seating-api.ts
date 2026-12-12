@@ -1,3 +1,4 @@
+import type { FieldChange, FieldConfirmation, FieldPreview, FieldReceipt } from './roster-field-change';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type {
   EventTemplateVersion,
@@ -124,6 +125,10 @@ export function seatingApi(authorization: string) {
       commandId: string; name: string; baseVersion: number; ruleSet: RuleSetV1;
     }) => request<RulePresetVersion>(
       eventRoot(eventId) + '/plans/' + encodeURIComponent(planId) + '/rule-presets', input, input.commandId),
+    previewField: (event: string, change: FieldChange) =>
+      request<FieldPreview>(eventRoot(event) + '/person-fields/preview', change),
+    confirmField: (event: string, command: FieldConfirmation) =>
+      request<FieldReceipt>(eventRoot(event) + '/person-fields', command, command.commandId),
     getPlanRules: (eventId: string, planId: string) =>
       request<PlanRuleSetState>(`${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/rules`),
     savePlanRules: (eventId: string, planId: string, input: SavePlanRuleSetInput) =>

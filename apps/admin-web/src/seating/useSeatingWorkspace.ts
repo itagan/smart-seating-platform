@@ -1,3 +1,4 @@
+import type { FieldChange, FieldConfirmation } from './roster-field-change';
 import { useSeatingRuleDraft } from './useSeatingRuleDraft';
 import { computed, ref, watch, type Ref } from 'vue';
 import { venueDraftApi, VenueHttpError } from '../venue/venue-draft-api';
@@ -179,6 +180,8 @@ export function useSeatingWorkspace(options: {
         activePlan.value = null;
       }
       overviewLoaded.value = true;
+      // 调用者需要区分本次刷新成功与之前已经加载过，避免保存后刷新失败却关闭核对页。
+      return true;
     } catch (err) {
       if (current()) error.value = describeError(err);
     } finally {
@@ -519,9 +522,44 @@ export function useSeatingWorkspace(options: {
   function undoLastAction() { return replayHistory(false); }
   function redoLastAction() { return replayHistory(true); }
 
-  const { ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
+  const { unsavedEventRules, ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
     updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
     useSeatingRuleDraft(options, activePlan, api, error, describeError, nextId);
+
+  /**
+   * 以打开字段面板时的活动为界。切换活动或方案不能把尚未确认的编辑提交给新上下文。
+   * 方案和规则分别读取，名单变更后必须再次拉取规则，清除旧试排与撤销记录。
+   */
+  function fieldSession() {
+    const event = options.eventId.value;
+    const planId = activePlan.value?.planId;
+    const client = api();
+    if (!event || !planId || !client) throw new Error('请先打开排座方案。');
+    const check = () => {
+      if (options.eventId.value !== event || activePlan.value?.planId !== planId || !options.canEdit.value) {
+        throw new Error('活动、方案或权限已变化，请重新打开名单字段。');
+      }
+      if (unsavedEventRules.value) throw new Error('本场有未保存的规则，请先保存再修改字段。');
+      if (busy.value || pendingCommandId.value) throw new Error('请先完成待处理的排座操作。');
+    };
+    return {
+      preview(input: FieldChange) {
+        check();
+        return client.previewField(event, input);
+      },
+      confirm(input: FieldConfirmation) {
+        check();
+        return client.confirmField(event, input);
+      },
+      async reload() {
+        check();
+        const refreshed = await refreshOverview(planId);
+        check();
+        if (!refreshed) throw new Error(error.value || '刷新失败，请重试。');
+        invalidateSavedRules();
+      },
+    };
+  }
 
   /** 读取和保存均捕获当前活动及方案，服务端据认证身份隔离个人版本。 */
   function presetLibrary() {
@@ -701,6 +739,7 @@ export function useSeatingWorkspace(options: {
     updateRuleSetV1,
     saveRuleSetToServer,
     validateRuleSetOnServer,
+    fieldSession,
     presetLibrary,
     eventId: options.eventId,
     applyRuleCandidate,

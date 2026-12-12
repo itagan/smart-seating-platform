@@ -1,3 +1,4 @@
+import { parseFieldPaste, prepareFieldChange } from "../src/seating/roster-field-change";
 import { expect, it } from 'vitest';
 import { previewRoster } from '../src/seating/event-template-preview';
 import { conditionFields, describeConditions } from '../src/seating/person-fields';
@@ -51,4 +52,27 @@ it('JSON 导入先验本场字段，跨场重新绑定字段和值，旧映射�
   ]}});
   expect(mapCrossEventRules(rules,crossEventFields(rules,target(columns)),values)).toBeNull();
   expect(selector.conditions[0].field).toBe('custom:代表团');
+});
+
+it('批量填值按编号匹配，同名、前导零、显式清空与未提供行有不同语义', () => {
+  const people = previewRoster(roster.replace('乙','甲'),new Map(),columns).people;
+  const plan = {planId:'p',planRevision:3,people};
+  const edits = parseFieldPaste(people,'02\t西区\r\n01\t');
+  const change = prepareFieldChange(plan,'代表团','地区',false,edits);
+  expect(change.values).toEqual([{personId:people[1].personId,value:'西区'},{personId:people[0].personId,value:''}]);
+  expect(people[0].customFields?.['代表团']).toBe('北区');
+  expect(prepareFieldChange(plan,'代表团','地区',false,new Map()).values).toEqual([]);
+  for (const bad of ['01\t甲\n01\t乙','02','1\t北','01\t新\t旧','01\t' + '甲'.repeat(121)]) {
+    expect(() => parseFieldPaste(people,bad)).toThrow();
+  }
+});
+
+it('改名不得覆盖其他列，删除必须显式选择，更新不允许悄悄丢失名单外人员', () => {
+  const plan = {planId:'p',planRevision:3,people:previewRoster(roster,new Map(),columns).people};
+  for (const name of ['','批次','部门','代表团','A,B']) {
+    expect(() => prepareFieldChange(plan,'代表团',name,false,new Map())).toThrow();
+  }
+  expect(() => prepareFieldChange(plan,'代表团','新列',false,new Map([['gone','华东']]))).toThrow(/名单/);
+  expect(prepareFieldChange(plan,'代表团','',true,new Map())).toMatchObject({source:'代表团',target:'',values:[]});
+  expect(prepareFieldChange(plan,'','片区',false,new Map())).toMatchObject({source:'',target:'片区',values:[]});
 });

@@ -1,6 +1,6 @@
 import type { PersonSummary, RuleConditionField, RulePersonSelector } from './seating-types';
 
-/** 固定字段沿用原有键。自定义列的显示名也是本场不可改的键，跨活动必须显式重选。 */
+/** 固定字段沿用原有键。自定义列的显示名也是本场引用键，改名时同步迁移，跨活动必须显式重选。 */
 const builtIns = [
   {id:'department', name:'部门'}, {id:'title', name:'职务'},
   {id:'vipLevel', name:'嘉宾等级'}, {id:'status', name:'状态'},

@@ -1,3 +1,4 @@
+import { checkFieldChange } from './roster-field-journey';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { batchInput, newBatchForm } from '../src/venue/venue-batch';
 import { pickOption } from './helpers';
@@ -330,6 +331,8 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
   const errors: string[] = [];
   page.on('pageerror',e => errors.push(e.message));
   page.on('console',message => {
+    // 只有名单字段用例主动制造此冲突，具体状态、保留输入和重试次数由旅程断言。
+    if (custom && message.location().url.endsWith('/person-fields') && message.text().includes('409 (Conflict)')) return;
     if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text());
   });
   await page.goto('/seating-rules');
@@ -513,6 +516,7 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
       expect(await (await request.get(target,{headers})).json()).toEqual(before);
     }
     await page.screenshot({path:info.outputPath('event-rule-release.jpg')});
+    if (custom) await checkFieldChange(page,info,target,headers);
     // 来源预设和组合都追加新版，再按原发布身份读取，核对旧名单、座次、规则及修订。
     await post(planPath + '/rule-presets',{name,baseVersion:conference ? 2 : 1,ruleSet:{schemaVersion:1,rules:[]}});
     await post('/event-templates',{name,baseVersion:conference ? 2 : 1,presetName:name,presetVersion:conference ? 3 : 2,roomId:room.templateId,roomVersion:1});

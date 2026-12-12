@@ -8,6 +8,7 @@ import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
+import RosterFieldDialog from './RosterFieldDialog.vue';
 import RuleMatchReview from './RuleMatchReview.vue';
 import RuleTrialReview from './RuleTrialReview.vue';
 import { planRuleTrial, type RuleTrial } from './rule-candidate';
@@ -68,6 +69,28 @@ const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | nul
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
 const moreMenuRef = ref<HTMLDetailsElement>();
+const fieldsOpen = ref(false);
+const initialField = ref('');
+/**
+ * 菜单收起后内部按钮已不可见，改为返回摘要。条件编辑区的快捷入口则返回原按钮。
+ */
+let fieldsTrigger: HTMLElement | null = null;
+function showFields(event: MouseEvent) {
+  const rule = selectedRule.value;
+  const selector = rule && 'selector' in rule ? rule.selector : undefined;
+  initialField.value = !moreMenuRef.value?.open && selector?.kind === 'MATCH'
+    ? selector.conditions.find(item => item.field.startsWith('custom:'))?.field.slice('custom:'.length) ?? ''
+    : '';
+  fieldsTrigger = moreMenuRef.value?.open ? moreMenuRef.value.querySelector('summary') : event.currentTarget as HTMLElement;
+  closeMoreMenu();
+  fieldsOpen.value = true;
+}
+function closeFields() {
+  fieldsOpen.value = false;
+  fieldsTrigger?.focus();
+  fieldsTrigger = null;
+}
+watch(() => props.workspace.activePlan.value?.planId, closeFields);
 
 function closeMoreMenu() {
   if (moreMenuRef.value) moreMenuRef.value.open = false;
@@ -716,6 +739,8 @@ async function onImportFileChange(event: Event) {
 
 <template>
   <section class="rules-workspace" aria-label="排座规则编排平台">
+    <RosterFieldDialog v-if="fieldsOpen && activePlan" :workspace="workspace" :plan="activePlan"
+      :editable="canEdit" :initial-field="initialField" @closed="closeFields" />
     <ElDialog v-model="clearing" title="清空方案规则？" width="min(460px,92vw)" append-to-body :close-on-click-modal="false">
       <p>将移除「{{ activePlan?.name }}」的全部 {{ ruleSet.rules.length }} 条规则，包括 {{ hardCount }} 条启用中的硬规则。</p>
       <p>清空会自动保存，当前试排将失效。已排座次、个人预设和历史发布保持不变。</p>
@@ -793,6 +818,9 @@ async function onImportFileChange(event: Event) {
         <details ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
           <summary>更多 ▾</summary>
           <div class="more-menu-panel">
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="showFields">
+              本场名单字段
+            </ElButton>
             <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleExportJson()">
               导出规则 JSON
             </ElButton>
@@ -1132,7 +1160,12 @@ async function onImportFileChange(event: Event) {
                 </small>
                 <small v-if="selectedRule.selector.conditions.some(c => c.field.startsWith('custom:') && !c.value.trim())"
                   role="alert" class="conflict-msg">请填写自定义字段的比较值后保存。</small>
-                <ElButton size="small" :disabled="!canEdit" @click="addMatchCondition">+ 添加条件</ElButton>
+                <div class="field-tools">
+                  <ElButton size="small" :disabled="!canEdit" @click="addMatchCondition">+ 添加条件</ElButton>
+                  <ElButton size="small" link type="primary" :disabled="workspace.busy.value" @click="showFields">
+                    {{ canEdit ? '管理名单字段' : '查看名单字段' }}
+                  </ElButton>
+                </div>
                 <RuleMatchReview :key="selectedRule.id" :selector="selectedRule.selector" :people="workspace.peopleList.value" />
               </div>
               <label v-if="selectedRule.selector.kind === 'DEPARTMENT'">
@@ -1816,6 +1849,15 @@ async function onImportFileChange(event: Event) {
   display: flex;
   justify-content: flex-start;
   margin-top: 2px;
+}
+.field-tools {
+  display: flex;
+  gap: 6px;
+}
+.field-tools :deep(.el-button) {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 .match-builder {
   display: grid;

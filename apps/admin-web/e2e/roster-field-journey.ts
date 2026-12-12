@@ -1,0 +1,136 @@
+import { pickOption } from './helpers';
+import { expect, type Page, type TestInfo } from '@playwright/test';
+import type { PlanState } from '../src/seating/seating-types';
+
+/** 已发布活动内修改列名、补值，覆盖引用阻断、陈旧预览、丢响应和删除空闲列。 */
+export async function checkFieldChange(page:Page, info:TestInfo, target:string, headers:Record<string,string>) {
+  const read = async ():Promise<PlanState> => (await page.request.get(target,{headers})).json();
+  const before = await read();
+  const menu = page.locator('.rules-more-menu summary');
+  const dialog = page.getByRole('dialog',{name:'本场名单字段'});
+  const action = (name:string) => dialog.getByRole('button',{name,exact:true});
+  const field = dialog.getByLabel('字段名称',{exact:true});
+  const show = async () => {
+    await menu.press('Enter');
+    await page.getByRole('button',{name:'本场名单字段',exact:true}).click();
+    await expect(field).toBeFocused();
+  };
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await page.setViewportSize({width:1280,height:720});
+  await show();
+  await dialog.getByRole('button',{name:/代表团/}).click();
+  await action('删除字段').click();
+  await expect(dialog.getByRole('alert')).toContainText('仍有规则引用');
+  await expect(action('确认删除字段')).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('fields-blocked.jpg'),animations:'disabled'});
+  await action('返回修改').click();
+  await field.fill('地区');
+  await dialog.getByText('从表格批量填写').click();
+  const paste = dialog.getByLabel('粘贴编号和字段值');
+  await paste.fill('22\t南区\n22\t北区');
+  await action('填入名单').click();
+  await expect(dialog.getByRole('alert')).toContainText('第 2 行的编号重复');
+  await paste.fill('22\t南区');
+  await action('填入名单').click();
+  await dialog.getByLabel('按编号或姓名查找').fill('22');
+  await expect(dialog.getByLabel('嘉宾22 · 22 的字段值')).toHaveValue('南区');
+  await expect(dialog.getByLabel('嘉宾22 · 22 的字段值')).toBeInViewport({ratio:1});
+  await expect(action('核对变更影响')).toBeInViewport({ratio:1});
+  await page.screenshot({path:info.outputPath('fields-edit.jpg'),animations:'disabled'});
+  await action('核对变更影响').click();
+  await expect(dialog.getByRole('heading',{name:'核对变更影响'})).toBeFocused();
+  await expect(dialog).toContainText('命中 21 → 22 人');
+  await expect(dialog).toContainText('22 · 嘉宾22');
+  expect(await read()).toEqual(before);
+  await page.screenshot({path:info.outputPath('fields-review.jpg'),animations:'disabled'});
+
+  // 同活动另一操作者恰好保存了规则，确认必须重新核对。丢响应仅模拟网络，服务真实提交。
+  const rules = await (await page.request.get(target + '/rules',{headers})).json();
+  const presetId = crypto.randomUUID();
+  const preset = await page.request.post(target + '/rule-presets',{headers:{...headers,'Idempotency-Key':presetId},
+    data:{commandId:presetId,name:'改名前',baseVersion:0,ruleSet:rules.ruleSet}});
+  expect(preset.ok()).toBeTruthy();
+  const commandId = crypto.randomUUID();
+  const peer = await page.request.put(target + '/rules',{headers:{...headers,'Idempotency-Key':commandId},
+    data:{commandId,baseRevision:rules.ruleRevision,ruleSet:rules.ruleSet}});
+  expect(peer.ok()).toBeTruthy();
+  const attempts:string[] = [];
+  const statuses:number[] = [];
+  await page.route('**/person-fields',async route => {
+    const response = await route.fetch();
+    statuses.push(response.status());
+    if (response.ok()) {
+      attempts.push(route.request().postData()!);
+      if (attempts.length === 1) return route.abort('failed');
+    }
+    return route.fulfill({response});
+  });
+  await action('确认变更').click();
+  await expect(dialog.getByRole('alert')).toBeFocused();
+  expect(await read()).toEqual(before);
+  expect(statuses).toEqual([409]);
+  await action('刷新并保留输入').click();
+  await expect(field).toHaveValue('地区');
+  await expect(dialog.getByLabel('嘉宾22 · 22 的字段值')).toHaveValue('南区');
+  await action('核对变更影响').click();
+  await action('确认变更').click();
+  await page.route(target,route => route.abort('failed'),{times:1});
+  await action('重试原请求').click();
+  await expect(dialog.getByRole('alert')).toContainText('变更已保存');
+  await action('已保存，重新加载').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  expect(statuses).toEqual([409,200,200]);
+  expect(attempts).toHaveLength(2);
+  expect(attempts[0]).toBe(attempts[1]);
+  const changed = await read();
+  expect(changed.planRevision).toBe(before.planRevision+1);
+  expect(changed.assignments).toEqual(before.assignments);
+  expect(changed.people.find(person => person.externalId === '22')?.customFields).toEqual({'地区':'南区','参会方式':'现场'});
+  await expect(page.getByText(/地区 不等于「东区」/).first()).toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:'我的规则预设',exact:true}).click();
+  await page.getByRole('button',{name:'查看差异',exact:true}).click();
+  const compare = page.getByRole('dialog',{name:'核对规则差异'});
+  await expect(compare).toContainText('已失效：代表团');
+  await expect(compare.getByRole('button',{name:'确认套用'})).toBeDisabled();
+  await pickOption(page,'重新选择名单字段','地区');
+  await expect(compare).toContainText('配置与顺序均相同');
+  await page.keyboard.press('Escape');
+  await expect(compare).toHaveCount(0);
+  await show();
+  await action('＋ 新增字段').click();
+  await field.fill('批次');
+  await dialog.getByLabel('按编号或姓名查找').fill('22');
+  await dialog.getByLabel('嘉宾22 · 22 的字段值').fill('第五批');
+  await action('核对变更影响').click();
+  await action('返回修改').click();
+  await expect(field).toBeFocused();
+  await page.screenshot({path:info.outputPath('fields-new.jpg'),animations:'disabled'});
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  expect(await read()).toEqual(changed);
+  const quick = page.getByRole('button',{name:'管理名单字段',exact:true});
+  await quick.click();
+  await expect(field).toHaveValue('地区');
+  await action('＋ 新增字段').click();
+  await field.fill('批次');
+  await dialog.getByText('从表格批量填写').click();
+  await dialog.getByLabel('粘贴编号和字段值').fill(changed.people.map(p => p.externalId + '\t第五批').join('\n'));
+  await action('填入名单').click();
+  await action('核对变更影响').click();
+  await expect(dialog.locator('tbody tr')).toHaveCount(20);
+  await action('下一页').click();
+  await expect(dialog.locator('tbody tr')).toHaveCount(2);
+  await expect(dialog).toContainText('22 · 嘉宾22');
+  await action('确认变更').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(quick).toBeFocused();
+  expect((await read()).people.every(person => person.customFields?.['批次'] === '第五批')).toBe(true);
+  await show();
+  await dialog.getByRole('button',{name:/批次/}).click();
+  await action('删除字段').click();
+  await action('确认删除字段').click();
+  await expect(dialog).toHaveCount(0);
+  expect((await read()).people).toEqual(changed.people);
+}

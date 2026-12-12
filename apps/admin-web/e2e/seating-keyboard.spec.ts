@@ -154,6 +154,15 @@ for (const width of [1200,1280,1440]) {
 
 test('只读工作台可按姓名和席号查找、翻页，无写入口',async ({page},info) => {
   await enter(page,/百人圆桌宴会厅 · 初始排座/,'viewer');
+  const menu = page.locator('.rules-more-menu summary');
+  await menu.press('Enter');
+  await page.getByRole('button',{name:'本场名单字段'}).press('Enter');
+  const fields = page.getByRole('dialog',{name:'本场名单字段'});
+  await expect(fields).toBeVisible();
+  await expect(fields.getByRole('button',{name:/新增字段|核对变更影响|删除字段/})).toHaveCount(0);
+  await expect(fields.getByLabel('字段名称')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
   await page.getByRole('button',{name:/3. 排座与发布/}).press('Enter');
   const search = page.getByLabel('查找席位',{exact:true});
   await search.focus();

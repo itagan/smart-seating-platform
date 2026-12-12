@@ -206,7 +206,7 @@ function apply() {
       </li></ol>
       <details v-if="references.length" :open="!!missing.length"><summary>引用检查（{{ missing.length }} 项待重新选择）</summary>
         <div v-for="item in references" :key="JSON.stringify([item.rule.id,item.slot.label,item.slot.id])">
-          {{ item.rule.name }} · {{ item.slot.label }} · {{ item.target?.name ?? ('已失效：' + item.slot.id) }}
+          {{ item.rule.name }} · {{ item.slot.label }} · {{ item.target?.name ?? ('已失效：' + (item.slot.id.replace(/^custom:/, ''))) }}
           <ElSelect v-if="!item.target" :aria-label="'重新选择' + item.slot.label" placeholder="请选择替代项" filterable
             @change="(id:string) => replaceReference(item.rule.id, item.slot.replace(id))">
             <ElOption v-for="choice in item.slot.choices" :key="choice.id" :value="choice.id" :label="choice.name"/>

@@ -178,7 +178,12 @@ export function useSeatingRuleDraft(options: {
   function invalidateSavedRules() {
     if (!currentDraft.value.edited) drafts.delete(currentDraft.value.key);
   }
+  /**
+   * 名单改名会迁移整个活动的已保存规则。其他方案也可能有离线编辑，不能让本次刷新覆盖。
+   */
+  const unsavedEventRules = computed(() => Array.from(drafts.values()).some(draft =>
+    draft.eventId === options.eventId.value && ['saving','dirty','error','conflict'].includes(draft.status.value)));
   onScopeDispose(cancelPendingRuleAutoSave);
-  return { ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
+  return { unsavedEventRules, ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
     updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules };
 }
