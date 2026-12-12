@@ -285,7 +285,10 @@ class SeatingRuleIntegrationTest {
         assertThat(another.at("/references/1/targetId").textValue()).isNotEqualTo(mapped);
         assertThat(ok(get("editor", ROOT))).isEqualTo(plansBefore);
 
-        verifyAtomicCreation(library, candidate, name, mapped);
+        String target = verifyAtomicCreation(library, candidate, name, mapped);
+        String impact = target + "/template-impact";
+        assertThat(ok(get("editor", impact)).has("next")).isFalse();
+        assertError(get("viewer", impact), 403, "FORBIDDEN");
 
         String next = UUID.randomUUID().toString();
         var updated = new java.util.HashMap<>(input);
@@ -299,6 +302,17 @@ class SeatingRuleIntegrationTest {
         assertThat(ok(request("editor", library, HttpMethod.POST, next, updated)).path("version").asInt()).isEqualTo(2);
         assertThat(ok(request("editor", library, HttpMethod.POST, key, input))).isEqualTo(first);
         assertThat(ok(get("editor", library))).contains(first);
+        JsonNode before = ok(get("editor", target));
+        JsonNode report = ok(get("editor", impact));
+        assertThat(report.at("/fixed/template/version").asInt()).isOne();
+        assertThat(report.at("/next/template/version").asInt()).isEqualTo(2);
+        assertThat(report.path("plan")).isEqualTo(before);
+        assertThat(report.at("/keys/seats").get(mapped)).isEqualTo(first.at("/bindings/1/sourceKey"));
+        assertThat(report.at("/initialRules/rules/0/params/seatId").asText()).isEqualTo(mapped);
+        assertThat(ok(get("editor", impact + "?version=2"))).isEqualTo(report);
+        assertError(get("editor", impact + "?version=1"), 422, "INVALID_UPGRADE_VERSION");
+        assertError(get("editor", impact + "?version=3"), 422, "INVALID_UPGRADE_VERSION");
+        assertThat(ok(get("editor", target))).isEqualTo(before);
         assertThat(ok(get("viewer", library))).isEmpty();
     }
 
@@ -324,7 +338,7 @@ class SeatingRuleIntegrationTest {
         }
     }
 
-    private void verifyAtomicCreation(String library, JsonNode candidate, String name, String seat) {
+    private String verifyAtomicCreation(String library, JsonNode candidate, String name, String seat) {
         String key = UUID.randomUUID().toString();
         String path = library + "/create";
         var person = new SeatingContracts.Person("new-person", "01", "本场嘉宾", "", "", "", "ACTIVE");
@@ -386,6 +400,7 @@ class SeatingRuleIntegrationTest {
         verifyFieldChange(created.get("eventId").asText(), target, ok(get("editor", target)));
         assertThat(ok(get("editor", releasePath + "/" + key))).isEqualTo(frozen);
         assertError(get("viewer", target), 403, "FORBIDDEN");
+        return target;
     }
 
     /** 从真实模板创建的独立活动出发，验证多方案原子迁移、丢响应重试及历史只读。 */
@@ -406,6 +421,7 @@ class SeatingRuleIntegrationTest {
         jdbc.update("INSERT INTO event_member(event_id,actor,can_edit) VALUES (?, 'viewer', FALSE)", eventId);
         try {
             assertThat(ok(get("viewer", target)).path("people")).isEqualTo(plan.path("people"));
+            assertThat(ok(get("viewer", target + "/template-impact")).toString()).isEqualTo("{\"available\":false}");
             assertError(request("viewer", path + "/preview", HttpMethod.POST, null, change), 403, "FORBIDDEN");
             assertError(request("viewer", path, HttpMethod.POST, "drop", Map.of()), 403, "FORBIDDEN");
         } finally {

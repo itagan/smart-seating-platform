@@ -11,6 +11,23 @@
     }
   ],
   "paths": {
+    "/api/v2/events/{eventId}/plans/{planId}/template-impact": {
+      "get":{
+        "operationId":"readTemplateImpact",
+        "description":"只读核对建场版本与本人同名组合的后续版本，默认最新。权限或草稿不匹配时隐藏来源。无新版时省略 next。",
+        "parameters":[
+          {"name":"eventId","in":"path","required":true,"schema":{"type":"string"}},
+          {"name":"planId","in":"path","required":true,"schema":{"type":"string"}},
+          {"name":"version","in":"query","schema":{"type":"integer","minimum":2}}
+        ],
+        "responses":{
+          "200":{"description":"同一快照中的方案、初始映射、来源与新版","content":{"application/json":{"schema":{"$ref":"#/components/schemas/TemplateImpact"}}}},
+          "403":{"description":"无本场读取权限"},
+          "404":{"description":"方案或版本不可用"},
+          "422":{"description":"所选版本不在升级范围内"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/person-fields/preview": {
       "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
       "post": {
@@ -461,6 +478,28 @@
           "zones":{"type":"array","items":{"allOf":[{"$ref":"./venue-scene-v2.schema.json#/$defs/feature"},{"properties":{"kind":{"const":"ZONE"}}}]}},
           "ruleSet":{"$ref":"#/components/schemas/RulePresetConfig"}
         }
+      },
+      "ImpactSource": {
+        "type":"object","required":["template","room","rules"],
+        "properties":{
+          "template":{"$ref":"#/components/schemas/EventTemplateVersion"},
+          "room":{"$ref":"./venue-draft-api-v2.openapi.json#/components/schemas/VenueTemplateSnapshot"},
+          "rules":{"$ref":"#/components/schemas/RulePresetConfig/properties/rules"}
+        }
+      },
+      "TemplateImpact": {
+        "oneOf":[
+          {"type":"object","additionalProperties":false,"required":["available"],"properties":{"available":{"const":false}}},
+          {"type":"object","required":["available","latest","fixed","keys","initialRules","plan","ruleRevision","currentRules"],
+           "properties":{
+             "available":{"const":true},"latest":{"type":"integer","minimum":1},
+             "fixed":{"$ref":"#/components/schemas/ImpactSource"},"next":{"$ref":"#/components/schemas/ImpactSource"},
+             "keys":{"type":"object","required":["entities","seats","features"],"additionalProperties":{"type":"object","additionalProperties":{"type":"string"}}},
+             "initialRules":{"$ref":"#/components/schemas/RulePresetConfig"},
+             "plan":{"$ref":"#/components/schemas/SeatingPlanState"},
+             "ruleRevision":{"type":"integer","minimum":0},"currentRules":{"$ref":"#/components/schemas/RulePresetConfig"}
+           }}
+        ]
       },
       "EventTemplateVersion": {
         "type": "object", "required": ["name", "version", "roomId", "roomName", "roomVersion", "presetName", "presetVersion", "bindings"],

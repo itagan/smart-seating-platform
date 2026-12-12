@@ -77,6 +77,25 @@ class EventTemplateRepository {
                 event, actor, key).stream().findFirst();
     }
 
+    /**
+     * 从建场回执反查固定版本。仅本人且仍有来源活动读权限时返回，不能由客户端传入来源身份。
+     * 原始方案的会场快照和初始规则独立于后续编辑，不从最新草稿猜测建场配置。
+     */
+    record Origin(String event, String name, int version, String plan, String draft, JsonNode mapped) { }
+
+    Optional<Origin> origin(String target, String actor) {
+        return jdbc.query("""
+                SELECT c.source_event_id,c.template_name,c.template_version,c.receipt,c.initial_rules
+                FROM seating_event_template_creation c
+                JOIN event_member m ON m.event_id=c.source_event_id AND m.actor=c.actor
+                WHERE c.event_id=? AND c.actor=?
+                """, (row, index) -> {
+            JsonNode receipt = SeatingJson.tree(row.getString(4));
+            return new Origin(row.getString(1), row.getString(2), row.getInt(3), receipt.path("planId").textValue(),
+                    receipt.path("draftId").textValue(), SeatingJson.tree(row.getString(5)));
+        }, target, actor).stream().findFirst();
+    }
+
     /** 仅创建者成为新活动编辑者。所有名单行与会场、方案共享外层事务。 */
     void createEvent(String event, String actor, EventTemplateCreation.Input input, String draft, String document) {
         jdbc.update("INSERT INTO venue_event(event_id,name) VALUES (?,?)", event, input.eventName().strip());

@@ -35,9 +35,11 @@ class SeatingController {
 
     private final EventTemplateCreation creation;
     private final RosterFieldService fields;
+    private final EventTemplateImpact impact;
 
     SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates,
-                      EventTemplateCreation creation, RosterFieldService fields) {
+                      EventTemplateCreation creation, RosterFieldService fields, EventTemplateImpact impact) {
+        this.impact = impact;
         this.fields = fields;
         this.creation = creation;
         this.eventTemplates = eventTemplates;
@@ -122,6 +124,12 @@ class SeatingController {
                                                         Principal actor, @RequestBody(required = false) String body)
             throws JsonProcessingException {
         return ruleService.validatePlanRules(eventId, planId, actorName(actor), body);
+    }
+
+    @GetMapping("/plans/{planId}/template-impact")
+    EventTemplateImpact.Report templateImpact(@PathVariable String eventId, @PathVariable String planId,
+            @RequestParam(required = false) Integer version, Principal actor) {
+        return impact.read(eventId, planId, actorName(actor), version);
     }
 
     @GetMapping("/event-templates")
