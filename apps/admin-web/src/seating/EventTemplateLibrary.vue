@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import CandidatePanel from './EventTemplatePreview.vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
-import type { TemplateSummary } from '../venue/venue-templates';
+import EventTemplateComparison from './EventTemplateComparison.vue';
+import type { TemplateDetail, TemplateSummary } from '../venue/venue-templates';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type { EventTemplatePreview, EventTemplateVersion, RulePresetVersion, SaveEventTemplate } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
@@ -15,6 +16,8 @@ const props = defineProps<{
   presets: readonly RulePresetVersion[];
   canEdit: boolean;
 }>();
+/** 并发追加版本可能同时引入新的规则来源。冲突重读后按完整列表比较。 */
+const versions = shallowRef(props.presets);
 const saved = ref<EventTemplateVersion[]>([]);
 const rooms = ref<TemplateSummary[]>([]);
 const roomId = ref('');
@@ -26,18 +29,71 @@ const loaded = ref(false);
 const error = ref('');
 const feedback = ref('');
 const room = computed(() => rooms.value.find(item => item.templateId === roomId.value));
-const presetOptions = computed(() => props.presets.map(item => ({
+const presetOptions = computed(() => versions.value.map(item => ({
   key: JSON.stringify([item.name, item.version]), item,
 })));
 const preset = computed(() => presetOptions.value.find(option => option.key === presetKey.value)?.item);
-const baseVersion = computed(() => saved.value.find(item => item.name === name.value.trim())?.version ?? 0);
+/** 列表中可能同时有刚保存的回执和服务端历史，按版本号选择比较基线。 */
+const latest = computed(() => {
+  const result = new Map<string, EventTemplateVersion>();
+  for (const item of saved.value) {
+    if (item.version > (result.get(item.name)?.version ?? 0)) result.set(item.name,item);
+  }
+  return result;
+});
+const baseVersion = computed(() => latest.value.get(name.value.trim())?.version ?? 0);
+const review = shallowRef<{before: TemplateDetail; after: TemplateDetail; oldPreset: RulePresetVersion; newPreset: RulePresetVersion}>();
+
+/**
+ * 只预选同一来源的较新版本。运营仍可自行更换场馆和预设。
+ * 先等待场馆联动更新，避免它覆盖用户接下来手选的固定版本。
+ */
+async function upgrade(item: EventTemplateVersion) {
+  error.value = feedback.value = '';
+  name.value = item.name;
+  roomId.value = item.roomId;
+  await nextTick();
+  roomVersion.value = room.value?.latestVersion ?? item.roomVersion;
+  const newest = Math.max(item.presetVersion, ...versions.value.filter(p => p.name === item.presetName).map(p => p.version));
+  presetKey.value = JSON.stringify([item.presetName,newest]);
+  await nextTick();
+  document.getElementById('save-combination')?.focus();
+}
+
+/** 只读加载两个固定场馆版本。比较期间隐藏表单，保存仍由服务端复核组合基线。 */
+async function compare() {
+  const old = latest.value.get(name.value.trim());
+  if (!old) return save();
+  if (busy.value || !props.canEdit || !preset.value || !room.value) return;
+  busy.value = true;
+  error.value = feedback.value = '';
+  try {
+    const oldPreset = versions.value.find(p => p.name === old.presetName && p.version === old.presetVersion);
+    if (!oldPreset) throw new Error('原规则版本不可用，请重新打开个人模板库。');
+    const [before, after] = await Promise.all([
+      props.library.roomVersion(old.roomId,old.roomVersion),
+      props.library.roomVersion(roomId.value,roomVersion.value),
+    ]);
+    review.value = {before,after,oldPreset,newPreset:preset.value};
+    await nextTick();
+    document.getElementById('upgrade-title')?.focus();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '无法核对版本，请重新读取模板。';
+  } finally { busy.value = false; }
+}
+
+async function back() {
+  review.value = undefined;
+  await nextTick();
+  document.getElementById('save-combination')?.focus();
+}
 /** 网络超时后保留原请求身份。修改任一来源或名称时原回执失去适用性。 */
 let retry: SaveEventTemplate | undefined;
 watch([name, roomId, roomVersion, presetKey], () => { retry = undefined; feedback.value = ''; }, {flush:'sync'});
-watch(room, selected => { roomVersion.value = selected?.latestVersion ?? 1; });
+watch(roomId, () => { roomVersion.value = room.value?.latestVersion ?? 1; });
 
 const candidate = ref<EventTemplatePreview>();
-const source = computed(() => props.presets.find(preset => preset.name === candidate.value?.template.presetName
+const source = computed(() => versions.value.find(preset => preset.name === candidate.value?.template.presetName
   && preset.version === candidate.value?.template.presetVersion));
 let opener: HTMLElement | null = null;
 
@@ -68,7 +124,10 @@ async function load() {
   loaded.value = false;
   error.value = '';
   try {
-    const [templates, combinations] = await Promise.all([props.library.rooms(), props.library.combinations()]);
+    const [templates, combinations, presets] = await Promise.all([
+      props.library.rooms(), props.library.combinations(), saved.value.length || name.value ? props.library.list() : props.presets,
+    ]);
+    versions.value = presets;
     rooms.value = templates.filter(item => item.kind === 'ROOM');
     saved.value = combinations;
     loaded.value = true;
@@ -83,39 +142,50 @@ onMounted(load);
 /** 同名追加版本前以列表中的版本为基线。冲突后保留输入，重新读取供再次确认。 */
 async function save() {
   if (busy.value || !loaded.value || !props.canEdit || !name.value.trim() || !room.value || !preset.value) return;
+  if (baseVersion.value && !review.value) return;
   busy.value = true;
+  emit('creating',true);
   error.value = '';
   try {
     retry ??= {commandId: crypto.randomUUID(), name: name.value.trim(), baseVersion: baseVersion.value,
       roomId: roomId.value, roomVersion: roomVersion.value, presetName: preset.value.name, presetVersion: preset.value.version};
     const result = await props.library.saveCombination(retry);
+    review.value = undefined;
     saved.value = [result, ...saved.value];
     feedback.value = '已保存「' + result.name + '」v' + result.version;
     retry = undefined;
   } catch (cause) {
     if (cause instanceof VenueHttpError && cause.status === 409) {
       retry = undefined;
+      review.value = undefined;
       await load();
     }
     error.value ||= cause instanceof Error ? cause.message : '活动模板保存失败';
   } finally {
     busy.value = false;
+    emit('creating',false);
+    await nextTick();
+    document.getElementById(error.value ? 'combination-error' : 'combination-saved')?.focus();
   }
 }
 </script>
 
 <template>
   <p v-if="busy" role="status">正在处理活动模板…</p>
-  <p v-if="error" role="alert">{{ error }}</p>
+  <p v-if="error" id="combination-error" tabindex="-1" role="alert">{{ error }}</p>
   <ElButton v-if="!loaded && !busy" @click="load">重新读取</ElButton>
   <CandidatePanel v-if="candidate && source" :preview="candidate" :source="source.ruleSet"
     :can-edit="canEdit" :library="library" @creating="emit('creating',$event)" @cancel="cancelPreview"/>
-  <div v-if="loaded" v-show="!candidate">
+  <EventTemplateComparison v-if="review" v-bind="review" :name="name.trim()" :version="baseVersion"
+    :busy="busy" @cancel="back" @confirm="save"/>
+  <div v-if="loaded" v-show="!candidate && !review">
     <ul v-if="saved.length" aria-label="已保存活动模板">
       <li v-for="item in saved" :key="JSON.stringify([item.name,item.version])">
         <strong>{{ item.name }} · v{{ item.version }}</strong><br>
         场馆：{{ item.roomName }} v{{ item.roomVersion }} · 规则：{{ item.presetName }} v{{ item.presetVersion }}
         <ElButton size="small" :disabled="busy" @click="preview(item,$event)">预览新活动</ElButton>
+        <ElButton v-if="canEdit && latest.get(item.name)?.version === item.version" size="small"
+          :disabled="busy" @click="upgrade(item)">升级模板</ElButton>
         <details v-if="item.bindings.length">
           <summary>引用核对（{{ item.bindings.filter(binding => !binding.sourceKey).length }} 项需在新活动指定）</summary>
           <div v-for="binding in item.bindings" :key="JSON.stringify([binding.ruleId, binding.path])">
@@ -127,8 +197,8 @@ async function save() {
     <p v-else>本活动尚无个人活动模板。</p>
     <template v-if="canEdit">
       <p v-if="!rooms.length">请先在会场搭建中保存场馆模板。</p>
-      <p v-if="!presets.length">请先在「我的规则预设」中保存规则。</p>
-      <form v-if="rooms.length && presets.length" @submit.prevent="save">
+      <p v-if="!versions.length">请先在「我的规则预设」中保存规则。</p>
+      <form v-if="rooms.length && versions.length" @submit.prevent="compare">
         <div class="room-source"><label>场馆模板<ElSelect v-model="roomId" aria-label="场馆模板" :disabled="busy">
           <ElOption v-for="item in rooms" :key="item.templateId" :value="item.templateId" :label="item.name"/>
         </ElSelect></label>
@@ -140,10 +210,10 @@ async function save() {
           <ElOption v-for="option in presetOptions" :key="option.key" :value="option.key" :label="option.item.name + ' · v' + option.item.version"/>
         </ElSelect></label>
         <label>活动模板名称<ElInput v-model="name" aria-label="活动模板名称" maxlength="80" :disabled="busy"/></label>
-        <ElButton native-type="submit" type="primary" :disabled="busy || !room || !preset || !name.trim()">保存为 v{{ baseVersion + 1 }}</ElButton>
+        <ElButton id="save-combination" native-type="submit" type="primary" :disabled="busy || !room || !preset || !name.trim()">{{ baseVersion ? '核对升级差异' : '保存为 v1' }}</ElButton>
       </form>
     </template>
-    <p v-if="feedback" role="status">{{ feedback }}</p>
+    <p v-if="feedback" id="combination-saved" tabindex="-1" role="status">{{ feedback }}</p>
   </div>
 </template>
 <style scoped>

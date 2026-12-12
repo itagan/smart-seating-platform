@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { batchInput, newBatchForm } from '../src/venue/venue-batch';
 import { pickOption } from './helpers';
 
 test.skip(process.env.SEATING_RULE_LIVE_E2E !== '1', '需要隔离 MySQL 百人合成活动');
@@ -181,12 +182,16 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   expect(footer!.y + footer!.height).toBeLessThanOrEqual(720);
   await page.screenshot({path:info.outputPath('event-template-versions.jpg')});
   // 另一会话先追加同名版本；工作台须保留名称和来源，更新确认版本号。
+  await post('/plans/' + id + '/rule-presets',{name:label,baseVersion:1,ruleSet:{schemaVersion:1,rules:[]}});
   await post('/event-templates', {name:label, baseVersion:1, roomId:room.templateId, roomVersion:1,
-    presetName:label, presetVersion:1});
-  await button('保存为 v2').click();
+    presetName:label, presetVersion:2});
+  await button('核对升级差异').click();
+  await button('确认升级为 v2').click();
   await expect(page.getByRole('alert')).toContainText('同名模板已有新版本');
   await expect(page.getByLabel('活动模板名称', {exact:true})).toHaveValue(label);
-  await button('保存为 v3').click();
+  await button('核对升级差异').click();
+  await expect(page.getByText('新增 · 主持人固定席',{exact:false})).toBeVisible();
+  await button('确认升级为 v3').click();
   await expect(page.getByRole('status').filter({hasText:'已保存「' + label + '」v3'})).toBeVisible();
   await button('关闭').click();
   await button('我的规则预设').click();
@@ -197,8 +202,10 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   expect(errors).toEqual([]);
 });
 
-for (const create of [false,true]) {
-test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源', async ({page,request}, info) => {
+for (const capacity of [120,300]) for (const create of [false,true]) {
+const conference = capacity === 300;
+const count = conference ? 300 : 21;
+test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建丢响应后重放并进入规则工作台' : '新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源'), async ({page,request}, info) => {
   const root = '/api/v2/events/showcase-100';
   const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
   const id = crypto.randomUUID();
@@ -214,16 +221,32 @@ test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '
     expect(reply.ok(),await reply.text()).toBeTruthy();
     return reply.json();
   };
-  const draft = '/scene-drafts/draft-case-100';
+  const draftId = conference ? crypto.randomUUID() : 'draft-case-100';
+  const draft = '/scene-drafts/' + draftId;
+  if (conference) {
+    await post('/scene-drafts',{draftId,room:{name,width:38,depth:30,height:7,source:{kind:'SYNTHETIC',detail:'分区会议'}}});
+    await post(draft + '/commands',{type:'PlaceObject',baseRevision:1,templateVersionId:'round-v1',x:4,z:4});
+  }
   const room = await post(draft + '/template-versions',{name,baseRevision:(await get(draft)).revision,
     kind:'ROOM',entityId:null,templateId:null,expectedLatestVersion:null});
-  await post('/plans',{draftId:'draft-case-100',planId:id,name});
+  if (conference) {
+    const source = (await get(draft)).document.entities[0].entityId;
+    await post(draft + '/commands',{type:'BatchObjects',baseRevision:2,
+      batch:batchInput({...newBatchForm('array'),rows:5,columns:6,spacingX:5,spacingZ:5},[source])});
+    const ids = (await get(draft)).document.entities.map((e:{entityId:string}) => e.entityId);
+    await post(draft + '/commands',{type:'BatchObjects',baseRevision:3,batch:batchInput(newBatchForm('numbering'),ids)});
+    await post(draft + '/commands',{type:'CreateSpaceFeature',baseRevision:4,featureId:null,
+      feature:{kind:'ZONE',name:'发言区',x:12,z:4,width:20,depth:4,source:{kind:'SYNTHETIC',detail:'分区会议'},channelThreshold:null}});
+    await post(draft + '/template-versions',{name,baseRevision:5,kind:'ROOM',entityId:null,templateId:room.templateId,expectedLatestVersion:1});
+  }
+  await post('/plans',{draftId,planId:id,name});
   const planPath = '/plans/' + id;
   const plan = await get(planPath);
   const tables = plan.document.entities.filter((t:{anchors:unknown[]}) => t.anchors.length);
-  await post(planPath + '/rule-presets',{name,baseVersion:0,ruleSet:{schemaVersion:1,rules:[
-    {id:'scope',name:'嘉宾区限定',type:'RESTRICT_DOMAIN',enabled:true,strength:'HARD',selector:{kind:'ALL'},
-      params:{allowedZoneIds:['zone-vip'],allowedEntityIds:[]}},
+  if (conference) await post(planPath + '/rule-presets',{name,baseVersion:0,ruleSet:{schemaVersion:1,rules:[]}});
+  await post(planPath + '/rule-presets',{name,baseVersion:conference ? 1 : 0,ruleSet:{schemaVersion:1,rules:[
+    {id:'scope',name:'嘉宾区限定',type:'RESTRICT_DOMAIN',enabled:true,strength:'HARD',selector:conference ? {kind:'PERSON',personId:plan.people[0].personId} : {kind:'ALL'},
+      params:{allowedZoneIds:[conference ? plan.document.features[0].featureId : 'zone-vip'],allowedEntityIds:[]}},
     {id:'host',name:'主持人席',type:'FIXED_SEAT',enabled:true,strength:'HARD',
       params:{personId:plan.people[0].personId,seatId:tables[3].anchors[0].seatId}},
   ]}});
@@ -240,11 +263,30 @@ test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '
   await pickOption(page,'选择排座方案',new RegExp(name));
   await button('我的规则预设').click();
   await button('我的活动模板').click();
-  const opener = page.getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'预览新活动'});
+  const entry = (version:number) => page.getByRole('listitem').filter({hasText:name + ' · v' + version});
+  if (conference) {
+    await entry(1).getByRole('button',{name:'升级模板'}).click();
+    await button('核对升级差异').click();
+    await expect(page.getByRole('heading',{name:name + ' · v1 → v2'})).toBeFocused();
+    await expect(page.getByText('30 个物品 · 300 席')).toBeVisible();
+    await expect(page.getByText('规则变化 · 2 项')).toBeVisible();
+    await page.getByText('新增 · 主持人席',{exact:false}).click();
+    await expect(page.getByText('新规则 · 主持人席 · 必须满足 · 指定人员和固定席')).toBeVisible();
+    await page.screenshot({path:info.outputPath('upgrade-review.jpg')});
+    await button('返回修改').click();
+    await expect(button('核对升级差异')).toBeFocused();
+    expect((await get('/event-templates')).filter((x:{name:string}) => x.name === name)).toHaveLength(1);
+    await button('核对升级差异').click();
+    await button('确认升级为 v2').click();
+    await expect(entry(1)).toContainText('场馆：' + name + ' v1');
+    await expect(entry(2)).toContainText('规则：' + name + ' v2');
+  }
+  const opener = entry(conference ? 2 : 1).getByRole('button',{name:'预览新活动'});
+  const eventsBefore = await (await request.get('/api/v2/events',{headers})).json();
   await opener.click();
-  await expect(page.getByRole('heading',{name:name + ' · v1'})).toBeFocused();
+  await expect(page.getByRole('heading',{name:name + (conference ? ' · v2' : ' · v1')})).toBeFocused();
   await page.getByLabel('新活动名称',{exact:true}).fill('新活动-' + id);
-  await page.getByLabel('本场名单',{exact:true}).fill(Array.from({length:21},(_,i) => (i+1) + '\t嘉宾' + (i === 1 ? 1 : i+1)).join('\n'));
+  await page.getByLabel('本场名单',{exact:true}).fill(Array.from({length:count},(_,i) => (i+1) + '\t嘉宾' + (i === 1 ? 1 : i+1)).join('\n'));
   await page.getByLabel('分区名',{exact:true}).fill('本场嘉宾区');
   await pickOption(page,'起点桌台',tables[0].name);
   await pickOption(page,'终点桌台',tables[1].name);
@@ -253,9 +295,10 @@ test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '
   await page.getByLabel('分区名',{exact:true}).fill('本场嘉宾区');
   await expect(page.getByText('分区名称已使用，请改名或调整已有分区。')).toBeVisible();
   await button('放弃本次范围调整').click();
+  if (conference) await pickOption(page,'嘉宾区限定 · 适用人员','嘉宾1 · 1');
   await pickOption(page,'主持人席 · 指定人员','嘉宾1 · 1');
   await button('检查本场配置').click();
-  await expect(page.getByText(/允许域内仅 20 个未禁用席位（缺口 1）/)).toBeVisible();
+  if (!conference) await expect(page.getByText(/允许域内仅 20 个未禁用席位（缺口 1）/)).toBeVisible();
   await expect(page.getByText('固定席「主持人席」落在「嘉宾区限定」允许范围外')).toBeVisible();
   await expect(page.getByRole('region',{name:'本地预检结果'})).toBeFocused();
   await page.screenshot({path:info.outputPath('event-preview-capacity.jpg')});
@@ -289,7 +332,7 @@ test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '
     expect(attempts).toHaveLength(2);
     expect(attempts[0]).toEqual(attempts[1]);
     const result = await (await request.get(target,{headers})).json();
-    expect(result.people).toHaveLength(21);
+    expect(result.people).toHaveLength(count);
     expect(result.assignments).toHaveLength(0);
     expect(result.document.features[0].name).toBe('本场嘉宾区');
     const saved = await (await request.get(target + '/rules',{headers})).json();
@@ -297,25 +340,31 @@ test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '
     await page.screenshot({path:info.outputPath('event-created.jpg')});
     await button('试排预览').click();
     await button('确认应用').click();
-    await page.getByRole('button',{name:'3. 排座与发布 21/120'}).click();
-    await expect(page.getByText('初始排座（21/120席 · r2）',{exact:true}).first()).toBeVisible();
+    await page.getByRole('button',{name:'3. 排座与发布 ' + count + '/' + capacity}).click();
+    await expect(page.getByText('初始排座（' + count + '/' + capacity + '席 · r2）',{exact:true}).first()).toBeVisible();
     await expect(page.getByText('发布前复核规则 r1')).toBeVisible();
     await button('发布不可变排座版本').click();
     await button('查看规则依据').click();
     await expect(page.getByText('发布规则 r1 · 2 条',{exact:true})).toBeVisible();
     await expect(page.getByText('发布时校验通过',{exact:true})).toBeVisible();
     const published = await (await request.get(target.split('/plans/')[0] + '/releases/active',{headers})).json();
-    expect(published.assignments).toHaveLength(21);
+    expect(published.assignments).toHaveLength(count);
+    const host = result.people.find((person:{externalId:string}) => person.externalId === '1');
+    const seat = result.document.entities.filter((table:{anchors:unknown[]}) => table.anchors.length)[1].anchors[0];
+    expect(published.assignments).toContainEqual(expect.objectContaining({personId:host.personId, seatId:seat.seatId}));
+    expect(new Set(published.assignments.map((a:{seatId:string}) => a.seatId)).size).toBe(count);
+    expect(new Set(published.assignments.map((a:{personId:string}) => a.personId)).size).toBe(count);
     expect(published.ruleBasis.ruleSet).toEqual(saved.ruleSet);
     await page.screenshot({path:info.outputPath('event-rule-release.jpg')});
     // 来源预设和组合都追加新版，再按原发布身份读取，核对旧名单、座次、规则及修订。
-    await post(planPath + '/rule-presets',{name,baseVersion:1,ruleSet:{schemaVersion:1,rules:[]}});
-    await post('/event-templates',{name,baseVersion:1,presetName:name,presetVersion:2,roomId:room.templateId,roomVersion:1});
+    await post(planPath + '/rule-presets',{name,baseVersion:conference ? 2 : 1,ruleSet:{schemaVersion:1,rules:[]}});
+    await post('/event-templates',{name,baseVersion:conference ? 2 : 1,presetName:name,presetVersion:conference ? 3 : 2,roomId:room.templateId,roomVersion:1});
     const history = target.split('/plans/')[0] + '/releases/' + published.summary.releaseId;
     expect(await (await request.get(history,{headers})).json()).toEqual(published);
   } else {
     await button('取消预览').click();
     await expect(opener).toBeFocused();
+    expect(await (await request.get('/api/v2/events',{headers})).json()).toEqual(eventsBefore);
   }
   expect(await get(planPath)).toEqual(plan);
   expect(errors).toEqual([]);

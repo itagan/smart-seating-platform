@@ -651,6 +651,7 @@ export function useSeatingWorkspace(options: {
     const client = seatingApi(auth);
     return {
       rooms: () => venueDraftApi(auth).templates(event),
+      roomVersion: (templateId: string, version: number) => venueDraftApi(auth).template(event, {templateId, version}),
       combinations: () => client.eventTemplates(event),
       createCombination: (input: Parameters<typeof client.createTemplateEvent>[1]) =>
         client.createTemplateEvent(event, input),
