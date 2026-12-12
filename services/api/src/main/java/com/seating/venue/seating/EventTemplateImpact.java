@@ -1,6 +1,7 @@
 package com.seating.venue.seating;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.seating.venue.draft.VenueTemplateService;
 import com.seating.venue.model.VenueTemplateSnapshot;
@@ -75,6 +76,15 @@ class EventTemplateImpact {
         return new Report(true, latest, fixed, next, keys, origin.mapped(), plan,
                 current.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L),
                 current.map(SeatingRuleContracts.PlanRuleSetState::ruleSet).orElse(new RuleSetV1(1, List.of())));
+    }
+
+    /** 对照固定的目标版本，校验期间追加的其他版本不会改变当前候选。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public EventMigration.Preview preview(String event, String planId, String actor, String body)
+            throws JsonProcessingException {
+        seating.authorize(event, actor, false);
+        var input = SeatingJson.request(body, EventMigration.Input.class);
+        return new EventMigration(read(event, planId, actor, input.version()), input).preview();
     }
 
     private Source source(EventTemplateRepository.Origin origin, String actor, int version) {

@@ -310,10 +310,86 @@ class SeatingRuleIntegrationTest {
         assertThat(report.at("/keys/seats").get(mapped)).isEqualTo(first.at("/bindings/1/sourceKey"));
         assertThat(report.at("/initialRules/rules/0/params/seatId").asText()).isEqualTo(mapped);
         assertThat(ok(get("editor", impact + "?version=2"))).isEqualTo(report);
+        verifyMigrationPreview(impact + "/preview", report, mapped);
         assertError(get("editor", impact + "?version=1"), 422, "INVALID_UPGRADE_VERSION");
         assertError(get("editor", impact + "?version=3"), 422, "INVALID_UPGRADE_VERSION");
         assertThat(ok(get("editor", target))).isEqualTo(before);
         assertThat(ok(get("viewer", library))).isEmpty();
+
+        // 另存场馆，桌名、席号、布局相同也必须重新选择人席。
+        String duplicate = UUID.randomUUID().toString();
+        roomInput.put("commandId", duplicate);
+        roomInput.put("name", duplicate);
+        var other = request("editor", draft + "/template-versions", HttpMethod.POST, duplicate, roomInput);
+        assertThat(other.getStatusCode().value()).as("新场馆 %s", other.getBody()).isEqualTo(201);
+        String third = UUID.randomUUID().toString();
+        updated.put("commandId", third);
+        updated.put("baseVersion", 2);
+        updated.put("roomId", other.getBody().path("templateId"));
+        ok(request("editor", library, HttpMethod.POST, third, updated));
+        ok(request("editor", target + "/commands", HttpMethod.POST, third, Map.of(
+                "type", "AssignSeat", "commandId", third, "baseRevision", before.path("planRevision"),
+                "personId", "new-person", "seatId", mapped)));
+        verifyRelocation(target, mapped);
+    }
+
+    /** 两轮只读请求必须生成相同的新身份，旧席位和缺漏的映射都不能过检。 */
+    private void verifyRelocation(String target, String seat) {
+        String impact = target + "/template-impact";
+        String path = impact + "/preview";
+        JsonNode report = ok(get("editor", impact));
+        var data = migrationInput(report);
+        data.put("removeIds", report.at("/plan/document/entities").findValuesAsText("entityId"));
+        JsonNode layout = ok(request("editor", path, HttpMethod.POST, null, data));
+        assertThat(layout.path("assignments")).isEmpty();
+        assertThat(layout.path("displaced").get(0).asText()).isEqualTo("new-person");
+        String fresh = layout.at("/document/entities").findValuesAsText("seatId").get(0);
+        assertThat(fresh).isNotBlank().isNotEqualTo(seat);
+        data.put("ruleSet", ruleSet(List.of(fixed("host", "new-person", fresh))));
+        assertError(request("editor", path, HttpMethod.POST, null, data), 422, "INVALID_MIGRATION");
+        data.put("moves", List.of(Map.of("personId", "new-person", "seatId", seat)));
+        assertError(request("editor", path, HttpMethod.POST, null, data), 422, "INVALID_MIGRATION");
+        data.put("moves", List.of(Map.of("personId", "new-person", "seatId", fresh)));
+        JsonNode checked = ok(request("editor", path, HttpMethod.POST, null, data));
+        assertThat(checked.path("displaced")).isEmpty();
+        assertThat(checked.at("/assignments/0/seatId").asText()).isEqualTo(fresh);
+        assertThat(checked.path("issues")).isEmpty();
+        assertThat(ok(get("editor", impact))).isEqualTo(report);
+    }
+
+    /** 复用界面首次检查的默认请求，采用新版全部物品，尚未选定替代席或规则。 */
+    private static Map<String, Object> migrationInput(JsonNode report) {
+        var data = new java.util.HashMap<String, Object>();
+        data.put("version", report.at("/next/template/version"));
+        data.put("planRevision", report.at("/plan/planRevision"));
+        data.put("ruleRevision", report.path("ruleRevision"));
+        data.put("followRoom", true);
+        data.put("removeIds", List.of());
+        var keys = new java.util.ArrayList<String>();
+        report.at("/next/room/objects").forEach(item -> keys.add(item.path("key").asText()));
+        data.put("adoptKeys", keys);
+        data.put("moves", List.of());
+        data.put("ruleSet", null);
+        return data;
+    }
+
+    /** 两次读取保持既有身份，陈旧修订、冒用身份与非法移除均不产生副作用。 */
+    private void verifyMigrationPreview(String path, JsonNode report, String seat) {
+        var data = migrationInput(report);
+        JsonNode layout = ok(request("editor", path, HttpMethod.POST, null, data));
+        assertThat(layout.path("document").findValuesAsText("seatId")).contains(seat);
+        assertThat(layout.path("displaced")).isEmpty();
+        data.put("ruleSet", report.path("currentRules"));
+        assertThat(ok(request("editor", path, HttpMethod.POST, null, data))).isEqualTo(layout);
+        data.put("moves", List.of(Map.of("personId", "unknown", "seatId", seat)));
+        assertError(request("editor", path, HttpMethod.POST, null, data), 422, "INVALID_MIGRATION");
+        data.put("moves", List.of());
+        data.put("removeIds", List.of("unknown"));
+        assertError(request("editor", path, HttpMethod.POST, null, data), 422, "INVALID_MIGRATION");
+        data.put("removeIds", List.of());
+        data.put("ruleRevision", 0);
+        assertError(request("editor", path, HttpMethod.POST, null, data), 409, "MIGRATION_STALE");
+        assertError(request("viewer", path, HttpMethod.POST, null, data), 403, "FORBIDDEN");
     }
 
     /** 未保存规则的方案可明确以 r0 发布，历史读取仍支持缺少规则依据的快照。 */

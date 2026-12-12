@@ -132,6 +132,12 @@ class SeatingController {
         return impact.read(eventId, planId, actorName(actor), version);
     }
 
+    @PostMapping("/plans/{planId}/template-impact/preview")
+    EventMigration.Preview migrationPreview(@PathVariable String eventId, @PathVariable String planId,
+            Principal actor, @RequestBody(required = false) String body) throws JsonProcessingException {
+        return impact.preview(eventId, planId, actorName(actor), body);
+    }
+
     @GetMapping("/event-templates")
     List<EventTemplateLibrary.Version> eventTemplates(@PathVariable String eventId, Principal actor) {
         return eventTemplates.list(eventId, actorName(actor));
