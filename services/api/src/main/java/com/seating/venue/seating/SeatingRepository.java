@@ -68,6 +68,47 @@ class SeatingRepository {
         return jdbc.query("SELECT * FROM event_person WHERE event_id = ? ORDER BY person_id", PERSON_ROW, event);
     }
 
+    /**
+     * 名单由活动内所有方案共享。只读取身份和修订，避免把每个方案的场景 JSON 载入内存。
+     * 活动锁防止新增方案，按主键顺序锁父方案，和规则首写、座次提交串行化。
+     */
+    List<RosterFieldChange.Plan> fieldPlans(String event, boolean lock) {
+        return jdbc.query("SELECT plan_id, name, plan_revision FROM seating_plan WHERE event_id=? ORDER BY plan_id"
+                        + (lock ? " FOR UPDATE" : ""),
+                (row, index) -> new RosterFieldChange.Plan(row.getString(1), row.getString(2), row.getLong(3)), event);
+    }
+
+    List<Person> lockPeople(String event) {
+        return jdbc.query("SELECT * FROM event_person WHERE event_id=? ORDER BY person_id FOR UPDATE", PERSON_ROW, event);
+    }
+
+    /**
+     * 只更新自定义文本，保持人员身份、基础资料和所有座次不变。最后一列移除后恢复旧行的 SQL NULL。
+     */
+    void updateFields(String event, List<Person> people) {
+        jdbc.batchUpdate("""
+                UPDATE event_person SET custom_fields=?, updated_at=CURRENT_TIMESTAMP(3)
+                WHERE event_id=? AND person_id=?
+                """, people, 250, (statement, person) -> {
+            statement.setString(1, person.customFields().isEmpty() ? null : SeatingJson.write(person.customFields()));
+            statement.setString(2, event);
+            statement.setString(3, person.personId());
+        });
+    }
+
+    Optional<Receipt> fieldReceipt(String event, String command) {
+        return jdbc.query("SELECT actor, request_hash, result FROM seating_field_change WHERE event_id=? AND command_id=?",
+                (row, index) -> new Receipt(row.getString(1), row.getString(2), row.getString(3)),
+                event, command).stream().findFirst();
+    }
+
+    void recordFieldChange(String event, String actor, String hash, RosterFieldChange.Result result) {
+        jdbc.update("""
+                INSERT INTO seating_field_change(event_id, command_id, actor, request_hash, result)
+                VALUES (?, ?, ?, ?, ?)
+                """, event, result.commandId(), actor, hash, SeatingJson.write(result));
+    }
+
     List<PlanSummary> plans(String event) {
         return jdbc.query("""
                 SELECT p.plan_id, p.name, p.source_draft_id, p.source_draft_revision, p.plan_revision, p.updated_at,

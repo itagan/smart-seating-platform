@@ -34,9 +34,11 @@ class SeatingController {
     private final EventTemplateLibrary eventTemplates;
 
     private final EventTemplateCreation creation;
+    private final RosterFieldService fields;
 
     SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates,
-                      EventTemplateCreation creation) {
+                      EventTemplateCreation creation, RosterFieldService fields) {
+        this.fields = fields;
         this.creation = creation;
         this.eventTemplates = eventTemplates;
         this.service = service;
@@ -47,6 +49,19 @@ class SeatingController {
     PeoplePage people(@PathVariable String eventId, Principal actor, @RequestParam(required = false) String q,
                       @RequestParam(required = false) String limit) {
         return service.people(eventId, actorName(actor), q, limit);
+    }
+
+    @PostMapping("/person-fields/preview")
+    RosterFieldChange.Preview previewField(@PathVariable String eventId, Principal actor,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return fields.preview(eventId, actorName(actor), body);
+    }
+
+    @PostMapping("/person-fields")
+    JsonNode confirmField(@PathVariable String eventId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return fields.confirm(eventId, actorName(actor), key, body);
     }
 
     @GetMapping("/plans")

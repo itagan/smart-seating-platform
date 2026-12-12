@@ -5,7 +5,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 活动内的文本列以列名为键。名单创建后列名不可改，跨活动须重新映射。
+ * 活动内的文本列以列名为键。列名变更须迁移所有方案引用，跨活动须重新映射。
  * 每行都携带完整列集，允许整列暂时为空，避免从非空样本推断列是否存在。
  */
 final class PersonFields {

@@ -11,6 +11,37 @@
     }
   ],
   "paths": {
+    "/api/v2/events/{eventId}/person-fields/preview": {
+      "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
+      "post": {
+        "operationId": "previewRosterFieldChange",
+        "description": "仅编辑者。source 为空新增，target 为空删除。values 按 personId 局部更新，空串清值。被引用时禁止删除。",
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RosterFieldChange"}}}},
+        "responses": {
+          "200":{"description":"变更影响","content":{"application/json":{"schema":{"$ref":"#/components/schemas/RosterFieldPreview"}}}},
+          "403":{"description":"无编辑权限"},
+          "409":{"description":"名单、规则或方案已变化，请刷新后重新预览"},
+          "422":{"description":"字段、人员或请求无效，或删除被规则引用的字段"},
+          "503":{"description":"服务暂不可用"}
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/person-fields": {
+      "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
+      "post": {
+        "operationId": "confirmRosterFieldChange",
+        "description": "提交原预览和基线。同一事务更新全场名单、方案修订及改名涉及的规则。原命令可幂等重放。",
+        "parameters": [{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string"}}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RosterFieldConfirmation"}}}},
+        "responses": {
+          "200":{"description":"变更回执","content":{"application/json":{"schema":{"$ref":"#/components/schemas/RosterFieldReceipt"}}}},
+          "403":{"description":"无编辑权限"},
+          "409":{"description":"名单、规则或方案已变化，请刷新后重新预览"},
+          "422":{"description":"字段、人员或请求无效，或删除被规则引用的字段"},
+          "503":{"description":"服务暂不可用"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/event-templates/create": {
       "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
       "post": {
@@ -349,6 +380,73 @@
       "localBasic": { "type": "http", "scheme": "basic" }
     },
     "schemas": {
+      "RosterFieldValue": {
+        "type":"object","additionalProperties":false,
+        "required":["personId","value"],
+        "properties":{
+          "personId":{"type":"string"},
+          "value":{"type":"string","maxLength":120}
+        }
+      },
+      "RosterFieldChange": {
+        "type":"object","additionalProperties":false,
+        "required":["planId","baseRevision","source","target","values"],
+        "properties":{
+          "planId":{"type":"string"},
+          "baseRevision":{"type":"integer","minimum":0},
+          "source":{"type":"string","maxLength":24},
+          "target":{"type":"string","maxLength":24},
+          "values":{"type":"array","items":{"$ref":"#/components/schemas/RosterFieldValue"}}
+        }
+      },
+      "RosterFieldReference": {
+        "type":"object","additionalProperties":false,
+        "required":["planId","planName","ruleRevision","ruleId","ruleName","enabled","before","after"],
+        "properties":{
+          "planId":{"type":"string"},
+          "planName":{"type":"string"},
+          "ruleRevision":{"type":"integer","minimum":0},
+          "ruleId":{"type":"string"},
+          "ruleName":{"type":"string"},
+          "enabled":{"type":"boolean"},
+          "before":{"type":"integer","minimum":0},
+          "after":{"type":"integer","minimum":0}
+        }
+      },
+      "RosterFieldPreview": {
+        "type":"object","additionalProperties":false,
+        "required":["baseline","plans","filledBefore","filledAfter","changedValues","references","blocked"],
+        "properties":{
+          "baseline":{"type":"string"},
+          "plans":{"type":"integer","minimum":0},
+          "filledBefore":{"type":"integer","minimum":0},
+          "filledAfter":{"type":"integer","minimum":0},
+          "changedValues":{"type":"integer","minimum":0},
+          "references":{"type":"array","items":{"$ref":"#/components/schemas/RosterFieldReference"}},
+          "blocked":{"type":"boolean"}
+        }
+      },
+      "RosterFieldConfirmation": {
+        "type":"object","additionalProperties":false,
+        "required":["commandId","baseline","change"],
+        "properties":{
+          "commandId":{"type":"string","maxLength":64},
+          "baseline":{"type":"string"},
+          "change":{"$ref":"#/components/schemas/RosterFieldChange"}
+        }
+      },
+      "RosterFieldReceipt": {
+        "type":"object","additionalProperties":false,
+        "required":["commandId","source","target","changedValues","plans","migratedPlans"],
+        "properties":{
+          "commandId":{"type":"string"},
+          "source":{"type":"string","maxLength":24},
+          "target":{"type":"string","maxLength":24},
+          "changedValues":{"type":"integer","minimum":0},
+          "plans":{"type":"integer","minimum":0},
+          "migratedPlans":{"type":"integer","minimum":0}
+        }
+      },
       "CreateTemplateEvent": {
         "type":"object","additionalProperties":false,
         "required":["commandId","eventName","selection","previewId","sceneId","people","zones","ruleSet"],

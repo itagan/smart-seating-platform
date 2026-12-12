@@ -383,11 +383,83 @@ class SeatingRuleIntegrationTest {
         assertThat(frozen.at("/ruleBasis/ruleRevision").asInt()).isOne();
         assertThat(frozen.at("/ruleBasis/ruleSet/rules/0/params/seatId").asText()).isEqualTo(seat);
         assertThat(frozen.path("people")).isEqualTo(plan.path("people"));
-        jdbc.update("UPDATE event_person SET custom_fields=JSON_OBJECT('代表团','南区','参会方式','') WHERE event_id=?",
-                created.get("eventId").asText());
-        ok(save("editor", target + "/rules", "replace", 1));
+        verifyFieldChange(created.get("eventId").asText(), target, ok(get("editor", target)));
         assertThat(ok(get("editor", releasePath + "/" + key))).isEqualTo(frozen);
         assertError(get("viewer", target), 403, "FORBIDDEN");
+    }
+
+    /** 从真实模板创建的独立活动出发，验证多方案原子迁移、丢响应重试及历史只读。 */
+    private void verifyFieldChange(String eventId, String target, JsonNode plan) {
+        String event = "/api/v2/events/" + eventId;
+        String path = event + "/person-fields";
+        String second = event + "/plans/another";
+        assertThat(request("editor", event + "/plans", HttpMethod.POST, "more", Map.of(
+                "draftId", plan.path("draftId"), "planId", "another", "commandId", "more", "name", "备用场"))
+                .getStatusCode().value()).isEqualTo(201);
+        var rule = new java.util.HashMap<>(restricted("guest", List.of(), List.of()));
+        rule.put("selector", Map.of("kind", "MATCH", "matchMode", "ALL", "conditions", List.of(
+                Map.of("field", "custom:代表团", "op", "EQUALS", "value", "北区"))));
+        rule.put("enabled", false);
+        ok(save("editor", second + "/rules", "init", 0, rule));
+        var change = new java.util.HashMap<String, Object>(Map.of("planId", plan.path("planId"),
+                "baseRevision", 1, "source", "代表团", "target", "", "values", List.of()));
+        jdbc.update("INSERT INTO event_member(event_id,actor,can_edit) VALUES (?, 'viewer', FALSE)", eventId);
+        try {
+            assertThat(ok(get("viewer", target)).path("people")).isEqualTo(plan.path("people"));
+            assertError(request("viewer", path + "/preview", HttpMethod.POST, null, change), 403, "FORBIDDEN");
+            assertError(request("viewer", path, HttpMethod.POST, "drop", Map.of()), 403, "FORBIDDEN");
+        } finally {
+            jdbc.update("DELETE FROM event_member WHERE event_id=? AND actor='viewer'", eventId);
+        }
+        JsonNode blocked = ok(request("editor", path + "/preview", HttpMethod.POST, null, change));
+        assertThat(blocked.path("blocked").asBoolean()).isTrue();
+        assertError(request("editor", path, HttpMethod.POST, "drop", Map.of("commandId", "drop",
+                "change", change, "baseline", blocked.path("baseline"))), 422, "FIELD_IN_USE");
+        change.put("target", "地区");
+        change.put("values", List.of(Map.of("personId", "other", "value", "华南")));
+        assertError(request("editor", path + "/preview", HttpMethod.POST, null, change), 422, "INVALID_FIELD_CHANGE");
+        change.put("values", List.of(Map.of("personId", "new-person", "value", "南区")));
+        JsonNode preview = ok(request("editor", path + "/preview", HttpMethod.POST, null, change));
+        assertThat(preview.at("/references/0/before").asInt()).isOne();
+        assertThat(preview.at("/references/0/after").asInt()).isZero();
+        assertThat(ok(get("editor", target))).isEqualTo(plan);
+        var apply = new java.util.HashMap<String, Object>(Map.of("commandId", "rename", "change", change,
+                "baseline", preview.path("baseline")));
+        ok(save("editor", second + "/rules", "concurrent", 1, rule));
+        assertError(request("editor", path, HttpMethod.POST, "rename", apply), 409, "FIELD_CHANGE_STALE");
+        apply.put("baseline", ok(request("editor", path + "/preview", HttpMethod.POST, null, change)).path("baseline"));
+        jdbc.execute("""
+                CREATE TRIGGER reject_field BEFORE INSERT ON seating_field_change
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='rollback test'
+                """);
+        try {
+            assertError(request("editor", path, HttpMethod.POST, "rename", apply), 503, "DATABASE_UNAVAILABLE");
+            assertThat(ok(get("editor", target))).isEqualTo(plan);
+            assertThat(ok(get("editor", second + "/rules")).path("ruleRevision").asLong()).isEqualTo(2);
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_field");
+        }
+        JsonNode receipt = ok(request("editor", path, HttpMethod.POST, "rename", apply));
+        assertThat(ok(request("editor", path, HttpMethod.POST, "rename", apply))).isEqualTo(receipt);
+        assertThat(ok(get("editor", target)).at("/people/0/customFields/地区").asText()).isEqualTo("南区");
+        assertThat(ok(get("editor", second)).path("planRevision").asLong()).isEqualTo(2);
+        assertThat(ok(get("editor", target + "/rules")).path("ruleRevision").asLong()).isOne();
+        JsonNode migrated = ok(get("editor", second + "/rules"));
+        assertThat(migrated.path("ruleRevision").asLong()).isEqualTo(3);
+        assertThat(migrated.at("/ruleSet/rules/0/selector/conditions/0/field").asText()).isEqualTo("custom:地区");
+        change.put("target", "另一列");
+        assertError(request("editor", path, HttpMethod.POST, "rename", apply), 422, "IDEMPOTENCY_KEY_REUSED");
+        // 只改值不产生新规则版本，也不能接纳旧方案修订。
+        change.put("source", "地区");
+        change.put("target", "地区");
+        change.put("values", List.of(Map.of("personId", "new-person", "value", "")));
+        assertError(request("editor", path + "/preview", HttpMethod.POST, null, change), 409, "FIELD_CHANGE_STALE");
+        change.put("baseRevision", 2);
+        JsonNode clear = ok(request("editor", path + "/preview", HttpMethod.POST, null, change));
+        ok(request("editor", path, HttpMethod.POST, "clear", Map.of("commandId", "clear",
+                "change", change, "baseline", clear.path("baseline"))));
+        assertThat(ok(get("editor", target)).at("/people/0/customFields/地区").textValue()).isEmpty();
+        assertThat(ok(get("editor", second + "/rules"))).isEqualTo(migrated);
     }
 
     /** 零容量用于观测实际命中。空属性不能因不等于而命中，未知字段不能被当作状态列。 */
