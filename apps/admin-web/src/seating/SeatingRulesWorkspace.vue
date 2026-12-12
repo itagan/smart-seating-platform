@@ -60,6 +60,10 @@ const clearUnlockedOnTrial = ref(false);
 const trialPreview = shallowRef<RuleTrial | null>(null);
 const previewTrigger = ref<InstanceType<typeof ElButton>>();
 const ruleList = ref<HTMLElement>();
+/** 短屏仅折叠说明，六种添加入口始终可用，不参与规则草稿或试排基线。 */
+const templateHelp = ref(false);
+const templateGrid = ref<HTMLElement>();
+const parameterRail = ref<HTMLElement>();
 const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | null>(null);
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
@@ -102,12 +106,21 @@ function cancelTrial() {
 /** 按稳定规则 ID 定位，不能依赖规则顺序或把用户导入的 ID 拼成选择器。 */
 function locateTrialRule(id:string) {
   locateConflict(undefined,undefined,id);
+  focusRule(id);
+}
+
+/** 列表重新渲染后再按业务 ID 找回焦点，避免排序后操作落到同位置的另一条规则。 */
+function focusRule(id:string) {
   nextTick(() => {
     const cards = ruleList.value?.querySelectorAll<HTMLElement>('[data-rule-id]');
-    Array.from(cards ?? []).find(card => card.dataset.ruleId === id)?.focus();
+    const card = Array.from(cards ?? []).find(item => item.dataset.ruleId === id);
+    card?.querySelector<HTMLButtonElement>('.rule-card-name')?.focus({preventScroll:true});
+    card?.scrollIntoView({block:'nearest'});
   });
 }
 
+/** 切换编辑对象时返回新表单开头。同一条规则的连续输入保留滚动位置。 */
+watch(selectedRuleId, () => { parameterRail.value?.scrollTo({top:0}); });
 const selectedRule = computed(() =>
   ruleSet.value.rules.find(r => r.id === selectedRuleId.value) ?? ruleSet.value.rules[0],
 );
@@ -333,6 +346,7 @@ function addRuleFromTemplate(type: SeatingRuleType) {
   }
   updateRules([...ruleSet.value.rules, created]);
   selectedRuleId.value = created.id;
+  focusRule(created.id);
 }
 
 function patchSelectedRule(updater: (rule: SeatingRule) => SeatingRule) {
@@ -354,11 +368,20 @@ function moveRule(index: number, delta: -1 | 1) {
   const [item] = next.splice(index, 1);
   next.splice(target, 0, item);
   updateRules(next);
+  selectedRuleId.value = item.id;
+  focusRule(item.id);
 }
 
 function removeRule(ruleId: string) {
   if (!props.canEdit) return;
-  updateRules(ruleSet.value.rules.filter(r => r.id !== ruleId));
+  const index = ruleSet.value.rules.findIndex(rule => rule.id === ruleId);
+  if (index < 0) return;
+  const next = ruleSet.value.rules.filter(rule => rule.id !== ruleId);
+  const current = next.find(rule => rule.id === selectedRuleId.value) ?? next[index] ?? next[index - 1];
+  updateRules(next);
+  selectedRuleId.value = current?.id;
+  if (current) focusRule(current.id);
+  else nextTick(() => templateGrid.value?.querySelector<HTMLButtonElement>('button')?.focus());
 }
 
 function duplicateRule(rule: SeatingRule) {
@@ -373,6 +396,7 @@ function duplicateRule(rule: SeatingRule) {
   next.splice(idx + 1, 0, copy);
   updateRules(next);
   selectedRuleId.value = copy.id;
+  focusRule(copy.id);
   props.workspace.message.value = `已复制规则「${rule.name}」，请在右侧修改对应人员或区域。`;
 }
 
@@ -823,13 +847,18 @@ async function onImportFileChange(event: Event) {
         </div>
 
         <div class="rail-section">
-          <div class="rail-title">规则模板库（点击添加）</div>
-          <div class="template-grid">
+          <div class="rail-title template-title">
+            <span>规则模板库（点击添加）</span>
+            <button type="button" :aria-expanded="templateHelp" aria-controls="rule-templates" @click="templateHelp = !templateHelp">
+              {{ templateHelp ? '收起说明' : '展开说明' }}
+            </button>
+          </div>
+          <div id="rule-templates" ref="templateGrid" class="template-grid" :class="{ expanded:templateHelp }">
             <button
               v-for="tpl in RULE_TEMPLATES"
               :key="tpl.type"
               type="button"
-              class="template-card"
+              class="template-card" :title="tpl.desc" :aria-label="'添加' + tpl.label" :aria-description="tpl.desc"
               :disabled="!canEdit"
               @click="addRuleFromTemplate(tpl.type)"
             >
@@ -846,7 +875,7 @@ async function onImportFileChange(event: Event) {
 
         <div class="rail-section rail-list-wrap">
           <div class="rail-title-row">
-            <span class="rail-title">已配置规则（按优先级排序）</span>
+            <span class="rail-title">已配置规则 · {{ ruleSet.rules.length }}</span>
             <span v-if="ruleSet.rules.length" class="rail-batch-ops">
               <button type="button" :disabled="!canEdit" @click="setAllRulesEnabled(true)">全启用</button>
               <button type="button" :disabled="!canEdit" @click="setAllRulesEnabled(false)">全暂停</button>
@@ -860,19 +889,17 @@ async function onImportFileChange(event: Event) {
               :key="rule.id"
               class="rule-card" :data-rule-id="rule.id"
               :class="{ active: selectedRule?.id === rule.id, disabled: !rule.enabled }"
-              role="button"
-              tabindex="0"
               @click="selectedRuleId = rule.id"
-              @keydown.enter="selectedRuleId = rule.id"
             >
               <div class="rule-card-top">
                 <ElCheckbox
-                  :model-value="rule.enabled"
+                  :model-value="rule.enabled" :aria-label="'启用规则 ' + rule.name"
                   :disabled="!canEdit"
                   @click.stop
                   @update:model-value="toggleRuleEnabled(rule.id, Boolean($event))"
                 />
-                <span class="rule-card-name" :title="rule.name">{{ rule.name }}</span>
+                <button type="button" class="rule-card-name" :title="rule.name" :aria-pressed="selectedRule?.id === rule.id"
+                  @click.stop="selectedRuleId = rule.id">{{ rule.name }}</button>
                 <ElTag v-if="staleRefsByRule[rule.id]?.length" size="small" type="danger">引用失效</ElTag>
                 <ElTag size="small" :type="rule.strength === 'HARD' ? 'danger' : 'warning'">
                   {{ rule.strength === 'HARD' ? '必须' : `尽量·${rule.priorityTier ?? 1}顺位` }}
@@ -887,10 +914,10 @@ async function onImportFileChange(event: Event) {
                   {{ hitsByRule[rule.id]?.matchedEntityIds.length ?? 0 }} 桌
                 </span>
                 <span class="rule-card-ops" @click.stop>
-                  <button type="button" :disabled="!canEdit" title="复制规则" @click="duplicateRule(rule)">复制</button>
-                  <button type="button" :disabled="!canEdit || idx === 0" title="上移" @click="moveRule(idx, -1)">↑</button>
-                  <button type="button" :disabled="!canEdit || idx === ruleSet.rules.length - 1" title="下移" @click="moveRule(idx, 1)">↓</button>
-                  <button type="button" :disabled="!canEdit" class="danger" title="删除" @click="removeRule(rule.id)">×</button>
+                  <button type="button" :disabled="!canEdit" title="复制规则" :aria-label="'复制规则 ' + rule.name" @click="duplicateRule(rule)">复制</button>
+                  <button type="button" :disabled="!canEdit || idx === 0" title="上移" :aria-label="'上移 ' + rule.name" @click="moveRule(idx, -1)">↑</button>
+                  <button type="button" :disabled="!canEdit || idx === ruleSet.rules.length - 1" title="下移" :aria-label="'下移 ' + rule.name" @click="moveRule(idx, 1)">↓</button>
+                  <button type="button" :disabled="!canEdit" class="danger" title="删除" :aria-label="'删除 ' + rule.name" @click="removeRule(rule.id)">×</button>
                 </span>
               </div>
             </div>
@@ -955,7 +982,7 @@ async function onImportFileChange(event: Event) {
       </main>
 
       <!-- 右栏：规则参数编辑与冲突诊断 -->
-      <aside class="rules-right-rail" aria-label="规则参数与冲突诊断">
+      <aside ref="parameterRail" class="rules-right-rail" aria-label="规则参数与冲突诊断">
         <div v-if="selectedRule" class="rail-section">
           <div class="rail-title">规则参数编辑</div>
           <p v-if="selectedStaleRefs.length" class="stale-ref-alert" role="alert">
@@ -1493,6 +1520,26 @@ async function onImportFileChange(event: Event) {
   color: #1d4ed8;
   font-weight: 600;
 }
+/* 保证极短视口下能滚到清单。模板说明展开时仍保留至少一张规则卡的操作区。 */
+.rules-left-rail { overflow-y: auto; }
+.rules-left-rail > .rail-section { flex-shrink:0; }
+.rules-left-rail .rail-list-wrap { min-height:158px; }
+.rules-left-rail .rail-batch-ops button,
+.rule-card-ops button { min-height:28px; min-width:26px; }
+.template-title { display:flex; align-items:center; justify-content:space-between; }
+.template-title button { display:none; }
+@media (max-height: 800px) {
+  .rules-left-rail > .rail-section { padding:7px 10px; }
+  .rules-left-rail .rule-list { gap:6px; }
+  .rules-left-rail .rail-title-row { margin-bottom:6px; }
+  .rules-left-rail .rail-title { margin-bottom:5px; }
+  .rules-left-rail .rail-title-row .rail-title { margin-bottom:0; }
+  .template-title button { display:inline-flex; min-height:24px; padding:0 4px; color:#1d4ed8; font-size:12px; border:0; }
+  .template-grid:not(.expanded) .template-card { min-height:32px; padding:4px 7px; justify-content:stretch; }
+  .template-grid:not(.expanded) small { display:none; }
+  .rules-left-rail .rule-card { padding:6px 9px; gap:4px; }
+  .rule-card-top :deep(.el-checkbox) { height:24px; }
+}
 .template-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1583,6 +1630,13 @@ async function onImportFileChange(event: Event) {
 }
 .rule-card-name {
   flex: 1;
+  display:block;
+  min-height:24px;
+  padding:0;
+  text-align:left;
+  color:#17233d;
+  background:transparent;
+  border:0;
   min-width: 0;
   font-size: 13px;
   font-weight: 500;

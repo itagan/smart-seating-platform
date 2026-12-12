@@ -227,6 +227,9 @@ function apply() {
 <style scoped>
 .presets { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
 .pill { border:1px solid var(--el-border-color); border-radius:14px; padding:4px 8px; background:white; cursor:pointer; }
+@media (max-height:800px) {
+  .presets .pill, .presets .el-button { min-height:28px; font-size:12px; margin:0; }
+}
 .version { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid var(--el-border-color-light); }
 pre { white-space:pre-wrap; overflow-wrap:anywhere; }
 </style>

@@ -28,6 +28,25 @@ test('运营入口、布局选择、模板直达与清空取消',async ({page},i
   await button('规则编排 →').click();
   await pickOption(page,'选择排座方案',/百人圆桌宴会厅 · 初始排座/);
   await expect(page.getByText('本地建议未保存')).toBeVisible();
+  const cards = page.locator('.rule-card');
+  await expect(cards).toHaveCount(2);
+  for (const [width,height] of [[1200,650],[1280,720],[1440,900]]) {
+    await page.setViewportSize({width,height});
+    await expect(cards.last()).toBeInViewport({ratio:1});
+    await expect(page.locator('.template-card')).toHaveCount(6);
+    await expect(page.locator('.template-card').last()).toBeInViewport({ratio:1});
+    await page.screenshot({animations:'disabled',path:info.outputPath('rules-' + width + '.jpg')});
+  }
+  await page.setViewportSize({width:1280,height:720});
+  const canvas = page.locator('.canvas-host-wrap');
+  const bounds = await canvas.boundingBox();
+  await button('展开说明').press('Enter');
+  await expect(page.locator('.template-card small').first()).toBeVisible();
+  await button('收起说明').press('Space');
+  expect(await canvas.boundingBox()).toEqual(bounds);
+  await cards.last().locator('.rule-card-name').press('Space');
+  await expect(cards.last().locator('.rule-card-name')).toHaveAttribute('aria-pressed','true');
+  await cards.first().locator('.rule-card-name').press('Enter');
   await page.screenshot({animations:'disabled',path:info.outputPath('rules.jpg')});
   await button('直接打开我的活动模板').click();
   await expect(page.getByRole('dialog',{name:'我的活动模板'})).toBeVisible();
@@ -269,9 +288,58 @@ test('限定满桌时逐人解释、定位规则，零配对不能提交',async 
   })).toBe(true);
   await page.screenshot({path:info.outputPath('blocked.jpg'),animations:'disabled'});
   await preview.getByRole('button',{name:'定位规则'}).first().press('Enter');
-  await expect(page.locator('.rule-card.active')).toBeFocused();
+  await expect(page.locator('.rule-card.active .rule-card-name')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button',{name:'试排预览',exact:true})).toBeFocused();
   const read = await request.get(root + '/' + id,{headers});
   expect((await read.json()).assignments).toEqual(state.assignments);
+});
+
+
+test('短屏规则清单添加、复制、移动和删除后焦点跟随规则', async ({page,request}) => {
+  const id = crypto.randomUUID();
+  const name = '清单操作-' + id.slice(0,8);
+  const errors:string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const created = await request.post(root,{headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name}});
+  expect(created.status()).toBe(201);
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  await page.getByRole('button',{name:'刷新',exact:true}).click();
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await pickOption(page,'选择排座方案',new RegExp(name));
+  await expect(page.getByText('本地建议未保存')).toBeVisible();
+  await page.getByRole('button',{name:'添加固定席位'}).press('Enter');
+  const active = page.locator('.rule-card.active');
+  await expect(active.locator('.rule-card-name')).toBeFocused();
+  await expect(active).toBeInViewport({ratio:1});
+  await active.getByTitle('复制规则').press('Enter');
+  await expect(active.locator('.rule-card-name')).toHaveText(/副本/);
+  const copy = await active.getAttribute('data-rule-id');
+  await active.getByTitle('上移').press('Enter');
+  await expect(page.locator('.rule-card').nth(2)).toHaveAttribute('data-rule-id',copy!);
+  await expect(active.locator('.rule-card-name')).toBeFocused();
+  await active.getByTitle('删除').press('Enter');
+  await expect(active.locator('.rule-card-name')).toBeFocused();
+  await expect(active.locator('.rule-card-name')).toHaveText('固定席位绑定');
+  await expect(page.getByText(/已自动保存 r/)).toBeVisible();
+  const saved = await (await request.get(root + '/' + id + '/rules',{headers})).json();
+  expect(saved.ruleSet.rules).toHaveLength(3);
+  expect(saved.ruleSet.rules.some((r:{id:string}) => r.id === copy)).toBe(false);
+  for (let remaining = 2; remaining >= 0; remaining--) {
+    await active.getByTitle('删除').press('Enter');
+    await expect(page.locator('.rule-card')).toHaveCount(remaining);
+    if (remaining) await expect(active.locator('.rule-card-name')).toBeFocused();
+  }
+  await expect(page.getByRole('button',{name:'添加固定席位'})).toBeFocused();
+  await expect.poll(async () => {
+    const rules = await (await request.get(root + '/' + id + '/rules',{headers})).json();
+    return rules.ruleSet.rules.length;
+  }).toBe(0);
+  expect(errors).toEqual([]);
 });
