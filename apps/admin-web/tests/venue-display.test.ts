@@ -17,3 +17,10 @@ test('forced labels reserve space for automatic labels without consuming their b
  const clear = {key:'clear',x:60,y:10,width:30,height:11,priority:3};
  expect([...visibleLabelKeys([overlapping, occupied, clear], viewport, 1, true)]).toEqual(['seat','clear']);
 });
+
+test('自动文字避开跨分桶的席位标记，未显示文字的席位也占空间但不消耗标签额度', () => {
+  const marker = {x:60,y:10,width:12,height:12};
+  const crossed = {key:'crossed',x:68,y:10,width:20,height:11,priority:1};
+  const clear = {...crossed,key:'clear',y:40,priority:2};
+  expect([...visibleLabelKeys([crossed,clear],viewport,1,true,[marker])]).toEqual(['clear']);
+});

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { batchInput, newBatchForm } from '../src/venue/venue-batch';
 import { pickOption } from './helpers';
 
@@ -202,6 +202,78 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   expect(errors).toEqual([]);
 });
 
+/** 用真实 SVG 文字、椅圈和命中目标核对读图效果，排除隐藏标签或丢失席位造成的假通过。 */
+async function checkZoneLabel(page:Page, info:TestInfo, scenario:string, count:number, zoneIds:string[]) {
+  const canvas = page.locator('.seating-canvas-host');
+  const label = canvas.locator('text.zone-label').filter({hasText:'本场嘉宾区'});
+  const jump = canvas.getByRole('button',{name:'定位分区：本场嘉宾区'});
+  const whole = canvas.getByRole('button',{name:'全场',exact:true});
+  const ids = () => canvas.locator('.seat-node').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-seat-id')));
+  const initial = await ids();
+  expect(initial).toHaveLength(count);
+
+  expect(zoneIds).toHaveLength(30);
+  async function check(mode: "whole" | "zoom" | "zone") {
+    await expect(label).toBeVisible();
+    await expect.poll(() => label.evaluate((node,{mode,zoneIds}) => {
+      const svg = node.closest('svg')!;
+      const text = node.querySelector('tspan')!.getBoundingClientRect();
+      const viewport = svg.getBoundingClientRect();
+      const problems:string[] = [];
+      if (text.width < 1 || text.height < 10 || text.left < viewport.left || text.top < viewport.top
+        || text.right > viewport.right || text.bottom > viewport.bottom) problems.push('分区名未完整显示');
+      const hits = new Map<string,string>();
+      const captions = Array.from(svg.querySelectorAll('text[data-caption-seat-id][data-label-visible="true"]'));
+      const rects = captions.map(item => item.querySelector('tspan')!.getBoundingClientRect());
+      const overlaps = (a: DOMRect, b: DOMRect) => a.right + 2 > b.left && a.left - 2 < b.right
+        && a.bottom + 2 > b.top && a.top - 2 < b.bottom;
+      if (mode === 'zone' && !captions.length) problems.push('缺少近景姓名或席号');
+      if (mode !== 'zone' && captions.length) problems.push('远景出现双层标注');
+      for (const dot of svg.querySelectorAll('.seat-dot')) {
+        const box = dot.getBoundingClientRect();
+        const x = box.left + box.width/2;
+        const y = box.top + box.height/2;
+        const seat = dot.closest('.seat-node')!;
+        if (overlaps(box,text) || rects.some(rect => overlaps(box,rect))) {
+          problems.push('重叠 ' + seat.getAttribute('aria-label'));
+        }
+        if (x < viewport.left + 2 || x > viewport.right - 2 || y < viewport.top + 2 || y > viewport.bottom - 2) continue;
+        hits.set(seat.getAttribute('data-seat-id')!,seat.getAttribute('aria-label')!);
+        if (document.elementFromPoint(x,y)?.closest('.seat-node') !== seat) problems.push('拾取失败 ' + seat.getAttribute('aria-label'));
+      }
+      if (mode !== 'zoom' && zoneIds.some(id => !hits.has(id))) problems.push('分区三桌未全部可见');
+      captions.forEach((caption,i) => {
+        const value = caption.querySelector('tspan')!.textContent!;
+        const seat = hits.get(caption.getAttribute('data-caption-seat-id')!);
+        if (!seat || !(seat.endsWith(' · ' + value) || seat.includes(' ' + value + '号席 · 空闲可用'))) {
+          problems.push('标注截断或挂错席位 ' + value);
+        }
+        if (rects[i].height < 10 || overlaps(text,rects[i]) || rects.slice(0,i).some(other => overlaps(other,rects[i]))) {
+          problems.push('标注过小或被遮挡 ' + value);
+        }
+      });
+      return problems;
+    },{mode,zoneIds})).toEqual([]);
+  }
+
+  await check('whole');
+  const original = await label.boundingBox();
+  await page.screenshot({path:info.outputPath(scenario + '-overview.jpg'),animations:'disabled'});
+  await canvas.getByRole('button',{name:'放大画布'}).click();
+  await expect(canvas.locator('.zoom-value')).toHaveText('125%');
+  await check('zoom');
+  await jump.press('Enter');
+  await expect(jump).toHaveAttribute('aria-pressed','true');
+  await expect(canvas.locator('.zoom-value')).not.toHaveText('125%');
+  await check('zone');
+  await page.screenshot({path:info.outputPath(scenario + '-focused.jpg'),animations:'disabled'});
+  await whole.press('Enter');
+  await expect(canvas.locator('.zoom-value')).toHaveText('100%');
+  await check('whole');
+  await expect.poll(() => label.boundingBox()).toEqual(original);
+  expect(await ids()).toEqual(initial);
+}
+
 for (const [capacity,create,custom] of [
   [120,false,false], [120,true,false], [300,false,false], [300,true,false], [120,true,true],
 ] as const) {
@@ -372,6 +444,8 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     const result = await (await request.get(target,{headers})).json();
     expect(result.people).toHaveLength(count);
     expect(result.assignments).toHaveLength(0);
+    const zoneIds = result.document.entities.filter((t:{anchors:unknown[]}) => t.anchors.length)
+      .slice(0,3).flatMap((t:{anchors:{seatId:string}[]}) => t.anchors.map(a => a.seatId));
     expect(result.document.features[0].name).toBe('本场嘉宾区');
     let saved = await (await request.get(target + '/rules',{headers})).json();
     expect(saved.ruleSet).toEqual(JSON.parse(attempts[0]).ruleSet);
@@ -406,6 +480,10 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
       await expect(page.getByText(/已完成服务端规则校验/)).toBeVisible();
       await page.setViewportSize({width:1440,height:900});
     }
+    if (custom || conference) {
+      await checkZoneLabel(page,info,'zone-rules-' + capacity,capacity,zoneIds);
+      expect(await (await request.get(target,{headers})).json()).toEqual(result);
+    }
     await page.screenshot({path:info.outputPath('event-created.jpg')});
     await button('试排预览').click();
     await button('确认应用').click();
@@ -429,6 +507,11 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     expect(new Set(published.assignments.map((a:{seatId:string}) => a.seatId)).size).toBe(count);
     expect(new Set(published.assignments.map((a:{personId:string}) => a.personId)).size).toBe(count);
     expect(published.ruleBasis.ruleSet).toEqual(saved.ruleSet);
+    if (custom || conference) {
+      const before = await (await request.get(target,{headers})).json();
+      await checkZoneLabel(page,info,'zone-release-' + capacity,capacity,zoneIds);
+      expect(await (await request.get(target,{headers})).json()).toEqual(before);
+    }
     await page.screenshot({path:info.outputPath('event-rule-release.jpg')});
     // 来源预设和组合都追加新版，再按原发布身份读取，核对旧名单、座次、规则及修订。
     await post(planPath + '/rule-presets',{name,baseVersion:conference ? 2 : 1,ruleSet:{schemaVersion:1,rules:[]}});

@@ -7,6 +7,24 @@ export function fitViewport(width: number, depth: number): Viewport {
   const pad = Math.max(width, depth) * 0.04;
   return { x: -pad, z: -pad, width: width + 2 * pad, depth: depth + 2 * pad };
 }
+
+/**
+ * SVG 使用 xMidYMid meet，较长的一边在 viewBox 外仍可绘制和拾取。
+ * 只扩展渲染裁剪范围，缩放、定位与相机快照继续使用原视口，避免反复放大时漂移。
+ */
+export function visibleSvgViewport(view: Viewport, size: { width: number; height: number }): Viewport {
+  const scale = Math.min(size.width / view.width, size.height / view.depth);
+  if (!Number.isFinite(scale) || scale <= 0) return view;
+  const width = size.width / scale;
+  const depth = size.height / scale;
+  return {
+    x: view.x - (width - view.width) / 2,
+    z: view.z - (depth - view.depth) / 2,
+    width,
+    depth,
+  };
+}
+
 export function zoomViewport(
   v: Viewport,
   fit: Viewport,

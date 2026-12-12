@@ -8,7 +8,7 @@ import type { ProjectedSeat } from './seating-projection';
 /**
  * 新版 2D 交互分座画布：
  * 直接复用 VenueRoomCanvas 作为 2D 渲染底座（继承网格、标尺、实时坐标 HUD、
- * 80+ 物体视口裁剪、分区快跳条与鸟瞰小地图），仅通过 `#svg-overlay` 叠加四态席位与人员标签。
+ * 80+ 物体视口裁剪、分区快跳条与鸟瞰小地图），通过 `#svg-overlay` 叠加四态席位，文字交给共享画布统一避让。
  */
 const props = defineProps<{
   document: DraftState['document'];
@@ -113,6 +113,11 @@ function onSeatClick(seatId: string) {
   emit('selectSeat', seatId);
 }
 
+/**
+ * 只传递可显示文字。空席使用席号，人员显示名不作为定位或提交身份。
+ */
+const seatCaptions = computed(() => new Map(props.seats.map(seat => [seat.seatId, seat.person?.name || seat.code])));
+
 const seatRadius = computed(() =>
   Math.max(0.16, Math.min(0.21, Math.min(props.document.room.width, props.document.room.depth) * 0.01)),
 );
@@ -207,11 +212,12 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
       :entities="document.entities"
       :features="document.features"
       :custom-selected-bounds="customSelectedBounds"
+      :seat-captions="seatCaptions"
       hide-seats
       hide-help
       reviewable
     >
-      <template #svg-overlay="{ zoom, bounds }">
+      <template #svg-overlay="{ bounds }">
         <g class="seating-layer">
           <rect v-for="zone in highlightedZoneFeatures" :key="`hz-${zone.featureId}`"
                 :x="zone.x - zone.width / 2" :y="zone.z - zone.depth / 2"
@@ -253,10 +259,6 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
             <circle :cx="seat.x" :cy="seat.z" :r="seatRadius" class="seat-dot" vector-effect="non-scaling-stroke" />
             <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId || seat.seatId === dragOverSeatId"
                     :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.32" class="seat-ring" vector-effect="non-scaling-stroke" />
-            <text v-if="zoom >= 180" :x="seat.x" :y="seat.z + seatRadius * 1.55"
-                  :font-size="seatRadius * 0.72" text-anchor="middle" class="seat-label">
-              {{ seat.person ? seat.person.name.slice(0, 4) : seat.code }}
-            </text>
             <title v-if="seats.length <= 300">{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
           </g>
         </g>
@@ -326,7 +328,6 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 .seat-node.swapping .seat-ring { stroke: #7c3aed; stroke-dasharray: 4 2; }
 .seat-node.drag-target .seat-ring { stroke: #059669; stroke-width: 2.8; }
 .seat-node:focus-visible .seat-ring { stroke: #1d4ed8; stroke-width: 2.5; }
-.seat-label { fill: #1e293b; stroke: #ffffff; stroke-width: 0.06; paint-order: stroke; pointer-events: none; font-weight: 500; }
 .seat-hover-tip {
   position: absolute;
   top: 48px;

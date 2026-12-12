@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fitCandidateViewport } from "../src/venue-viewport";
+import { fitCandidateViewport, visibleSvgViewport } from "../src/venue-viewport";
 import {
   beginGesture,
   updateGesture,
@@ -588,4 +588,12 @@ describe("continuous placement against current protected scene", () => {
     expect(activeActivity(w).scene.objects.some(o => o.entityId === "podium")).toBe(true);
     expect(activeActivity(w).scene.objects.some(o => o.entityId === "next")).toBe(false);
   });
+});
+
+it('等比居中时，宽屏左右与窄屏上下的可见范围也参与席位裁剪，原相机保持不变', () => {
+  const camera = {x:4,z:6,width:10,depth:10};
+  expect(visibleSvgViewport(camera,{width:800,height:400})).toEqual({x:-1,z:6,width:20,depth:10});
+  expect(visibleSvgViewport(camera,{width:400,height:800})).toEqual({x:4,z:1,width:10,depth:20});
+  expect(visibleSvgViewport(camera,{width:0,height:0})).toBe(camera);
+  expect(camera).toEqual({x:4,z:6,width:10,depth:10});
 });

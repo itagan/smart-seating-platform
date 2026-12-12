@@ -24,7 +24,7 @@ import type { SpatialIssue } from "./venue-spatial-review";
 import { useVenueKeyboardNudge } from './useVenueKeyboardNudge';
 import { useVenueViewport } from './useVenueViewport';
 import { useVenuePlacementPointer } from './useVenuePlacementPointer';
-import { fitViewport } from '../venue-viewport';
+import { fitViewport, visibleSvgViewport } from '../venue-viewport';
 import VenueViewportToolbar from './VenueViewportToolbar.vue';
 import VenueCanvasLabels from './VenueCanvasLabels.vue';
 import VenueCursorHud from './VenueCursorHud.vue';
@@ -62,6 +62,8 @@ const props = defineProps<{
   reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
   /** 排座模式由外层叠加四态席位圆点时，隐藏家具自带默认椅位圆点，避免双层重影。 */
   hideSeats?: boolean;
+  /** 排座观察模式只读文字。会场编辑器不提供此表，仍按原有编号策略显示。 */
+  seatCaptions?: ReadonlyMap<string,string>;
   /** 外部业务选中范围（如排座选中单个席位），供视口「定位所选」复用。 */
   customSelectedBounds?: { minX: number; maxX: number; minZ: number; maxZ: number };
 }>();
@@ -202,6 +204,17 @@ const viewport = useVenueViewport(svg, stage, {
   maxZoom: () => maxZoom.value,
 });
 const { viewBox, zoom, maxZoomPercent, panTool, panMode, panning } = viewport;
+/**
+ * 物品与排座叠层共用真实可见范围。辅助栏收起可能只改变 SVG 宽度，
+ * 即使缩放值保持不变，标注也要随新边界重新避让。
+ */
+const visibleView = computed(() => visibleSvgViewport(viewport.view.value, svgSize.value));
+const labelViewKey = computed(() => [viewBox.value, svgSize.value.width, svgSize.value.height].join('/'));
+/**
+ * 排座远景只看占用状态，局部放大后由同一标签层决定文字是否有空间。
+ */
+const labelDisplay = computed(() => props.seatCaptions && zoom.value < 180
+  ? {...displayOptions.value,seats:'hidden' as const} : displayOptions.value);
 /**
  * 2D 空间网格按已确认可见实体集合缓存，供点选、框选命中及拖拽参考线共享，
  * 避免千桌/万人场在指针移动时重复执行全量扫描。
@@ -463,7 +476,7 @@ const visibleDrawnEntities = computed(() => {
   const all = drawnEntities.value;
   if (all.length <= 80 || !drawnEntityBoxes.value) return all;
   const kept = keepVisibleIds.value;
-  const culled = new Set(viewportCull(drawnEntityBoxes.value, viewport.view.value, 0.35).map(item => item.entity.entityId));
+  const culled = new Set(viewportCull(drawnEntityBoxes.value, visibleView.value, 0.35).map(item => item.entity.entityId));
   return all.filter(entity => kept.has(entity.entityId) || culled.has(entity.entityId));
 });
 const labelEntities = computed(() => [...visibleDrawnEntities.value, ...(props.meeting?.objects ?? []).map(object => ({
@@ -1098,9 +1111,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
                 :y="(cameraSightline.z1 + cameraSightline.z2) / 2 - 10 / rulerScale"
                 :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central">{{ cameraSightline.label }}</text>
         </g>
-        <VenueCanvasLabels :entities="labelEntities" :display="displayOptions" :pixels-per-world="rulerScale"
+        <VenueCanvasLabels :entities="labelEntities" :display="labelDisplay" :seat-captions="seatCaptions" :pixels-per-world="rulerScale"
           :features="features?.filter(item => !visibleFeatureKinds || visibleFeatureKinds.includes(item.kind))" :selected-feature-id="selectedFeatureId"
-          :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="viewBox"
+          :selected-id="selectedId" :selected-ids="selectedIds" :hovered-id="hoveredId" :view-key="labelViewKey"
           :active="!inactive" :busy="!!drag || !!frame || !!nudgePreview || panning" />
         <text v-if="selectionDimensions" class="selection-dimensions" data-selection-dimensions
               :x="selectionDimensions.x" :y="selectionDimensions.z" :font-size="11 / rulerScale"
@@ -1127,10 +1140,10 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         </g>
         <circle v-if="measure.first.value" :cx="measure.first.value.x" :cy="measure.first.value.z" :r="featureLabelSize * .3" fill="#385dc2" />
         <slot name="svg-overlay" :scale="rulerScale" :zoom="zoom" :room="shown" :bounds="{
-          minX: viewport.view.value.x,
-          maxX: viewport.view.value.x + viewport.view.value.width,
-          minZ: viewport.view.value.z,
-          maxZ: viewport.view.value.z + viewport.view.value.depth,
+          minX: visibleView.x,
+          maxX: visibleView.x + visibleView.width,
+          minZ: visibleView.z,
+          maxZ: visibleView.z + visibleView.depth,
         }" />
       </svg>
       <Teleport :to="toolbarTarget || 'body'" :disabled="!toolbarTarget">
