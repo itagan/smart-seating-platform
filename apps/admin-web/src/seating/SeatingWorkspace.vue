@@ -6,6 +6,7 @@ import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
+import QuickAssignDialog from './QuickAssignDialog.vue';
 import SeatingRightPanel from './SeatingRightPanel.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
 import { downloadSeatingCsv } from './seating-export';
@@ -37,6 +38,7 @@ const peopleFilter = ref<'all' | 'unassigned' | 'assigned'>('all');
 const deptFilter = ref('');
 const newPlanName = ref('');
 const carryOver = ref(true);
+const quickDialog = ref<InstanceType<typeof QuickAssignDialog>>();
 const autoStrategy = ref<AutoAssignStrategy | 'rule-set'>('rule-set');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
@@ -154,6 +156,8 @@ function isEditableInputTarget(target: EventTarget | null): boolean {
 }
 
 function onWorkspaceKeyDown(event: KeyboardEvent) {
+  // 核对补排时不能让删除、撤销或 Esc 穿透到背景方案。
+  if (event.target instanceof Element && event.target.closest('[role=dialog]')) return;
   if (event.key === 'Escape') {
     if (swapSourceSeatId.value) {
       props.workspace.swapSourceSeatId.value = undefined;
@@ -406,8 +410,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
           </ElSelect>
           <ElButton v-if="canEdit && activePlan" type="primary" size="small"
                     :disabled="workspace.busy.value || !projection?.counts.unassignedPeople || !projection?.counts.availableSeats"
-                    @click="autoStrategy === 'rule-set' ? emit('openRulesPlatform') : workspace.runAutoAssign(50, autoStrategy)">
-            {{ autoStrategy === 'rule-set' ? '前往规则试排' : '一键智能补排' }}
+                    @click="autoStrategy === 'rule-set' ? emit('openRulesPlatform') : quickDialog?.preview({strategy:autoStrategy})">
+            {{ autoStrategy === 'rule-set' ? '前往规则试排' : '预览智能补排' }}
           </ElButton>
           <ElButton v-if="activePlan && projection" size="small"
                     :type="ruleConflicts.length ? 'warning' : 'primary'"
@@ -491,7 +495,9 @@ async function handleDragSwap(seatA: string, seatB: string) {
       </div>
     </main>
 
+    <QuickAssignDialog ref="quickDialog" :workspace="workspace" :can-edit="canEdit"/>
     <SeatingRightPanel
+      @preview-table="(entityId,department) => quickDialog?.preview({strategy:'table', entityId, department})"
       :workspace="workspace"
       :can-edit="canEdit"
       :active-plan="!!activePlan"

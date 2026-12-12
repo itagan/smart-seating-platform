@@ -213,7 +213,7 @@ class SeatingService {
         SeatingAdjustment adjustment = new SeatingAdjustment(repository, event, before, anchors(plan.document()));
         if (input instanceof ApplyRuleCandidate candidate) {
             var saved = rules.find(event, planId, true);
-            requireRevision(candidate.ruleRevision(), saved.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L));
+            requireRuleRevision(candidate.ruleRevision(), saved.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L));
             if (!before.people().equals(candidate.people())) {
                 throw new SeatingFailure(409, "ROSTER_CHANGED", "名单已变化，请重新试排", plan.revision());
             }
@@ -277,8 +277,8 @@ class SeatingService {
         var savedRules = rules.find(event, plan.id(), true);
         // 零修订表示该方案从未保存规则，与座次修订从 1 开始的约定不同。
         long currentRuleRevision = savedRules.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L);
-        if (ruleRevision != null && ruleRevision != currentRuleRevision) {
-            throw new SeatingFailure(409, "RULE_REVISION_CONFLICT", "规则已变化，请刷新方案后重新核对", currentRuleRevision);
+        if (ruleRevision != null) {
+            requireRuleRevision(ruleRevision, currentRuleRevision);
         }
         var basis = savedRules.map(saved -> {
             var definition = new SeatingRuleDefinition(state.document(), state.people());
@@ -404,6 +404,19 @@ class SeatingService {
     private static void requireName(String name) {
         if (name == null || name.isEmpty() || name.codePointCount(0, name.length()) > 120) {
             throw invalid("INVALID_NAME", "名称须包含 1 到 120 个字符");
+        }
+    }
+
+    /**
+     * 未保存规则的方案以零修订参与比较。即使从未使用过规则编排，
+     * 确认补排期间另一会话首次保存规则也必须拒绝旧候选。
+     */
+    private static void requireRuleRevision(long requested, long current) {
+        if (requested < 0) {
+            throw invalid("INVALID_REVISION", "规则修订不能为负数");
+        }
+        if (requested != current) {
+            throw new SeatingFailure(409, "RULE_REVISION_CONFLICT", "规则已变化，请刷新方案后重新核对", current);
         }
     }
 

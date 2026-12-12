@@ -144,6 +144,36 @@ class SeatingRuleIntegrationTest {
         assertThat(ok(get("viewer", path))).isEqualTo(before);
     }
 
+    /** 首次保存前的候选可用零修订，首版规则落库后相同基线必须失效。 */
+    @Test
+    void checksZeroRuleRevisionWithoutRelaxingPlanRevision() {
+        String rules = createPlan();
+        String plan = rules.substring(0, rules.length() - "/rules".length());
+        String path = plan + "/commands";
+        JsonNode before = ok(get("editor", plan));
+        var command = new java.util.HashMap<String, Object>();
+        command.put("type", "ApplyRuleCandidate");
+        command.put("commandId", "initial");
+        command.put("people", before.path("people"));
+        command.put("clearUnlocked", true);
+        command.put("assignments", List.of(Map.of("personId", "emp-001", "seatId", "seat-005")));
+        command.put("baseRevision", 0);
+        command.put("ruleRevision", 0);
+        assertError(request("editor", path, HttpMethod.POST, "initial", command), 422, "INVALID_REVISION");
+        command.put("baseRevision", before.path("planRevision"));
+        command.put("ruleRevision", -1);
+        assertError(request("editor", path, HttpMethod.POST, "initial", command), 422, "INVALID_REVISION");
+        command.put("ruleRevision", 0);
+        ok(request("editor", path, HttpMethod.POST, "initial", command));
+        JsonNode after = ok(get("editor", plan));
+        assertThat(after.path("planRevision").asLong()).isEqualTo(before.path("planRevision").asLong() + 1);
+        ok(save("editor", rules, "first", 0));
+        command.put("commandId", "stale");
+        command.put("baseRevision", after.path("planRevision"));
+        assertError(request("editor", path, HttpMethod.POST, "stale", command), 409, "RULE_REVISION_CONFLICT");
+        assertThat(ok(get("editor", plan))).isEqualTo(after);
+    }
+
     /**
      * 无论发起者是否经过 UI，规则约束仍在批量事务中验证；失败不推进修订。
      */

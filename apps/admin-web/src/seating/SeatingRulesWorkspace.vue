@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElCheckbox, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
@@ -166,9 +168,7 @@ const localConflicts = computed(() =>
 );
 
 const allConflicts = computed(() =>
-  props.workspace.serverValidationIssues.value.length
-    ? props.workspace.serverValidationIssues.value
-    : localConflicts.value,
+  props.workspace.serverValidationIssues.value ?? localConflicts.value,
 );
 
 const filteredConflicts = computed(() =>
@@ -471,12 +471,20 @@ function setAllRulesEnabled(enabled: boolean) {
   props.workspace.message.value = enabled ? '已启用全部规则。' : '已暂停全部规则。';
 }
 
+/**
+ * 清空会触发自动保存。确认仅对刚核对过的方案和规则有效，
+ * 取消不能丢掉尚未采纳的试排差异。
+ */
+const clearing = ref(false);
+watch([activePlan, ruleSet, ruleRevision, () => props.canEdit], () => { clearing.value = false; }, {flush:'sync'});
 function clearAllRules() {
+  if (!clearing.value) return;
+  clearing.value = false;
   if (!props.canEdit || !ruleSet.value.rules.length) return;
   updateRules([]);
   trialPreview.value = null;
   trialDelta.value = null;
-  props.workspace.message.value = '已清空当前规则清单（未保存前可从服务端重新加载恢复）。';
+  props.workspace.message.value = '已清空方案规则，现有座次不变。请核对自动保存状态。';
 }
 
 function toggleEntityInSelectedRule(entityId: string) {
@@ -542,7 +550,7 @@ function locateConflict(entityId?: string, seatId?: string, ruleId?: string) {
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && trialPreview.value) {
+  if (event.key === 'Escape' && trialPreview.value && !(event.target instanceof Element && event.target.closest('[role=dialog]'))) {
     trialPreview.value = null;
     trialDelta.value = null;
     props.workspace.message.value = '已按 Esc 取消试排预览。';
@@ -561,8 +569,9 @@ async function handleSave() {
 
 async function handleValidate() {
   const issues = await props.workspace.validateRuleSetOnServer();
+  if (issues === undefined) return;
   if (issues === null) {
-    props.workspace.message.value = `已完成本地确定性校验，共发现 ${localConflicts.value.length} 项提示/冲突。`;
+    props.workspace.message.value = `服务端校验未完成，本地检查发现 ${localConflicts.value.length} 项提示/冲突。`;
   } else {
     props.workspace.message.value = `已完成服务端规则校验，共发现 ${issues.length} 项提示/冲突。`;
   }
@@ -600,7 +609,8 @@ async function handlePreviewAssign() {
     pairs,
     clearUnlockedOnTrial.value,
   );
-  props.workspace.message.value = `已生成试排预览：预计${clearUnlockedOnTrial.value ? '重排' : '新排'} ${pairs.length} 位人员（尚未写入方案，请确认应用或取消）。`;
+  // 预览仅属于本页。切换排座工作台时不能留下仍可确认的过期提示。
+  props.workspace.message.value = '';
 }
 
 async function handleConfirmTrial(goSeating = false) {
@@ -679,6 +689,14 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
 
 <template>
   <section class="rules-workspace" aria-label="排座规则编排平台">
+    <ElDialog v-model="clearing" title="清空方案规则？" width="min(460px,92vw)" append-to-body :close-on-click-modal="false">
+      <p>将移除「{{ activePlan?.name }}」的全部 {{ ruleSet.rules.length }} 条规则，包括 {{ hardCount }} 条启用中的硬规则。</p>
+      <p>清空会自动保存，当前试排将失效。已排座次、个人预设和历史发布保持不变。</p>
+      <template #footer>
+        <ElButton @click="clearing = false">保留规则</ElButton>
+        <ElButton type="danger" :disabled="!canEdit || workspace.busy.value" @click="clearAllRules">确认清空</ElButton>
+      </template>
+    </ElDialog>
     <header class="rules-topbar">
       <div class="rules-topbar-left">
         <strong class="rules-brand">排座规则编排平台</strong>
@@ -722,13 +740,12 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
                 ? '自动保存中…'
                 : ruleSyncStatus === 'dirty'
                   ? '待自动保存'
-                  : '本地会话缓存'
+                  : workspace.ruleBaselineReady.value ? '本地建议未保存' : '未读取规则版本'
           }}
         </ElTag>
-        <ElTag v-if="allConflicts.length" size="small" type="danger">
-          规则冲突 {{ allConflicts.length }}
+        <ElTag v-if="activePlan" size="small" :type="allConflicts.length ? 'danger' : workspace.serverValidationIssues.value ? 'success' : 'info'">
+          {{ workspace.serverValidationIssues.value ? '服务端' : '本地' }} · {{ allConflicts.length ? allConflicts.length + ' 项提示' : '未发现冲突' }}
         </ElTag>
-        <ElTag v-else size="small" type="success">规则无冲突</ElTag>
       </div>
 
       <div class="rules-topbar-actions">
@@ -749,9 +766,6 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
         <details ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
           <summary>更多 ▾</summary>
           <div class="more-menu-panel">
-            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleValidate()">
-              校验冲突
-            </ElButton>
             <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleExportJson()">
               导出规则 JSON
             </ElButton>
@@ -776,6 +790,7 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
         同步新版会场并继承规则
       </ElButton>
     </p>
+    <p v-else-if="trialPreview?.length" class="rules-banner info" role="status">试排尚未写入。请核对人席变更，确认应用或取消预览。</p>
     <p v-else-if="workspace.message.value" class="rules-banner info" role="status">{{ workspace.message.value }}</p>
 
     <div v-if="!activePlan" class="rules-empty">
@@ -833,7 +848,7 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
             <span v-if="ruleSet.rules.length" class="rail-batch-ops">
               <button type="button" :disabled="!canEdit" @click="setAllRulesEnabled(true)">全启用</button>
               <button type="button" :disabled="!canEdit" @click="setAllRulesEnabled(false)">全暂停</button>
-              <button type="button" class="danger" :disabled="!canEdit" @click="clearAllRules">清空</button>
+              <button type="button" class="danger" :disabled="!canEdit" @click="clearing = true">清空</button>
             </span>
           </div>
           <div v-if="!ruleSet.rules.length" class="empty-hint">暂无规则，请从上方模板添加。</div>
@@ -1229,8 +1244,11 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
 
         <div class="rail-section rail-list-wrap">
           <div class="rail-title-row">
-            <span class="rail-title">冲突诊断与修复建议（{{ allConflicts.length }}）</span>
-            <span v-if="allConflicts.length" class="conflict-filters">
+            <span class="rail-title">冲突诊断（{{ allConflicts.length }}）</span>
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="handleValidate">服务端校验</ElButton>
+          </div>
+          <div v-if="allConflicts.length" class="rail-title-row">
+            <span class="conflict-filters">
               <button type="button" :class="{ active: conflictFilter === 'ALL' }" @click="conflictFilter = 'ALL'">
                 全部
               </button>

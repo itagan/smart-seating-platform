@@ -1,4 +1,5 @@
 import type { DraftState } from '../venue/venue-draft-api';
+import { isAutoAssignable } from './seating-projection';
 import type { ProjectedSeat, SeatingProjection } from './seating-projection';
 import type {
   PersonSummary,
@@ -139,7 +140,7 @@ export function planRuleBasedAssignments(
   limit = 100,
 ): readonly RuleAssignmentPlan[] {
   const availableSeats = projection.seats.filter(seat => seat.status === 'available');
-  const unassigned = [...projection.unassignedPeople];
+  const unassigned = projection.unassignedPeople.filter(isAutoAssignable);
   if (!availableSeats.length || !unassigned.length || limit <= 0) return [];
 
   // 按桌分组可用席位，并统计每桌当前已入座部门集合。
@@ -1011,7 +1012,7 @@ export function planRuleSetAssignments(
       }
     }
   }
-  const unassigned = [...projection.unassignedPeople, ...unlockedReassignPeople];
+  const unassigned = [...projection.unassignedPeople, ...unlockedReassignPeople].filter(isAutoAssignable);
   if (!unassigned.length || limit <= 0) return [];
 
   const enabledRules = [...ruleSet.rules]

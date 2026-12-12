@@ -2,7 +2,7 @@ import { useSeatingRuleDraft } from './useSeatingRuleDraft';
 import { computed, ref, watch, type Ref } from 'vue';
 import { venueDraftApi, VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
-import { findTableLockTargets, planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import { findTableLockTargets, projectSeatingState } from './seating-projection';
 import {
   type RuleAssignmentPlan,
   rebaseRuleSetToDocument,
@@ -194,7 +194,9 @@ export function useSeatingWorkspace(options: {
     try {
       const plan = await client.plan(eventId, planId);
       if (!current()) return;
+      if (activePlan.value?.planId === plan.planId && !ruleBaselineReady.value) invalidateSavedRules();
       activePlan.value = plan;
+      conflictNeedsReload.value = false;
       message.value = `已加载排座方案「${activePlan.value.name}」（修订 ${activePlan.value.planRevision}）。`;
     } catch (err) {
       if (current()) error.value = describeError(err);
@@ -481,86 +483,6 @@ export function useSeatingWorkspace(options: {
     return ok;
   }
 
-  /**
-   * 依次按 VIP 等级与空间顺序为未排人员执行服务端 `AssignSeat` 补排；
-   * 遇到冲突或服务拒绝立即停止，确保已确认部分状态一致、无悬空乐观状态。
-   */
-  async function runAutoAssign(maxCount = 50, strategy: AutoAssignStrategy = 'vip-first') {
-    const client = api();
-    const eventId = options.eventId.value;
-    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
-    const { pairs } = planAutoAssignments(projection.value, maxCount, strategy);
-    if (!pairs.length) {
-      message.value = '当前没有可补排的未排人员或空闲可用席位。';
-      return 0;
-    }
-    busy.value = true;
-    error.value = '';
-    let completed = 0;
-    try {
-      for (const { person, seat } of pairs) {
-        const current = activePlan.value;
-        if (!current) break;
-        const result = await client.executeCommand(eventId, current.planId, {
-          type: 'AssignSeat',
-          commandId: nextId('auto'),
-          baseRevision: current.planRevision,
-          personId: person.personId,
-          seatId: seat.seatId,
-        });
-        activePlan.value = result.state;
-        completed += 1;
-      }
-      plans.value = await client.plans(eventId);
-      message.value = `已完成智能补排 ${completed} 人。`;
-      return completed;
-    } catch (err) {
-      error.value = `已安排 ${completed} 人，随后遇到阻断：${describeError(err)}`;
-      return completed;
-    } finally {
-      busy.value = false;
-    }
-  }
-
-  async function runTableAutoAssign(entityId: string, department?: string) {
-    const client = api();
-    const eventId = options.eventId.value;
-    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
-    const pairs = planTableAutoAssignments(projection.value, entityId, department);
-    if (!pairs.length) {
-      message.value = department ? `「${department}」暂无可排人员或本桌已无空闲席位。` : '本桌暂无空闲席位或已无可补排人员。';
-      return 0;
-    }
-    busy.value = true;
-    error.value = '';
-    conflictNeedsReload.value = false;
-    pendingCommandId.value = undefined;
-    let completed = 0;
-    try {
-      for (const { person, seat } of pairs) {
-        const current = activePlan.value;
-        if (!current) break;
-        const result = await client.executeCommand(eventId, current.planId, {
-          type: 'AssignSeat',
-          commandId: nextId('tauto'),
-          baseRevision: current.planRevision,
-          personId: person.personId,
-          seatId: seat.seatId,
-        });
-        activePlan.value = result.state;
-        completed += 1;
-      }
-      plans.value = await client.plans(eventId);
-      message.value = `已为本桌安排 ${completed} 人。`;
-      return completed;
-    } catch (err) {
-      error.value = `本桌已安排 ${completed} 人，随后遇到阻断：${describeError(err)}`;
-      return completed;
-    } finally {
-      busy.value = false;
-    }
-  }
-
   async function clearTableAssignments(entityId: string) {
     const client = api();
     const eventId = options.eventId.value;
@@ -638,7 +560,7 @@ export function useSeatingWorkspace(options: {
     }
   }
 
-  const { ruleSetV1, ruleSetRevision, ruleSyncStatus, serverValidationIssues,
+  const { ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
     updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
     useSeatingRuleDraft(options, activePlan, api, error, describeError, nextId);
 
@@ -682,6 +604,7 @@ export function useSeatingWorkspace(options: {
         assignments: pairs.map(({ seatId, personId }) => ({ seatId, personId })),
       });
       if (options.eventId.value !== eventId || activePlan.value !== current) return false;
+      clearUndoHistory();
       acceptPlanState(result.state);
       message.value = `已原子应用核对过的 ${pairs.length} 项分配。`;
       return true;
@@ -769,6 +692,7 @@ export function useSeatingWorkspace(options: {
     conflictNeedsReload,
     pendingCommandId,
     overviewLoaded,
+    retryRuleLoad: invalidateSavedRules,
     refreshOverview,
     openPlan,
     createPlanFromDraft,
@@ -784,12 +708,11 @@ export function useSeatingWorkspace(options: {
     lastRedoLabel,
     undoLastAction,
     redoLastAction,
-    runAutoAssign,
-    runTableAutoAssign,
     clearTableAssignments,
     setTableLock,
     ruleSetV1,
     ruleSetRevision,
+    ruleBaselineReady,
     ruleSyncStatus,
     serverValidationIssues,
     updateRuleSetV1,

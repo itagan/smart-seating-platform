@@ -1,6 +1,14 @@
 import type { VenueEntity } from '../venue/venue-draft-api';
 import type { PersonSummary, PlanState } from './seating-types';
 
+/**
+ * 各自动分座入口共享名单资格，避免规则试排把快捷补排跳过的缺席人员重新排入。
+ * 未提供状态的旧名单继续可用，已锁定人员不进入自动分座池。
+ */
+export function isAutoAssignable(person: PersonSummary) {
+  return !['CANCELLED','ABSENT'].includes(person.status.trim().toUpperCase());
+}
+
 export type SeatVisualStatus = 'available' | 'assigned' | 'locked' | 'disabled';
 
 /**
@@ -141,10 +149,10 @@ function vipRank(vipLevel: string): number {
 export type AutoAssignStrategy = 'vip-first' | 'department-cluster';
 
 /**
- * 基于当前投影计算“一键智能补排”配对建议：
+ * 基于当前投影计算快捷补排配对建议：
  * - `vip-first`：VIP 等级优先，其次部门与姓名，按前排空间顺序配对；
  * - `department-cluster`：按部门聚拢人员（部门内 VIP 优先），并按桌组顺序连续填充，便于同部门同桌就座；
- * 仅产出候选配对清单，实际写入仍逐条通过服务端 `AssignSeat` 命令校验。
+ * 仅产出候选配对清单，核对后由服务端 `ApplyRuleCandidate` 整批校验和写入。
  */
 export function planAutoAssignments(
   projection: SeatingProjection,
@@ -152,7 +160,7 @@ export function planAutoAssignments(
   strategy: AutoAssignStrategy = 'vip-first',
 ): { pairs: readonly { person: PersonSummary; seat: ProjectedSeat }[]; remainingPeople: number } {
   const candidates = projection.unassignedPeople
-    .filter(person => !['CANCELLED', 'ABSENT'].includes(person.status.trim().toUpperCase()))
+    .filter(isAutoAssignable)
     .slice()
     .sort((a, b) => {
       if (strategy === 'department-cluster') {
@@ -219,7 +227,7 @@ export function summarizeTableSeats(projection: SeatingProjection, entityId: str
 }
 
 /**
- * 为指定桌组计算一键补排配对（按席号升序），可选按部门过滤未排人员；
+ * 为指定桌组计算快捷补排配对（按席号升序），可选按部门过滤未排人员；
  * 仍遵循 VIP 优先并跳过不可用、已锁定或已占用席位。
  */
 export function planTableAutoAssignments(
@@ -229,7 +237,7 @@ export function planTableAutoAssignments(
 ): readonly { person: PersonSummary; seat: ProjectedSeat }[] {
   const deptFilter = department?.trim();
   const candidates = projection.unassignedPeople
-    .filter(person => !['CANCELLED', 'ABSENT'].includes(person.status.trim().toUpperCase()))
+    .filter(isAutoAssignable)
     .filter(person => !deptFilter || person.department === deptFilter)
     .slice()
     .sort((a, b) => {

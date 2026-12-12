@@ -72,8 +72,9 @@ async function refresh() {
   }
 }
 
-function showLibrary() {
-  mode.value = 'library';
+/** 两个入口共享活动及预设读取逻辑，组合库等待来源就绪后再装载。 */
+function showLibrary(target: 'library' | 'combination' = 'library') {
+  mode.value = target;
   open.value = true;
   name.value = '';
   sourceEvent.value = props.workspace.eventId.value ?? '';
@@ -150,7 +151,8 @@ function apply() {
     <button v-for="preset in RULE_SCENARIO_PRESETS" :key="preset.id" class="pill" type="button"
       :title="preset.description" :disabled="!canEdit" @click="review(preset.label, preset.build(departments,
         plan?.document.features.filter(f => f.kind === 'ZONE').map(f => f.featureId) ?? []))">{{ preset.label }}</button>
-    <ElButton size="small" @click="showLibrary">我的规则预设</ElButton>
+    <ElButton size="small" @click="showLibrary()">我的规则预设</ElButton>
+    <ElButton size="small" aria-label="直接打开我的活动模板" @click="showLibrary('combination')">我的活动模板</ElButton>
   </div>
   <ElDialog v-model="open" :title="mode === 'combination' ? '我的活动模板' : mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
     :show-close="!creatingEvent" :close-on-press-escape="!creatingEvent"
@@ -168,6 +170,10 @@ function apply() {
         <span><strong>{{ item.name }} · v{{ item.version }}</strong><br>来源：{{ item.sourcePlanName }} · {{ item.ruleSet.rules.length }} 条规则</span>
         <ElButton size="small" @click="openVersion(item)">{{ external ? '映射到当前活动' : '查看差异' }}</ElButton>
       </div>
+    </template>
+    <template v-else-if="mode === 'combination' && !loaded">
+      <p v-if="pending" role="status">正在读取规则来源…</p>
+      <ElButton v-else @click="refresh">重新读取</ElButton>
     </template>
     <EventTemplateLibrary @creating="creatingEvent = $event" v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
     <template v-else-if="mode === 'save'">

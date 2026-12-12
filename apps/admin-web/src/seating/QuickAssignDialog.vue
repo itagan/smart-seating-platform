@@ -1,0 +1,104 @@
+<script setup lang="ts">
+import { shallowRef, watch } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
+import { ElButton } from '../ep';
+import { planAutoAssignments, planTableAutoAssignments, type AutoAssignStrategy } from './seating-projection';
+import type { PlanState } from './seating-types';
+import type { useSeatingWorkspace } from './useSeatingWorkspace';
+
+const props = defineProps<{workspace:ReturnType<typeof useSeatingWorkspace>; canEdit:boolean}>();
+const workspace = props.workspace;
+type Scope = {strategy:AutoAssignStrategy} | {strategy:'table'; entityId:string; department?:string};
+
+/**
+ * 全场快捷策略和桌内筛选只是配对来源。展示行和提交命令共用同一组稳定身份，
+ * 不从展示顺序反查人员，也不在确认时重跑策略。网络失败保留原命令编号。
+ */
+const candidate = shallowRef<{
+  plan:PlanState; revision:number; commandId:string; title:string; remaining:number;
+  rows:readonly {personId:string; seatId:string; reason:string; person:string; seat:string}[];
+}>();
+
+/** 在新基线生效前同步撤销确认资格，含异步加载、冲突重读及权限变化。 */
+watch([workspace.activePlan, workspace.eventId, workspace.ruleSetRevision, workspace.ruleSetV1,
+  workspace.ruleSyncStatus, workspace.ruleBaselineReady, () => props.canEdit], () => {
+  candidate.value = undefined;
+}, {flush:'sync'});
+
+function preview(scope:Scope) {
+  const plan = workspace.activePlan.value;
+  const projection = workspace.projection.value;
+  if (!plan || !projection || !props.canEdit || workspace.busy.value) return;
+  if (workspace.conflictNeedsReload.value) {
+    workspace.error.value = '方案或规则已变化，请重新加载最新方案后预览。';
+    return;
+  }
+  if (!workspace.ruleBaselineReady.value || !['synced','local-only'].includes(workspace.ruleSyncStatus.value)) {
+    workspace.error.value = '规则尚未读取或保存完成。请稍后再试，或前往规则编排检查保存状态。';
+    return;
+  }
+  workspace.error.value = '';
+  const pairs = scope.strategy === 'table'
+    ? planTableAutoAssignments(projection, scope.entityId, scope.department)
+    : planAutoAssignments(projection, 50, scope.strategy).pairs;
+  if (!pairs.length) {
+    workspace.message.value = '当前范围没有符合条件的未排人员或可用空席。请调整部门或检查席位状态。';
+    return;
+  }
+  const title = scope.strategy === 'table'
+    ? pairs[0].seat.entityName + ' · ' + (scope.department || '全部部门')
+    : scope.strategy === 'vip-first' ? 'VIP 优先前排' : '同部门同桌聚拢';
+  candidate.value = {
+    plan, title, revision:workspace.ruleSetRevision.value, commandId:crypto.randomUUID(),
+    remaining:projection.unassignedPeople.length - pairs.length,
+    rows:pairs.map(({person,seat}) => ({
+      personId:person.personId, seatId:seat.seatId, reason:title,
+      person:person.name + ' · ' + (person.externalId || person.personId),
+      seat:seat.entityName + ' · ' + seat.code,
+    })),
+  };
+}
+
+async function confirm() {
+  const current = candidate.value;
+  if (!current || !props.canEdit || workspace.busy.value) return;
+  const applied = await workspace.applyRuleCandidate(current.plan, current.revision, current.rows, false, current.commandId);
+  if (applied || workspace.conflictNeedsReload.value) candidate.value = undefined;
+}
+
+defineExpose({preview});
+</script>
+
+<template>
+  <ElDialog :model-value="!!candidate" title="核对智能补排" width="min(540px, 92vw)" append-to-body
+    :show-close="!workspace.busy.value" :close-on-click-modal="false" :close-on-press-escape="!workspace.busy.value"
+    @update:model-value="visible => { if (!visible && !workspace.busy.value) candidate = undefined }">
+    <template v-if="candidate">
+      <strong>{{ candidate.title }} · 新排 {{ candidate.rows.length }} 人 · 全场仍未排 {{ candidate.remaining }} 人</strong>
+      <p>方案 r{{ candidate.plan.planRevision }} · 只填空席，保留现有座次和锁定。</p>
+      <p>{{ candidate.revision ? '提交时复核已保存规则 r' + candidate.revision + ' 的硬约束。' : '本场尚无已保存规则，本地建议不参与快捷补排。' }}</p>
+      <div class="pairs" tabindex="0" role="region" aria-label="补排人员与席位">
+        <table>
+          <thead><tr><th>姓名 · 编号</th><th>桌台 · 席号</th></tr></thead>
+          <tbody><tr v-for="row in candidate.rows" :key="row.personId">
+            <td>{{ row.person }}</td><td>{{ row.seat }}</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p v-if="workspace.error.value" role="alert">{{ workspace.error.value }}</p>
+    </template>
+    <template #footer>
+      <ElButton :disabled="workspace.busy.value" @click="candidate = undefined">取消补排</ElButton>
+      <ElButton type="primary" :loading="workspace.busy.value" @click="confirm">确认补排</ElButton>
+    </template>
+  </ElDialog>
+</template>
+
+<style scoped>
+.pairs { max-height:min(48vh, 440px); overflow:auto; }
+table { width:100%; table-layout:fixed; border-collapse:collapse; }
+th, td { padding:6px 8px; border-bottom:1px solid var(--el-border-color-light); text-align:left; overflow-wrap:anywhere; }
+th { position:sticky; top:0; background:var(--el-fill-color-light); }
+[role=alert] { color:var(--el-color-danger-dark-2); }
+</style>

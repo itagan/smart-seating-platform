@@ -1,4 +1,4 @@
-import { computed, onScopeDispose, ref, watch, type Ref } from 'vue';
+import { computed, shallowReactive, onScopeDispose, ref, watch, type Ref } from 'vue';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type { seatingApi } from './seating-api';
 import { loadPlanRuleSetV1, savePlanRuleSetV1 } from './seating-rules';
@@ -19,12 +19,16 @@ export function useSeatingRuleDraft(options: {
     const rules = ref(loadPlanRuleSetV1(key, undefined, planId));
     const revision = ref(0);
     const status = ref<'synced' | 'saving' | 'dirty' | 'local-only' | 'error' | 'conflict'>('local-only');
-    return { key, eventId, planId, rules, revision, status, edited: false,
+    return { key, eventId, planId, rules, revision, status, loaded: ref(false), edited: false,
       loadGeneration: 0, load: Promise.resolve(), writing: undefined as Promise<boolean> | undefined,
       retry: undefined as {commandId: string; baseRevision: number; ruleSet: RuleSetV1} | undefined };
   }
 
-  const drafts = new Map<string, ReturnType<typeof newRuleDraft>>();
+  /**
+   * 冲突后同一方案的缓存条目也会失效。浅响应集合只跟踪键的替换，
+   * 避免自动解包草稿内的 ref，保留正在编辑的其他方案。
+   */
+  const drafts = shallowReactive(new Map<string, ReturnType<typeof newRuleDraft>>());
   const currentDraft = computed(() => {
     const eventId = options.eventId.value ?? '';
     const planId = activePlan.value?.planId ?? '';
@@ -36,10 +40,21 @@ export function useSeatingRuleDraft(options: {
     }
     return draft;
   });
+  /** 区分服务端确认的空规则与尚未读取、读取失败，避免错误地按 r0 提交。 */
+  const ruleBaselineReady = computed(() => currentDraft.value.loaded.value);
   const ruleSetV1 = computed(() => currentDraft.value.rules.value);
   const ruleSetRevision = computed(() => currentDraft.value.revision.value);
   const ruleSyncStatus = computed(() => currentDraft.value.status.value);
-  const serverValidationIssues = ref<readonly RuleValidationIssue[]>([]);
+  /**
+   * 空数组表示服务端校验通过，未校验和失效则保留 undefined。
+   * 换座、重读同一方案或修改草稿均会淘汰原诊断，包括还在路上的响应。
+   */
+  const serverValidationIssues = ref<readonly RuleValidationIssue[]>();
+  let validationGeneration = 0;
+  watch([activePlan, ruleSetV1, options.eventId], () => {
+    validationGeneration++;
+    serverValidationIssues.value = undefined;
+  }, {flush:'sync'});
   let ruleAutoSaveTimer: ReturnType<typeof setTimeout> | undefined;
 
   function cancelPendingRuleAutoSave() {
@@ -48,7 +63,6 @@ export function useSeatingRuleDraft(options: {
 
   watch(currentDraft, draft => {
     cancelPendingRuleAutoSave();
-    serverValidationIssues.value = [];
     const client = api();
     const generation = ++draft.loadGeneration;
     if (!client || !draft.eventId || !draft.planId || draft.writing) return;
@@ -58,11 +72,13 @@ export function useSeatingRuleDraft(options: {
       }
       return;
     }
+    draft.loaded.value = false;
     draft.load = (async () => {
       try {
         const state = await client.getPlanRules(draft.eventId, draft.planId);
         if (generation !== draft.loadGeneration) return;
         draft.revision.value = state.ruleRevision;
+        draft.loaded.value = true;
         if (draft.edited) return;
         if (state.ruleRevision > 0) {
           draft.rules.value = state.ruleSet;
@@ -82,7 +98,6 @@ export function useSeatingRuleDraft(options: {
     draft.rules.value = next;
     draft.edited = true;
     savePlanRuleSetV1(draft.key, next);
-    serverValidationIssues.value = [];
     cancelPendingRuleAutoSave();
     if (draft.status.value === 'conflict') return;
     draft.status.value = 'dirty';
@@ -114,6 +129,7 @@ export function useSeatingRuleDraft(options: {
           const saved = await client!.savePlanRules(draft.eventId, draft.planId, request);
           draft.retry = undefined;
           draft.revision.value = saved.ruleRevision;
+          draft.loaded.value = true;
           if (draft.rules.value === request.ruleSet) {
             draft.edited = false;
             draft.status.value = 'synced';
@@ -141,22 +157,23 @@ export function useSeatingRuleDraft(options: {
     const planId = activePlan.value?.planId;
     if (!client || !eventId || !planId) return null;
     const rules = ruleSetV1.value;
+    const generation = ++validationGeneration;
+    serverValidationIssues.value = undefined;
     try {
       const reply = await client.validatePlanRules(eventId, planId, rules);
-      if (eventId !== options.eventId.value || planId !== activePlan.value?.planId || rules !== ruleSetV1.value) return null;
+      if (generation !== validationGeneration) return undefined;
       serverValidationIssues.value = reply.issues;
       return reply.issues;
     } catch {
-      return null;
+      return generation === validationGeneration ? null : undefined;
     }
   }
 
-
-  /** 旧候选收到 409 后，下一次打开同一方案时重新读取已确认的规则修订。 */
+  /** 旧候选收到 409 或规则未读到时，重新读取已确认的修订，保留本地编辑。 */
   function invalidateSavedRules() {
-    if (currentDraft.value.status.value === 'synced') drafts.delete(currentDraft.value.key);
+    if (!currentDraft.value.edited) drafts.delete(currentDraft.value.key);
   }
   onScopeDispose(cancelPendingRuleAutoSave);
-  return { ruleSetV1, ruleSetRevision, ruleSyncStatus, serverValidationIssues,
+  return { ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
     updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules };
 }

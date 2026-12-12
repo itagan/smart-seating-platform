@@ -59,3 +59,23 @@ it('丢响应后以相同键和载荷重放，再保存更新后的内容', asyn
   expect(transport.mock.calls[2][1]?.body).toBe(transport.mock.calls[1][1]?.body);
   expect(workspace.ruleSetRevision.value).toBe(2);
 });
+
+it('服务端空诊断与尚未校验分开，同方案换座后丢弃旧回包', async () => {
+  let finish!: (r: Response) => void;
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(1)))
+    .mockResolvedValueOnce(reply({issues:[]}))
+    .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  vi.stubGlobal('fetch',transport);
+  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture', eventId:ref('event'),
+    canEdit:ref(true), active:ref(false)});
+  workspace.activePlan.value = plan('A');
+  await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
+  expect(workspace.serverValidationIssues.value).toBeUndefined();
+  await workspace.validateRuleSetOnServer();
+  expect(workspace.serverValidationIssues.value).toEqual([]);
+  const pending = workspace.validateRuleSetOnServer();
+  workspace.activePlan.value = {...plan('A'),planRevision:2};
+  finish(reply({issues:[{message:'旧冲突'}]}));
+  expect(await pending).toBeUndefined();
+  expect(workspace.serverValidationIssues.value).toBeUndefined();
+});

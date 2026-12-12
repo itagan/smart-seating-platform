@@ -363,3 +363,17 @@ describe('RuleSetV1 DSL 引擎与诊断', () => {
     expect(findRuleStaleReferences(rebased.ruleSet.rules[1], plan.document, plan.people)).toEqual([]);
   });
 });
+
+it('缺席和取消的人员不进入固定席或普通补排，重排也遵守同一资格', () => {
+  const plan = makePlanState();
+  const projection = projectSeatingState({...plan,people:plan.people.map((person,index) => ({
+    ...person,status:[' absent ','CANCELLED','CONFIRMED'][index],
+  })),assignments:[{seatId:'s-2',personId:'p-2',locked:false}]});
+  const rules: RuleSetV1 = {schemaVersion:1,rules:[{
+    id:'host',name:'主持人',type:'FIXED_SEAT',strength:'HARD',enabled:true,priorityTier:1,weight:1,
+    params:{personId:'p-1',seatId:'s-1'},
+  }]};
+  for (const clear of [false,true]) {
+    expect(planRuleSetAssignments(projection,rules,plan.document,100,clear).map(pair => pair.personId)).toEqual(['p-3']);
+  }
+});

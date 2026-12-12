@@ -26,9 +26,10 @@ const props = defineProps<{
   h5Url?: string;
 }>();
 
+const emit = defineEmits<{previewTable:[entityId:string, department?:string]}>();
 const tableDeptFilter = ref('');
 const releaseName = ref('');
-const rulesPending = computed(() => !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
+const rulesPending = computed(() => !props.workspace.ruleBaselineReady.value || !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
 
 /** 历史版本只展示冻结依据；迟到的请求不能写入另一活动或版本。 */
 const selectedRelease = ref('');
@@ -107,8 +108,8 @@ async function handlePublish() {
             <ElOption v-for="dept in departments" :key="dept" :value="dept" :label="dept" />
           </ElSelect>
           <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.available || !projection?.counts.unassignedPeople"
-                    @click="workspace.runTableAutoAssign(selectedSeat.entityId, tableDeptFilter || undefined)">
-            整桌一键补排
+                    @click="emit('previewTable', selectedSeat.entityId, tableDeptFilter || undefined)">
+            预览本桌补排
           </ElButton>
           <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.assignedUnlocked"
                     @click="workspace.clearTableAssignments(selectedSeat.entityId)">
@@ -145,7 +146,9 @@ async function handlePublish() {
         </a>
       </div>
       <div v-if="canEdit && activePlan" class="publish-box">
-        <small v-if="rulesPending">规则尚未保存，请先完成保存。</small>
+        <ElButton v-if="!workspace.ruleBaselineReady.value && workspace.ruleSyncStatus.value === 'local-only'"
+          size="small" @click="workspace.retryRuleLoad()">重新读取规则版本</ElButton>
+        <small v-else-if="rulesPending">规则尚未保存，请先完成保存。</small>
         <small v-else-if="workspace.ruleSetRevision.value">发布前复核规则 r{{ workspace.ruleSetRevision.value }}</small>
         <small v-else>本地建议规则未保存，发布时不包含这些建议。</small>
         <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
