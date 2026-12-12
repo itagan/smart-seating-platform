@@ -72,6 +72,12 @@ for (const table of [false,true]) {
     await trigger.click();
     const dialog = page.getByRole('dialog',{name:'核对智能补排'});
     await expect(dialog).toBeVisible();
+    await dialog.locator('summary').press('Enter');
+    const reasons = dialog.getByRole('region',{name:'快捷补排未排原因'});
+    await expect(reasons).toBeVisible();
+    await expect(reasons.locator('p')).toHaveCount(12 - await dialog.locator('tbody tr').count());
+    await expect(reasons).toContainText(table ? '本桌没有剩余' : '全场没有剩余');
+    await page.screenshot({path:info.outputPath('remaining.jpg'),animations:'disabled'});
     await button('取消补排').click();
     await expect(dialog).toHaveCount(0);
     expect(await read()).toEqual(original);
@@ -220,3 +226,52 @@ for (const width of [1280,1440]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('限定满桌时逐人解释、定位规则，零配对不能提交',async ({page,request},info) => {
+  const id = crypto.randomUUID();
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const name = '满桌核对-' + id.slice(0,8);
+  const created = await request.post(root + '?carryOverAssignments=true',{headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name}});
+  expect(created.status()).toBe(201);
+  const {state} = await created.json();
+  const occupied = new Set(state.assignments.map((a:{seatId:string}) => a.seatId));
+  const full = state.document.entities.find((e:{anchors:{seatId:string}[]}) =>
+    e.anchors.length && e.anchors.every(a => occupied.has(a.seatId)));
+  const commandId = crypto.randomUUID();
+  const rule = {id:'limit',name:'限定已满桌台',enabled:true,strength:'HARD',priorityTier:1,weight:100,
+    type:'RESTRICT_DOMAIN',selector:{kind:'ALL'},params:{allowedZoneIds:[],allowedEntityIds:[full.entityId]}};
+  const saved = await request.put(root + '/' + id + '/rules',{headers:{...headers,'Idempotency-Key':commandId},
+    data:{commandId,baseRevision:0,ruleSet:{schemaVersion:1,rules:[rule]}}});
+  expect(saved.ok(),await saved.text()).toBe(true);
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  await page.getByRole('button',{name:'刷新',exact:true}).click();
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await pickOption(page,'选择排座方案',new RegExp(name));
+  await expect(page.getByRole('textbox',{name:'规则名称'})).toHaveValue(rule.name);
+  await page.getByRole('button',{name:'试排预览',exact:true}).click();
+  const preview = page.getByRole('region',{name:'规则试排差异预览'});
+  await expect(preview).toContainText('新排 0 人');
+  await expect(preview).toContainText('仍未排 12 人');
+  await expect(preview.getByRole('button',{name:'确认应用'})).toHaveCount(0);
+  await preview.locator('summary').press('Enter');
+  await expect(preview.locator('p')).toHaveCount(12);
+  await expect(preview.locator('p').first()).toContainText('扩大允许范围');
+  // 明细层与画布分区切换条重叠时，仍应由明细接收点击。
+  const panel = preview.getByRole('region',{name:'人席变更与试排原因'});
+  expect(await panel.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    for (let y = box.top + 10; y < box.bottom; y += 15) {
+      if (!el.contains(document.elementFromPoint(box.left + 54,y))) return false;
+    }
+    return true;
+  })).toBe(true);
+  await page.screenshot({path:info.outputPath('blocked.jpg'),animations:'disabled'});
+  await preview.getByRole('button',{name:'定位规则'}).first().press('Enter');
+  await expect(page.locator('.rule-card.active')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button',{name:'试排预览',exact:true})).toBeFocused();
+  const read = await request.get(root + '/' + id,{headers});
+  expect((await read.json()).assignments).toEqual(state.assignments);
+});

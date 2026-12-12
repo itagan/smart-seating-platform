@@ -298,7 +298,7 @@ test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建�
   if (conference) await pickOption(page,'嘉宾区限定 · 适用人员','嘉宾1 · 1');
   await pickOption(page,'主持人席 · 指定人员','嘉宾1 · 1');
   await button('检查本场配置').click();
-  if (!conference) await expect(page.getByText(/允许域内仅 20 个未禁用席位（缺口 1）/)).toBeVisible();
+  if (!conference) await expect(page.getByText(/命中 21 人，但允许域内仅 20 个可用席位（缺口 1）/)).toBeVisible();
   await expect(page.getByText('固定席「主持人席」落在「嘉宾区限定」允许范围外')).toBeVisible();
   await expect(page.getByRole('region',{name:'本地预检结果'})).toBeFocused();
   await page.screenshot({path:info.outputPath('event-preview-capacity.jpg')});

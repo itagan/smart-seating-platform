@@ -4,6 +4,7 @@ import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton } from '../ep';
 import { planAutoAssignments, planTableAutoAssignments, type AutoAssignStrategy } from './seating-projection';
+import { eligibilityIssue, type TrialIssue } from './rule-candidate';
 import type { PlanState } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
@@ -16,7 +17,7 @@ type Scope = {strategy:AutoAssignStrategy} | {strategy:'table'; entityId:string;
  * 不从展示顺序反查人员，也不在确认时重跑策略。网络失败保留原命令编号。
  */
 const candidate = shallowRef<{
-  plan:PlanState; revision:number; commandId:string; title:string; remaining:number;
+  plan:PlanState; revision:number; commandId:string; title:string; remaining:readonly TrialIssue[];
   rows:readonly {personId:string; seatId:string; reason:string; person:string; seat:string}[];
 }>();
 
@@ -46,16 +47,24 @@ function preview(scope:Scope) {
   const pairs = scope.strategy === 'table'
     ? planTableAutoAssignments(projection, scope.entityId, scope.department)
     : planAutoAssignments(projection, 50, scope.strategy).pairs;
-  if (!pairs.length) {
-    workspace.message.value = '当前范围没有符合条件的未排人员或可用空席。请调整部门或检查席位状态。';
-    return;
-  }
+  // 快捷策略只解释本次筛选和可用空席，保存规则由提交事务复核。
+  const assigned = new Set(pairs.map(p => p.person.personId));
+  const department = scope.strategy === 'table' ? scope.department?.trim() : undefined;
+  const remaining = projection.unassignedPeople.filter(p => !assigned.has(p.personId)).map(person => {
+    const status = eligibilityIssue(person);
+    if (status) return {person,reason:status};
+    if (department && person.department !== department) return {person,reason:'不在所选部门，请调整部门筛选。'};
+    if (scope.strategy === 'table') return {person,reason:'本桌没有剩余可用席位，请换桌或检查锁定、停用状态。'};
+    return {person,reason:projection.counts.availableSeats > pairs.length
+      ? '本次达到 50 人上限，请确认后分批补排。'
+      : '全场没有剩余可用席位，请检查锁定、停用状态或增加席位。'};
+  });
   const title = scope.strategy === 'table'
-    ? pairs[0].seat.entityName + ' · ' + (scope.department || '全部部门')
+    ? (projection.seats.find(s => s.entityId === scope.entityId)?.entityName ?? '本桌') + ' · ' + (scope.department || '全部部门')
     : scope.strategy === 'vip-first' ? 'VIP 优先前排' : '同部门同桌聚拢';
   candidate.value = {
     plan, title, revision:workspace.ruleSetRevision.value, commandId:crypto.randomUUID(),
-    remaining:projection.unassignedPeople.length - pairs.length,
+    remaining,
     rows:pairs.map(({person,seat}) => ({
       personId:person.personId, seatId:seat.seatId, reason:title,
       person:person.name + ' · ' + (person.externalId || person.personId),
@@ -66,7 +75,7 @@ function preview(scope:Scope) {
 
 async function confirm() {
   const current = candidate.value;
-  if (!current || !props.canEdit || workspace.busy.value) return;
+  if (!current?.rows.length || !props.canEdit || workspace.busy.value) return;
   const applied = await workspace.applyRuleCandidate(current.plan, current.revision, current.rows, false, current.commandId);
   if (applied || workspace.conflictNeedsReload.value) candidate.value = undefined;
 }
@@ -79,10 +88,19 @@ defineExpose({preview});
     :show-close="!workspace.busy.value" :close-on-click-modal="false" :close-on-press-escape="!workspace.busy.value"
     @update:model-value="visible => { if (!visible && !workspace.busy.value) candidate = undefined }">
     <template v-if="candidate">
-      <strong>{{ candidate.title }} · 新排 {{ candidate.rows.length }} 人 · 全场仍未排 {{ candidate.remaining }} 人</strong>
+      <strong>{{ candidate.title }} · 新排 {{ candidate.rows.length }} 人 · 全场仍未排 {{ candidate.remaining.length }} 人</strong>
       <p>方案 r{{ candidate.plan.planRevision }} · 只填空席，保留现有座次和锁定。</p>
       <p>{{ candidate.revision ? '提交时复核已保存规则 r' + candidate.revision + ' 的硬约束。' : '本场尚无已保存规则，本地建议不参与快捷补排。' }}</p>
-      <div class="pairs" tabindex="0" role="region" aria-label="补排人员与席位">
+      <details v-if="candidate.remaining.length" :open="!candidate.rows.length">
+        <summary>查看未排原因（{{ candidate.remaining.length }}）</summary>
+        <div class="issues" tabindex="0" role="region" aria-label="快捷补排未排原因">
+          <p v-for="issue in candidate.remaining" :key="issue.person.personId">
+            <b>{{ issue.person.name }} · {{ issue.person.externalId || issue.person.personId }}</b>　{{ issue.reason }}
+          </p>
+        </div>
+      </details>
+      <p v-else-if="!candidate.rows.length">没有待补排人员。</p>
+      <div v-if="candidate.rows.length" class="pairs" tabindex="0" role="region" aria-label="补排人员与席位">
         <table>
           <thead><tr><th>姓名 · 编号</th><th>桌台 · 席号</th></tr></thead>
           <tbody><tr v-for="row in candidate.rows" :key="row.personId">
@@ -94,13 +112,17 @@ defineExpose({preview});
     </template>
     <template #footer>
       <ElButton :disabled="workspace.busy.value" @click="candidate = undefined">取消补排</ElButton>
-      <ElButton type="primary" :loading="workspace.busy.value" @click="confirm">确认补排</ElButton>
+      <ElButton type="primary" :disabled="!candidate?.rows.length" :loading="workspace.busy.value" @click="confirm">确认补排</ElButton>
     </template>
   </ElDialog>
 </template>
 
 <style scoped>
-.pairs { max-height:min(48vh, 440px); overflow:auto; }
+summary { color:#1e40af; cursor:pointer; padding:6px 0; }
+.issues { max-height:18vh; overflow:auto; overflow-wrap:anywhere; }
+.issues p { padding:4px; margin:0; border-bottom:1px solid var(--el-border-color-light); }
+details[open] ~ .pairs { max-height:26vh; }
+.pairs { max-height:min(41vh, 440px); overflow:auto; }
 table { width:100%; table-layout:fixed; border-collapse:collapse; }
 th, td { padding:6px 8px; border-bottom:1px solid var(--el-border-color-light); text-align:left; overflow-wrap:anywhere; }
 th { position:sticky; top:0; background:var(--el-fill-color-light); }

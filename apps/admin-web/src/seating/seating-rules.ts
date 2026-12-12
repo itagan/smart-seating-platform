@@ -1,9 +1,11 @@
+import { enabledTrialRules, isVip, matchesSelector, orderedTablesFromProjection, resolveZoneEntityIds, tableCenterZ } from './rule-matching';
+import { planRuleTrial } from './rule-candidate';
+export { matchesSelector } from './rule-matching';
 import type { DraftState } from '../venue/venue-draft-api';
 import { isAutoAssignable } from './seating-projection';
 import type { ProjectedSeat, SeatingProjection } from './seating-projection';
 import type {
   PersonSummary,
-  RuleCondition,
   RuleHitSummary,
   RulePersonSelector,
   RuleSetV1,
@@ -103,16 +105,6 @@ export function savePlanRules(
   } catch {
     // 存储空间受限时静默降级，不阻断排座主流程。
   }
-}
-
-function isVip(person: PersonSummary): boolean {
-  const level = (person.vipLevel || '').toUpperCase();
-  return level !== '' && level !== 'NONE' && level !== 'NORMAL' && level !== 'STANDARD';
-}
-
-function tableCenterZ(seats: readonly ProjectedSeat[]): number {
-  if (!seats.length) return Number.POSITIVE_INFINITY;
-  return seats.reduce((sum, seat) => sum + seat.z, 0) / seats.length;
 }
 
 function hasAvoidConflict(
@@ -482,26 +474,6 @@ export function savePlanRuleSetV1(
   }
 }
 
-function evalCondition(person: PersonSummary, cond: RuleCondition): boolean {
-  const raw = String(person[cond.field] ?? '');
-  const target = cond.value.trim();
-  if (!target) return true;
-  if (cond.op === 'EQUALS') return raw.toLowerCase() === target.toLowerCase();
-  if (cond.op === 'NOT_EQUALS') return raw.toLowerCase() !== target.toLowerCase();
-  return raw.toLowerCase().includes(target.toLowerCase());
-}
-
-export function matchesSelector(person: PersonSummary, selector: RulePersonSelector): boolean {
-  if (selector.kind === 'ALL') return true;
-  if (selector.kind === 'VIP') return isVip(person);
-  if (selector.kind === 'DEPARTMENT') return person.department === selector.department;
-  if (selector.kind === 'PERSON') return person.personId === selector.personId;
-  if (!selector.conditions.length) return false;
-  return selector.matchMode === 'ALL'
-    ? selector.conditions.every(c => evalCondition(person, c))
-    : selector.conditions.some(c => evalCondition(person, c));
-}
-
 export function countSelectorMatches(
   people: readonly PersonSummary[],
   selector: RulePersonSelector,
@@ -634,51 +606,6 @@ export const RULE_SCENARIO_PRESETS: readonly RuleScenarioPreset[] = [
     }),
   },
 ];
-
-function resolveZoneEntityIds(
-  zoneIds: readonly string[],
-  document?: DraftState['document'] | null,
-): Set<string> {
-  const result = new Set<string>();
-  if (!document || !zoneIds.length) return result;
-  const zoneSet = new Set(zoneIds);
-  const zones = document.features.filter(f => f.kind === 'ZONE' && zoneSet.has(f.featureId));
-  if (!zones.length) return result;
-  for (const entity of document.entities) {
-    if (!entity.anchors.length) continue;
-    const inside = zones.some(
-      zone =>
-        entity.x >= zone.x - zone.width / 2 &&
-        entity.x <= zone.x + zone.width / 2 &&
-        entity.z >= zone.z - zone.depth / 2 &&
-        entity.z <= zone.z + zone.depth / 2,
-    );
-    if (inside) result.add(entity.entityId);
-  }
-  return result;
-}
-
-function compareTableKey(left: string, right: string) {
-  // 与服务端 String.compareTo 保持一致，同深度的前排边界在不同语言环境下也稳定。
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function orderedTablesFromProjection(projection: SeatingProjection) {
-  const byTable = new Map<string, ProjectedSeat[]>();
-  for (const seat of projection.seats) {
-    const list = byTable.get(seat.entityId) ?? [];
-    list.push(seat);
-    byTable.set(seat.entityId, list);
-  }
-  return Array.from(byTable.entries())
-    .map(([entityId, seats]) => ({
-      entityId,
-      entityName: seats[0]?.entityName ?? entityId,
-      centerZ: tableCenterZ(seats),
-      seats,
-    }))
-    .sort((a, b) => a.centerZ - b.centerZ || compareTableKey(a.entityName, b.entityName) || compareTableKey(a.entityId, b.entityId));
-}
 
 function collectAllPeople(projection: SeatingProjection): PersonSummary[] {
   const map = new Map<string, PersonSummary>();
@@ -816,7 +743,7 @@ export function evaluateRuleSetConflicts(
   const allPeople = collectAllPeople(projection);
   const peopleById = new Map(allPeople.map(p => [p.personId, p]));
   const orderedTables = orderedTablesFromProjection(projection);
-  const enabledRules = ruleSet.rules.filter(r => r.enabled);
+  const enabledRules = enabledTrialRules(ruleSet);
 
   // 1. 固定席重复绑定检测（一人多席 / 一席多人 / 席位禁用或被他人锁定）
   const fixedBySeat = new Map<string, string[]>();
@@ -878,16 +805,17 @@ export function evaluateRuleSetConflicts(
         ...rule.params.allowedEntityIds,
         ...zoneEntityIds,
       ]);
-      const usableSeats = projection.seats.filter(
-        s => !s.disabled && allowedEntities.has(s.entityId),
-      );
+      // 与服务端容量检查一致。锁定空席、锁定给域外人员的席位不能贡献可用容量。
+      const matchedIds = new Set(matchedPeople.map(p => p.personId));
+      const usableSeats = projection.seats.filter(s => !s.disabled && allowedEntities.has(s.entityId)
+        && (!s.locked || (s.person && matchedIds.has(s.person.personId))));
       if (matchedPeople.length > 0 && usableSeats.length < matchedPeople.length) {
         issues.push({
           ruleId: rule.id,
           ruleName: rule.name,
           severity: rule.strength === 'HARD' ? 'ERROR' : 'WARN',
           entityId: Array.from(allowedEntities)[0],
-          message: `规则「${rule.name}」命中 ${matchedPeople.length} 人，但允许域内仅 ${usableSeats.length} 个未禁用席位（缺口 ${matchedPeople.length - usableSeats.length}）`,
+          message: `规则「${rule.name}」命中 ${matchedPeople.length} 人，但允许域内仅 ${usableSeats.length} 个可用席位（缺口 ${matchedPeople.length - usableSeats.length}）`,
           suggestion: '请扩大允许的分区/桌台范围，或将该规则由硬约束调整为软约束。',
         });
       }
@@ -925,10 +853,25 @@ export function evaluateRuleSetConflicts(
           });
         }
       }
+    } else if (rule.type === 'CLUSTER_BY_DEPARTMENT' && rule.params.strictSameTable) {
+      const firstTable = new Map<string,string>();
+      for (const seat of projection.seats) {
+        const department = seat.person?.department;
+        if (!department?.trim() || (rule.params.department && rule.params.department !== department)) continue;
+        if (!firstTable.has(department)) firstTable.set(department,seat.entityId);
+        if (firstTable.get(department) === seat.entityId) continue;
+        issues.push({
+          ruleId:rule.id, ruleName:rule.name, severity:rule.strength === 'HARD' ? 'ERROR' : 'WARN',
+          personId:seat.person?.personId, seatId:seat.seatId, entityId:seat.entityId,
+          message:'「' + department + '」已分散至多桌', suggestion:'请将同部门人员集中到同一桌台。',
+        });
+      }
     } else if (rule.type === 'AVOID_PAIRS') {
       for (const table of orderedTables) {
-        const depts = new Set(table.seats.map(s => s.person?.department).filter(Boolean));
-        if (depts.has(rule.params.deptA) && depts.has(rule.params.deptB)) {
+        // 同一部门自避让须出现两人，单人不与自身冲突。
+        const { deptA, deptB } = rule.params;
+        const first = table.seats.find(s => s.person?.department === deptA);
+        if (first && table.seats.some(s => s !== first && s.person?.department === deptB)) {
           issues.push({
             ruleId: rule.id,
             ruleName: rule.name,
@@ -1004,185 +947,8 @@ export function planRuleSetAssignments(
   limit = 100,
   clearUnlocked = false,
 ): readonly RuleAssignmentPlan[] {
-  const unlockedReassignPeople: PersonSummary[] = [];
-  if (clearUnlocked) {
-    for (const seat of projection.seats) {
-      if (seat.person && !seat.locked && !seat.disabled) {
-        unlockedReassignPeople.push(seat.person);
-      }
-    }
-  }
-  const unassigned = [...projection.unassignedPeople, ...unlockedReassignPeople].filter(isAutoAssignable);
-  if (!unassigned.length || limit <= 0) return [];
-
-  const enabledRules = [...ruleSet.rules]
-    .filter(r => r.enabled)
-    .sort((a, b) => {
-      if (a.strength !== b.strength) return a.strength === 'HARD' ? -1 : 1;
-      if (a.priorityTier !== b.priorityTier) return a.priorityTier - b.priorityTier;
-      return b.weight - a.weight;
-    });
-
-  const isSeatAvailable = (s: ProjectedSeat) =>
-    s.status === 'available' || (clearUnlocked && !s.disabled && !s.locked);
-
-  const orderedTables = orderedTablesFromProjection(projection).map(t => ({
-    ...t,
-    seats: t.seats
-      .filter(isSeatAvailable)
-      .sort((a, b) => a.z - b.z || a.x - b.x || a.code.localeCompare(b.code)),
-  }));
-
-  const usedSeatIds = new Set<string>();
-  const usedPersonIds = new Set<string>();
-  const deptsByTable = new Map<string, Set<string>>();
-  for (const seat of projection.seats) {
-    if (seat.person?.department && (!clearUnlocked || seat.locked)) {
-      const set = deptsByTable.get(seat.entityId) ?? new Set<string>();
-      set.add(seat.person.department);
-      deptsByTable.set(seat.entityId, set);
-    }
-  }
-
-  const result: RuleAssignmentPlan[] = [];
-  const assign = (person: PersonSummary, seat: ProjectedSeat, reason: string) => {
-    usedSeatIds.add(seat.seatId);
-    usedPersonIds.add(person.personId);
-    if (person.department) {
-      const set = deptsByTable.get(seat.entityId) ?? new Set<string>();
-      set.add(person.department);
-      deptsByTable.set(seat.entityId, set);
-    }
-    result.push({ personId: person.personId, seatId: seat.seatId, reason });
-  };
-
-  // 收集避让对与保留席限制
-  const avoidPairs = enabledRules
-    .filter((r): r is Extract<SeatingRule, { type: 'AVOID_PAIRS' }> => r.type === 'AVOID_PAIRS')
-    .map(r => r.params);
-
-  const reservedPolicies = enabledRules.filter(
-    (r): r is Extract<SeatingRule, { type: 'RESERVED_SEAT_POLICY' }> =>
-      r.type === 'RESERVED_SEAT_POLICY',
-  );
-
-  /** 所有优先策略和最后补排共用的硬限定，区域集合只解析一次。 */
-  const hardDomains = enabledRules.flatMap(rule =>
-    rule.strength === 'HARD' && rule.type === 'RESTRICT_DOMAIN'
-      ? [{ selector: rule.selector, allowed: new Set([...rule.params.allowedEntityIds,
-          ...resolveZoneEntityIds(rule.params.allowedZoneIds, document)]) }]
-      : []);
-  const hardFixed = enabledRules.flatMap(rule =>
-    rule.strength === 'HARD' && rule.type === 'FIXED_SEAT' ? [rule.params] : []);
-  const frontLimits = enabledRules.flatMap(rule =>
-    rule.strength === 'HARD' && rule.type === 'VIP_FRONT_TABLES'
-      ? [new Set(orderedTables.slice(0, rule.params.frontTableCount).map(table => table.entityId))] : []);
-  const strictGroups = enabledRules.flatMap(rule =>
-    rule.strength === 'HARD' && rule.type === 'CLUSTER_BY_DEPARTMENT' && rule.params.strictSameTable
-      ? [rule.params] : []);
-  const canUseSeat = (person: PersonSummary, seat: ProjectedSeat) =>
-    !usedSeatIds.has(seat.seatId) && hardFixed.every(fixed =>
-      (fixed.personId === person.personId) === (fixed.seatId === seat.seatId));
-
-  const canEnterTable = (person: PersonSummary, entityId: string): boolean => {
-    if (hardDomains.some(domain => matchesSelector(person, domain.selector) && !domain.allowed.has(entityId))) return false;
-    if (isVip(person) && frontLimits.some(front => !front.has(entityId))) return false;
-    if (person.department && strictGroups.some(group => !group.department || group.department === person.department)) {
-      for (const [table, departments] of deptsByTable) {
-        if (table !== entityId && departments.has(person.department)) return false;
-      }
-    }
-    if (hasAvoidConflict(person.department, deptsByTable.get(entityId) ?? new Set(), avoidPairs)) {
-      return false;
-    }
-    for (const policy of reservedPolicies) {
-      if (policy.params.tableEntityIds.includes(entityId)) {
-        if (!matchesSelector(person, policy.selector)) return false;
-        if (policy.params.requireVip && !isVip(person)) return false;
-      }
-    }
-    return true;
-  };
-
-  // 1. 先执行 FIXED_SEAT
-  for (const rule of enabledRules) {
-    if (rule.type !== 'FIXED_SEAT') continue;
-    if (result.length >= limit) return result;
-    if (usedPersonIds.has(rule.params.personId) || usedSeatIds.has(rule.params.seatId)) continue;
-    const person = unassigned.find(p => p.personId === rule.params.personId);
-    const seat = projection.seatsById.get(rule.params.seatId);
-    if (person && seat && isSeatAvailable(seat) && canEnterTable(person, seat.entityId) && canUseSeat(person, seat)) {
-      assign(person, seat, `固定席「${rule.name}」`);
-    }
-  }
-
-  // 2. 再执行 RESTRICT_DOMAIN
-  for (const rule of enabledRules) {
-    if (rule.type !== 'RESTRICT_DOMAIN') continue;
-    const zoneEntities = resolveZoneEntityIds(rule.params.allowedZoneIds, document);
-    const allowed = new Set<string>([...rule.params.allowedEntityIds, ...zoneEntities]);
-    const candidates = unassigned
-      .filter(p => !usedPersonIds.has(p.personId) && matchesSelector(p, rule.selector))
-      .sort((a, b) => Number(isVip(b)) - Number(isVip(a)) || a.name.localeCompare(b.name));
-    const tables = orderedTables.filter(t => allowed.has(t.entityId));
-    for (const person of candidates) {
-      if (result.length >= limit) return result;
-      const table = tables.find(
-        t => canEnterTable(person, t.entityId) && t.seats.some(s => canUseSeat(person, s)),
-      );
-      const seat = table?.seats.find(s => canUseSeat(person, s));
-      if (seat) assign(person, seat, `限定域「${rule.name}」`);
-    }
-  }
-
-  // 3. 执行 VIP_FRONT_TABLES
-  const vipFrontRule = enabledRules.find(
-    (r): r is Extract<SeatingRule, { type: 'VIP_FRONT_TABLES' }> => r.type === 'VIP_FRONT_TABLES',
-  );
-  if (vipFrontRule && vipFrontRule.params.frontTableCount > 0) {
-    const frontIds = new Set(
-      orderedTables.slice(0, vipFrontRule.params.frontTableCount).map(t => t.entityId),
-    );
-    const vips = unassigned
-      .filter(p => !usedPersonIds.has(p.personId) && isVip(p))
-      .sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
-    for (const person of vips) {
-      if (result.length >= limit) return result;
-      const table =
-        orderedTables.find(
-          t =>
-            frontIds.has(t.entityId) &&
-            canEnterTable(person, t.entityId) &&
-            t.seats.some(s => canUseSeat(person, s)),
-        ) ??
-        orderedTables.find(
-          t => canEnterTable(person, t.entityId) && t.seats.some(s => canUseSeat(person, s)),
-        );
-      const seat = table?.seats.find(s => canUseSeat(person, s));
-      if (seat) assign(person, seat, `VIP 前排「${vipFrontRule.name}」`);
-    }
-  }
-
-  // 4. 剩余人员按同部门聚拢与避让补排
-  const hasCluster = enabledRules.some(r => r.type === 'CLUSTER_BY_DEPARTMENT');
-  const remaining = unassigned
-    .filter(p => !usedPersonIds.has(p.personId))
-    .sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
-  for (const person of remaining) {
-    if (result.length >= limit) return result;
-    const pool = orderedTables.filter(
-      t => canEnterTable(person, t.entityId) && t.seats.some(s => canUseSeat(person, s)),
-    );
-    if (!pool.length) continue;
-    const chosen =
-      (hasCluster && person.department
-        ? pool.find(t => deptsByTable.get(t.entityId)?.has(person.department))
-        : undefined) ?? pool[0];
-    const seat = chosen.seats.find(s => canUseSeat(person, s));
-    if (seat) assign(person, seat, hasCluster ? '同部门聚拢补排' : '规则补排');
-  }
-
-  return result;
+  const trial = planRuleTrial(projection, ruleSet, document, {limit, clearUnlocked});
+  return trial.timedOut ? [] : trial.pairs;
 }
 
 const ALLOWED_RULE_TYPES = new Set([

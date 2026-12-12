@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, shallowRef, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElCheckbox, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
@@ -7,6 +7,8 @@ import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
+import RuleTrialReview from './RuleTrialReview.vue';
+import { planRuleTrial, type RuleTrial } from './rule-candidate';
 import RulePresetPanel from './RulePresetPanel.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import { groupSeatsByTable } from './seating-projection';
@@ -17,9 +19,7 @@ import {
   evaluateRuleSetConflicts,
   findRuleStaleReferences,
   parseRuleSetV1Json,
-  planRuleSetAssignments,
   summarizeRulePlain,
-  type RuleAssignmentPlan,
 } from './seating-rules';
 import type {
   RuleCondition,
@@ -54,7 +54,9 @@ const emit = defineEmits<{
 const viewMode = ref<'2d' | '3d'>('2d');
 const selectedRuleId = ref<string>();
 const clearUnlockedOnTrial = ref(false);
-const trialPreview = ref<readonly RuleAssignmentPlan[] | null>(null);
+const trialPreview = shallowRef<RuleTrial | null>(null);
+const previewTrigger = ref<InstanceType<typeof ElButton>>();
+const ruleList = ref<HTMLElement>();
 const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | null>(null);
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
@@ -80,7 +82,7 @@ const ruleRevision = computed(() => props.workspace.ruleSetRevision.value);
 /** 确认期间只使用当前候选的命令身份，输入变化即撤销确认资格。 */
 let candidateCommandId = '';
 let candidateRuleRevision: number | undefined;
-watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevision], () => {
+watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevision, () => props.canEdit], () => {
   if (!trialPreview.value) return;
   candidateCommandId = '';
   trialPreview.value = null;
@@ -88,19 +90,20 @@ watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevisi
   props.workspace.message.value = '输入已变化，请重新试排。';
 }, { flush: 'sync' });
 
-/** 核对清空范围时显式列出新席、原席及将被退回未排的人员。 */
-const trialChanges = computed(() => {
-  if (!trialPreview.value || !activePlan.value || !projection.value) return [];
-  const targets = new Map(trialPreview.value.map(pair => [pair.personId, pair.seatId]));
-  return activePlan.value.people.flatMap(person => {
-    const previous = projection.value?.seatByPersonId.get(person.personId);
-    const next = targets.get(person.personId);
-    if (!next && (!clearUnlockedOnTrial.value || !previous || previous.locked)) return [];
-    if (next === previous?.seatId) return [];
-    const seat = next ? projection.value?.seatsById.get(next) : undefined;
-    return [person.name + '：' + (previous?.code ?? '未排') + ' → ' + (seat?.code ?? '未排')];
+function cancelTrial() {
+  trialPreview.value = null;
+  trialDelta.value = null;
+  nextTick(() => previewTrigger.value?.$el.focus());
+}
+
+/** 按稳定规则 ID 定位，不能依赖规则顺序或把用户导入的 ID 拼成选择器。 */
+function locateTrialRule(id:string) {
+  locateConflict(undefined,undefined,id);
+  nextTick(() => {
+    const cards = ruleList.value?.querySelectorAll<HTMLElement>('[data-rule-id]');
+    Array.from(cards ?? []).find(card => card.dataset.ruleId === id)?.focus();
   });
-});
+}
 
 const selectedRule = computed(() =>
   ruleSet.value.rules.find(r => r.id === selectedRuleId.value) ?? ruleSet.value.rules[0],
@@ -550,9 +553,8 @@ function locateConflict(entityId?: string, seatId?: string, ruleId?: string) {
 }
 
 function onKeyDown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && trialPreview.value && !(event.target instanceof Element && event.target.closest('[role=dialog]'))) {
-    trialPreview.value = null;
-    trialDelta.value = null;
+  if (event.key === 'Escape' && !props.workspace.busy.value && trialPreview.value && !(event.target instanceof Element && event.target.closest('[role=dialog]'))) {
+    cancelTrial();
     props.workspace.message.value = '已按 Esc 取消试排预览。';
   }
 }
@@ -587,43 +589,26 @@ async function handlePreviewAssign() {
   }
   candidateCommandId = crypto.randomUUID();
   candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
-  const pairs = planRuleSetAssignments(
-    projection.value,
-    ruleSet.value,
-    activePlan.value.document,
-    5000,
-    clearUnlockedOnTrial.value,
-  );
-  if (!pairs.length) {
-    trialPreview.value = null;
-    trialDelta.value = null;
-    props.workspace.message.value =
-      '当前没有符合规则的可用空席。请检查硬限定范围、锁定与人员资格。';
-    return;
-  }
-  trialPreview.value = pairs;
-  trialDelta.value = estimateTrialConflictDelta(
-    projection.value,
-    ruleSet.value,
-    activePlan.value.document,
-    pairs,
-    clearUnlockedOnTrial.value,
-  );
+  const trial = planRuleTrial(projection.value,ruleSet.value,plan.document,{clearUnlocked:clear});
+  trialPreview.value = trial;
+  trialDelta.value = trial.pairs.length
+    ? estimateTrialConflictDelta(projection.value,ruleSet.value,plan.document,trial.pairs,clear)
+    : null;
   // 预览仅属于本页。切换排座工作台时不能留下仍可确认的过期提示。
   props.workspace.message.value = '';
 }
 
 async function handleConfirmTrial(goSeating = false) {
-  const pairs = trialPreview.value;
+  const pairs = trialPreview.value?.pairs;
   const plan = activePlan.value;
-  if (!pairs || !plan) return;
+  if (!pairs?.length || trialPreview.value?.timedOut || !plan || !props.canEdit || props.workspace.busy.value) return;
   const rules = ruleSet.value;
   const mode = clearUnlockedOnTrial.value;
   const commandId = candidateCommandId;
   if (ruleSyncStatus.value !== 'synced') {
     if (!await props.workspace.saveRuleSetToServer()) return;
     // 保存只推进当前规则修订。输入在等待期间变化时须重新查看差异。
-    if (pairs !== trialPreview.value || rules !== ruleSet.value || plan !== activePlan.value || mode !== clearUnlockedOnTrial.value
+    if (pairs !== trialPreview.value?.pairs || rules !== ruleSet.value || plan !== activePlan.value || mode !== clearUnlockedOnTrial.value
         || commandId !== candidateCommandId || !props.canEdit) return;
   }
   candidateRuleRevision ??= ruleRevision.value;
@@ -678,13 +663,6 @@ async function onImportFileChange(event: Event) {
   }
 }
 
-function formatTrialItem(item: RuleAssignmentPlan): string {
-  const personName =
-    props.workspace.peopleList.value.find(p => p.personId === item.personId)?.name ?? item.personId;
-  const seat = projection.value?.seatsById.get(item.seatId);
-  const seatLabel = seat ? `${seat.entityName}·${seat.code}` : item.seatId;
-  return `${personName} → ${seatLabel}`;
-}
 </script>
 
 <template>
@@ -759,7 +737,7 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
         <ElCheckbox v-model="clearUnlockedOnTrial" size="small" :disabled="!activePlan || !canEdit || workspace.busy.value">
           清空未锁定重排
         </ElCheckbox>
-        <ElButton size="small" type="primary" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
+        <ElButton ref="previewTrigger" size="small" type="primary" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
           试排预览
         </ElButton>
         <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
@@ -790,7 +768,6 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
         同步新版会场并继承规则
       </ElButton>
     </p>
-    <p v-else-if="trialPreview?.length" class="rules-banner info" role="status">试排尚未写入。请核对人席变更，确认应用或取消预览。</p>
     <p v-else-if="workspace.message.value" class="rules-banner info" role="status">{{ workspace.message.value }}</p>
 
     <div v-if="!activePlan" class="rules-empty">
@@ -852,11 +829,11 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
             </span>
           </div>
           <div v-if="!ruleSet.rules.length" class="empty-hint">暂无规则，请从上方模板添加。</div>
-          <div class="rule-list">
+          <div ref="ruleList" class="rule-list">
             <div
               v-for="(rule, idx) in ruleSet.rules"
               :key="rule.id"
-              class="rule-card"
+              class="rule-card" :data-rule-id="rule.id"
               :class="{ active: selectedRule?.id === rule.id, disabled: !rule.enabled }"
               role="button"
               tabindex="0"
@@ -898,37 +875,12 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
 
       <!-- 中栏：2D/3D 规则命中与冲突预览画布 -->
       <main class="rules-canvas-stage">
-        <div class="canvas-stage-bar">
+        <RuleTrialReview v-if="trialPreview && projection && activePlan"
+          :trial="trialPreview" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
+          :busy="workspace.busy.value || !canEdit" :delta="trialDelta"
+          @confirm="handleConfirmTrial" @cancel="cancelTrial" @locate="locateTrialRule" />
+        <div v-else class="canvas-stage-bar">
           <span class="stage-tip">{{ canvasGuidance }}</span>
-        </div>
-
-        <div v-if="trialPreview?.length" class="trial-preview-bar" role="region" aria-label="规则试排差异预览">
-          <div class="trial-preview-info">
-            <strong>试排预览（预计{{ clearUnlockedOnTrial ? '重排' : '新排' }} {{ trialPreview.length }} 人）：</strong>
-            <ElTag v-if="trialDelta" size="small" :type="trialDelta.afterConflicts <= trialDelta.beforeConflicts ? 'success' : 'warning'">
-              冲突 {{ trialDelta.beforeConflicts }} → {{ trialDelta.afterConflicts }}
-            </ElTag>
-            <span class="trial-chips">
-              <ElTag v-for="item in trialPreview.slice(0, 5)" :key="item.personId" size="small" type="success">
-                {{ formatTrialItem(item) }}
-              </ElTag>
-              <span v-if="trialPreview.length > 5" class="trial-more">等 {{ trialPreview.length }} 人</span>
-            </span>
-          </div>
-          <details><summary>核对全部变更（{{ trialChanges.length }}）</summary>
-            <ul style="max-height: 10rem; overflow: auto"><li v-for="(change, index) in trialChanges" :key="index">{{ change }}</li></ul>
-          </details>
-          <div class="trial-preview-actions">
-            <ElButton size="small" type="primary" :disabled="workspace.busy.value" @click="handleConfirmTrial(false)">
-              确认应用
-            </ElButton>
-            <ElButton size="small" type="primary" plain :disabled="workspace.busy.value" @click="handleConfirmTrial(true)">
-              应用并去排座 →
-            </ElButton>
-            <ElButton size="small" :disabled="workspace.busy.value" @click="trialPreview = null; trialDelta = null">
-              取消预览
-            </ElButton>
-          </div>
         </div>
 
         <div class="canvas-host-wrap">
@@ -1150,6 +1102,7 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
                   <span>允许分区（ZONE）</span>
                   <ElSelect
                     :model-value="[...selectedRule.params.allowedZoneIds]"
+                    placeholder="选择允许的分区"
                     size="small"
                     multiple
                     :disabled="!canEdit"
@@ -1663,6 +1616,8 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
   color: #ffffff;
 }
 .canvas-host-wrap {
+  /* 将画布自身的分区导航和浮动工具限制在核对层下方。 */
+  isolation:isolate;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1753,39 +1708,6 @@ function formatTrialItem(item: RuleAssignmentPlan): string {
   margin: 0;
   font-size: 11px;
   color: #64748b;
-}
-.trial-preview-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  background: #ecfdf5;
-  border-bottom: 1px solid #a7f3d0;
-  font-size: 12px;
-  flex-wrap: wrap;
-}
-.trial-preview-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  color: #065f46;
-}
-.trial-chips {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.trial-more {
-  font-size: 11px;
-  color: #047857;
-}
-.trial-preview-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 .conflict-actions {
   display: flex;

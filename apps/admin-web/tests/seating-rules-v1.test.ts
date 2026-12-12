@@ -1,3 +1,4 @@
+import { planRuleTrial } from '../src/seating/rule-candidate';
 import { describe, expect, it } from 'vitest';
 import { projectSeatingState } from '../src/seating/seating-projection';
 import {
@@ -14,7 +15,7 @@ import {
   summarizeRulePlain,
   toLegacyRuleConfig,
 } from '../src/seating/seating-rules';
-import type { PlanState, RuleSetV1 } from '../src/seating/seating-types';
+import type { PlanState, RuleSetV1, SeatingRule } from '../src/seating/seating-types';
 
 function makePlanState(): PlanState {
   return {
@@ -376,4 +377,150 @@ it('缺席和取消的人员不进入固定席或普通补排，重排也遵守�
   for (const clear of [false,true]) {
     expect(planRuleSetAssignments(projection,rules,plan.document,100,clear).map(pair => pair.personId)).toEqual(['p-3']);
   }
+});
+
+describe('可用席位竞争与试排说明', () => {
+  const base = {enabled:true, strength:'HARD', priorityTier:1, weight:100} as const;
+  function restrict(personId:string, ...allowedEntityIds:string[]):SeatingRule {
+    return {...base, id:personId, name:'限区-' + personId, type:'RESTRICT_DOMAIN',
+      selector:{kind:'PERSON',personId}, params:{allowedEntityIds,allowedZoneIds:[]}};
+  }
+
+  function trial(plan:PlanState, rules:SeatingRule[], options = {}) {
+    return planRuleTrial(projectSeatingState(plan), {schemaVersion:1,rules}, plan.document, options);
+  }
+
+  const plan = makePlanState();
+  const two = {...plan, people:plan.people.slice(0,2)};
+  const disabled = (seatId:string) => ({seatId,locked:false,disabled:true});
+
+  it('普通人员的唯一可用席优先于 VIP 软偏好，无法满足的偏好可追溯', () => {
+    const result = trial({...two,seatStates:['s-2','s-4'].map(disabled)}, [
+      {...base,id:'vip',name:'礼宾前排',strength:'SOFT',type:'VIP_FRONT_TABLES',params:{frontTableCount:1}},
+      restrict('p-2','table-1'),
+    ]);
+    expect(result.pairs.map(p => [p.personId,p.seatId])).toEqual([['p-2','s-1'],['p-1','s-3']]);
+    expect(result.relaxed).toMatchObject([{person:{personId:'p-1'},ruleId:'vip'}]);
+  });
+
+  it('三人各有两个候选席，沿交替路径把第一人从 A 移至 B 后能排满', () => {
+    const [a,b] = plan.document.entities;
+    const document = {...plan.document,entities:[a,b,{...b,entityId:'table-3',name:'T3',z:15,
+      anchors:[{...b.anchors[0],seatId:'s-5',anchorId:'a-5',code:'C1'}]}]};
+    const result = trial({...plan,document,seatStates:['s-2','s-4'].map(disabled)},[
+      restrict('p-1','table-1','table-2'),restrict('p-2','table-1','table-3'),restrict('p-3','table-1','table-3'),
+    ]);
+    expect(result.unseated).toEqual([]);
+    expect(result.pairs.find(p => p.personId === 'p-1')?.seatId).toBe('s-3');
+    expect(result.pairs.map(p => p.seatId).sort()).toEqual(['s-1','s-3','s-5']);
+  });
+
+  it('穷举三人三席的 343 种非空限定域，按独立枚举结果核对最大入座数', () => {
+    const [a,b] = plan.document.entities;
+    const tables = [a,b,{...b,entityId:'table-3',name:'T3',z:15}].map((t,i) => ({
+      ...t,anchors:[{...t.anchors[0],seatId:'seat-' + i,anchorId:'anchor-' + i,code:'S' + i}],
+    }));
+    const sample = {...plan,document:{...plan.document,entities:tables}};
+    // 对每人独立枚举未入座及三个席位，不复用候选的匹配或排序代码。
+    const choices = [-1,0,1,2];
+    const permutations = choices.flatMap(x => choices.flatMap(y => choices.map(z => [x,y,z])))
+      .filter(row => new Set(row.filter(i => i >= 0)).size === row.filter(i => i >= 0).length);
+    for (let index = 0; index < 343; index++) {
+      const masks = [1,7,49].map(divisor => 1 + Math.floor(index / divisor) % 7);
+      const rules = plan.people.map((p,i) => restrict(p.personId,...tables
+        .filter((_,j) => masks[i] & (1 << j)).map(t => t.entityId)));
+      const expected = Math.max(...permutations.filter(row => row.every((j,i) => j < 0 || (masks[i] & (1 << j))))
+        .map(row => row.filter(j => j >= 0).length));
+      const result = trial(sample,rules);
+      const actual = plan.people.map(p => {
+        const pair = result.pairs.find(row => row.personId === p.personId);
+        return pair ? tables.findIndex(t => t.anchors[0].seatId === pair.seatId) : -1;
+      });
+      expect(result.pairs.length).toBe(expected);
+      expect(result.unseated.length).toBe(3 - expected);
+      expect(new Set(actual.filter(j => j >= 0)).size).toBe(expected);
+      expect(actual.every((j,i) => j < 0 || (masks[i] & (1 << j)))).toBe(true);
+    }
+  });
+
+  it('只有一桌时软避让和软保留让步，改成强制时分别阻断并提示对应规则', () => {
+    const one = {...two,seatStates:['s-3','s-4'].map(disabled)};
+    const rules:SeatingRule[] = [
+      {...base,id:'avoid',name:'不同桌',type:'AVOID_PAIRS',params:{deptA:'市场部',deptB:'研发部'}},
+      {...base,id:'keep',name:'保留桌',type:'RESERVED_SEAT_POLICY',selector:{kind:'VIP'},
+        params:{tableEntityIds:['table-1'],requireVip:true}},
+    ];
+    for (const hard of rules) {
+      const result = trial(one,[hard]);
+      expect(result.pairs).toHaveLength(1);
+      expect(result.unseated).toMatchObject([{person:{personId:'p-2'},ruleId:hard.id}]);
+      expect(result.unseated[0].reason).toContain(hard.name);
+    }
+    const result = trial(one,rules.map(r => ({...r,strength:'SOFT'})));
+    expect(result.pairs).toHaveLength(2);
+    expect(result.relaxed.filter(i => i.person.personId === 'p-2').map(i => i.ruleId)).toEqual(['avoid','keep']);
+  });
+
+  it('同级偏好按权重选择，高层级优先于高权重，硬约束不能被偏好覆盖', () => {
+    const first = {...restrict('p-1','table-1'),id:'a',strength:'SOFT',weight:1} as const;
+    const second = {...restrict('p-1','table-2'),id:'b',strength:'SOFT'} as const;
+    expect(trial(two,[first,second]).pairs[0].seatId).toBe('s-3');
+    expect(trial(two,[first,{...second,priorityTier:2}]).pairs[0].seatId).toBe('s-1');
+    expect(trial(two,[second,restrict('p-1','table-1')]).pairs[0].seatId).toBe('s-1');
+  });
+
+  it('硬限定内仅有禁用和锁定席时保留未排，取消人员不参与竞争', () => {
+    const result = trial({...two,people:[two.people[0],{...two.people[1],status:'CANCELLED'}],
+      seatStates:[disabled('s-1'),{seatId:'s-2',disabled:false,locked:true}]},[restrict('p-1','table-1')]);
+    expect(result.pairs).toHaveLength(0);
+    expect(result.unseated).toMatchObject([{ruleId:'p-1',reason:expect.stringContaining('扩大')},
+      {person:{personId:'p-2'},reason:expect.stringContaining('取消')}]);
+    expect(result.timedOut).toBe(false);
+  });
+
+  it('旧规则缺省时仍启用硬限定和软偏好，计算不改写来源', () => {
+    const legacy = JSON.parse(JSON.stringify([restrict('p-1','table-2'),
+      {...restrict('p-2','table-2'),strength:'SOFT'}]));
+    for (const rule of legacy) {
+      delete rule.enabled;
+      delete rule.weight;
+      delete rule.priorityTier;
+    }
+    delete legacy[0].strength;
+    expect(trial(two,legacy).pairs.map(p => p.seatId).sort()).toEqual(['s-3','s-4']);
+    expect(legacy[0]).not.toHaveProperty('enabled');
+    expect(legacy[1]).not.toHaveProperty('weight');
+  });
+
+  it('同层同权重规则调序不改变人席，同层偏好按未满足的权重和比较', () => {
+    const a = {...restrict('p-1','table-1'),id:'a',strength:'SOFT',weight:60} as const;
+    const b = {...restrict('p-1','table-2'),id:'b',strength:'SOFT',weight:60} as const;
+    expect(trial(two,[b,a]).pairs).toEqual(trial(two,[a,b]).pairs);
+    expect(trial(two,[{...a,weight:100},b,{...b,id:'c'}]).pairs[0].seatId).toBe('s-3');
+  });
+
+  it('严格聚拢优先选择能容纳整组的桌台，已有跨桌时诊断指出部门', () => {
+    const same = {...two,people:two.people.map(p => ({...p,department:'甲'})),seatStates:[disabled('s-2')]};
+    const cluster = {...base,id:'strict',name:'整组',type:'CLUSTER_BY_DEPARTMENT',params:{strictSameTable:true}} as const;
+    expect(trial(same,[cluster]).pairs.map(p => p.seatId).sort()).toEqual(['s-3','s-4']);
+    const projection = projectSeatingState({...same,assignments:[{personId:'p-1',seatId:'s-1',locked:false},
+      {personId:'p-2',seatId:'s-3',locked:false}]});
+    const avoid = {...base,id:'avoid',name:'分开',type:'AVOID_PAIRS',params:{deptA:'甲',deptB:'甲'}} as const;
+    expect(evaluateRuleSetConflicts(projection,{schemaVersion:1,rules:[cluster,avoid]})).toMatchObject([{ruleId:'strict'}]);
+  });
+
+  it('限定域容量扣除锁定空席和锁给其他部门的席位', () => {
+    const projection = projectSeatingState({...two,assignments:[{seatId:'s-2',personId:'p-2',locked:true}],
+      seatStates:[{seatId:'s-1',locked:true,disabled:false}]});
+    const issues = evaluateRuleSetConflicts(projection,{schemaVersion:1,rules:[restrict('p-1','table-1')]});
+    expect(issues[0].message).toContain('缺口 1');
+  });
+
+  it('保留锁定座次，同等偏好就原座，超时不输出部分候选', () => {
+    const assigned = {...two,assignments:[{personId:'p-1',seatId:'s-4',locked:false},
+      {personId:'p-2',seatId:'s-2',locked:true}]};
+    expect(trial(assigned,[],{clearUnlocked:true}).pairs).toMatchObject([{personId:'p-1',seatId:'s-4'}]);
+    expect(trial(assigned,[],{clearUnlocked:true,timeoutMs:0})).toEqual({timedOut:true,pairs:[],unseated:[],relaxed:[]});
+    expect(assigned.assignments[0].seatId).toBe('s-4');
+  });
 });
