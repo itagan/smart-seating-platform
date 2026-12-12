@@ -1,0 +1,207 @@
+package com.seating.venue.seating;
+
+import com.fasterxml.jackson.core.JsonPointer;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.seating.venue.model.VenueFeatureRules;
+import com.seating.venue.model.VenueSceneCodec;
+import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueSceneValidator;
+import com.seating.venue.seating.SeatingContracts.Assignment;
+import com.seating.venue.seating.SeatingContracts.Person;
+import com.seating.venue.seating.SeatingRuleContracts.PlanRuleSetState;
+import com.seating.venue.seating.SeatingRuleContracts.RuleSetV1;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** 组合创建以来源活动为幂等范围，提交时重新生成原预览并校验全部映射。 */
+@Service
+class EventTemplateCreation {
+    record Input(String commandId, String eventName, EventTemplateLibrary.Selection selection, String previewId,
+                 String sceneId, List<Person> people, List<VenueSceneDocument.SpaceFeature> zones, RuleSetV1 ruleSet) { }
+
+    private final SeatingService seating;
+    private final SeatingRepository plans;
+    private final SeatingRuleRepository rules;
+    private final EventTemplateLibrary library;
+    private final EventTemplateRepository repository;
+
+    EventTemplateCreation(SeatingService seating, SeatingRepository plans, SeatingRuleRepository rules,
+                          EventTemplateLibrary library, EventTemplateRepository repository) {
+        this.seating = seating;
+        this.plans = plans;
+        this.rules = rules;
+        this.library = library;
+        this.repository = repository;
+    }
+
+    /** 回执在全部写入成功后记录。任何异常均回滚，重试仍需有来源活动编辑权限。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode create(String event, String actor, String key, String body) throws JsonProcessingException {
+        seating.lockEventForWrite(event, actor);
+        Input input = SeatingJson.request(body, Input.class);
+        SeatingService.requireKey(key, input.commandId());
+        String hash = SeatingRuleDefinition.requestHash(input);
+        var replay = repository.creation(event, actor, key);
+        if (replay.isPresent()) {
+            if (!hash.equals(replay.get().requestHash())) {
+                throw invalid("创建命令已用于其他配置，请重新预览");
+            }
+            return SeatingJson.tree(replay.get().json());
+        }
+        validateRoster(input);
+        var preview = library.instantiate(event, actor, input.selection(), input.previewId());
+        VenueSceneDocument document = withZones(preview.document(), input);
+        validateMapping(event, actor, preview.template(), input.ruleSet());
+        validateRules(input, document);
+
+        String target = UUID.randomUUID().toString();
+        String plan = UUID.randomUUID().toString();
+        String draft = document.sceneId();
+        String json = new VenueSceneCodec().write(document);
+        Instant now = Instant.now();
+        repository.createEvent(target, actor, input, draft, json);
+        plans.createPlan(target, new SeatingContracts.CreatePlan(plan, key, draft, "初始排座"),
+                new SeatingRepository.Draft(1, json), now);
+        rules.save(new PlanRuleSetState(target, plan, 1, input.ruleSet(), actor, now.toString()));
+        JsonNode result = SeatingJson.tree(SeatingJson.write(Map.of("eventId", target, "draftId", draft,
+                "planId", plan, "name", input.eventName().strip())));
+        repository.recordCreation(event, actor, input, hash, result);
+        return result;
+    }
+
+    /** 名单数据库按外部编号和人员身份分别唯一，提前给出有行号的业务错误。 */
+    private static void validateRoster(Input input) {
+        if (input.selection() == null || !text(input.previewId(), 64) || !text(input.eventName(), 120)
+                || input.people() == null || input.people().isEmpty() || input.zones() == null
+                || input.ruleSet() == null || input.ruleSet().rules() == null) {
+            throw invalid("请核对活动名称、名单和模板版本");
+        }
+        Set<String> ids = new HashSet<>();
+        Set<String> numbers = new HashSet<>();
+        int row = 0;
+        for (Person person : input.people()) {
+            row++;
+            if (person == null || !text(person.personId(), 64) || !text(person.externalId(), 64)
+                    || !text(person.name(), 120) || !fits(person.department(), 120) || !fits(person.title(), 120)
+                    || !fits(person.vipLevel(), 32) || !fits(person.status(), 32)
+                    || !ids.add(person.personId().strip()) || !numbers.add(person.externalId().strip())) {
+                throw invalid("请核对名单第 " + row + " 行的编号、姓名、字段长度和重复项");
+            }
+        }
+    }
+
+    private static boolean text(String value, int limit) {
+        return fits(value, limit) && !value.isBlank();
+    }
+
+    private static boolean fits(String value, int limit) {
+        return value != null && value.length() <= limit;
+    }
+
+    /** 接收候选新增的分区，拒绝越界、重复名称和伪造测绘来源。 */
+    private static VenueSceneDocument withZones(VenueSceneDocument scene, Input input) {
+        if (!scene.sceneId().equals(input.sceneId())) {
+            throw invalid("场馆候选已变化，请重新预览");
+        }
+        var features = new ArrayList<>(scene.features());
+        Set<String> names = new HashSet<>();
+        features.forEach(feature -> names.add(feature.name()));
+        for (var zone : input.zones()) {
+            if (zone == null || zone.kind() != VenueSceneDocument.FeatureKind.ZONE || zone.source() == null
+                    || zone.source().kind() != VenueSceneDocument.SourceKind.USER_UNVERIFIED
+                    || !text(zone.name(), 80) || !names.add(zone.name().strip())) {
+                throw invalid("请核对候选分区的名称与来源");
+            }
+            features.add(zone);
+        }
+        var document = new VenueSceneDocument(scene.schemaVersion(), scene.sceneId(), scene.coordinateSystem(),
+                scene.origin(), scene.room(), scene.entities(), features);
+        try {
+            VenueSceneValidator.validate(document);
+            VenueFeatureRules.validateLayout(document);
+        } catch (IllegalArgumentException ex) {
+            throw invalid(ex.getMessage());
+        }
+        return document;
+    }
+
+    /** 只替换保存时列出的引用。条件可以换字段和值，比较运算符、规则顺序和强度必须与来源一致。 */
+    private void validateMapping(String event, String actor, EventTemplateLibrary.Version version, RuleSetV1 mapped) {
+        JsonNode source = repository.originalRules(event, actor, version);
+        if (source.size() != mapped.rules().size()) {
+            throw invalid("规则数量与来源不一致");
+        }
+        for (int i = 0; i < source.size(); i++) {
+            JsonNode expected = source.get(i);
+            JsonNode actual = mapped.rules().get(i);
+            if (actual == null) {
+                throw invalid("规则不能为空");
+            }
+            for (JsonNode slot : version.bindings()) {
+                if (!slot.path("ruleId").asText().equals(expected.path("id").asText())) {
+                    continue;
+                }
+                String path = slot.path("path").asText();
+                if ("CONDITION".equals(slot.path("kind").asText())) {
+                    replace(expected, actual, path + "/field");
+                    replace(expected, actual, path + "/value");
+                } else {
+                    replace(expected, actual, path);
+                }
+            }
+            if (!expected.equals(actual)) {
+                throw invalid("规则与来源版本不一致，请重新预览");
+            }
+        }
+    }
+
+    private static void replace(JsonNode expected, JsonNode actual, String path) {
+        JsonPointer pointer = JsonPointer.compile(path);
+        JsonNode value = actual.at(pointer);
+        if (!value.isTextual() || value.asText().isBlank()) {
+            throw invalid("请补齐规则映射 " + path);
+        }
+        JsonNode parent = expected.at(pointer.head());
+        if (parent instanceof ArrayNode array) {
+            array.set(pointer.last().getMatchingIndex(), value);
+        } else if (parent instanceof ObjectNode object) {
+            object.set(pointer.last().getMatchingProperty(), value);
+        }
+    }
+
+    /** 仅为诊断投影硬固定席，正式方案仍从零分配开始。 */
+    private static void validateRules(Input input, VenueSceneDocument document) {
+        var definition = new SeatingRuleDefinition(document, input.people());
+        definition.validate(input.ruleSet());
+        if (input.people().size() > definition.seats.size()) {
+            throw invalid("本场名单人数超过可用席位");
+        }
+        List<Assignment> fixed = input.ruleSet().rules().stream()
+                .filter(rule -> rule.path("enabled").asBoolean(true) && "FIXED_SEAT".equals(rule.path("type").asText())
+                        && !"SOFT".equals(rule.path("strength").asText()))
+                .map(rule -> new Assignment(rule.at("/params/seatId").asText(),
+                        rule.at("/params/personId").asText(), false)).toList();
+        var result = new SeatingRuleDiagnostics(definition, fixed, List.of()).inspect(input.ruleSet());
+        for (var issue : result.issues()) {
+            if ("ERROR".equals(issue.severity())) {
+                throw invalid(issue.ruleName() + "：" + issue.message() + "。" + issue.suggestion());
+            }
+        }
+    }
+
+    private static SeatingFailure invalid(String message) {
+        return SeatingFailure.invalid("INVALID_EVENT_CANDIDATE", message);
+    }
+}

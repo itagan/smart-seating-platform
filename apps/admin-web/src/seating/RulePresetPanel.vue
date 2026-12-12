@@ -16,6 +16,7 @@ const plan = computed(() => props.workspace.activePlan.value);
 const rules = computed(() => props.workspace.ruleSetV1.value);
 const mode = ref<'library' | 'save' | 'review' | 'mapping' | 'combination'>('library');
 const open = ref(false);
+const creatingEvent = ref(false);
 const versions = ref<readonly RulePresetVersion[]>([]);
 const sourceEvent = ref('');
 const selectedVersion = ref<RulePresetVersion>();
@@ -43,6 +44,7 @@ watch([plan, rules, () => props.workspace.eventId.value, () => props.canEdit], (
 watch(open, visible => {
   generation++;
   if (!visible) {
+    creatingEvent.value = false;
     candidate.value = undefined;
     retry = undefined;
     pending.value = false;
@@ -151,6 +153,7 @@ function apply() {
     <ElButton size="small" @click="showLibrary">我的规则预设</ElButton>
   </div>
   <ElDialog v-model="open" :title="mode === 'combination' ? '我的活动模板' : mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
+    :show-close="!creatingEvent" :close-on-press-escape="!creatingEvent"
     :top="mode === 'combination' ? '4vh' : undefined" width="min(600px, 92vw)" append-to-body :close-on-click-modal="false">
     <div v-if="error" role="alert">{{ error }}</div>
     <template v-if="mode === 'library'">
@@ -166,7 +169,7 @@ function apply() {
         <ElButton size="small" @click="openVersion(item)">{{ external ? '映射到当前活动' : '查看差异' }}</ElButton>
       </div>
     </template>
-    <EventTemplateLibrary v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
+    <EventTemplateLibrary @creating="creatingEvent = $event" v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
     <template v-else-if="mode === 'save'">
       <label for="personal-preset-name">预设名称</label>
       <ElInput id="personal-preset-name" v-model="name" maxlength="80" :disabled="pending"/>
@@ -204,7 +207,7 @@ function apply() {
       </details>
     </template>
     <template #footer>
-      <ElButton @click="open = false">{{ mode === 'library' || mode === 'combination' ? '关闭' : '取消' }}</ElButton>
+      <ElButton :disabled="creatingEvent" @click="open = false">{{ mode === 'library' || mode === 'combination' ? '关闭' : '取消' }}</ElButton>
       <ElButton v-if="mode === 'library' && !external && loaded" @click="mode = 'combination'">我的活动模板</ElButton>
       <ElButton v-if="mode === 'library'" type="primary" :disabled="external || !canEdit || !loaded" @click="mode = 'save'">保存当前规则为预设</ElButton>
       <ElButton v-else-if="mode === 'save'" type="primary" :disabled="!loaded || pending || !name.trim() || !canEdit" @click="save">

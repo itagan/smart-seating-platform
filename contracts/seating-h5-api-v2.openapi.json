@@ -11,6 +11,25 @@
     }
   ],
   "paths": {
+    "/api/v2/events/{eventId}/event-templates/create": {
+      "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
+      "post": {
+        "operationId": "createEventFromPersonalTemplate",
+        "parameters": [{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string"}}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateTemplateEvent"}}}},
+        "responses": {
+          "200":{"description":"Created event or the original command receipt","content":{"application/json":{"schema":{
+            "type":"object","required":["eventId","name","draftId","planId"],"properties":{
+              "eventId":{"type":"string"},"name":{"type":"string"},"draftId":{"type":"string"},"planId":{"type":"string"}
+            }
+          }}}},
+          "403":{"description":"Source event edit permission required"},
+          "404":{"description":"Personal template version unavailable"},
+          "422":{"description":"Invalid roster, mapping, candidate or reused command"},
+          "503":{"description":"Retry with the same command identity and unchanged payload"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/event-templates/preview": {
       "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
       "post": {
@@ -19,7 +38,8 @@
           "required":["name","version"],"properties":{"name":{"type":"string"},"version":{"type":"integer","minimum":1}}}}}},
         "responses": {
           "200": {"description":"Read-only candidate with fresh instance identities and unresolved references",
-            "content":{"application/json":{"schema":{"type":"object","required":["template","document","references"],"properties":{
+            "content":{"application/json":{"schema":{"type":"object","required":["previewId","template","document","references"],"properties":{
+              "previewId":{"type":"string","format":"uuid"},
               "template":{"$ref":"#/components/schemas/EventTemplateVersion"},"document":{"$ref":"./venue-scene-v2.schema.json"},
               "references":{"type":"array","items":{"type":"object","required":["ruleId","ruleName","kind","path","targetId"],"properties":{
                 "ruleId":{"type":"string"},"ruleName":{"type":"string"},"kind":{"type":"string"},"path":{"type":"string"},"targetId":{"type":["string","null"]}
@@ -263,6 +283,7 @@
       "post": {
         "operationId": "publishSeatingRelease",
         "parameters": [
+          { "name":"If-Rule-Revision", "in":"header", "required":false, "schema":{"type":"integer","minimum":0} },
           { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string" } }
         ],
         "requestBody": {
@@ -328,6 +349,21 @@
       "localBasic": { "type": "http", "scheme": "basic" }
     },
     "schemas": {
+      "CreateTemplateEvent": {
+        "type":"object","additionalProperties":false,
+        "required":["commandId","eventName","selection","previewId","sceneId","people","zones","ruleSet"],
+        "properties":{
+          "commandId":{"type":"string","maxLength":64},
+          "eventName":{"type":"string","minLength":1,"maxLength":120},
+          "selection":{"type":"object","additionalProperties":false,"required":["name","version"],
+            "properties":{"name":{"type":"string"},"version":{"type":"integer","minimum":1}}},
+          "previewId":{"type":"string","format":"uuid"},
+          "sceneId":{"type":"string"},
+          "people":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/PersonSummary"}},
+          "zones":{"type":"array","items":{"allOf":[{"$ref":"./venue-scene-v2.schema.json#/$defs/feature"},{"properties":{"kind":{"const":"ZONE"}}}]}},
+          "ruleSet":{"$ref":"#/components/schemas/RulePresetConfig"}
+        }
+      },
       "EventTemplateVersion": {
         "type": "object", "required": ["name", "version", "roomId", "roomName", "roomVersion", "presetName", "presetVersion", "bindings"],
         "properties": {
@@ -627,6 +663,11 @@
         "type": "object",
         "required": ["summary", "document", "people", "assignments", "seatStates"],
         "properties": {
+          "ruleBasis": {"type":["object","null"],"description":"Frozen rule revision and diagnostics when recorded",
+            "required":["ruleRevision","ruleSet","issues"],"properties":{
+              "ruleRevision":{"type":"integer"},"ruleSet":{"$ref":"#/components/schemas/RulePresetConfig"},
+              "issues":{"type":"array","items":{"type":"object"}}
+            }},
           "summary": { "$ref": "#/components/schemas/SeatingReleaseSummary" },
           "document": { "$ref": "./venue-scene-v2.schema.json" },
           "people": { "type": "array", "items": { "$ref": "#/components/schemas/PersonSummary" } },

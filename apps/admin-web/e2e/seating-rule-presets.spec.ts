@@ -197,7 +197,8 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   expect(errors).toEqual([]);
 });
 
-test('新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源', async ({page,request}, info) => {
+for (const create of [false,true]) {
+test(create ? '活动原子创建丢响应后重放并进入规则工作台' : '新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源', async ({page,request}, info) => {
   const root = '/api/v2/events/showcase-100';
   const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
   const id = crypto.randomUUID();
@@ -242,6 +243,7 @@ test('新活动候选可修复嘉宾区缺口并核对固定席，取消保留�
   const opener = page.getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'预览新活动'});
   await opener.click();
   await expect(page.getByRole('heading',{name:name + ' · v1'})).toBeFocused();
+  await page.getByLabel('新活动名称',{exact:true}).fill('新活动-' + id);
   await page.getByLabel('本场名单',{exact:true}).fill(Array.from({length:21},(_,i) => (i+1) + '\t嘉宾' + (i === 1 ? 1 : i+1)).join('\n'));
   await page.getByLabel('分区名',{exact:true}).fill('本场嘉宾区');
   await pickOption(page,'起点桌台',tables[0].name);
@@ -266,8 +268,56 @@ test('新活动候选可修复嘉宾区缺口并核对固定席，取消保留�
   await pickOption(page,'主持人席 · 固定席',tables[1].name + ' · ' + tables[1].anchors[0].code);
   await button('检查本场配置').click();
   await expect(page.getByText('本地预检 · 0 项阻断')).toBeVisible();
-  await button('取消预览').click();
-  await expect(opener).toBeFocused();
+  if (create) {
+    const attempts: string[] = [];
+    let target = '';
+    await page.route('**/event-templates/create', async route => {
+      attempts.push(route.request().postData()!);
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({response});
+      const receipt = await response.json();
+      target = '/api/v2/events/' + receipt.eventId + '/plans/' + receipt.planId;
+      if (attempts.length === 1) return route.abort('failed');
+      return route.fulfill({response});
+    });
+    await page.screenshot({path:info.outputPath('event-create-confirm.jpg')});
+    await button('创建活动并应用').click();
+    await button('重试原请求').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.el-select').filter({hasText:'新活动-' + id})).toBeVisible();
+    await expect(page.getByText('嘉宾区限定',{exact:true}).first()).toBeVisible();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toEqual(attempts[1]);
+    const result = await (await request.get(target,{headers})).json();
+    expect(result.people).toHaveLength(21);
+    expect(result.assignments).toHaveLength(0);
+    expect(result.document.features[0].name).toBe('本场嘉宾区');
+    const saved = await (await request.get(target + '/rules',{headers})).json();
+    expect(saved.ruleSet).toEqual(JSON.parse(attempts[0]).ruleSet);
+    await page.screenshot({path:info.outputPath('event-created.jpg')});
+    await button('试排预览').click();
+    await button('确认应用').click();
+    await page.getByRole('button',{name:'3. 排座与发布 21/120'}).click();
+    await expect(page.getByText('初始排座（21/120席 · r2）',{exact:true}).first()).toBeVisible();
+    await expect(page.getByText('发布前复核规则 r1')).toBeVisible();
+    await button('发布不可变排座版本').click();
+    await button('查看规则依据').click();
+    await expect(page.getByText('发布规则 r1 · 2 条',{exact:true})).toBeVisible();
+    await expect(page.getByText('发布时校验通过',{exact:true})).toBeVisible();
+    const published = await (await request.get(target.split('/plans/')[0] + '/releases/active',{headers})).json();
+    expect(published.assignments).toHaveLength(21);
+    expect(published.ruleBasis.ruleSet).toEqual(saved.ruleSet);
+    await page.screenshot({path:info.outputPath('event-rule-release.jpg')});
+    // 来源预设和组合都追加新版，再按原发布身份读取，核对旧名单、座次、规则及修订。
+    await post(planPath + '/rule-presets',{name,baseVersion:1,ruleSet:{schemaVersion:1,rules:[]}});
+    await post('/event-templates',{name,baseVersion:1,presetName:name,presetVersion:2,roomId:room.templateId,roomVersion:1});
+    const history = target.split('/plans/')[0] + '/releases/' + published.summary.releaseId;
+    expect(await (await request.get(history,{headers})).json()).toEqual(published);
+  } else {
+    await button('取消预览').click();
+    await expect(opener).toBeFocused();
+  }
   expect(await get(planPath)).toEqual(plan);
   expect(errors).toEqual([]);
 });
+}

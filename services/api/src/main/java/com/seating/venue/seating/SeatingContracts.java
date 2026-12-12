@@ -83,7 +83,14 @@ final class SeatingContracts {
     record ReleaseList(String activeReleaseId, List<ReleaseSummary> items) { }
 
     record ReleaseDetail(ReleaseSummary summary, VenueSceneDocument document, List<Person> people,
-                         List<Assignment> assignments, List<SeatState> seatStates) { }
+                         List<Assignment> assignments, List<SeatState> seatStates,
+                         com.fasterxml.jackson.databind.JsonNode ruleBasis) {
+        /** 兼容历史样例和无规则依据的旧版本。 */
+        ReleaseDetail(ReleaseSummary summary, VenueSceneDocument document, List<Person> people,
+                      List<Assignment> assignments, List<SeatState> seatStates) {
+            this(summary, document, people, assignments, seatStates, null);
+        }
+    }
 
     record LookupMatch(String personId, String externalId, String name, String department, String title,
                        String vipLevel, boolean ambiguous, long sameNameCount, String seatId, String seatCode,

@@ -7,6 +7,7 @@ import { VenueHttpError } from '../venue/venue-draft-api';
 import type { EventTemplatePreview, EventTemplateVersion, RulePresetVersion, SaveEventTemplate } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
+const emit = defineEmits<{creating:[value:boolean]}>();
 const kindLabels = {PERSON:'人员', SEAT:'固定席', TABLE:'桌台', ZONE:'分区', CONDITION:'人员条件', DEPARTMENT:'部门'};
 
 const props = defineProps<{
@@ -107,7 +108,8 @@ async function save() {
   <p v-if="busy" role="status">正在处理活动模板…</p>
   <p v-if="error" role="alert">{{ error }}</p>
   <ElButton v-if="!loaded && !busy" @click="load">重新读取</ElButton>
-  <CandidatePanel v-if="candidate && source" :preview="candidate" :source="source.ruleSet" @cancel="cancelPreview"/>
+  <CandidatePanel v-if="candidate && source" :preview="candidate" :source="source.ruleSet"
+    :can-edit="canEdit" :library="library" @creating="emit('creating',$event)" @cancel="cancelPreview"/>
   <div v-if="loaded" v-show="!candidate">
     <ul v-if="saved.length" aria-label="已保存活动模板">
       <li v-for="item in saved" :key="JSON.stringify([item.name,item.version])">

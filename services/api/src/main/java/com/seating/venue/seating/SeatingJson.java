@@ -76,6 +76,11 @@ final class SeatingJson {
     }
 
     static SeatingContracts.ReleaseDetail release(JsonNode snapshot) {
+        // 旧版本缺少规则依据。只在读取副本上补空，绝不使用当前方案规则填补历史。
+        snapshot = snapshot.deepCopy();
+        if (snapshot instanceof com.fasterxml.jackson.databind.node.ObjectNode object && !object.has("ruleBasis")) {
+            object.putNull("ruleBasis");
+        }
         VenueSceneCodec.restoreOptionalFields(snapshot.path("document"));
         try {
             return MAPPER.treeToValue(snapshot, SeatingContracts.ReleaseDetail.class);

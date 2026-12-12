@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import VenueObjectGlyph from '../venue/VenueObjectGlyph.vue';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import type { VenueFeature } from '../venue/venue-features';
-import type { EventTemplatePreview, PlanState, RuleSetV1 } from './seating-types';
+import { VenueHttpError } from '../venue/venue-draft-api';
+import type { useSeatingWorkspace } from './useSeatingWorkspace';
+import type { CreateTemplateEvent, CreatedTemplateEvent, EventTemplatePreview, PlanState, RuleSetV1 } from './seating-types';
 import { crossEventFields, mapCrossEventRules, unmappedPresetFields } from './cross-event-rule-mapping';
 import { inspectPreview, previewRoster, previewZone } from './event-template-preview';
 
-const props = defineProps<{preview: EventTemplatePreview; source: RuleSetV1}>();
-const emit = defineEmits<{cancel:[]}>();
+const props = defineProps<{preview: EventTemplatePreview; source: RuleSetV1; canEdit:boolean;
+  library:ReturnType<ReturnType<typeof useSeatingWorkspace>['presetLibrary']>}>();
+const emit = defineEmits<{cancel:[]; creating:[value:boolean]}>();
+const eventName = ref('');
+const submitting = ref(false);
+const failure = ref('');
+const pending = shallowRef<CreateTemplateEvent>();
+const created = shallowRef<CreatedTemplateEvent>();
 const tables = computed(() => props.preview.document.entities.filter(entity => entity.anchors.length));
 const seatCount = computed(() => tables.value.reduce((sum, table) => sum + table.anchors.length, 0));
 const rosterText = ref('');
@@ -96,13 +104,49 @@ function repair(ruleId: string) {
     ?? matches[0];
   if (field) document.getElementById('preview-' + field.key)?.focus();
 }
+
+/**
+ * 核对通过后冻结整套输入。超时或网关错误仅重放原命令，已取得回执时只重试跳转。
+ * 服务明确拒绝时释放输入，保留名单和分区供原地修复。
+ */
+async function createEvent() {
+  if (submitting.value || !props.canEdit) return;
+  if (!pending.value) {
+    if (!checked.value || checked.value.issues.some(issue => issue.severity === 'ERROR')
+        || !mapped.value || !ready.value || !eventName.value.trim()) return;
+    const {name, version} = props.preview.template;
+    pending.value = {
+      commandId:crypto.randomUUID(), eventName:eventName.value.trim(), selection:{name,version},
+      previewId:props.preview.previewId, sceneId:props.preview.document.sceneId,
+      people:roster.value.people, zones:[...zones.value], ruleSet:mapped.value,
+    };
+  }
+  submitting.value = true;
+  emit('creating',true);
+  failure.value = '';
+  try {
+    created.value ??= await props.library.createCombination(pending.value);
+    await props.library.enterCreatedEvent?.(created.value);
+  } catch (cause) {
+    if (!created.value && cause instanceof VenueHttpError && [400,403,404,409,422].includes(cause.status)) {
+      pending.value = undefined;
+    }
+    failure.value = created.value ? '活动已创建，请重试进入。'
+      : pending.value ? '创建结果待确认，请用原请求重试。'
+      : cause instanceof Error ? cause.message : '请核对配置后重试';
+  } finally {
+    submitting.value = false;
+    emit('creating',false);
+  }
+}
 </script>
 
 <template>
   <h3 tabindex="-1" id="event-preview-heading">{{ preview.template.name }} · v{{ preview.template.version }}</h3>
   <p>场馆 {{ preview.template.roomName }} v{{ preview.template.roomVersion }} · 规则 {{ preview.template.presetName }} v{{ preview.template.presetVersion }}</p>
   <p>{{ tables.length }} 个桌组 · {{ seatCount }} 席 · 本场名单 {{ roster.people.length }} 人</p>
-  <div class="content">
+  <div class="content" :inert="!!pending">
+    <label v-if="canEdit">新活动名称<ElInput v-model="eventName" maxlength="120" aria-label="新活动名称"/></label>
     <details>
       <summary>查看候选会场</summary>
       <svg :viewBox="'0 0 ' + target.document.room.width + ' ' + target.document.room.depth" role="img" aria-label="候选桌台与分区俯视图">
@@ -149,6 +193,7 @@ function repair(ruleId: string) {
     <small v-else-if="missingFields.length">尚需指定 {{ missingFields.length }} 项，首项为「{{ missingFields[0].ruleName }} · {{ missingFields[0].label }}」。</small>
     <small v-else-if="zonePending">请先保存或放弃当前分区调整。</small>
     <section v-if="checked" ref="resultsPanel" tabindex="-1" aria-label="本地预检结果" aria-live="polite">
+      <p v-if="canEdit">新活动：{{ eventName.trim() || '请先填写新活动名称' }}</p>
       <b>本地预检 · {{ checked.issues.filter(i => i.severity === 'ERROR').length }} 项阻断</b>
       <p v-for="rule in source.rules.filter(r => r.enabled)" :key="rule.id">{{ rule.name }} · 命中 {{ checked.hits[rule.id]?.matchedPersonIds.length ?? 0 }} 人</p>
       <p v-for="(issue,index) in checked.issues" :key="index" :class="{blocking:issue.severity === 'ERROR'}">{{ issue.message }}
@@ -157,8 +202,13 @@ function repair(ruleId: string) {
       </p>
     </section>
   </div>
-  <div class="actions"><ElButton @click="emit('cancel')">取消预览</ElButton>
-    <ElButton type="primary" :disabled="!ready" @click="check">检查本场配置</ElButton>
+  <p v-if="failure" role="alert">{{ failure }}</p>
+  <div class="actions"><ElButton v-if="!pending" @click="emit('cancel')">取消预览</ElButton>
+    <ElButton v-if="!pending && (!canEdit || !checked || checked.issues.some(issue => issue.severity === 'ERROR'))"
+      type="primary" :disabled="!ready" @click="check">检查本场配置</ElButton>
+    <ElButton v-else-if="canEdit" type="primary" :loading="submitting" :disabled="!eventName.trim()" @click="createEvent">
+      {{ created ? '进入已创建活动' : pending ? '重试原请求' : '创建活动并应用' }}
+    </ElButton>
   </div>
 </template>
 <style scoped>

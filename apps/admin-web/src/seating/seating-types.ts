@@ -287,6 +287,7 @@ export interface EventTemplateVersion {
 
 /** 同一次预览的桌席与引用共享临时身份；每次重新打开均重新实例化。 */
 export interface EventTemplatePreview {
+  previewId: string;
   template: EventTemplateVersion;
   document: PlanState['document'];
   references: readonly (Omit<EventTemplateBinding, 'sourceKey'> & {targetId: string | null})[];
@@ -296,3 +297,22 @@ export type SaveEventTemplate = Omit<EventTemplateVersion, 'version' | 'roomName
   baseVersion: number;
   commandId: string;
 };
+
+/** 只提交本场增量，场馆几何由服务端按预览身份重建。 */
+export interface CreateTemplateEvent {
+  commandId: string;
+  eventName: string;
+  selection: {name: string; version: number};
+  previewId: string;
+  sceneId: string;
+  people: readonly PersonSummary[];
+  zones: PlanState['document']['features'];
+  ruleSet: RuleSetV1;
+}
+
+export interface CreatedTemplateEvent {
+  eventId: string;
+  name: string;
+  draftId: string;
+  planId: string;
+}

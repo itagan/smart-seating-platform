@@ -252,14 +252,14 @@ class SeatingService {
      * 发布记录仅追加，历史人名、布局、锁定和分配均来自写入时的一份 JSON 快照。
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
-    public JsonNode publish(String event, String actor, String key, String body) throws JsonProcessingException {
+    public JsonNode publish(String event, String actor, String key, String body, Long ruleRevision) throws JsonProcessingException {
         lockEventForWrite(event, actor);
         PublishRelease input = SeatingJson.request(body, PublishRelease.class);
         requireKey(key, input.commandId());
         requireId(input.releaseId(), "releaseId");
         requireId(input.planId(), "planId");
         requireName(input.name());
-        String hash = SeatingJson.hash(input);
+        String hash = ruleRevision == null ? SeatingJson.hash(input) : SeatingJson.hash(List.of(input, ruleRevision));
         Receipt receipt = repository.releaseReceipt(event, key).orElse(null);
         if (receipt != null) {
             return replay(receipt, actor, hash, null);
@@ -273,8 +273,28 @@ class SeatingService {
         ReleaseSummary summary = new ReleaseSummary(input.releaseId(), repository.nextReleaseVersion(event),
                 input.name(), plan.id(), plan.revision(), "pv-" + UUID.randomUUID(),
                 anchors(state.document()).size(), state.assignments().size(), actor, now().toString());
+        // 持方案行锁读取同一时点的已保存规则，冻结校验依据供历史版本回看。
+        var savedRules = rules.find(event, plan.id(), true);
+        // 零修订表示该方案从未保存规则，与座次修订从 1 开始的约定不同。
+        long currentRuleRevision = savedRules.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L);
+        if (ruleRevision != null && ruleRevision != currentRuleRevision) {
+            throw new SeatingFailure(409, "RULE_REVISION_CONFLICT", "规则已变化，请刷新方案后重新核对", currentRuleRevision);
+        }
+        var basis = savedRules.map(saved -> {
+            var definition = new SeatingRuleDefinition(state.document(), state.people());
+            definition.validate(saved.ruleSet());
+            var diagnostics = new SeatingRuleDiagnostics(definition, state.assignments(), state.seatStates());
+            var issues = diagnostics.inspect(saved.ruleSet()).issues();
+            for (var issue : issues) {
+                if ("ERROR".equals(issue.severity())) {
+                    throw invalid("HARD_RULE_CONFLICT", issue.ruleName() + "：" + issue.message());
+                }
+            }
+            return SeatingJson.tree(SeatingJson.write(Map.of("ruleRevision", saved.ruleRevision(),
+                    "ruleSet", saved.ruleSet(), "issues", issues)));
+        }).orElse(null);
         ReleaseDetail detail = new ReleaseDetail(summary, state.document(), state.people(),
-                state.assignments(), state.seatStates());
+                state.assignments(), state.seatStates(), basis);
         repository.publish(event, key, hash, detail);
         return frozenRelease(event, input.releaseId());
     }

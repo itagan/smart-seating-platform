@@ -31,6 +31,9 @@ class SeatingRuleIntegrationTest {
     @Autowired
     private TestRestTemplate http;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     /**
      * 复用排座用例的隔离库约束。
      */
@@ -252,6 +255,8 @@ class SeatingRuleIntegrationTest {
         assertThat(another.at("/references/1/targetId").textValue()).isNotEqualTo(mapped);
         assertThat(ok(get("editor", ROOT))).isEqualTo(plansBefore);
 
+        verifyAtomicCreation(library, candidate, name, mapped);
+
         String next = UUID.randomUUID().toString();
         var updated = new java.util.HashMap<>(input);
         updated.put("commandId", next);
@@ -265,6 +270,78 @@ class SeatingRuleIntegrationTest {
         assertThat(ok(request("editor", library, HttpMethod.POST, key, input))).isEqualTo(first);
         assertThat(ok(get("editor", library))).contains(first);
         assertThat(ok(get("viewer", library))).isEmpty();
+    }
+
+    /** 未保存规则的方案可明确以 r0 发布，历史读取仍支持缺少规则依据的快照。 */
+    @Test
+    void publishesAnUntouchedPlanAtRuleRevisionZero() {
+        String plan = createPlan().split("/plans/")[1].split("/")[0];
+        String key = UUID.randomUUID().toString();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", key);
+        headers.set("If-Rule-Revision", "0");
+        var input = Map.of("releaseId", key, "commandId", key, "planId", plan, "baseRevision", 1, "name", "无规则");
+        String previous = jdbc.queryForObject(
+                "SELECT active_release_id FROM event_release_pointer WHERE event_id='venue-event-a'", String.class);
+        try {
+            var reply = http.withBasicAuth("editor", "editor-local").exchange(ROOT.replaceFirst("/plans$", "/releases"),
+                    HttpMethod.POST, new HttpEntity<>(input, headers), JsonNode.class);
+            assertThat(reply.getStatusCode().value()).isEqualTo(201);
+            assertThat(reply.getBody().path("ruleBasis").isNull()).isTrue();
+        } finally {
+            jdbc.update("UPDATE event_release_pointer SET active_release_id=? WHERE event_id='venue-event-a'", previous);
+        }
+    }
+
+    private void verifyAtomicCreation(String library, JsonNode candidate, String name, String seat) {
+        String key = UUID.randomUUID().toString();
+        String path = library + "/create";
+        var person = new SeatingContracts.Person("new-person", "01", "本场嘉宾", "", "", "", "ACTIVE");
+        var input = new java.util.HashMap<String, Object>(Map.of("commandId", key, "eventName", name,
+                "selection", Map.of("name", name, "version", 1), "previewId", candidate.get("previewId"),
+                "sceneId", candidate.at("/document/sceneId"), "zones", List.of(), "people", List.of(person),
+                "ruleSet", ruleSet(List.of())));
+        assertError(request("viewer", path, HttpMethod.POST, key, input), 403, "FORBIDDEN");
+        assertError(request("editor", path, HttpMethod.POST, key, input), 422, "INVALID_EVENT_CANDIDATE");
+        input.put("ruleSet", ruleSet(List.of(fixed("host", person.personId(), seat))));
+        jdbc.execute("""
+                CREATE TRIGGER reject_creation BEFORE INSERT ON seating_event_template_creation
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='rollback test'
+                """);
+        try {
+            assertError(request("editor", path, HttpMethod.POST, key, input), 503, "DATABASE_UNAVAILABLE");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM venue_event WHERE name=?", Integer.class, name)).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_creation");
+        }
+        JsonNode created = ok(request("editor", path, HttpMethod.POST, key, input));
+        assertThat(ok(request("editor", path, HttpMethod.POST, key, input))).isEqualTo(created);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM venue_event WHERE name=?", Integer.class, name)).isOne();
+        String target = "/api/v2/events/" + created.get("eventId").asText() + "/plans/" + created.get("planId").asText();
+        JsonNode plan = ok(get("editor", target));
+        assertThat(plan.path("assignments")).isEmpty();
+        assertThat(plan.at("/people/0/personId").asText()).isEqualTo(person.personId());
+        assertThat(plan.path("document").findValuesAsText("seatId")).contains(seat);
+        assertThat(ok(get("editor", target + "/rules")).at("/ruleSet/rules/0/params/seatId").asText()).isEqualTo(seat);
+        String releasePath = "/api/v2/events/" + created.get("eventId").asText() + "/releases";
+        HttpHeaders stale = new HttpHeaders();
+        stale.setContentType(MediaType.APPLICATION_JSON);
+        stale.set("Idempotency-Key", key);
+        stale.set("If-Rule-Revision", "0");
+        var releaseInput = Map.of("releaseId", key, "commandId", key, "planId", created.get("planId"),
+                "baseRevision", 1, "name", "首版");
+        var staleReply = http.withBasicAuth("editor", "editor-local").exchange(releasePath, HttpMethod.POST,
+                new HttpEntity<>(releaseInput, stale), JsonNode.class);
+        assertThat(staleReply.getStatusCode().value()).isEqualTo(409);
+        var published = request("editor", releasePath, HttpMethod.POST, key, releaseInput);
+        assertThat(published.getStatusCode().value()).isEqualTo(201);
+        JsonNode frozen = published.getBody();
+        assertThat(frozen.at("/ruleBasis/ruleRevision").asInt()).isOne();
+        assertThat(frozen.at("/ruleBasis/ruleSet/rules/0/params/seatId").asText()).isEqualTo(seat);
+        ok(save("editor", target + "/rules", "replace", 1));
+        assertThat(ok(get("editor", releasePath + "/" + key))).isEqualTo(frozen);
+        assertError(get("viewer", target), 403, "FORBIDDEN");
     }
 
     private static void assertIssue(JsonNode issues, String id, String message, String entity) {

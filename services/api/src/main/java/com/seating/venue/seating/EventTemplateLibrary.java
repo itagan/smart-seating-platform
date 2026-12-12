@@ -14,6 +14,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 个人活动模板只引用同一来源活动中的两条不可变版本。
@@ -29,7 +31,7 @@ class EventTemplateLibrary {
 
     record Selection(String name, int version) { }
     record Reference(String ruleId, String ruleName, String path, String kind, String targetId) { }
-    record Preview(Version template, VenueSceneDocument document, List<Reference> references) { }
+    record Preview(String previewId, Version template, VenueSceneDocument document, List<Reference> references) { }
 
     private final VenueTemplateService rooms;
     private final SeatingService seating;
@@ -58,10 +60,18 @@ class EventTemplateLibrary {
     public Preview preview(String event, String actor, String body) throws JsonProcessingException {
         seating.authorize(event, actor, false);
         Selection selection = SeatingJson.request(body, Selection.class);
+        return instantiate(event, actor, selection, UUID.randomUUID().toString());
+    }
+
+    /** 重放相同候选时按固定来源和种子重建身份，避免接受客户端提供的任意几何。 */
+    Preview instantiate(String event, String actor, Selection selection, String previewId) {
         Version template = repository.find(event, actor, selection.name(), selection.version()).orElseThrow(() ->
                 SeatingFailure.missing("EVENT_TEMPLATE_NOT_FOUND", "所选个人活动模板版本不可用"));
         VenueTemplateSnapshot snapshot = rooms.version(event, template.roomId(), template.roomVersion(), actor).snapshot();
-        VenueSceneDocument document = snapshot.instantiateRoom(() -> UUID.randomUUID().toString(), template.roomName());
+        String seed = SeatingJson.hash(List.of(event, actor, template.name(), template.version(), previewId));
+        AtomicInteger sequence = new AtomicInteger();
+        VenueSceneDocument document = snapshot.instantiateRoom(() -> UUID.nameUUIDFromBytes(
+                (seed + ":" + sequence.getAndIncrement()).getBytes(StandardCharsets.UTF_8)).toString(), template.roomName());
         var keys = snapshot.roomInstanceKeys(document);
         Map<String, String> tables = targets(keys.entities());
         Map<String, String> seats = targets(keys.seats());
@@ -77,7 +87,7 @@ class EventTemplateLibrary {
             references.add(new Reference(binding.path("ruleId").asText(), binding.path("ruleName").asText(),
                     binding.path("path").asText(), kind, target));
         }
-        return new Preview(template, document, List.copyOf(references));
+        return new Preview(previewId, template, document, List.copyOf(references));
     }
 
     /** 多个对象对应同一来源键时保留未映射，交给运营选择。 */

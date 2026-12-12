@@ -109,6 +109,16 @@ function handleGoToVenueFromRules(opts?: { openSpaces?: boolean }) {
 }
 const seatingWorkspace = useSeatingWorkspace({
   getAuth: authHeader,
+  /** 创建回执已由服务端确认。重新走活动切换入口，让规则列表按新方案加载。 */
+  async enterCreatedEvent(result) {
+    if (lockedNavigation.value) throw new Error('请先结束会场编辑，再进入已创建的活动');
+    if (!events.value.some(item => item.eventId === result.eventId)) {
+      events.value = [...events.value, {eventId:result.eventId, name:result.name, canEdit:true}];
+    }
+    await chooseEvent(result.eventId);
+    if (event.value?.eventId !== result.eventId) throw new Error('活动已创建，请重试进入');
+    await openDraft(result.draftId);
+  },
   eventId: computed(() => event.value?.eventId),
   canEdit: computed(() => !!event.value?.canEdit),
   active: computed(() => signedIn.value),

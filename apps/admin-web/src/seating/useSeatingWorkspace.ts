@@ -9,6 +9,7 @@ import {
   savePlanRuleSetV1,
 } from './seating-rules';
 import type {
+  CreatedTemplateEvent,
   PersonSummary,
   PlanState,
   PlanSummary,
@@ -23,6 +24,7 @@ import type {
  */
 export function useSeatingWorkspace(options: {
   getAuth: () => string;
+  enterCreatedEvent?: (result: CreatedTemplateEvent) => Promise<void>;
   eventId: Readonly<Ref<string | undefined>>;
   canEdit: Readonly<Ref<boolean>>;
   active: Readonly<Ref<boolean>>;
@@ -79,6 +81,14 @@ export function useSeatingWorkspace(options: {
   const selectedPerson = computed(() =>
     selectedPersonId.value ? peopleList.value.find(item => item.personId === selectedPersonId.value) : undefined,
   );
+
+  /** 更新方案与下拉摘要使用同一份命令结果，避免已采纳后仍显示旧人数和修订。 */
+  function acceptPlanState(state: PlanState) {
+    activePlan.value = state;
+    plans.value = plans.value.map(item => item.planId === state.planId
+      ? {...item, planRevision:state.planRevision, assignedCount:state.assignments.length, updatedAt:state.updatedAt}
+      : item);
+  }
 
   function api() {
     const auth = options.getAuth();
@@ -255,17 +265,7 @@ export function useSeatingWorkspace(options: {
     pendingCommandId.value = undefined;
     try {
       const result = await client.executeCommand(eventId, current.planId, command);
-      activePlan.value = result.state;
-      plans.value = plans.value.map(item =>
-        item.planId === result.state.planId
-          ? {
-            ...item,
-            planRevision: result.state.planRevision,
-            assignedCount: result.state.assignments.length,
-            updatedAt: result.state.updatedAt,
-          }
-          : item,
-      );
+      acceptPlanState(result.state);
       message.value = successMessage;
       return true;
     } catch (err) {
@@ -652,6 +652,9 @@ export function useSeatingWorkspace(options: {
     return {
       rooms: () => venueDraftApi(auth).templates(event),
       combinations: () => client.eventTemplates(event),
+      createCombination: (input: Parameters<typeof client.createTemplateEvent>[1]) =>
+        client.createTemplateEvent(event, input),
+      enterCreatedEvent: options.enterCreatedEvent,
       previewCombination: (name: string, version: number) => client.previewEventTemplate(event, name, version),
       saveCombination: (input: Parameters<typeof client.saveEventTemplate>[1]) => client.saveEventTemplate(event, input),
       list: (sourceEvent = event) => client.rulePresets(sourceEvent),
@@ -678,7 +681,7 @@ export function useSeatingWorkspace(options: {
         assignments: pairs.map(({ seatId, personId }) => ({ seatId, personId })),
       });
       if (options.eventId.value !== eventId || activePlan.value !== current) return false;
-      activePlan.value = result.state;
+      acceptPlanState(result.state);
       message.value = `已原子应用核对过的 ${pairs.length} 项分配。`;
       return true;
     } catch (err) {
@@ -712,7 +715,7 @@ export function useSeatingWorkspace(options: {
         planId: current.planId,
         baseRevision: current.planRevision,
         name: releaseName.trim() || `${current.name} · 正式发布版`,
-      });
+      }, ruleSetRevision.value);
       const releaseReply = await client.releases(eventId);
       releases.value = releaseReply.items;
       activeReleaseId.value = releaseReply.activeReleaseId;
@@ -794,6 +797,12 @@ export function useSeatingWorkspace(options: {
     presetLibrary,
     eventId: options.eventId,
     applyRuleCandidate,
+    async releaseBasis(releaseId: string) {
+      const client = api();
+      const eventId = options.eventId.value;
+      if (!client || !eventId) throw new Error('请先选择活动');
+      return client.releaseBasis(eventId, releaseId);
+    },
     publishCurrentPlan,
     lookupPendingCommand,
   };

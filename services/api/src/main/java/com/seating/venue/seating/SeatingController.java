@@ -33,7 +33,11 @@ class SeatingController {
 
     private final EventTemplateLibrary eventTemplates;
 
-    SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates) {
+    private final EventTemplateCreation creation;
+
+    SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates,
+                      EventTemplateCreation creation) {
+        this.creation = creation;
         this.eventTemplates = eventTemplates;
         this.service = service;
         this.ruleService = ruleService;
@@ -117,6 +121,13 @@ class SeatingController {
         return eventTemplates.save(eventId, actorName(actor), key, body);
     }
 
+    @PostMapping("/event-templates/create")
+    JsonNode createFromCombination(@PathVariable String eventId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return creation.create(eventId, actorName(actor), key, body);
+    }
+
     @PostMapping("/event-templates/preview")
     EventTemplateLibrary.Preview previewEventTemplate(@PathVariable String eventId, Principal actor,
             @RequestBody(required = false) String body) throws JsonProcessingException {
@@ -143,8 +154,9 @@ class SeatingController {
     @PostMapping("/releases")
     ResponseEntity<JsonNode> publish(@PathVariable String eventId, Principal actor,
                                      @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                     @RequestHeader(value = "If-Rule-Revision", required = false) Long ruleRevision,
                                      @RequestBody(required = false) String body) throws JsonProcessingException {
-        return ResponseEntity.status(201).body(service.publish(eventId, actorName(actor), key, body));
+        return ResponseEntity.status(201).body(service.publish(eventId, actorName(actor), key, body, ruleRevision));
     }
 
     @GetMapping("/releases/active")

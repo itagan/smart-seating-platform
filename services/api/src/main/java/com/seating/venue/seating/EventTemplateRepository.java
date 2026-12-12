@@ -68,6 +68,57 @@ class EventTemplateRepository {
                 .stream().findFirst();
     }
 
+    /** 在来源活动锁内查询命令，响应丢失时直接返回首次提交结果。 */
+    Optional<SeatingRepository.Receipt> creation(String event, String actor, String key) {
+        return jdbc.query("""
+                SELECT request_hash, receipt FROM seating_event_template_creation
+                WHERE source_event_id=? AND actor=? AND command_id=?
+                """, (row, index) -> new SeatingRepository.Receipt(actor, row.getString(1), row.getString(2)),
+                event, actor, key).stream().findFirst();
+    }
+
+    /** 仅创建者成为新活动编辑者。所有名单行与会场、方案共享外层事务。 */
+    void createEvent(String event, String actor, EventTemplateCreation.Input input, String draft, String document) {
+        jdbc.update("INSERT INTO venue_event(event_id,name) VALUES (?,?)", event, input.eventName().strip());
+        jdbc.update("INSERT INTO event_member(event_id,actor,can_edit) VALUES (?,?,TRUE)", event, actor);
+        jdbc.update("""
+                INSERT INTO scene_draft(event_id,draft_id,revision,document,document_version) VALUES (?,?,1,?,2)
+                """, event, draft, document);
+        jdbc.batchUpdate("""
+                INSERT INTO event_person(event_id,person_id,external_id,name,department,title,vip_level,status)
+                VALUES (?,?,?,?,?,?,?,?)
+                """, input.people(), 500, (ps, person) -> {
+            ps.setString(1, event);
+            ps.setString(2, person.personId());
+            ps.setString(3, person.externalId());
+            ps.setString(4, person.name());
+            ps.setString(5, person.department());
+            ps.setString(6, person.title());
+            ps.setString(7, person.vipLevel());
+            ps.setString(8, person.status());
+        });
+    }
+
+    /** 最后一笔同时冻结首次映射结果及来源，便于后续规则编辑后追溯。 */
+    void recordCreation(String event, String actor, EventTemplateCreation.Input input, String hash, JsonNode result) {
+        jdbc.update("""
+                INSERT INTO seating_event_template_creation
+                (source_event_id,actor,command_id,request_hash,template_name,template_version,event_id,initial_rules,receipt)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                """, event, actor, input.commandId(), hash, input.selection().name(), input.selection().version(),
+                result.path("eventId").asText(), SeatingJson.write(input.ruleSet()), SeatingJson.write(result));
+    }
+
+    /** 读取组合所绑定的固定规则版本，只在本次事务的副本上替换参数。 */
+    JsonNode originalRules(String event, String actor, EventTemplateLibrary.Version version) {
+        return jdbc.query("""
+                SELECT snapshot FROM seating_rule_preset_version
+                WHERE event_id=? AND actor=? AND preset_name=? AND version=?
+                """, (row, index) -> SeatingJson.tree(row.getString(1)).at("/ruleSet/rules"),
+                event, actor, version.presetName(), version.presetVersion()).stream().findFirst()
+                .orElseThrow(() -> SeatingFailure.missing("PRESET_NOT_FOUND", "来源规则版本不可用"));
+    }
+
     int latest(String event, String actor, String name) {
         return jdbc.queryForObject("""
                 SELECT COALESCE(MAX(version),0) FROM seating_event_template_version

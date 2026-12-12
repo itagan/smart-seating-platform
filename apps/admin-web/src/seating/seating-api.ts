@@ -2,6 +2,8 @@ import { VenueHttpError } from '../venue/venue-draft-api';
 import type {
   EventTemplateVersion,
   EventTemplatePreview,
+  CreateTemplateEvent,
+  CreatedTemplateEvent,
   SaveEventTemplate,
   PeoplePage,
   RulePresetVersion,
@@ -29,6 +31,7 @@ export function seatingApi(authorization: string) {
     body?: object,
     commandId?: string,
     methodOverride?: 'GET' | 'POST' | 'PUT',
+    ruleRevision?: number,
   ): Promise<T> {
     const method = methodOverride ?? (body ? 'POST' : 'GET');
     const response = await fetch(url, {
@@ -36,6 +39,7 @@ export function seatingApi(authorization: string) {
       headers: {
         Authorization: authorization,
         Accept: 'application/json',
+        ...(ruleRevision === undefined ? {} : {'If-Rule-Revision':String(ruleRevision)}),
         ...(body ? { 'Content-Type': 'application/json' } : {}),
         ...(commandId ? { 'Idempotency-Key': commandId } : {}),
       },
@@ -87,18 +91,29 @@ export function seatingApi(authorization: string) {
       request<SeatingCommandResult>(
         `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/commands/${encodeURIComponent(commandId)}`,
       ),
+    releaseBasis: async (eventId: string, releaseId: string) => {
+      const snapshot = await request<{ruleBasis?: {
+        ruleRevision: number; ruleSet: RuleSetV1; issues: readonly RuleValidationIssue[];
+      } | null}>(eventRoot(eventId) + '/releases/' + encodeURIComponent(releaseId));
+      return snapshot.ruleBasis ?? null;
+    },
     releases: (eventId: string) => request<ReleaseList>(`${eventRoot(eventId)}/releases`),
     publishRelease: (
       eventId: string,
       input: { releaseId: string; commandId: string; planId: string; baseRevision: number; name: string },
+      ruleRevision?: number,
     ) =>
       request<{ summary: ReleaseSummary }>(
         `${eventRoot(eventId)}/releases`,
         input,
         input.commandId,
+        'POST',
+        ruleRevision,
       ),
     eventTemplates: (eventId: string) =>
       request<EventTemplateVersion[]>(eventRoot(eventId) + '/event-templates'),
+    createTemplateEvent: (eventId: string, input: CreateTemplateEvent) =>
+      request<CreatedTemplateEvent>(eventRoot(eventId) + '/event-templates/create', input, input.commandId),
     previewEventTemplate: (eventId: string, name: string, version: number) =>
       request<EventTemplatePreview>(eventRoot(eventId) + '/event-templates/preview', {name, version}),
     saveEventTemplate: (eventId: string, input: SaveEventTemplate) =>

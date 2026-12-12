@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
 import type { PersonSummary } from './seating-types';
@@ -28,6 +28,31 @@ const props = defineProps<{
 
 const tableDeptFilter = ref('');
 const releaseName = ref('');
+const rulesPending = computed(() => !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
+
+/** 历史版本只展示冻结依据；迟到的请求不能写入另一活动或版本。 */
+const selectedRelease = ref('');
+const basis = shallowRef<Awaited<ReturnType<typeof props.workspace.releaseBasis>>>();
+const basisError = ref('');
+let readGeneration = 0;
+watch(props.workspace.eventId, () => {
+  readGeneration++;
+  selectedRelease.value = '';
+  basis.value = undefined;
+});
+
+async function showBasis(id: string) {
+  const generation = ++readGeneration;
+  selectedRelease.value = id;
+  basis.value = undefined;
+  basisError.value = '';
+  try {
+    const result = await props.workspace.releaseBasis(id);
+    if (generation === readGeneration) basis.value = result;
+  } catch {
+    if (generation === readGeneration) basisError.value = '读取失败，请点击查看规则依据重试。';
+  }
+}
 
 async function handlePublish() {
   if (!props.activePlan) return;
@@ -120,8 +145,11 @@ async function handlePublish() {
         </a>
       </div>
       <div v-if="canEdit && activePlan" class="publish-box">
+        <small v-if="rulesPending">规则尚未保存，请先完成保存。</small>
+        <small v-else-if="workspace.ruleSetRevision.value">发布前复核规则 r{{ workspace.ruleSetRevision.value }}</small>
+        <small v-else>本地建议规则未保存，发布时不包含这些建议。</small>
         <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
-        <ElButton type="primary" size="small" :disabled="workspace.busy.value" @click="handlePublish">
+        <ElButton type="primary" size="small" :disabled="workspace.busy.value || rulesPending" @click="handlePublish">
           发布不可变排座版本
         </ElButton>
       </div>
@@ -130,6 +158,18 @@ async function handlePublish() {
             :class="{ active: rel.releaseId === workspace.activeReleaseId.value }">
           <strong>v{{ rel.versionNumber }} · {{ rel.name }}</strong>
           <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
+          <ElButton size="small" @click="showBasis(rel.releaseId)">查看规则依据</ElButton>
+          <div v-if="selectedRelease === rel.releaseId" aria-live="polite">
+            <p v-if="basisError" role="alert">{{ basisError }}</p>
+            <p v-else-if="basis === undefined">正在读取发布记录…</p>
+            <p v-else-if="basis === null">此版本未记录规则依据。</p>
+            <template v-else>
+              <b>发布规则 r{{ basis.ruleRevision }} · {{ basis.ruleSet.rules.length }} 条</b>
+              <p v-for="rule in basis.ruleSet.rules" :key="rule.id">{{ rule.name }} · {{ !rule.enabled ? '已暂停' : rule.strength === 'HARD' ? '必须满足' : '尽量满足' }}</p>
+              <p v-if="!basis.issues.length">发布时校验通过</p>
+              <p v-for="(issue,index) in basis.issues" :key="index">{{ issue.ruleName }} · {{ issue.message }}</p>
+            </template>
+          </div>
         </li>
       </ul>
       <p v-else class="hint">尚未发布正式排座版本。</p>
