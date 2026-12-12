@@ -1,4 +1,4 @@
-import { checkImpact } from './template-impact-journey';
+import { checkImpact, checkRelocation } from './template-impact-journey';
 import { checkFieldChange } from './roster-field-journey';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { batchInput, newBatchForm } from '../src/venue/venue-batch';
@@ -288,6 +288,7 @@ const count = conference ? 300 : custom ? 22 : 21;
 test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : '') + (create ? '活动原子创建丢响应后重放并进入规则工作台' : '新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源'), async ({page,request}, info) => {
   const root = '/api/v2/events/showcase-100';
   const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  if (conference && create) test.setTimeout(100000);
   const id = crypto.randomUUID();
   const name = '候选核对-' + id.slice(0,8);
   const get = async (path: string) => {
@@ -336,7 +337,8 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
   const errors: string[] = [];
   page.on('pageerror',e => errors.push(e.message));
   page.on('console',message => {
-    // 只有名单字段用例主动制造此冲突，具体状态、保留输入和重试次数由旅程断言。
+    // 锁定桌、旧修订与字段并发由旅程逐一断言响应状态及恢复行为。
+    if (conference && message.location().url.endsWith('/template-impact/preview') && /\b(422|409)\b/.test(message.text())) return;
     if (custom && message.location().url.endsWith('/person-fields') && message.text().includes('409 (Conflict)')) return;
     if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text());
   });
@@ -528,6 +530,10 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     if (conference) {
       await post('/event-templates',{name,baseVersion:3,presetName:name,presetVersion:2,roomId:room.templateId,roomVersion:2});
       await checkImpact(page,info,target,headers,seat.seatId);
+      const copy = await post(draft + '/template-versions',{name:name+'副本',baseRevision:5,kind:'ROOM',entityId:null,
+        templateId:null,expectedLatestVersion:null});
+      await post('/event-templates',{name,baseVersion:4,presetName:name,presetVersion:2,roomId:copy.templateId,roomVersion:1});
+      await checkRelocation(page,info,target,headers);
     }
     const history = target.split('/plans/')[0] + '/releases/' + published.summary.releaseId;
     expect(await (await request.get(history,{headers})).json()).toEqual(published);

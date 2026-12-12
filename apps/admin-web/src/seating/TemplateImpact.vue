@@ -1,10 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import TemplateMigration from './TemplateMigration.vue';
+import type { MigrationInput, MigrationPreview } from './template-migration';
 import { compareImpact, type ImpactReport } from './template-impact';
 
-const props = defineProps<{read:(version?:number) => Promise<ImpactReport>}>();
-defineEmits<{back:[]}>();
+const props = defineProps<{read:(version?:number) => Promise<ImpactReport>;
+  preview:(input:MigrationInput) => Promise<MigrationPreview>}>();
+const emit = defineEmits<{back:[]; migrating:[value:boolean]}>();
+const choosing = ref(false);
+const opener = ref<InstanceType<typeof ElButton>>();
+
+/** 退回原版本和筛选位置。过期时按原选定的版本重读，不跳到另一个新版。 */
+async function choose(value:boolean, refresh=false) {
+  choosing.value = value;
+  emit('migrating',value);
+  await nextTick();
+  if (refresh) await read(snapshot.value?.next?.template.version);
+  else if (!value) opener.value?.$el.focus();
+}
 const data = shallowRef<ImpactReport>();
 const snapshot = computed(() => data.value?.available ? data.value : undefined);
 const result = computed(() => snapshot.value && compareImpact(snapshot.value));
@@ -75,9 +89,12 @@ onBeforeUnmount(() => { generation++; });
 </script>
 
 <template>
-  <section class="impact" aria-labelledby="impact-title" @keydown.esc.stop.prevent="$emit('back')">
+  <TemplateMigration v-if="choosing && snapshot?.next" :source="snapshot" :preview="preview"
+    @cancel="choose(false)" @refresh="choose(false,true)"/>
+  <section v-show="!choosing" class="impact" aria-labelledby="impact-title" @keydown.esc.stop.prevent="$emit('back')">
     <header>
       <h3 id="impact-title" ref="title" tabindex="-1">本场升级影响</h3>
+      <ElButton v-if="snapshot?.next" ref="opener" size="small" type="primary" @click="choose(true)">编排迁移候选</ElButton>
       <ElButton size="small" :disabled="busy" @click="read()">刷新至最新版本</ElButton>
       <ElButton size="small" @click="$emit('back')">返回模板库</ElButton>
     </header>

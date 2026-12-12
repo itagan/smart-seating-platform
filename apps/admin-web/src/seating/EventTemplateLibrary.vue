@@ -191,7 +191,8 @@ async function save() {
     :can-edit="canEdit" :library="library" @creating="emit('creating',$event)" @cancel="cancelPreview"/>
   <EventTemplateComparison v-if="review" v-bind="review" :name="name.trim()" :version="baseVersion"
     :busy="busy" @cancel="back" @confirm="save"/>
-  <TemplateImpact v-if="impactOpen" :read="library.impact" @back="backToLibrary"/>
+  <TemplateImpact v-if="impactOpen" :read="library.impact" :preview="library.previewMigration"
+    @migrating="emit('previewing',$event)" @back="backToLibrary"/>
   <div v-if="loaded" v-show="!candidate && !review && !impactOpen">
     <ElButton ref="impactButton" size="small" :disabled="busy" @click="impactOpen = true">查看本场升级影响</ElButton>
     <ul v-if="saved.length" aria-label="已保存活动模板">
