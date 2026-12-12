@@ -1,3 +1,4 @@
+import { parseColumnNames } from './person-fields';
 import { footprintBounds } from '../venue/venue-footprint';
 import type { PersonSummary, PlanState, RuleSetV1 } from './seating-types';
 import type { VenueFeature } from '../venue/venue-features';
@@ -9,24 +10,32 @@ import { projectSeatingState } from './seating-projection';
  * 从表格粘贴的编号用于识别同一行，候选人员另取本次预览专用身份。
  * 编辑或重新排序保留身份；重复、缺项及多余列须先修复再预检。
  */
-export function previewRoster(text: string, identities: Map<string,string>) {
+export function previewRoster(text: string, identities: Map<string,string>, columns = '') {
   const people: PersonSummary[] = [];
   const seen = new Set<string>();
-  const errors: string[] = [];
+  const {names,errors} = parseColumnNames(columns);
+  if (errors.length) return {people,errors,names:[],columnError:true};
   for (const [index, line] of text.split(/\r?\n/).entries()) {
     if (!line.trim()) continue;
     const cells = line.split('\t').map(value => value.trim());
     const [externalId, name, department = '', title = '', vipLevel = '', status = ''] = cells;
-    if (!externalId || !name || cells.length > 6 || seen.has(externalId)) {
+    if (!externalId || !name || cells.length > 6 + names.length || seen.has(externalId)) {
       errors.push('第 ' + (index + 1) + ' 行' + (seen.has(externalId) ? '人员编号重复' : '请核对编号、姓名和列数'));
+      continue;
+    }
+    // 固定列缺失时仍从第七列读取，不根据行长移动字段，避免误用职务或等级。
+    const customFields = Object.fromEntries(names.map((key,i) => [key,cells[i+6] ?? '']));
+    const invalid = names.find(key => customFields[key].length > 120 || /[\u0000-\u001f\u007f-\u009f]/.test(customFields[key]));
+    if (invalid) {
+      errors.push('第 ' + (index + 1) + ' 行「' + invalid + '」最多 120 字，不能含控制字符。');
       continue;
     }
     seen.add(externalId);
     const personId = identities.get(externalId) ?? crypto.randomUUID();
     identities.set(externalId, personId);
-    people.push({personId, externalId, name, department, title, vipLevel, status});
+    people.push({personId, externalId, name, department, title, vipLevel, status, ...(names.length ? {customFields} : {})});
   }
-  return {people, errors};
+  return {people, errors, names, columnError:false};
 }
 
 /** 用两个端点桌组的实际占地包围分区，席位和旋转均沿用会场画布的计算。 */

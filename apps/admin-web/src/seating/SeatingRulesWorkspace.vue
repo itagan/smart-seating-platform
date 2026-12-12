@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { conditionFields } from './person-fields';
 import { computed, nextTick, shallowRef, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
@@ -7,6 +8,7 @@ import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
+import RuleMatchReview from './RuleMatchReview.vue';
 import RuleTrialReview from './RuleTrialReview.vue';
 import { planRuleTrial, type RuleTrial } from './rule-candidate';
 import RulePresetPanel from './RulePresetPanel.vue';
@@ -124,6 +126,7 @@ watch(
   { immediate: true },
 );
 
+const columns = computed(() => conditionFields(props.workspace.peopleList.value));
 const departments = computed(() => {
   const set = new Set<string>();
   for (const person of props.workspace.peopleList.value) {
@@ -671,8 +674,11 @@ async function onImportFileChange(event: Event) {
   input.value = '';
   if (!file) return;
   try {
+    const plan = activePlan.value;
+    const previous = ruleSet.value;
     const text = await file.text();
-    const imported = parseRuleSetV1Json(text);
+    if (plan !== activePlan.value || previous !== ruleSet.value) throw new Error('方案或规则已变化，请重新导入。');
+    const imported = parseRuleSetV1Json(text, props.workspace.peopleList.value);
     props.workspace.updateRuleSetV1(imported);
     trialPreview.value = null;
     props.workspace.error.value = '';
@@ -869,7 +875,7 @@ async function onImportFileChange(event: Event) {
                 <span class="rule-card-name" :title="rule.name">{{ rule.name }}</span>
                 <ElTag v-if="staleRefsByRule[rule.id]?.length" size="small" type="danger">引用失效</ElTag>
                 <ElTag size="small" :type="rule.strength === 'HARD' ? 'danger' : 'warning'">
-                  {{ rule.strength === 'HARD' ? '必须' : `尽量·${rule.priorityTier}顺位` }}
+                  {{ rule.strength === 'HARD' ? '必须' : `尽量·${rule.priorityTier ?? 1}顺位` }}
                 </ElTag>
               </div>
               <div v-if="projection" class="rule-card-summary" :title="summarizeRulePlain(rule, projection, activePlan?.document)">
@@ -966,7 +972,7 @@ async function onImportFileChange(event: Event) {
               />
             </label>
 
-            <div class="prop-row-2">
+            <div :class="{ 'prop-row-2': selectedRule.strength === 'SOFT' }">
               <label>
                 <span>约束强度</span>
                 <ElSelect
@@ -979,10 +985,10 @@ async function onImportFileChange(event: Event) {
                   <ElOption value="SOFT" label="尽量满足（偏好）" />
                 </ElSelect>
               </label>
-              <label>
+              <label v-if="selectedRule.strength === 'SOFT'">
                 <span>优先级顺位</span>
                 <ElInputNumber
-                  :model-value="selectedRule.priorityTier"
+                  :model-value="selectedRule.priorityTier ?? 1"
                   size="small"
                   style="width: 100%"
                   :min="1"
@@ -998,7 +1004,7 @@ async function onImportFileChange(event: Event) {
               <label>
                 <span>固定人员</span>
                 <ElSelect
-                  :model-value="selectedRule.params.personId"
+                  placeholder="选择人员" :model-value="selectedRule.params.personId"
                   size="small"
                   filterable
                   :disabled="!canEdit"
@@ -1015,7 +1021,7 @@ async function onImportFileChange(event: Event) {
               <label>
                 <span>目标席位（也可直接点击 2D 画布席位）</span>
                 <ElSelect
-                  :model-value="selectedRule.params.seatId"
+                  placeholder="选择席位" :model-value="selectedRule.params.seatId"
                   size="small"
                   filterable
                   :disabled="!canEdit"
@@ -1035,6 +1041,7 @@ async function onImportFileChange(event: Event) {
               <label>
                 <span>适用人员范围（当前命中 {{ countSelectorMatches(workspace.peopleList.value, selectedRule.selector) }} 人）</span>
                 <ElSelect
+                  aria-label="适用人员范围"
                   :model-value="selectedRule.selector.kind"
                   size="small"
                   :disabled="!canEdit"
@@ -1043,7 +1050,7 @@ async function onImportFileChange(event: Event) {
                   <ElOption value="DEPARTMENT" label="按部门筛选" />
                   <ElOption value="VIP" label="全部 VIP 嘉宾" />
                   <ElOption value="PERSON" label="指定单人" />
-                  <ElOption value="MATCH" label="复合条件组合（高级）" />
+                  <ElOption value="MATCH" label="按字段组合筛选" />
                   <ElOption value="ALL" label="全部应排人员" />
                 </ElSelect>
               </label>
@@ -1051,6 +1058,7 @@ async function onImportFileChange(event: Event) {
                 <div class="match-head">
                   <span>条件关系</span>
                   <ElSelect
+                    aria-label="条件关系"
                     :model-value="selectedRule.selector.matchMode"
                     size="small"
                     style="width: 136px"
@@ -1064,17 +1072,16 @@ async function onImportFileChange(event: Event) {
                 <div v-for="(cond, cIdx) in selectedRule.selector.conditions" :key="cIdx" class="match-row">
                   <ElSelect
                     :model-value="cond.field"
+                    :aria-label="'条件字段 ' + (cIdx + 1)"
                     size="small"
                     :disabled="!canEdit"
                     @update:model-value="v => updateMatchCondition(cIdx, { field: v as RuleConditionField })"
                   >
-                    <ElOption value="department" label="部门" />
-                    <ElOption value="title" label="职务" />
-                    <ElOption value="vipLevel" label="VIP等级" />
-                    <ElOption value="status" label="状态" />
+                    <ElOption v-for="item in columns" :key="item.id" :value="item.id" :label="item.name" />
                   </ElSelect>
                   <ElSelect
                     :model-value="cond.op"
+                    :aria-label="'比较方式 ' + (cIdx + 1)"
                     size="small"
                     :disabled="!canEdit"
                     @update:model-value="v => updateMatchCondition(cIdx, { op: v as RuleConditionOp })"
@@ -1085,14 +1092,21 @@ async function onImportFileChange(event: Event) {
                   </ElSelect>
                   <ElInput
                     :model-value="cond.value"
+                    :aria-label="'条件值 ' + (cIdx + 1)"
                     size="small"
                     placeholder="值"
                     :disabled="!canEdit"
                     @update:model-value="v => updateMatchCondition(cIdx, { value: String(v) })"
                   />
-                  <button type="button" class="match-del" :disabled="!canEdit || selectedRule.selector.conditions.length <= 1" @click="removeMatchCondition(cIdx)">×</button>
+                  <button type="button" class="match-del" :aria-label="'删除条件 ' + (cIdx + 1)" :disabled="!canEdit || selectedRule.selector.conditions.length <= 1" @click="removeMatchCondition(cIdx)">×</button>
                 </div>
+                <small v-if="selectedRule.selector.conditions.some(c => c.field.startsWith('custom:'))">
+                  自定义字段为空时，该条件不命中。
+                </small>
+                <small v-if="selectedRule.selector.conditions.some(c => c.field.startsWith('custom:') && !c.value.trim())"
+                  role="alert" class="conflict-msg">请填写自定义字段的比较值后保存。</small>
                 <ElButton size="small" :disabled="!canEdit" @click="addMatchCondition">+ 添加条件</ElButton>
+                <RuleMatchReview :key="selectedRule.id" :selector="selectedRule.selector" :people="workspace.peopleList.value" />
               </div>
               <label v-if="selectedRule.selector.kind === 'DEPARTMENT'">
                 <span>目标部门</span>
@@ -1120,7 +1134,7 @@ async function onImportFileChange(event: Event) {
 
               <template v-if="selectedRule.type === 'RESTRICT_DOMAIN'">
                 <label v-if="zones.length">
-                  <span>允许分区（ZONE）</span>
+                  <span>允许分区</span>
                   <ElSelect
                     :model-value="[...selectedRule.params.allowedZoneIds]"
                     placeholder="选择允许的分区"
@@ -1139,7 +1153,7 @@ async function onImportFileChange(event: Event) {
                 <label>
                   <span>允许桌台（可点击 2D 画布桌台增减）</span>
                   <ElSelect
-                    :model-value="[...selectedRule.params.allowedEntityIds]"
+                    placeholder="选择允许的桌台" :model-value="[...selectedRule.params.allowedEntityIds]"
                     size="small"
                     multiple
                     :disabled="!canEdit"
@@ -1154,7 +1168,7 @@ async function onImportFileChange(event: Event) {
                 <label>
                   <span>保留桌台</span>
                   <ElSelect
-                    :model-value="[...selectedRule.params.tableEntityIds]"
+                    placeholder="选择保留桌台" :model-value="[...selectedRule.params.tableEntityIds]"
                     size="small"
                     multiple
                     :disabled="!canEdit"
@@ -1192,7 +1206,7 @@ async function onImportFileChange(event: Event) {
                 <label>
                   <span>部门 A</span>
                   <ElSelect
-                    :model-value="selectedRule.params.deptA"
+                    placeholder="选择部门" :model-value="selectedRule.params.deptA"
                     size="small"
                     :disabled="!canEdit"
                     @update:model-value="v => patchSelectedRule(r => r.type === 'AVOID_PAIRS' ? { ...r, params: { ...r.params, deptA: String(v) } } : r)"
@@ -1203,7 +1217,7 @@ async function onImportFileChange(event: Event) {
                 <label>
                   <span>部门 B</span>
                   <ElSelect
-                    :model-value="selectedRule.params.deptB"
+                    placeholder="选择部门" :model-value="selectedRule.params.deptB"
                     size="small"
                     :disabled="!canEdit"
                     @update:model-value="v => patchSelectedRule(r => r.type === 'AVOID_PAIRS' ? { ...r, params: { ...r.params, deptB: String(v) } } : r)"
@@ -1692,6 +1706,19 @@ async function onImportFileChange(event: Event) {
   background: #f59e0b;
   border-color: #b45309;
 }
+/* 参数、核对名单和诊断共享一个可滚动侧栏，增加条件时画布及主操作保持原位。 */
+.rules-right-rail {
+  overflow-y: auto;
+  scroll-padding-block: 12px;
+}
+.rules-right-rail .rail-section { flex: none; overflow: visible; }
+.rules-right-rail .conflict-list { overflow: visible; }
+.prop-form label:not(.el-checkbox) { margin: 0; min-width: 0; }
+.prop-form :deep(.el-input__inner) { min-height: 0; }
+.prop-form :deep(.el-input__wrapper),
+.prop-form :deep(.el-select__wrapper) { min-height: 30px; }
+.prop-form :deep(.el-tag__close) { width: 14px; height: 14px; min-height: 0; padding: 0; }
+.prop-form :deep(.el-button), .prop-form .match-del { min-height: 28px; padding: 0 6px; }
 .prop-form {
   display: grid;
   gap: 10px;
@@ -1753,10 +1780,12 @@ async function onImportFileChange(event: Event) {
 }
 .match-row {
   display: grid;
-  grid-template-columns: 74px 68px 1fr 22px;
+  grid-template-columns: minmax(0, 1fr) 80px 22px;
   gap: 4px;
   align-items: center;
 }
+.match-row > .el-input { grid-column: 1 / 3; }
+.match-row > .match-del { grid-area: 1 / 3; }
 .match-del {
   border: 1px solid #cbd5e1;
   background: #ffffff;

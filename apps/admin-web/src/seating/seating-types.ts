@@ -11,6 +11,8 @@ export type PersonSummary = Readonly<{
   title: string;
   vipLevel: string;
   status: string;
+  /** 未登记的活动不返回该字段。已登记的列即使留空也保留键。 */
+  customFields?: Readonly<Record<string, string>>;
 }>;
 
 export type PeoplePage = Readonly<{
@@ -114,7 +116,7 @@ export type SeatingCommandResult = Readonly<{
  */
 export type RuleStrength = 'HARD' | 'SOFT';
 
-export type RuleConditionField = 'department' | 'title' | 'vipLevel' | 'status';
+export type RuleConditionField = 'department' | 'title' | 'vipLevel' | 'status' | `custom:${string}`;
 export type RuleConditionOp = 'EQUALS' | 'CONTAINS' | 'NOT_EQUALS';
 export type RuleCondition = Readonly<{
   field: RuleConditionField;

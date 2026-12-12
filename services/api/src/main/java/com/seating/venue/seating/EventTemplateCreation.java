@@ -90,6 +90,7 @@ class EventTemplateCreation {
         }
         Set<String> ids = new HashSet<>();
         Set<String> numbers = new HashSet<>();
+        Set<String> columns = null;
         int row = 0;
         for (Person person : input.people()) {
             row++;
@@ -99,6 +100,10 @@ class EventTemplateCreation {
                     || !ids.add(person.personId().strip()) || !numbers.add(person.externalId().strip())) {
                 throw invalid("请核对名单第 " + row + " 行的编号、姓名、字段长度和重复项");
             }
+            if (columns == null) {
+                columns = person.customFields().keySet();
+            }
+            PersonFields.validateRow(person.customFields(), columns, row);
         }
     }
 

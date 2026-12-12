@@ -8,7 +8,7 @@ import { VenueHttpError } from '../venue/venue-draft-api';
 import type { EventTemplatePreview, EventTemplateVersion, RulePresetVersion, SaveEventTemplate } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
-const emit = defineEmits<{creating:[value:boolean]}>();
+const emit = defineEmits<{creating:[value:boolean]; previewing:[value:boolean]}>();
 const kindLabels = {PERSON:'人员', SEAT:'固定席', TABLE:'桌台', ZONE:'分区', CONDITION:'人员条件', DEPARTMENT:'部门'};
 
 const props = defineProps<{
@@ -106,6 +106,7 @@ async function preview(item: EventTemplateVersion, event: MouseEvent) {
   try {
     candidate.value = await props.library.previewCombination(item.name, item.version);
     if (!source.value) throw new Error('规则预设版本不可用，请重新打开模板库');
+    emit('previewing',true);
     await nextTick();
     document.getElementById('event-preview-heading')?.focus();
   } catch (cause) {
@@ -114,6 +115,7 @@ async function preview(item: EventTemplateVersion, event: MouseEvent) {
   } finally { busy.value = false; }
 }
 async function cancelPreview() {
+  emit('previewing',false);
   candidate.value = undefined;
   await nextTick();
   opener?.focus();

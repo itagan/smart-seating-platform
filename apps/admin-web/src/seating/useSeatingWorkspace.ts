@@ -636,13 +636,15 @@ export function useSeatingWorkspace(options: {
   watch(
     () => [options.eventId.value, options.active.value] as const,
     ([eventId, active], previous) => {
-      if (eventId !== previous?.[0]) {
-        clearUndoHistory();
-        activePlan.value = null;
-      }
       overviewLoaded.value = false;
       autoInitAttemptedKey.value = '';
-      if (!eventId) {
+      if (!eventId || eventId !== previous?.[0]) {
+        // 模板创建后直接切换活动。新请求返回前也不能显示来源名单、发布版本或操作提示。
+        planReadGeneration++;
+        clearUndoHistory();
+        error.value = '';
+        message.value = '';
+        extraPeople.value = [];
         plans.value = [];
         activePlan.value = null;
         releases.value = [];
@@ -650,9 +652,8 @@ export function useSeatingWorkspace(options: {
         selectedSeatId.value = undefined;
         selectedPersonId.value = undefined;
         swapSourceSeatId.value = undefined;
-        return;
       }
-      if (active) void refreshOverview();
+      if (eventId && active) void refreshOverview();
     },
     { immediate: true },
   );

@@ -2,6 +2,7 @@ package com.seating.venue.seating;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.MapperFeature;
@@ -17,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Map;
 
 /**
  * 沿用 v2 草稿的严格解析配置，且为排座命令禁止基本类型接收 null。
@@ -44,11 +46,41 @@ final class SeatingJson {
     }
 
     static <T> T request(String body, Class<T> type) throws JsonProcessingException {
-        T value = MAPPER.readValue(body == null ? "" : body, type);
+        String json = body == null ? "" : body;
+        T value;
+        if (type == EventTemplateCreation.Input.class || type == SeatingContracts.Command.class
+                || type == SeatingBatch.Snapshot.class) {
+            JsonNode root = MAPPER.readTree(json);
+            restorePersonFields(root);
+            value = MAPPER.treeToValue(root, type);
+        } else {
+            value = MAPPER.readValue(json, type);
+        }
         if (value == null) {
             throw SeatingFailure.invalid("INVALID_JSON", "请求体不能为空");
         }
         return value;
+    }
+
+    /** 仅为旧名单补可选列，不放宽其他命令字段的严格反序列化，也不读取当前活动填补历史。 */
+    private static void restorePersonFields(JsonNode root) {
+        for (JsonNode person : root.path("people")) {
+            if (person instanceof com.fasterxml.jackson.databind.node.ObjectNode row && !row.has("customFields")) {
+                row.putObject("customFields");
+            }
+        }
+    }
+
+    /** 旧行的 SQL NULL 表示未登记扩展列。损坏的数据不可当作空名单继续分座。 */
+    static Map<String, String> personFields(String json) {
+        if (json == null) {
+            return Map.of();
+        }
+        try {
+            return MAPPER.readValue(json, new TypeReference<Map<String, String>>() { });
+        } catch (JsonProcessingException error) {
+            throw new IllegalStateException("人员自定义字段无法读取", error);
+        }
     }
 
     static String write(Object value) {
@@ -78,6 +110,7 @@ final class SeatingJson {
     static SeatingContracts.ReleaseDetail release(JsonNode snapshot) {
         // 旧版本缺少规则依据。只在读取副本上补空，绝不使用当前方案规则填补历史。
         snapshot = snapshot.deepCopy();
+        restorePersonFields(snapshot);
         if (snapshot instanceof com.fasterxml.jackson.databind.node.ObjectNode object && !object.has("ruleBasis")) {
             object.putNull("ruleBasis");
         }

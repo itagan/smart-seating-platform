@@ -335,6 +335,11 @@ class SeatingRuleIntegrationTest {
         assertError(request("viewer", path, HttpMethod.POST, key, input), 403, "FORBIDDEN");
         assertError(request("editor", path, HttpMethod.POST, key, input), 422, "INVALID_EVENT_CANDIDATE");
         input.put("ruleSet", ruleSet(List.of(fixed("host", person.personId(), seat))));
+        var member = new SeatingContracts.Person("new-person", "01", "本场嘉宾", "", "", "", "ACTIVE",
+                Map.of("代表团", "北区", "参会方式", ""));
+        input.put("people", List.of(member, new SeatingContracts.Person("other", "02", "其他", "", "", "", "ACTIVE")));
+        assertError(request("editor", path, HttpMethod.POST, key, input), 422, "INVALID_EVENT_CANDIDATE");
+        input.put("people", List.of(member));
         jdbc.execute("""
                 CREATE TRIGGER reject_creation BEFORE INSERT ON seating_event_template_creation
                 FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='rollback test'
@@ -354,6 +359,14 @@ class SeatingRuleIntegrationTest {
         assertThat(plan.at("/people/0/personId").asText()).isEqualTo(person.personId());
         assertThat(plan.path("document").findValuesAsText("seatId")).contains(seat);
         assertThat(ok(get("editor", target + "/rules")).at("/ruleSet/rules/0/params/seatId").asText()).isEqualTo(seat);
+        assertThat(plan.at("/people/0/customFields/代表团").asText()).isEqualTo("北区");
+        var staleRoster = Map.of("type", "ApplyRuleCandidate", "commandId", "wrong-field", "baseRevision", 1,
+                "ruleRevision", 1, "people", List.of(person), "clearUnlocked", true,
+                "assignments", List.of(Map.of("personId", person.personId(), "seatId", seat)));
+        assertError(request("editor", target + "/commands", HttpMethod.POST, "wrong-field", staleRoster),
+                409, "ROSTER_CHANGED");
+        assertThat(ok(get("editor", target))).isEqualTo(plan);
+        verifyCustomConditions(target);
         String releasePath = "/api/v2/events/" + created.get("eventId").asText() + "/releases";
         HttpHeaders stale = new HttpHeaders();
         stale.setContentType(MediaType.APPLICATION_JSON);
@@ -369,9 +382,28 @@ class SeatingRuleIntegrationTest {
         JsonNode frozen = published.getBody();
         assertThat(frozen.at("/ruleBasis/ruleRevision").asInt()).isOne();
         assertThat(frozen.at("/ruleBasis/ruleSet/rules/0/params/seatId").asText()).isEqualTo(seat);
+        assertThat(frozen.path("people")).isEqualTo(plan.path("people"));
+        jdbc.update("UPDATE event_person SET custom_fields=JSON_OBJECT('代表团','南区','参会方式','') WHERE event_id=?",
+                created.get("eventId").asText());
         ok(save("editor", target + "/rules", "replace", 1));
         assertThat(ok(get("editor", releasePath + "/" + key))).isEqualTo(frozen);
         assertError(get("viewer", target), 403, "FORBIDDEN");
+    }
+
+    /** 零容量用于观测实际命中。空属性不能因不等于而命中，未知字段不能被当作状态列。 */
+    private void verifyCustomConditions(String target) {
+        var rule = new java.util.HashMap<>(restricted("group", List.of(), List.of()));
+        var first = Map.of("field", "custom:代表团", "op", "CONTAINS", "value", "北");
+        var second = Map.of("field", "custom:参会方式", "op", "NOT_EQUALS", "value", "线上");
+        for (String mode : List.of("ALL", "ANY")) {
+            rule.put("selector", Map.of("kind", "MATCH", "matchMode", mode, "conditions", List.of(first, second)));
+            var issues = ok(request("editor", target + "/rules/validate", HttpMethod.POST, null,
+                    Map.of("ruleSet", ruleSet(List.of(rule))))).path("issues");
+            assertThat(issues.isEmpty()).isEqualTo("ALL".equals(mode));
+        }
+        rule.put("selector", Map.of("kind", "MATCH", "matchMode", "ALL", "conditions",
+                List.of(Map.of("field", "custom:未登记", "op", "EQUALS", "value", "北"))));
+        assertError(save("editor", target + "/rules", "absent", 1, rule), 422, "INVALID_RULE");
     }
 
     private static void assertIssue(JsonNode issues, String id, String message, String entity) {

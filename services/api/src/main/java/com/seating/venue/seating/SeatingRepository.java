@@ -21,7 +21,8 @@ import static com.seating.venue.seating.SeatingContracts.*;
 class SeatingRepository {
     private static final RowMapper<Person> PERSON_ROW = (row, index) -> new Person(
             row.getString("person_id"), row.getString("external_id"), row.getString("name"),
-            row.getString("department"), row.getString("title"), row.getString("vip_level"), row.getString("status"));
+            row.getString("department"), row.getString("title"), row.getString("vip_level"), row.getString("status"),
+            SeatingJson.personFields(row.getString("custom_fields")));
 
     private static final String PEOPLE_FILTER = """
             FROM event_person WHERE event_id = ? AND

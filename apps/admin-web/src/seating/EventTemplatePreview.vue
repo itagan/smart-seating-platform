@@ -7,6 +7,7 @@ import { VenueHttpError } from '../venue/venue-draft-api';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 import type { CreateTemplateEvent, CreatedTemplateEvent, EventTemplatePreview, PlanState, RuleSetV1 } from './seating-types';
 import { crossEventFields, mapCrossEventRules, unmappedPresetFields } from './cross-event-rule-mapping';
+import { describeConditions } from './person-fields';
 import { inspectPreview, previewRoster, previewZone } from './event-template-preview';
 
 const props = defineProps<{preview: EventTemplatePreview; source: RuleSetV1; canEdit:boolean;
@@ -20,8 +21,14 @@ const created = shallowRef<CreatedTemplateEvent>();
 const tables = computed(() => props.preview.document.entities.filter(entity => entity.anchors.length));
 const seatCount = computed(() => tables.value.reduce((sum, table) => sum + table.anchors.length, 0));
 const rosterText = ref('');
+const columnNames = ref('');
+const rosterInput = ref<InstanceType<typeof ElInput>>();
+const columnPanel = ref<HTMLDetailsElement>();
+const zonePanel = ref<HTMLDetailsElement>();
+const zoneInput = ref<InstanceType<typeof ElInput>>();
+const columnInput = ref<InstanceType<typeof ElInput>>();
 const identities = new Map<string,string>();
-const roster = computed(() => previewRoster(rosterText.value, identities));
+const roster = computed(() => previewRoster(rosterText.value, identities, columnNames.value));
 const zones = ref<VenueFeature[]>([]);
 const zoneName = ref('');
 const editingZone = ref('');
@@ -97,6 +104,23 @@ async function check() {
   resultsPanel.value?.focus();
 }
 
+/** 在短屏上直接返回首个需要处理的输入，避免主按钮禁用时只能逐页查找。 */
+function focusRosterError() {
+  if (!roster.value.columnError) return rosterInput.value?.focus();
+  if (columnPanel.value) columnPanel.value.open = true;
+  columnInput.value?.focus();
+}
+const needsZone = computed(() => missingFields.value[0]?.path.includes('allowedZoneIds') && !zones.value.length);
+function focusMissing() {
+  if (needsZone.value) {
+    if (zonePanel.value) zonePanel.value.open = true;
+    zoneInput.value?.focus();
+    return;
+  }
+  const field = missingFields.value[0];
+  if (field) document.getElementById('preview-' + field.key)?.focus();
+}
+
 function repair(ruleId: string) {
   const matches = fields.value.filter(field => props.source.rules[field.ruleIndex].id === ruleId);
   const field = matches.find(item => item.path.at(-1) === 'seatId')
@@ -159,16 +183,30 @@ async function createEvent() {
       </svg>
     </details>
     <label>本场名单
-      <ElInput v-model="rosterText" aria-label="本场名单" type="textarea" :rows="3" placeholder="从表格粘贴，每行一人，列用制表符分隔"/>
+      <ElInput ref="rosterInput" v-model="rosterText" aria-label="本场名单" type="textarea" :rows="3" placeholder="从表格粘贴，每行一人，列用制表符分隔"/>
     </label>
     <small>依次为编号、姓名、部门、职务、嘉宾等级、状态。前两列必填。</small>
-    <p v-if="roster.errors.length" role="alert">{{ roster.errors.join('；') }}</p>
-    <details v-if="preview.references.some(slot => slot.kind === 'ZONE')" open>
+    <details ref="columnPanel" :open="!!columnNames || !!roster.errors.length">
+      <summary>自定义人员字段（可选）</summary>
+      <label>第 7 列起的列名
+        <ElInput ref="columnInput" v-model="columnNames" aria-label="自定义列名" placeholder="例如 代表团，参会方式"/>
+      </label>
+      <small>用逗号分隔，最多 12 列。第 3–6 列留空也要保留制表符。仅活动成员可见，文本可用于规则，空值不命中。</small>
+      <div v-if="roster.names.length" class="columns" aria-live="polite">
+        <span v-for="(name,i) in roster.names" :key="name">
+          第 {{ i+7 }} 列 · {{ name }} · {{ roster.people.filter(p => p.customFields?.[name]).length }}/{{ roster.people.length }} 人已填写
+        </span>
+      </div>
+    </details>
+    <p v-if="roster.errors.length" class="blocking" role="alert">{{ roster.errors.slice(0,3).join('；') }}
+      <span v-if="roster.errors.length > 3">（共 {{ roster.errors.length }} 项）</span>
+    </p>
+    <details ref="zonePanel" v-if="preview.references.some(slot => slot.kind === 'ZONE')" open>
       <summary>划定本场分区</summary>
       <ul v-if="zones.length"><li v-for="zone in zones" :key="zone.featureId">{{ zone.name }}
         <ElButton size="small" :disabled="zonePending" @click="editZone(zone)">调整范围</ElButton>
       </li></ul>
-      <label>分区名<ElInput v-model="zoneName" aria-label="分区名"/></label>
+      <label>分区名<ElInput ref="zoneInput" v-model="zoneName" aria-label="分区名"/></label>
       <div class="bounds">
         <label v-for="side in ['起点桌台','终点桌台']" :key="side">{{ side }}
           <ElSelect :model-value="side === '起点桌台' ? first : last" :aria-label="side" placeholder="选择桌台" filterable
@@ -184,18 +222,20 @@ async function createEvent() {
     </details>
     <p v-if="unsupported.length" role="alert">来源规则含未支持字段：{{ unsupported.join('、') }}</p>
     <label v-for="field in fields" :key="field.key">{{ field.ruleName }} · {{ field.label }}
+      <small v-if="field.label === '条件字段' || field.label === '条件值'">来源为「{{ field.source }}」，请重新指定本场配置</small>
       <ElSelect v-if="field.choices" v-model="values[field.key]" :id="'preview-' + field.key" :aria-label="field.ruleName + ' · ' + field.label" placeholder="选择本场对应项" filterable>
         <ElOption v-for="choice in field.choices" :key="choice.id" :label="personLabels.get(choice.id) ?? choice.name" :value="choice.id"/>
       </ElSelect>
       <ElInput v-else :id="'preview-' + field.key" v-model="values[field.key]" :aria-label="field.ruleName + ' · ' + field.label"/>
     </label>
-    <small v-if="!roster.people.length">请填写本场名单后检查。</small>
-    <small v-else-if="missingFields.length">尚需指定 {{ missingFields.length }} 项，首项为「{{ missingFields[0].ruleName }} · {{ missingFields[0].label }}」。</small>
-    <small v-else-if="zonePending">请先保存或放弃当前分区调整。</small>
+
     <section v-if="checked" ref="resultsPanel" tabindex="-1" aria-label="本地预检结果" aria-live="polite">
       <p v-if="canEdit">新活动：{{ eventName.trim() || '请先填写新活动名称' }}</p>
       <b>本地预检 · {{ checked.issues.filter(i => i.severity === 'ERROR').length }} 项阻断</b>
-      <p v-for="rule in source.rules.filter(r => r.enabled)" :key="rule.id">{{ rule.name }} · 命中 {{ checked.hits[rule.id]?.matchedPersonIds.length ?? 0 }} 人</p>
+      <p v-for="rule in mapped?.rules.filter(r => r.enabled !== false)" :key="rule.id">
+        {{ rule.name }} · 命中 {{ checked.hits[rule.id]?.matchedPersonIds.length ?? 0 }} 人
+        <small v-if="'selector' in rule && rule.selector.kind === 'MATCH'"> · {{ describeConditions(rule.selector) }}</small>
+      </p>
       <p v-for="(issue,index) in checked.issues" :key="index" :class="{blocking:issue.severity === 'ERROR'}">{{ issue.message }}
         <ElButton v-if="fields.some(field => source.rules[field.ruleIndex].id === issue.ruleId)" size="small"
           :aria-label="'调整' + issue.ruleName" @click="repair(issue.ruleId)">调整规则</ElButton>
@@ -203,7 +243,16 @@ async function createEvent() {
     </section>
   </div>
   <p v-if="failure" role="alert">{{ failure }}</p>
-  <div class="actions"><ElButton v-if="!pending" @click="emit('cancel')">取消预览</ElButton>
+  <div class="actions">
+    <div v-if="!pending && !checked" class="next-step">
+      <ElButton v-if="roster.errors.length" link type="danger" @click="focusRosterError">修正名单 · {{ roster.errors.length }} 项</ElButton>
+      <ElButton v-else-if="!roster.people.length" link type="primary" @click="rosterInput?.focus()">先填写本场名单</ElButton>
+      <span v-else-if="zonePending">先完成或放弃分区调整</span>
+      <ElButton v-else-if="missingFields.length" link type="primary" @click="focusMissing">
+        待配置 {{ missingFields.length }} 项 · 前往{{ needsZone ? '划定分区' : missingFields[0].label }}
+      </ElButton>
+    </div>
+    <ElButton v-if="!pending" @click="emit('cancel')">取消预览</ElButton>
     <ElButton v-if="!pending && (!canEdit || !checked || checked.issues.some(issue => issue.severity === 'ERROR'))"
       type="primary" :disabled="!ready" @click="check">检查本场配置</ElButton>
     <ElButton v-else-if="canEdit" type="primary" :loading="submitting" :disabled="!eventName.trim()" @click="createEvent">
@@ -214,12 +263,20 @@ async function createEvent() {
 <style scoped>
 .blocking { color:var(--el-color-danger-dark-2); }
 section { padding:8px; background:var(--el-fill-color-light); border-radius:6px; }
-.content { display:grid; gap:8px; max-height:50vh; overflow:auto; padding:0 6px 5px 0; }
+.content { display:grid; gap:8px; max-height:54vh; overflow:auto; padding:0 6px 5px 0; }
 svg { display:block; width:100%; max-height:180px; background:var(--el-fill-color-light); }
 svg rect {fill:var(--el-color-primary); fill-opacity:0.65}
 svg rect.zone {fill:var(--el-color-success); fill-opacity:0.3}
-label {display:grid; gap:4px}
+h3, p { margin: 6px 0; overflow-wrap: anywhere; }
+.content label:not(.el-checkbox):not(.el-radio):not(.el-switch) { display:grid; gap:4px; margin:0; min-width:0; }
+.content :deep(.el-input__inner) { min-height:0; }
+.content details[open] > summary { margin-bottom:6px; }
+summary { cursor:pointer; color:var(--el-color-primary-dark-2); }
+.columns { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.columns span { background:var(--el-fill-color-light); border-radius:4px; padding:4px 6px; font-size:12px; overflow-wrap:anywhere; }
+.next-step { margin-right:auto; align-self:center; font-size:12px; }
+
 .bounds {display:grid; grid-template-columns:1fr 1fr; gap:8px}
 .actions {display:flex; justify-content:flex-end; margin-top:12px}
-small {color:var(--el-text-color-secondary)}
+small {color:var(--el-text-color-regular)}
 </style>

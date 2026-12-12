@@ -202,10 +202,12 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   expect(errors).toEqual([]);
 });
 
-for (const capacity of [120,300]) for (const create of [false,true]) {
+for (const [capacity,create,custom] of [
+  [120,false,false], [120,true,false], [300,false,false], [300,true,false], [120,true,true],
+] as const) {
 const conference = capacity === 300;
-const count = conference ? 300 : 21;
-test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建丢响应后重放并进入规则工作台' : '新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源'), async ({page,request}, info) => {
+const count = conference ? 300 : custom ? 22 : 21;
+test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : '') + (create ? '活动原子创建丢响应后重放并进入规则工作台' : '新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源'), async ({page,request}, info) => {
   const root = '/api/v2/events/showcase-100';
   const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
   const id = crypto.randomUUID();
@@ -245,7 +247,8 @@ test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建�
   const tables = plan.document.entities.filter((t:{anchors:unknown[]}) => t.anchors.length);
   if (conference) await post(planPath + '/rule-presets',{name,baseVersion:0,ruleSet:{schemaVersion:1,rules:[]}});
   await post(planPath + '/rule-presets',{name,baseVersion:conference ? 1 : 0,ruleSet:{schemaVersion:1,rules:[
-    {id:'scope',name:'嘉宾区限定',type:'RESTRICT_DOMAIN',enabled:true,strength:'HARD',selector:conference ? {kind:'PERSON',personId:plan.people[0].personId} : {kind:'ALL'},
+    {id:'scope',name:'嘉宾区限定',type:'RESTRICT_DOMAIN',enabled:true,strength:'HARD',selector:conference ? {kind:'PERSON',personId:plan.people[0].personId}
+      : custom ? {kind:'MATCH',matchMode:'ALL',conditions:[{field:'department',op:'NOT_EQUALS',value:'外部'}]} : {kind:'ALL'},
       params:{allowedZoneIds:[conference ? plan.document.features[0].featureId : 'zone-vip'],allowedEntityIds:[]}},
     {id:'host',name:'主持人席',type:'FIXED_SEAT',enabled:true,strength:'HARD',
       params:{personId:plan.people[0].personId,seatId:tables[3].anchors[0].seatId}},
@@ -286,7 +289,27 @@ test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建�
   await opener.click();
   await expect(page.getByRole('heading',{name:name + (conference ? ' · v2' : ' · v1')})).toBeFocused();
   await page.getByLabel('新活动名称',{exact:true}).fill('新活动-' + id);
-  await page.getByLabel('本场名单',{exact:true}).fill(Array.from({length:count},(_,i) => (i+1) + '\t嘉宾' + (i === 1 ? 1 : i+1)).join('\n'));
+  if (custom) {
+    await page.getByText('自定义人员字段（可选）').click();
+    await page.getByLabel('自定义列名').fill('代表团，部门');
+    await expect(page.getByText(/第 8 列「部门」与已有字段重名/)).toBeVisible();
+    await expect(button('检查本场配置')).toBeDisabled();
+    await button('修正名单 · 1 项').click();
+    await expect(page.getByLabel('自定义列名')).toBeFocused();
+    await page.getByLabel('自定义列名').fill('代表团，参会方式');
+  }
+  await page.getByLabel('本场名单',{exact:true}).fill(Array.from({length:count},(_,i) =>
+    (i+1) + '\t嘉宾' + (i === 1 ? 1 : i+1) + (custom ? '\t\t\t\t\t' + (i < 21 ? '北区' : '') + '\t现场' : '')).join('\n'));
+  if (custom) {
+    await expect(page.getByText('第 7 列 · 代表团 · 21/22 人已填写')).toBeVisible();
+    await page.getByText('第 7 列 · 代表团 · 21/22 人已填写').scrollIntoViewIfNeeded();
+    await expect(page.getByText('第 7 列 · 代表团 · 21/22 人已填写')).toBeInViewport();
+    await page.screenshot({path:info.outputPath('custom-import.jpg')});
+    await button('待配置 4 项 · 前往划定分区').click();
+    await expect(page.getByLabel('分区名',{exact:true})).toBeFocused();
+    await pickOption(page,'嘉宾区限定 · 条件字段','代表团');
+    await page.getByLabel('嘉宾区限定 · 条件值',{exact:true}).fill('南区');
+  }
   await page.getByLabel('分区名',{exact:true}).fill('本场嘉宾区');
   await pickOption(page,'起点桌台',tables[0].name);
   await pickOption(page,'终点桌台',tables[1].name);
@@ -311,6 +334,17 @@ test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建�
   await pickOption(page,'主持人席 · 固定席',tables[1].name + ' · ' + tables[1].anchors[0].code);
   await button('检查本场配置').click();
   await expect(page.getByText('本地预检 · 0 项阻断')).toBeVisible();
+  if (custom) {
+    await expect(page.getByText('代表团 不等于「南区」',{exact:false})).toBeVisible();
+    await page.getByLabel('自定义列名').fill('地区，参会方式');
+    await expect(button('创建活动并应用')).toHaveCount(0);
+    await expect(button('检查本场配置')).toBeDisabled();
+    await pickOption(page,'嘉宾区限定 · 条件字段','地区');
+    await page.getByLabel('自定义列名').fill('代表团，参会方式');
+    await pickOption(page,'嘉宾区限定 · 条件字段','代表团');
+    await button('检查本场配置').click();
+    await expect(page.getByText('本地预检 · 0 项阻断')).toBeVisible();
+  }
   if (create) {
     const attempts: string[] = [];
     let target = '';
@@ -329,26 +363,63 @@ test((conference ? '300 席分区会议 ' : '') + (create ? '活动原子创建�
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.el-select').filter({hasText:'新活动-' + id})).toBeVisible();
     await expect(page.getByText('嘉宾区限定',{exact:true}).first()).toBeVisible();
+    await expect(page.getByRole('status').filter({hasText:name})).toHaveCount(0);
     expect(attempts).toHaveLength(2);
     expect(attempts[0]).toEqual(attempts[1]);
     const result = await (await request.get(target,{headers})).json();
     expect(result.people).toHaveLength(count);
     expect(result.assignments).toHaveLength(0);
     expect(result.document.features[0].name).toBe('本场嘉宾区');
-    const saved = await (await request.get(target + '/rules',{headers})).json();
+    let saved = await (await request.get(target + '/rules',{headers})).json();
     expect(saved.ruleSet).toEqual(JSON.parse(attempts[0]).ruleSet);
+    if (custom) {
+      expect(saved.ruleSet.rules[0].selector.conditions[0].field).toBe('custom:代表团');
+      await page.setViewportSize({width:1440,height:900});
+      await page.locator('[data-rule-id="scope"] .rule-card-name').click();
+      await expect(page.getByText(/适用人员范围（当前命中 21 人）/)).toBeVisible();
+      await pickOption(page,'条件字段 1','参会方式');
+      await expect(page.getByText(/适用人员范围（当前命中 22 人）/)).toBeVisible();
+      await pickOption(page,'条件字段 1','代表团');
+      await page.getByLabel('条件值 1',{exact:true}).fill('东区');
+      await expect(page.getByText(/适用人员范围（当前命中 21 人）/)).toBeVisible();
+      await expect(page.getByText(/已自动保存 r[2-9]/)).toBeVisible();
+      await expect.poll(async () => {
+        saved = await (await request.get(target + '/rules',{headers})).json();
+        return saved.ruleSet.rules[0].selector.conditions[0].value;
+      }).toBe('东区');
+      await page.screenshot({path:info.outputPath('custom-editor.jpg')});
+      await page.setViewportSize({width:1280,height:720});
+      const review = page.getByText('核对人员 · 1 人缺值');
+      await review.focus();
+      await page.keyboard.press('Enter');
+      await button('缺值').click();
+      await expect(page.getByRole('list',{name:'人员核对结果'})).toContainText('嘉宾22 · 22 · 未命中');
+      await page.getByLabel('查找核对人员').fill('22');
+      await expect(page.getByText('缺少代表团')).toBeInViewport({ratio:1});
+      await page.screenshot({path:info.outputPath('custom-missing.jpg')});
+      await button('服务端校验').scrollIntoViewIfNeeded();
+      await expect(button('服务端校验')).toBeInViewport();
+      await button('服务端校验').click();
+      await expect(page.getByText(/已完成服务端规则校验/)).toBeVisible();
+      await page.setViewportSize({width:1440,height:900});
+    }
     await page.screenshot({path:info.outputPath('event-created.jpg')});
     await button('试排预览').click();
     await button('确认应用').click();
     await page.getByRole('button',{name:'3. 排座与发布 ' + count + '/' + capacity}).click();
     await expect(page.getByText('初始排座（' + count + '/' + capacity + '席 · r2）',{exact:true}).first()).toBeVisible();
-    await expect(page.getByText('发布前复核规则 r1')).toBeVisible();
+    await expect(page.getByText('发布前复核规则 r' + saved.ruleRevision)).toBeVisible();
     await button('发布不可变排座版本').click();
     await button('查看规则依据').click();
-    await expect(page.getByText('发布规则 r1 · 2 条',{exact:true})).toBeVisible();
+    await expect(page.getByText('发布规则 r' + saved.ruleRevision + ' · 2 条',{exact:true})).toBeVisible();
     await expect(page.getByText('发布时校验通过',{exact:true})).toBeVisible();
     const published = await (await request.get(target.split('/plans/')[0] + '/releases/active',{headers})).json();
     expect(published.assignments).toHaveLength(count);
+    if (custom) {
+      expect(published.people).toEqual(result.people);
+      await expect(page.getByText('代表团 不等于「东区」')).toBeVisible();
+      await page.screenshot({path:info.outputPath('custom-release.jpg')});
+    }
     const host = result.people.find((person:{externalId:string}) => person.externalId === '1');
     const seat = result.document.entities.filter((table:{anchors:unknown[]}) => table.anchors.length)[1].anchors[0];
     expect(published.assignments).toContainEqual(expect.objectContaining({personId:host.personId, seatId:seat.seatId}));

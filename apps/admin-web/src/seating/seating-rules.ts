@@ -1,3 +1,4 @@
+import { conditionFields, describeConditions } from './person-fields';
 import { enabledTrialRules, isVip, matchesSelector, orderedTablesFromProjection, resolveZoneEntityIds, tableCenterZ } from './rule-matching';
 import { planRuleTrial } from './rule-candidate';
 export { matchesSelector } from './rule-matching';
@@ -963,7 +964,7 @@ const ALLOWED_RULE_TYPES = new Set([
 /**
  * 解析并校验导入的 RuleSetV1 JSON 文本；不合法时抛出明确中文错误，不污染当前规则集。
  */
-export function parseRuleSetV1Json(raw: string): RuleSetV1 {
+export function parseRuleSetV1Json(raw: string, people: readonly PersonSummary[] = []): RuleSetV1 {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -977,6 +978,7 @@ export function parseRuleSetV1Json(raw: string): RuleSetV1 {
   if (obj.schemaVersion !== 1 || !Array.isArray(obj.rules)) {
     throw new Error('仅支持 schemaVersion=1 且包含 rules 数组的规则集文件。');
   }
+  const fields = conditionFields(people);
   for (const item of obj.rules) {
     if (!item || typeof item !== 'object') {
       throw new Error('存在格式错误的规则条目。');
@@ -987,6 +989,21 @@ export function parseRuleSetV1Json(raw: string): RuleSetV1 {
     }
     if (typeof r.type !== 'string' || !ALLOWED_RULE_TYPES.has(r.type)) {
       throw new Error(`存在不受支持的规则类型：${String(r.type ?? '')}`);
+    }
+    // 导入前检查目标活动列集，保留当前草稿，不能先替换再等待自动保存失败。
+    const selector = r.selector as Record<string, unknown> | undefined;
+    if (selector?.kind === 'MATCH') {
+      if (!Array.isArray(selector.conditions) || !['ALL','ANY'].includes(String(selector.matchMode))) {
+        throw new Error(`规则「${r.name}」的组合条件或匹配方式无效。`);
+      }
+      selector.conditions.forEach((condition, index) => {
+        const label = `规则「${r.name}」第 ${index + 1} 个条件`;
+        if (!fields.some(field => field.id === condition?.field)) throw new Error(label + '引用了本场未登记的字段。');
+        if (!['CONTAINS','NOT_EQUALS','EQUALS'].includes(condition.op)) throw new Error(label + '的操作符无效。');
+        if (typeof condition.value !== 'string' || (condition.field.startsWith('custom:') && !condition.value.trim())) {
+          throw new Error(label + '的条件值无效。');
+        }
+      });
     }
     if (r.strength !== 'HARD' && r.strength !== 'SOFT') {
       throw new Error(`规则「${r.name}」的约束强度必须为 HARD 或 SOFT。`);
@@ -1016,7 +1033,7 @@ export function summarizeRulePlain(
         projection.seats.find(s => s.person?.personId === selector.personId)?.person;
       return p ? p.name : '未选人员';
     }
-    return `复合条件（${selector.conditions.length}项·${selector.matchMode === 'ALL' ? '全满足' : '任一'}）`;
+    return describeConditions(selector) || '未配置条件';
   };
 
   if (rule.type === 'FIXED_SEAT') {

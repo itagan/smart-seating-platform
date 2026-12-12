@@ -17,6 +17,7 @@ const rules = computed(() => props.workspace.ruleSetV1.value);
 const mode = ref<'library' | 'save' | 'review' | 'mapping' | 'combination'>('library');
 const open = ref(false);
 const creatingEvent = ref(false);
+const previewing = ref(false);
 const versions = ref<readonly RulePresetVersion[]>([]);
 const sourceEvent = ref('');
 const selectedVersion = ref<RulePresetVersion>();
@@ -45,6 +46,7 @@ watch(open, visible => {
   generation++;
   if (!visible) {
     creatingEvent.value = false;
+    previewing.value = false;
     candidate.value = undefined;
     retry = undefined;
     pending.value = false;
@@ -175,7 +177,7 @@ function apply() {
       <p v-if="pending" role="status">正在读取规则来源…</p>
       <ElButton v-else @click="refresh">重新读取</ElButton>
     </template>
-    <EventTemplateLibrary @creating="creatingEvent = $event" v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
+    <EventTemplateLibrary @previewing="previewing = $event" @creating="creatingEvent = $event" v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
     <template v-else-if="mode === 'save'">
       <label for="personal-preset-name">预设名称</label>
       <ElInput id="personal-preset-name" v-model="name" maxlength="80" :disabled="pending"/>
@@ -212,7 +214,7 @@ function apply() {
         </div>
       </details>
     </template>
-    <template #footer>
+    <template v-if="!previewing" #footer>
       <ElButton :disabled="creatingEvent" @click="open = false">{{ mode === 'library' || mode === 'combination' ? '关闭' : '取消' }}</ElButton>
       <ElButton v-if="mode === 'library' && !external && loaded" @click="mode = 'combination'">我的活动模板</ElButton>
       <ElButton v-if="mode === 'library'" type="primary" :disabled="external || !canEdit || !loaded" @click="mode = 'save'">保存当前规则为预设</ElButton>

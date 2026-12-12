@@ -1,3 +1,4 @@
+import { conditionFields, fieldLabel } from './person-fields';
 import type { PlanState, RuleSetV1 } from './seating-types';
 import { presetReferenceChoices } from './rule-preset-review';
 
@@ -43,6 +44,7 @@ export function unmappedPresetFields(source: RuleSetV1): string[] {
 /** 所有跨活动身份都重新选择，包括文字恰好相同的部门以及两个活动中恰好相同的 ID。 */
 export function crossEventFields(source: RuleSetV1, target: PlanState): Field[] {
   const { people, seats, zones, tables } = presetReferenceChoices(target);
+  const columns = conditionFields(target.people);
   const departments = [...new Set(target.people.map(p => p.department).filter(Boolean))].sort().map(id => ({id, name:id}));
   const fields: Field[] = [];
   source.rules.forEach((rule, ruleIndex) => {
@@ -72,9 +74,7 @@ export function crossEventFields(source: RuleSetV1, target: PlanState): Field[] 
       if (selector.kind === 'PERSON') add(['selector','personId'], '适用人员', selector.personId, people);
       if (selector.kind === 'DEPARTMENT') add(['selector','department'], '适用部门', selector.department, departments);
       if (selector.kind === 'MATCH') selector.conditions.forEach((condition,i) => {
-        add(['selector','conditions',i,'field'], '条件字段', condition.field, [
-          {id:'department',name:'部门'}, {id:'title',name:'职务'}, {id:'vipLevel',name:'嘉宾等级'}, {id:'status',name:'状态'},
-        ]);
+        add(['selector','conditions',i,'field'], '条件字段', fieldLabel(condition.field), columns);
         add(['selector','conditions',i,'value'], '条件值', condition.value);
       });
     }

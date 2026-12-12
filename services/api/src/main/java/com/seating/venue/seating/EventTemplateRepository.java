@@ -85,8 +85,8 @@ class EventTemplateRepository {
                 INSERT INTO scene_draft(event_id,draft_id,revision,document,document_version) VALUES (?,?,1,?,2)
                 """, event, draft, document);
         jdbc.batchUpdate("""
-                INSERT INTO event_person(event_id,person_id,external_id,name,department,title,vip_level,status)
-                VALUES (?,?,?,?,?,?,?,?)
+                INSERT INTO event_person(event_id,person_id,external_id,name,department,title,vip_level,status,custom_fields)
+                VALUES (?,?,?,?,?,?,?,?,?)
                 """, input.people(), 500, (ps, person) -> {
             ps.setString(1, event);
             ps.setString(2, person.personId());
@@ -96,6 +96,7 @@ class EventTemplateRepository {
             ps.setString(6, person.title());
             ps.setString(7, person.vipLevel());
             ps.setString(8, person.status());
+            ps.setString(9, person.customFields().isEmpty() ? null : SeatingJson.write(person.customFields()));
         });
     }
 

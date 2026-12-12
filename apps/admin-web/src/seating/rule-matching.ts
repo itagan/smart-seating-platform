@@ -29,8 +29,18 @@ export function tableCenterZ(seats: readonly ProjectedSeat[]): number {
 }
 
 function evalCondition(person: PersonSummary, cond: RuleCondition): boolean {
-  const raw = String(person[cond.field] ?? '');
   const target = cond.value.trim();
+  const field = cond.field;
+  let raw: string;
+  if (field === 'department' || field === 'title' || field === 'vipLevel' || field === 'status') {
+    raw = person[field] ?? '';
+  } else {
+    // 缺值不能因“不等于”获得资格。空目标只允许旧的内置字段语义。
+    const name = field.slice('custom:'.length);
+    if (!field.startsWith('custom:') || !target || !person.customFields || !Object.hasOwn(person.customFields, name)) return false;
+    raw = person.customFields[name];
+    if (!raw.trim()) return false;
+  }
   if (!target) return true;
   if (cond.op === 'EQUALS') return raw.toLowerCase() === target.toLowerCase();
   if (cond.op === 'NOT_EQUALS') return raw.toLowerCase() !== target.toLowerCase();

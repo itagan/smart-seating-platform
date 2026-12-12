@@ -398,10 +398,41 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "V1 seating rule definition"
+              "description": "V1 seating rule definition",
+              "properties": {
+                "selector": {
+                  "type": "object",
+                  "if": { "properties": { "kind": { "const": "MATCH" } }, "required": ["kind"] },
+                  "then": {
+                    "required": ["matchMode", "conditions"],
+                    "properties": {
+                      "matchMode": { "enum": ["ALL", "ANY"] },
+                      "conditions": { "type": "array", "items": { "$ref": "#/components/schemas/RuleCondition" } }
+                    }
+                  }
+                }
+              }
             }
           }
         }
+      },
+      "RuleCondition": {
+        "type": "object",
+        "description": "自定义列须在目标活动登记。比较值非空，人员缺值时三个运算符均不命中。",
+        "required": ["field", "op", "value"],
+        "properties": {
+          "field": {
+            "type": "string",
+            "oneOf": [
+              { "enum": ["department", "title", "vipLevel", "status"] },
+              { "pattern": "^custom:[A-Za-z0-9一-鿿][A-Za-z0-9一-鿿_-]{0,23}$" }
+            ]
+          },
+          "op": { "enum": ["EQUALS", "NOT_EQUALS", "CONTAINS"] },
+          "value": { "type": "string" }
+        },
+        "if": { "properties": { "field": { "pattern": "^custom:" } } },
+        "then": { "properties": { "value": { "pattern": "\\S" } } }
       },
       "RulePresetVersion": {
         "type": "object",
@@ -467,7 +498,17 @@
           "department": { "type": "string" },
           "title": { "type": "string" },
           "vipLevel": { "type": "string" },
-          "status": { "type": "string" }
+          "status": { "type": "string" },
+          "customFields": {
+            "description": "活动内所有人员须提交相同列集。列名不可与固定列或保留名重复，缺值传空串。旧活动省略。不是查座结果的一部分。",
+            "type": "object",
+            "maxProperties": 12,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9一-鿿][A-Za-z0-9一-鿿_-]{0,23}$",
+              "not": { "enum": ["编号","姓名","部门","职务","嘉宾等级","VIP等级","状态","personId","externalId","name","department","title","vipLevel","status","constructor","prototype"] }
+            },
+            "additionalProperties": { "type": "string", "maxLength": 120 }
+          }
         }
       },
       "PeoplePage": {

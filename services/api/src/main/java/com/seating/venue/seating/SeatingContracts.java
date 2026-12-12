@@ -1,10 +1,14 @@
 package com.seating.venue.seating;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.seating.venue.model.VenueSceneDocument;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * H5 接口的请求与响应契约。布局沿用场景 v2，人席状态通过稳定 ID 独立引用。
@@ -72,7 +76,20 @@ final class SeatingContracts {
     record SetSeatDisabled(String commandId, long baseRevision, String seatId, boolean disabled) implements Command { }
 
     record Person(String personId, String externalId, String name, String department, String title,
-                  String vipLevel, String status) { }
+                  String vipLevel, String status, @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> customFields) {
+        /** 空列集不参与旧命令摘要。列顺序不影响幂等或候选基线，新旧名单均冻结副本。 */
+        Person {
+            if (customFields == null) {
+                throw SeatingFailure.invalid("INVALID_PERSON", "自定义人员字段须为文本对象");
+            }
+            customFields = Collections.unmodifiableMap(new TreeMap<>(customFields));
+        }
+
+        Person(String personId, String externalId, String name, String department, String title,
+               String vipLevel, String status) {
+            this(personId, externalId, name, department, title, vipLevel, status, Map.of());
+        }
+    }
 
     record PeoplePage(long totalCount, List<Person> items) { }
 

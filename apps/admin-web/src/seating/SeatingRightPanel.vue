@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
@@ -202,7 +203,9 @@ async function handlePublish() {
             <p v-else-if="basis === null">此版本未记录规则依据。</p>
             <template v-else>
               <b>发布规则 r{{ basis.ruleRevision }} · {{ basis.ruleSet.rules.length }} 条</b>
-              <p v-for="rule in basis.ruleSet.rules" :key="rule.id">{{ rule.name }} · {{ !rule.enabled ? '已暂停' : rule.strength === 'HARD' ? '必须满足' : '尽量满足' }}</p>
+              <p v-for="rule in basis.ruleSet.rules" :key="rule.id">{{ rule.name }} · {{ !rule.enabled ? '已暂停' : rule.strength === 'HARD' ? '必须满足' : '尽量满足' }}
+                <small v-if="'selector' in rule && rule.selector.kind === 'MATCH'">{{ describeConditions(rule.selector) }}</small>
+              </p>
               <p v-if="!basis.issues.length">发布时校验通过</p>
               <p v-for="(issue,index) in basis.issues" :key="index">{{ issue.ruleName }} · {{ issue.message }}</p>
             </template>
@@ -291,6 +294,6 @@ async function handlePublish() {
   font-size: 12px;
 }
 .release-list li.active { border-color: #2563eb; background: #eff6ff; }
-.release-list small { color: #64748b; }
+.release-list small { display: block; overflow-wrap: anywhere; color: #64748b; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>

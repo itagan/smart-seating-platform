@@ -27,6 +27,7 @@ final class SeatingRuleDefinition {
     private static final Set<String> TYPES = Set.of("FIXED_SEAT", "RESTRICT_DOMAIN", "VIP_FRONT_TABLES",
             "CLUSTER_BY_DEPARTMENT", "AVOID_PAIRS", "RESERVED_SEAT_POLICY");
 
+    private final Set<String> customColumns;
     final Map<String, Person> people = new LinkedHashMap<>();
     final Map<String, Entity> entities = new LinkedHashMap<>();
     final Map<String, SeatLocation> seats = new LinkedHashMap<>();
@@ -36,6 +37,7 @@ final class SeatingRuleDefinition {
      * 以稳定身份建立索引。保留场景和人员顺序，使干跑定位的输出顺序稳定。
      */
     SeatingRuleDefinition(VenueSceneDocument document, List<Person> roster) {
+        customColumns = roster.isEmpty() ? Set.of() : roster.get(0).customFields().keySet();
         roster.forEach(person -> people.put(person.personId(), person));
         for (Entity entity : document.entities()) {
             entities.put(entity.entityId(), entity);
@@ -122,7 +124,7 @@ final class SeatingRuleDefinition {
     /**
      * 检查选择器分支及所需参数，人员引用由统一的身份校验处理。
      */
-    private static void validateSelector(JsonNode selector) {
+    private void validateSelector(JsonNode selector) {
         switch (requiredText(selector, "kind")) {
             case "ALL", "VIP" -> { }
             case "MATCH" -> {
@@ -131,8 +133,14 @@ final class SeatingRuleDefinition {
                 }
                 requiredArray(selector, "conditions");
                 for (JsonNode condition : selector.path("conditions")) {
-                    if (!Set.of("department", "title", "vipLevel", "status").contains(requiredText(condition, "field"))
-                            || !Set.of("EQUALS", "NOT_EQUALS", "CONTAINS").contains(requiredText(condition, "op"))
+                    String field = requiredText(condition, "field");
+                    if (!PersonFields.accepts(field, customColumns)) {
+                        throw invalid("INVALID_RULE", "本场名单未登记条件字段：" + field);
+                    }
+                    if (field.startsWith("custom:") && condition.path("value").asText().isBlank()) {
+                        throw invalid("INVALID_RULE", "请填写自定义字段的条件值：" + field);
+                    }
+                    if (!Set.of("EQUALS", "NOT_EQUALS", "CONTAINS").contains(requiredText(condition, "op"))
                             || !condition.path("value").isTextual()) {
                         throw invalid("INVALID_RULE", "组合条件的字段、操作符或值无效");
                     }
@@ -229,12 +237,14 @@ final class SeatingRuleDefinition {
     private static boolean matchesConditions(Person person, JsonNode selector) {
         boolean all = "ALL".equals(selector.path("matchMode").asText());
         for (JsonNode condition : selector.path("conditions")) {
-            String raw = switch (condition.path("field").asText()) {
-                case "department" -> person.department();
-                case "title" -> person.title();
-                case "vipLevel" -> person.vipLevel();
-                default -> person.status();
-            };
+            String field = condition.path("field").asText();
+            String raw = PersonFields.read(person, field);
+            if (raw == null && field.startsWith("custom:")) {
+                if (all) {
+                    return false;
+                }
+                continue;
+            }
             String value = raw == null ? "" : raw.toLowerCase(Locale.ROOT);
             String target = condition.path("value").asText().strip().toLowerCase(Locale.ROOT);
             boolean match = target.isEmpty() || switch (condition.path("op").asText()) {
