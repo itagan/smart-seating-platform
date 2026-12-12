@@ -61,6 +61,11 @@ export function useSeatingRuleDraft(options: {
     clearTimeout(ruleAutoSaveTimer);
   }
 
+  /**
+   * 模板建场切换活动时，工作台在同一轮更新中清空原方案。
+   * 等该轮状态稳定后才按组合身份发请求，避免向新活动查询来源方案。
+   * 诊断失效仍同步执行，不延迟清除旧的校验结果。
+   */
   watch(currentDraft, draft => {
     cancelPendingRuleAutoSave();
     const client = api();
@@ -91,7 +96,7 @@ export function useSeatingRuleDraft(options: {
         if (generation === draft.loadGeneration && !draft.edited) draft.status.value = 'local-only';
       }
     })();
-  }, { immediate: true });
+  }, { immediate: true, flush: 'post' });
 
   function updateRuleSetV1(next: RuleSetV1) {
     const draft = currentDraft.value;

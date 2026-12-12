@@ -257,6 +257,9 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
   await page.setViewportSize({width:1280,height:720});
   const errors: string[] = [];
   page.on('pageerror',e => errors.push(e.message));
+  page.on('console',message => {
+    if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text());
+  });
   await page.goto('/seating-rules');
   await page.getByLabel('服务账户',{exact:true}).fill('editor');
   await page.getByLabel('服务密码',{exact:true}).fill('editor-local');

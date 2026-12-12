@@ -79,3 +79,21 @@ it('服务端空诊断与尚未校验分开，同方案换座后丢弃旧回包'
   expect(await pending).toBeUndefined();
   expect(workspace.serverValidationIssues.value).toBeUndefined();
 });
+
+it('模板切换活动期间不组合新活动与旧方案请求规则', async () => {
+  const transport = vi.fn<typeof fetch>().mockImplementation(async () => reply(revision(1)));
+  vi.stubGlobal('fetch',transport);
+  const eventId = ref('source');
+  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture',eventId,canEdit:ref(true),active:ref(false)});
+  workspace.activePlan.value = plan('A');
+  await nextTick();
+  eventId.value = 'target';
+  await nextTick();
+  expect(workspace.activePlan.value).toBeNull();
+  workspace.activePlan.value = plan('B');
+  await nextTick();
+  expect(transport.mock.calls.map(([url]) => String(url))).toEqual([
+    expect.stringContaining('/events/source/plans/A/rules'),
+    expect.stringContaining('/events/target/plans/B/rules'),
+  ]);
+});
