@@ -542,6 +542,46 @@
         "oneOf": [
           {
             "type": "object",
+            "description": "仅提交本桌完整目标集合。清空跳过锁定人员，锁定与解锁包含空席，所有操作跳过停用席。人员、规则修订及每席原状态均须一致。",
+            "additionalProperties": false,
+            "required": ["type","commandId","baseRevision","ruleRevision","people","entityId","action","targets"],
+            "properties": {
+              "type": {"const": "AdjustTableSeats"},
+              "commandId": {"type": "string"},
+              "baseRevision": {"type": "integer","minimum": 1},
+              "ruleRevision": {"type": "integer","minimum": 0},
+              "people": {"type": "array","items": {"$ref": "#/components/schemas/PersonSummary"}},
+              "entityId": {"type": "string"},
+              "action": {"enum": ["CLEAR","LOCK","UNLOCK"]},
+              "targets": {
+                "type": "array", "minItems": 1, "maxItems": 5000, "uniqueItems": true,
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["seatId","personId","locked"],
+                  "properties": {
+                    "seatId": {"type":"string"},
+                    "personId": {"type":["string","null"]},
+                    "locked": {"type":"boolean"}
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "按本人同活动同方案的原始 AdjustTableSeats 或 ApplyRuleCandidate 审计记录整批撤销或重做。仅在当前座次、席位状态、人员及规则修订匹配时执行。",
+            "additionalProperties": false,
+            "required": ["type","commandId","baseRevision","sourceCommandId","redo"],
+            "properties": {
+              "type": {"const": "ReplaySeatBatch"},
+              "commandId": {"type":"string"},
+              "baseRevision": {"type":"integer","minimum": 1},
+              "sourceCommandId": {"type":"string"},
+              "redo": {"type":"boolean"}
+            }
+          },
+          {
+            "type": "object",
             "additionalProperties": false,
             "required": ["type","commandId","baseRevision","ruleRevision","people","clearUnlocked","assignments"],
             "properties": {

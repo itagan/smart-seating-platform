@@ -160,14 +160,6 @@ class SeatingRepository {
     }
 
     /**
-     * 清空当前方案的未锁定分配。锁定分配和独立的席位状态继续保留。
-     */
-    void clearUnlockedAssignments(String event, String plan) {
-        jdbc.update("DELETE FROM seating_assignment WHERE event_id = ? AND plan_id = ? AND locked = FALSE",
-                event, plan);
-    }
-
-    /**
      * 在同一方案事务中批量移除已校验可移动的人员的旧分配，为新分配释放唯一键。
      */
     void removeAssignmentsBatch(String event, String plan, List<String> seats) {
@@ -187,6 +179,17 @@ class SeatingRepository {
                 INSERT INTO seating_assignment (event_id, plan_id, seat_id, person_id, locked)
                 VALUES (?, ?, ?, ?, FALSE)
                 """, event, plan, seat, person);
+    }
+
+    /** 与席位状态在同一事务同步。空席无需新增分配。 */
+    void lockAssignmentsBatch(String event, String plan, List<TableTarget> seats, boolean locked) {
+        jdbc.batchUpdate("UPDATE seating_assignment SET locked = ? WHERE event_id = ? AND plan_id = ? AND seat_id = ?",
+                seats, 500, (statement, seat) -> {
+                    statement.setBoolean(1, locked);
+                    statement.setString(2, event);
+                    statement.setString(3, plan);
+                    statement.setString(4, seat.seatId());
+                });
     }
 
     void lockAssignment(String event, String plan, String seat, boolean locked) {
@@ -217,15 +220,47 @@ class SeatingRepository {
                 event, plan, command).stream().findFirst();
     }
 
-    void recordCommand(String event, String plan, String actor, String hash, CommandResult result, PlanState before) {
+    /**
+     * 历史只能读取同一活动、方案和操作者的原批次。仅读取排座事实，忽略历史布局及发布指针。
+     */
+    Optional<SeatingBatch.History> batchHistory(String event, String plan, String actor, String source) {
+        return jdbc.query("""
+                SELECT batch_rule_revision,
+                       JSON_OBJECT('people', before_state->'$.people', 'assignments', before_state->'$.assignments',
+                                   'seatStates', before_state->'$.seatStates'),
+                       JSON_OBJECT('people', after_state->'$.people', 'assignments', after_state->'$.assignments',
+                                   'seatStates', after_state->'$.seatStates')
+                FROM seating_audit
+                WHERE event_id = ? AND plan_id = ? AND actor = ? AND command_id = ?
+                  AND batch_rule_revision IS NOT NULL
+                """, (row, index) -> new SeatingBatch.History(row.getLong(1),
+                SeatingBatch.snapshot(row.getString(2)), SeatingBatch.snapshot(row.getString(3))),
+                event, plan, actor, source).stream().findFirst();
+    }
+
+    /** 原先无单独席位状态时，撤销锁定要恢复行不存在的状态。 */
+    void removeSeatStatesBatch(String event, String plan, List<String> seats) {
+        if (seats.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("DELETE FROM seating_seat_state WHERE event_id = ? AND plan_id = ? AND seat_id = ?",
+                seats, 500, (statement, seat) -> {
+                    statement.setString(1, event);
+                    statement.setString(2, plan);
+                    statement.setString(3, seat);
+                });
+    }
+
+    void recordCommand(String event, String plan, String actor, String hash, CommandResult result,
+                       PlanState before, Long batchRevision) {
         jdbc.update("""
                 INSERT INTO seating_command_result (event_id, plan_id, idem_key, command_id, actor, request_hash, result)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, event, plan, result.commandId(), result.commandId(), actor, hash, SeatingJson.write(result));
         jdbc.update("""
-                INSERT INTO seating_audit (event_id, plan_id, command_id, actor, before_state, after_state)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, event, plan, result.commandId(), actor, SeatingJson.write(before), SeatingJson.write(result.state()));
+                INSERT INTO seating_audit (event_id, plan_id, command_id, actor, before_state, after_state, batch_rule_revision)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, event, plan, result.commandId(), actor, SeatingJson.write(before), SeatingJson.write(result.state()), batchRevision);
     }
 
     String activeReleaseId(String event) {

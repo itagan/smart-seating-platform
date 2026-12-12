@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TableBatchDialog from './TableBatchDialog.vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
@@ -27,6 +28,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{previewTable:[entityId:string, department?:string]}>();
+const tableDialog = ref<InstanceType<typeof TableBatchDialog>>();
 const tableDeptFilter = ref('');
 const releaseName = ref('');
 const rulesPending = computed(() => !props.workspace.ruleBaselineReady.value || !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
@@ -112,16 +114,16 @@ async function handlePublish() {
             预览本桌补排
           </ElButton>
           <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.assignedUnlocked"
-                    @click="workspace.clearTableAssignments(selectedSeat.entityId)">
+                    @click="tableDialog?.open(selectedSeat.entityId, 'CLEAR')">
             清空本桌未锁定排座
           </ElButton>
           <div class="table-lock-row">
             <ElButton size="small" :disabled="workspace.busy.value || (selectedTableSummary.total - selectedTableSummary.disabled - selectedTableSummary.locked) <= 0"
-                      @click="workspace.setTableLock(selectedSeat.entityId, true)">
+                      @click="tableDialog?.open(selectedSeat.entityId, 'LOCK')">
               锁定整桌
             </ElButton>
             <ElButton size="small" :disabled="workspace.busy.value || !selectedTableSummary.locked"
-                      @click="workspace.setTableLock(selectedSeat.entityId, false)">
+                      @click="tableDialog?.open(selectedSeat.entityId, 'UNLOCK')">
               解锁整桌
             </ElButton>
           </div>
@@ -152,7 +154,8 @@ async function handlePublish() {
         <small v-else-if="workspace.ruleSetRevision.value">发布前复核规则 r{{ workspace.ruleSetRevision.value }}</small>
         <small v-else>本地建议规则未保存，发布时不包含这些建议。</small>
         <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
-        <ElButton type="primary" size="small" :disabled="workspace.busy.value || rulesPending" @click="handlePublish">
+        <ElButton type="primary" size="small" :disabled="workspace.busy.value || rulesPending || !!workspace.pendingCommandId.value || workspace.conflictNeedsReload.value"
+                  @click="handlePublish">
           发布不可变排座版本
         </ElButton>
       </div>
@@ -177,6 +180,7 @@ async function handlePublish() {
       </ul>
       <p v-else class="hint">尚未发布正式排座版本。</p>
     </section>
+    <TableBatchDialog ref="tableDialog" :workspace="workspace" :can-edit="canEdit" />
   </aside>
 </template>
 

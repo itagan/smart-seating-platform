@@ -42,6 +42,9 @@ final class SeatingAdjustment {
             occupied.put(assignment.seatId(), assignment);
             assigned.put(assignment.personId(), assignment);
         });
+        // 锚点锁是建方案时的默认值。显式解锁后的方案状态覆盖它，人员锁另行检查。
+        anchors.stream().filter(SeatAnchor::locked).forEach(anchor ->
+                states.put(anchor.seatId(), new SeatState(anchor.seatId(), true, false)));
         state.seatStates().forEach(seatState -> states.put(seatState.seatId(), seatState));
     }
 
@@ -84,9 +87,14 @@ final class SeatingAdjustment {
         }
 
         if (input.clearUnlocked()) {
-            repository.clearUnlockedAssignments(event, plan);
-            occupied.values().removeIf(assignment -> !assignment.locked());
-            assigned.values().removeIf(assignment -> !assignment.locked());
+            // 继承时有可能只有席位锁而人员锁为 false，不能只按分配表的 locked 字段删除。
+            List<String> removable = occupied.values().stream()
+                    .filter(item -> !item.locked() && !requireSeat(item.seatId()).locked())
+                    .map(Assignment::seatId).toList();
+            repository.removeAssignmentsBatch(event, plan, removable);
+            for (String seat : removable) {
+                assigned.remove(occupied.remove(seat).personId());
+            }
         }
 
         Set<String> targetSeats = new HashSet<>();

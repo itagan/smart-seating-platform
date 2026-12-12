@@ -125,7 +125,7 @@ class SeatingService {
         if (carryOverAssignments) {
             carryOverValidAssignments(event, created.id(), validSeatIds, anchorLockedIds);
         }
-        return record(event, created.id(), actor, key, hash, null, state(event, created));
+        return record(event, created.id(), actor, key, hash, null, state(event, created), null);
     }
 
     /**
@@ -211,23 +211,34 @@ class SeatingService {
         requireRevision(input.baseRevision(), plan.revision());
         PlanState before = state(event, plan);
         SeatingAdjustment adjustment = new SeatingAdjustment(repository, event, before, anchors(plan.document()));
+        // 仅原始批次登记可撤销标记。回放动作仍写独立回执，避免重复撤销形成历史链。
+        Long batchRevision = null;
         if (input instanceof ApplyRuleCandidate candidate) {
-            var saved = rules.find(event, planId, true);
-            requireRuleRevision(candidate.ruleRevision(), saved.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L));
-            if (!before.people().equals(candidate.people())) {
-                throw new SeatingFailure(409, "ROSTER_CHANGED", "名单已变化，请重新试排", plan.revision());
-            }
+            batchRevision = candidate.ruleRevision();
+            requireBatchBaseline(event, before, batchRevision, candidate.people());
             adjustment.apply(new BatchAssignSeats(candidate.commandId(), candidate.baseRevision(),
                     candidate.clearUnlocked(), candidate.assignments()));
+        } else if (input instanceof AdjustTableSeats table) {
+            batchRevision = table.ruleRevision();
+            requireBatchBaseline(event, before, batchRevision, table.people());
+            new SeatingBatch(repository, event, before).adjust(table);
+        } else if (input instanceof ReplaySeatBatch replay) {
+            requireId(replay.sourceCommandId(), "sourceCommandId");
+            var history = repository.batchHistory(event, planId, actor, replay.sourceCommandId())
+                    .orElseThrow(() -> invalid("BATCH_NOT_FOUND", "当前方案没有可供本人恢复的批次"));
+            requireBatchBaseline(event, before, history.ruleRevision(), history.before().people());
+            new SeatingBatch(repository, event, before).replay(history, replay.redo());
         } else {
             adjustment.apply(input);
         }
-        // 在同一事务中检查最终分配；任何硬约束失败会连同清理和批量写入一起回滚。
-        if (input instanceof ApplyRuleCandidate || input instanceof BatchAssignSeats) {
+        // 必须同时读取变更后的分配与锁定，整桌锁定也可能使空的固定席不可用。
+        List<Assignment> assignments = repository.assignments(event, planId);
+        List<SeatState> seatStates = repository.seatStates(event, planId);
+        if (batchRevision != null || input instanceof ReplaySeatBatch || input instanceof BatchAssignSeats) {
             rules.find(event, planId, true).ifPresent(saved -> {
                 var definition = new SeatingRuleDefinition(plan.document(), before.people());
                 definition.validate(saved.ruleSet());
-                var diagnostics = new SeatingRuleDiagnostics(definition, repository.assignments(event, planId), before.seatStates());
+                var diagnostics = new SeatingRuleDiagnostics(definition, assignments, seatStates);
                 diagnostics.inspect(saved.ruleSet()).issues().stream()
                         .filter(issue -> "ERROR".equals(issue.severity())).findFirst()
                         .ifPresent(issue -> { throw invalid("HARD_RULE_CONFLICT", issue.message()); });
@@ -238,8 +249,17 @@ class SeatingService {
         repository.touchPlan(event, planId, revision, updated);
         PlanState after = new PlanState(planId, plan.name(), plan.draftId(), plan.draftRevision(),
                 revision, updated.toString(), before.activeReleaseId(), plan.document(),
-                before.people(), repository.assignments(event, planId), repository.seatStates(event, planId));
-        return record(event, planId, actor, key, hash, before, after);
+                before.people(), assignments, seatStates);
+        return record(event, planId, actor, key, hash, before, after, batchRevision);
+    }
+
+    /** 方案修订不包含名单或规则，须在持锁事务中另行比对。 */
+    private void requireBatchBaseline(String event, PlanState plan, long revision, List<Person> people) {
+        var saved = rules.find(event, plan.planId(), true);
+        requireRuleRevision(revision, saved.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L));
+        if (!plan.people().equals(people)) {
+            throw new SeatingFailure(409, "ROSTER_CHANGED", "名单已变化，请重新核对", plan.planRevision());
+        }
     }
 
     ReleaseList releases(String event, String actor) {
@@ -372,9 +392,9 @@ class SeatingService {
     }
 
     private JsonNode record(String event, String plan, String actor, String key, String hash, PlanState before,
-                            PlanState after) {
+                            PlanState after, Long batchRevision) {
         CommandResult result = new CommandResult(key, after);
-        repository.recordCommand(event, plan, actor, hash, result, before);
+        repository.recordCommand(event, plan, actor, hash, result, before, batchRevision);
         return repository.receipt(event, plan, key).map(receipt -> SeatingJson.tree(receipt.json()))
                 .orElseThrow(() -> new IllegalStateException("命令回执写入后不可见"));
     }

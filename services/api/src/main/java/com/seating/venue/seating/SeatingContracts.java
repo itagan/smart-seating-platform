@@ -24,13 +24,15 @@ final class SeatingContracts {
     @JsonSubTypes({
         @JsonSubTypes.Type(value = AssignSeat.class, name = "AssignSeat"),
         @JsonSubTypes.Type(value = ApplyRuleCandidate.class, name = "ApplyRuleCandidate"),
+        @JsonSubTypes.Type(value = AdjustTableSeats.class, name = "AdjustTableSeats"),
+        @JsonSubTypes.Type(value = ReplaySeatBatch.class, name = "ReplaySeatBatch"),
         @JsonSubTypes.Type(value = BatchAssignSeats.class, name = "BatchAssignSeats"),
         @JsonSubTypes.Type(value = UnassignSeat.class, name = "UnassignSeat"),
         @JsonSubTypes.Type(value = SwapSeats.class, name = "SwapSeats"),
         @JsonSubTypes.Type(value = SetSeatLock.class, name = "SetSeatLock"),
         @JsonSubTypes.Type(value = SetSeatDisabled.class, name = "SetSeatDisabled")
     })
-    sealed interface Command permits AssignSeat, BatchAssignSeats, ApplyRuleCandidate, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
+    sealed interface Command permits AssignSeat, AdjustTableSeats, ReplaySeatBatch, BatchAssignSeats, ApplyRuleCandidate, UnassignSeat, SwapSeats, SetSeatLock, SetSeatDisabled {
         String commandId();
         long baseRevision();
     }
@@ -53,6 +55,17 @@ final class SeatingContracts {
      */
     record ApplyRuleCandidate(String commandId, long baseRevision, long ruleRevision, List<Person> people,
                               boolean clearUnlocked, List<BatchAssignmentItem> assignments) implements Command { }
+    /** 只允许整桌清空、锁定或解锁。空席也参与锁定，personId 此时显式为 null。 */
+    enum TableAction { CLEAR, LOCK, UNLOCK }
+
+    record TableTarget(String seatId, String personId, boolean locked) { }
+
+    record AdjustTableSeats(String commandId, long baseRevision, long ruleRevision, List<Person> people,
+                            String entityId, TableAction action, List<TableTarget> targets) implements Command { }
+
+    /** 回放只引用原命令，客户端没有提交任意旧分配或锁定快照的入口。 */
+    record ReplaySeatBatch(String commandId, long baseRevision, String sourceCommandId, boolean redo) implements Command { }
+
     record UnassignSeat(String commandId, long baseRevision, String seatId) implements Command { }
     record SwapSeats(String commandId, long baseRevision, String seatA, String seatB) implements Command { }
     record SetSeatLock(String commandId, long baseRevision, String seatId, boolean locked) implements Command { }

@@ -1,5 +1,9 @@
 # 文档版本记录
 
+## 2026-12-12 · 整桌操作与批次回放
+
+- [产品第 26.4 节](product/产品与交互功能设计说明.md)及 UX12 增加整桌核对、撤销重做和恢复边界。[排座 API](../contracts/seating-h5-api-v2.openapi.json)新增 AdjustTableSeats 和 ReplaySeatBatch。V17 仅给后续可撤销审计行标记规则修订，旧记录保持不可回放。
+
 ## 2026-12-12 · 快捷补排与规则诊断
 
 - [第 26.4 节](product/产品与交互功能设计说明.md)补充快捷补排确认、名单资格及诊断时效。沿用 ApplyRuleCandidate 契约，规则未保存时比较零修订，无数据库迁移。UX12 补充局部验收，批量撤销仍待实现。

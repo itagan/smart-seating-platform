@@ -329,6 +329,20 @@ class SeatingIntegrationTest {
         }
     }
 
+    /** 模拟继承新会场锁定了原本已排的席位，不能通过整场重排退回该人员。 */
+    @Test
+    void batchClearPreservesIndependentSeatLock() {
+        String id = "seat-lock-" + UUID.randomUUID();
+        String plan = create(id);
+        accepted(plan, "seed", assign("seed", 1, "emp-001", "seat-005"), 2);
+        jdbc.update("""
+                INSERT INTO seating_seat_state (event_id, plan_id, seat_id, locked, disabled)
+                VALUES ('venue-event-a', ?, 'seat-005', TRUE, FALSE)
+                """, id);
+        var result = accepted(plan, "clear", batch("clear", 2, true, List.of()), 3);
+        assertAssignment(result, "seat-005", "emp-001");
+    }
+
     private String create(String id) {
         Map<String, String> body = Map.of("planId", id, "commandId", "create", "draftId", "draft-h5-demo",
                 "name", "集成测试方案");

@@ -2,7 +2,7 @@ import { useSeatingRuleDraft } from './useSeatingRuleDraft';
 import { computed, ref, watch, type Ref } from 'vue';
 import { venueDraftApi, VenueHttpError } from '../venue/venue-draft-api';
 import { seatingApi } from './seating-api';
-import { findTableLockTargets, projectSeatingState } from './seating-projection';
+import { projectSeatingState } from './seating-projection';
 import {
   type RuleAssignmentPlan,
   rebaseRuleSetToDocument,
@@ -48,21 +48,31 @@ export function useSeatingWorkspace(options: {
   const overviewLoaded = ref(false);
   const autoInitAttemptedKey = ref('');
 
-  /** 人工分座操作的有界撤销/重做栈（上限 30 步，切换方案或遇到 409 冲突时清空）。 */
+  /** 人工分座及整批操作共用有界撤销/重做栈（上限 30 步，切换方案或遇到 409 冲突时清空）。 */
   type UndoEntry = Readonly<{
     label: string;
+    batch?: boolean;
     undo: (baseRevision: number) => SeatingCommand;
     redo: (baseRevision: number) => SeatingCommand;
   }>;
   const MAX_UNDO_STEPS = 30;
   const undoStack = ref<UndoEntry[]>([]);
   const redoStack = ref<UndoEntry[]>([]);
-  const canUndo = computed(() => undoStack.value.length > 0 && !busy.value && options.canEdit.value);
-  const canRedo = computed(() => redoStack.value.length > 0 && !busy.value && options.canEdit.value);
+  /** 未知结果查回后才允许移动历史游标。规则尚未保存时不能回放旧批次。 */
+  function canReplay(entry?: UndoEntry) {
+    return !!entry && !busy.value && options.canEdit.value && !pendingCommandId.value && !conflictNeedsReload.value
+      && (!entry.batch || (ruleBaselineReady.value && ['synced', 'local-only'].includes(ruleSyncStatus.value)));
+  }
+  const canUndo = computed(() => canReplay(undoStack.value.at(-1)));
+  const canRedo = computed(() => canReplay(redoStack.value.at(-1)));
   const lastUndoLabel = computed(() => undoStack.value[undoStack.value.length - 1]?.label);
   const lastRedoLabel = computed(() => redoStack.value[redoStack.value.length - 1]?.label);
 
+  /** 命令回包丢失时，查回成功才能确认撤销或重做，避免重复消费同一条历史。 */
+  let pendingReplay: (() => void) | undefined;
   function clearUndoHistory() {
+    pendingReplay = undefined;
+    pendingCommandId.value = undefined;
     undoStack.value = [];
     redoStack.value = [];
   }
@@ -123,6 +133,7 @@ export function useSeatingWorkspace(options: {
     busy.value = true;
     error.value = '';
     conflictNeedsReload.value = false;
+    pendingReplay = undefined;
     pendingCommandId.value = undefined;
     try {
       const [planList, releaseReply, peopleReply] = await Promise.all([
@@ -144,7 +155,9 @@ export function useSeatingWorkspace(options: {
       if (targetId) {
         const nextPlan = await client.plan(eventId, targetId);
         if (!current()) return;
-        if (activePlan.value?.planId !== nextPlan.planId) clearUndoHistory();
+        if (activePlan.value?.planId !== nextPlan.planId || activePlan.value.planRevision !== nextPlan.planRevision) {
+          clearUndoHistory();
+        }
         activePlan.value = nextPlan;
       } else {
         clearUndoHistory();
@@ -259,18 +272,22 @@ export function useSeatingWorkspace(options: {
     const client = api();
     const eventId = options.eventId.value;
     const current = activePlan.value;
-    if (!client || !eventId || !current || !options.canEdit.value) return false;
+    if (!client || !eventId || !current || !options.canEdit.value || busy.value || pendingCommandId.value || conflictNeedsReload.value) return false;
     const command = build(current.planRevision);
+    pendingReplay = undefined;
     busy.value = true;
     error.value = '';
     conflictNeedsReload.value = false;
     pendingCommandId.value = undefined;
     try {
       const result = await client.executeCommand(eventId, current.planId, command);
+      if (options.eventId.value !== eventId || activePlan.value !== current) return false;
       acceptPlanState(result.state);
       message.value = successMessage;
       return true;
     } catch (err) {
+      if (options.eventId.value !== eventId || activePlan.value !== current) return false;
+      if (err instanceof VenueHttpError && err.status === 409) invalidateSavedRules();
       if (!(err instanceof VenueHttpError) || err.status >= 500) {
         pendingCommandId.value = command.commandId;
       }
@@ -289,17 +306,22 @@ export function useSeatingWorkspace(options: {
     const eventId = options.eventId.value;
     const current = activePlan.value;
     const cmdId = pendingCommandId.value;
-    if (!client || !eventId || !current || !cmdId) return false;
+    if (!client || !eventId || !current || !cmdId || busy.value) return false;
     busy.value = true;
     error.value = '';
     try {
       const result = await client.commandResult(eventId, current.planId, cmdId);
-      activePlan.value = result.state;
+      if (options.eventId.value !== eventId || activePlan.value !== current || pendingCommandId.value !== cmdId) return false;
+      acceptPlanState(result.state);
+      if (pendingReplay) pendingReplay();
+      else clearUndoHistory();
+      pendingReplay = undefined;
       pendingCommandId.value = undefined;
       conflictNeedsReload.value = false;
       message.value = `已查回命令结果，当前方案同步至修订 ${result.state.planRevision}。`;
       return true;
     } catch (err) {
+      if (options.eventId.value !== eventId || activePlan.value !== current) return false;
       error.value = describeError(err);
       return false;
     } finally {
@@ -456,109 +478,27 @@ export function useSeatingWorkspace(options: {
   }
 
   /**
-   * 撤销最近一次人工分座操作，执行对应逆向命令并将条目移入重做栈。
+   * 仅成功回执推进游标。重放命令引用最初批次，携带本次操作前的最新方案修订。
+   * 历史里不存整场座次或名单，保存 30 次连续操作也只需保留标识和说明。
    */
-  async function undoLastAction() {
-    const entry = undoStack.value[undoStack.value.length - 1];
-    if (!entry || busy.value || !options.canEdit.value) return false;
-    const ok = await runCommand(entry.undo, `已撤销：${entry.label}。`);
-    if (ok) {
-      undoStack.value = undoStack.value.slice(0, -1);
-      redoStack.value = [...redoStack.value, entry];
-    }
+  async function replayHistory(redo: boolean) {
+    const source = redo ? redoStack : undoStack;
+    const destination = redo ? undoStack : redoStack;
+    const entry = source.value.at(-1);
+    if (!entry || !canReplay(entry)) return false;
+    const advance = () => {
+      if (source.value.at(-1) !== entry) return;
+      source.value = source.value.slice(0, -1);
+      destination.value = [...destination.value, entry];
+    };
+    const ok = await runCommand(redo ? entry.redo : entry.undo, `已${redo ? '重做' : '撤销'}：${entry.label}。`);
+    if (ok) advance();
+    else if (pendingCommandId.value) pendingReplay = advance;
     return ok;
   }
 
-  /**
-   * 重做最近一次被撤销的人工分座操作。
-   */
-  async function redoLastAction() {
-    const entry = redoStack.value[redoStack.value.length - 1];
-    if (!entry || busy.value || !options.canEdit.value) return false;
-    const ok = await runCommand(entry.redo, `已重做：${entry.label}。`);
-    if (ok) {
-      redoStack.value = redoStack.value.slice(0, -1);
-      undoStack.value = [...undoStack.value, entry];
-    }
-    return ok;
-  }
-
-  async function clearTableAssignments(entityId: string) {
-    const client = api();
-    const eventId = options.eventId.value;
-    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
-    const targets = projection.value.seats.filter(seat => seat.entityId === entityId && seat.person && !seat.locked);
-    if (!targets.length) {
-      message.value = '本桌没有可清空的未锁定排座。';
-      return 0;
-    }
-    busy.value = true;
-    error.value = '';
-    conflictNeedsReload.value = false;
-    pendingCommandId.value = undefined;
-    let cleared = 0;
-    try {
-      for (const seat of targets) {
-        const current = activePlan.value;
-        if (!current) break;
-        const result = await client.executeCommand(eventId, current.planId, {
-          type: 'UnassignSeat',
-          commandId: nextId('tclear'),
-          baseRevision: current.planRevision,
-          seatId: seat.seatId,
-        });
-        activePlan.value = result.state;
-        cleared += 1;
-      }
-      plans.value = await client.plans(eventId);
-      message.value = `已清空本桌 ${cleared} 个未锁定席位。`;
-      return cleared;
-    } catch (err) {
-      error.value = `已清空 ${cleared} 席，随后遇到阻断：${describeError(err)}`;
-      return cleared;
-    } finally {
-      busy.value = false;
-    }
-  }
-
-  async function setTableLock(entityId: string, locked: boolean) {
-    const client = api();
-    const eventId = options.eventId.value;
-    if (!client || !eventId || !activePlan.value || !projection.value || !options.canEdit.value) return 0;
-    const targets = findTableLockTargets(projection.value, entityId, locked);
-    if (!targets.length) {
-      message.value = locked ? '本桌可用席位均已锁定。' : '本桌没有已锁定的席位。';
-      return 0;
-    }
-    busy.value = true;
-    error.value = '';
-    conflictNeedsReload.value = false;
-    pendingCommandId.value = undefined;
-    let updated = 0;
-    try {
-      for (const seat of targets) {
-        const current = activePlan.value;
-        if (!current) break;
-        const result = await client.executeCommand(eventId, current.planId, {
-          type: 'SetSeatLock',
-          commandId: nextId('tlock'),
-          baseRevision: current.planRevision,
-          seatId: seat.seatId,
-          locked,
-        });
-        activePlan.value = result.state;
-        updated += 1;
-      }
-      plans.value = await client.plans(eventId);
-      message.value = locked ? `已锁定本桌 ${updated} 个席位。` : `已解锁本桌 ${updated} 个席位。`;
-      return updated;
-    } catch (err) {
-      error.value = `已更新 ${updated} 个席位，随后遇到阻断：${describeError(err)}`;
-      return updated;
-    } finally {
-      busy.value = false;
-    }
-  }
+  function undoLastAction() { return replayHistory(false); }
+  function redoLastAction() { return replayHistory(true); }
 
   const { ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
     updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
@@ -592,21 +532,42 @@ export function useSeatingWorkspace(options: {
    */
   async function applyRuleCandidate(current: PlanState, ruleRevision: number, pairs: readonly RuleAssignmentPlan[],
       clearUnlocked: boolean, commandId: string) {
+    return applyBatch(current, {
+      type:'ApplyRuleCandidate', commandId, baseRevision:current.planRevision, ruleRevision,
+      people:current.people, clearUnlocked,
+      assignments:pairs.map(({ seatId, personId }) => ({ seatId, personId })),
+    }, `${clearUnlocked ? '重排' : '分配'} ${pairs.length} 人`);
+  }
+
+  /** 整桌和智能分座用同一提交路径。首次命令保存原修订，重试绝不重新抽取目标。 */
+  async function applyBatch(current: PlanState,
+      command: Extract<SeatingCommand, {type:'AdjustTableSeats' | 'ApplyRuleCandidate'}>, label: string) {
     const client = api();
     const eventId = options.eventId.value;
     if (!client || !eventId || activePlan.value !== current || !options.canEdit.value || busy.value) return false;
+    if (pendingCommandId.value || conflictNeedsReload.value) {
+      error.value = '请先查回上一条命令或重新加载最新方案。';
+      return false;
+    }
+    if (!ruleBaselineReady.value || command.ruleRevision !== ruleSetRevision.value
+        || !['synced','local-only'].includes(ruleSyncStatus.value)) {
+      error.value = '规则版本尚未就绪或已变化，请完成保存后重新预览。';
+      return false;
+    }
     busy.value = true;
     error.value = '';
+    message.value = '';
     try {
-      const result = await client.executeCommand(eventId, current.planId, {
-        type: 'ApplyRuleCandidate', commandId, baseRevision: current.planRevision, ruleRevision,
-        people: current.people, clearUnlocked,
-        assignments: pairs.map(({ seatId, personId }) => ({ seatId, personId })),
-      });
+      const result = await client.executeCommand(eventId, current.planId, command);
       if (options.eventId.value !== eventId || activePlan.value !== current) return false;
-      clearUndoHistory();
       acceptPlanState(result.state);
-      message.value = `已原子应用核对过的 ${pairs.length} 项分配。`;
+      const sourceCommandId = command.commandId;
+      const replay = (baseRevision:number, redo:boolean): SeatingCommand => ({
+        type:'ReplaySeatBatch', commandId:crypto.randomUUID(), baseRevision, sourceCommandId, redo,
+      });
+      pushUndoEntry({label, batch:true, undo:revision => replay(revision, false), redo:revision => replay(revision, true)});
+      message.value = command.type === 'ApplyRuleCandidate'
+        ? `已原子应用核对过的 ${command.assignments.length} 项分配。` : `已${label}，可整批撤销。`;
       return true;
     } catch (err) {
       if (options.eventId.value !== eventId || activePlan.value !== current) return false;
@@ -627,11 +588,11 @@ export function useSeatingWorkspace(options: {
     const client = api();
     const eventId = options.eventId.value;
     const current = activePlan.value;
-    if (!client || !eventId || !current || !options.canEdit.value) return null;
+    if (!client || !eventId || !current || !options.canEdit.value || busy.value || pendingCommandId.value
+        || conflictNeedsReload.value || !ruleBaselineReady.value || !['synced','local-only'].includes(ruleSyncStatus.value)) return null;
     busy.value = true;
     error.value = '';
     conflictNeedsReload.value = false;
-    pendingCommandId.value = undefined;
     try {
       const reply = await client.publishRelease(eventId, {
         releaseId: nextId('rel'),
@@ -656,7 +617,10 @@ export function useSeatingWorkspace(options: {
   watch(
     () => [options.eventId.value, options.active.value] as const,
     ([eventId, active], previous) => {
-      if (eventId !== previous?.[0]) activePlan.value = null;
+      if (eventId !== previous?.[0]) {
+        clearUndoHistory();
+        activePlan.value = null;
+      }
       overviewLoaded.value = false;
       autoInitAttemptedKey.value = '';
       if (!eventId) {
@@ -708,8 +672,7 @@ export function useSeatingWorkspace(options: {
     lastRedoLabel,
     undoLastAction,
     redoLastAction,
-    clearTableAssignments,
-    setTableLock,
+    applyBatch,
     ruleSetV1,
     ruleSetRevision,
     ruleBaselineReady,

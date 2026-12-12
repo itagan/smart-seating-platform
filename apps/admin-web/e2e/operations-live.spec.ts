@@ -118,5 +118,105 @@ for (const table of [false,true]) {
       const seat = original.document.entities.flatMap((e:{anchors:unknown[]}) => e.anchors).find((s:{seatId:string}) => s.seatId === pair.seatId);
       expect(rows.some(row => row.includes(person.name) && row.includes(seat.code))).toBeTruthy();
     }
+    await button('撤销').click();
+    await expect.poll(async () => (await read()).assignments).toEqual(original.assignments);
+    await button('重做').click();
+    await expect.poll(async () => (await read()).assignments).toEqual(current.assignments);
+    expect((await read()).planRevision).toBe(original.planRevision + 3);
+  });
+}
+
+for (const width of [1280,1440]) {
+  test('整桌核对、清空及锁定均可整批恢复 ' + width, async ({page,request},info) => {
+    await page.setViewportSize({width,height:width === 1280 ? 720 : 900});
+    const id = crypto.randomUUID();
+    const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+    const root = '/api/v2/events/showcase-100/plans';
+    const path = root + '/' + id;
+    const name = '整桌核对-' + id.slice(0,8);
+    const created = await request.post(root + '?carryOverAssignments=true',{headers:{...headers,'Idempotency-Key':id},
+      data:{commandId:id,planId:id,draftId:'draft-case-100',name}});
+    expect(created.status()).toBe(201);
+    const read = async () => (await request.get(path,{headers})).json();
+    const original = await read();
+    const errors:string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const button = (name:string) => page.getByRole('button',{name,exact:true});
+    await page.getByRole('button',{name:/3. 排座与发布/}).click();
+    await button('刷新').click();
+    await page.getByRole('button',{name:/2. 规则编排/}).click();
+    await pickOption(page,'选择排座方案',new RegExp(name));
+    await expect(page.getByText('本地建议未保存')).toBeVisible();
+    await page.getByRole('button',{name:/3. 排座与发布/}).click();
+    const selected = page.locator('.seat-node.assigned').first();
+    const seat = await selected.getAttribute('data-seat-id');
+    await selected.click();
+    const dialog = page.getByRole('dialog',{name:'核对整桌操作'});
+    const clear = button('清空本桌未锁定排座');
+    await clear.click();
+    await expect(dialog).toContainText('退回未排');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(await read()).toEqual(original);
+    await clear.click();
+    await expect(dialog).toBeVisible();
+    const affected = await dialog.locator('tbody tr').count();
+    expect(affected).toBeGreaterThan(1);
+    await page.screenshot({animations:'disabled',path:info.outputPath('table-clear.jpg')});
+    const revision = async (n:number) => expect.poll(async () => (await read()).planRevision).toBe(n);
+    await button('确认清空').click();
+    await expect(dialog).toHaveCount(0);
+    await revision(2);
+    const cleared = await read();
+    expect(cleared.assignments.length).toBe(original.assignments.length - affected);
+    expect(cleared.assignments).not.toContainEqual(expect.objectContaining({seatId:seat}));
+    expect(cleared.assignments).toEqual(expect.arrayContaining(original.assignments.filter((a:{locked:boolean}) => a.locked)));
+    // 服务已撤销、响应丢失。查回只能移动一次历史游标，重做应准确重现清空结果。
+    await page.route('**' + path + '/commands',async route => {
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort('failed');
+    },{times:1});
+    await button('撤销').click();
+    await button('查回命令结果').click();
+    await expect(button('重做')).toBeEnabled();
+    await revision(3);
+    expect((await read()).assignments).toEqual(original.assignments);
+    await button('重做').click();
+    await revision(4);
+    expect((await read()).assignments).toEqual(cleared.assignments);
+    await button('撤销').click();
+    await revision(5);
+    await button('锁定整桌').click();
+    await expect(dialog).toContainText('人员和座次不变');
+    await page.screenshot({animations:'disabled',path:info.outputPath('table-lock.jpg')});
+    await button('确认锁定').click();
+    await revision(6);
+    const locked = await read();
+    expect(locked.assignments).toContainEqual(expect.objectContaining({seatId:seat,locked:true}));
+    await button('解锁整桌').click();
+    await button('确认解锁').click();
+    await revision(7);
+    expect((await read()).assignments).toContainEqual(expect.objectContaining({seatId:seat,locked:false}));
+    await button('撤销').click();
+    await revision(8);
+    expect((await read()).assignments).toEqual(locked.assignments);
+    await button('撤销').click();
+    await revision(9);
+    const restored = await read();
+    expect(restored.assignments).toEqual(original.assignments);
+    expect(restored.seatStates).toEqual(original.seatStates);
+    // 同桌由另一会话先锁一席，原清空候选整体失效。
+    await clear.click();
+    const key = crypto.randomUUID();
+    const changed = await request.post(path + '/commands',{headers:{...headers,'Idempotency-Key':key},
+      data:{type:'SetSeatLock',commandId:key,seatId:seat,baseRevision:9,locked:true}});
+    expect(changed.ok()).toBe(true);
+    const expected = await read();
+    await button('确认清空').click();
+    await expect(dialog).toHaveCount(0);
+    await button('重新加载最新方案').click();
+    await expect(button('撤销')).toBeDisabled();
+    expect(await read()).toEqual(expected);
+    expect(errors).toEqual([]);
   });
 }

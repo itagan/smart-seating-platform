@@ -15,6 +15,7 @@ for (const width of [1440, 1280]) {
       data: {commandId: id, planId: id, draftId: 'draft-case-100', name},
     });
     expect(created.status()).toBe(201);
+    const original = (await created.json()).state;
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({width, height: width === 1440 ? 900 : 720});
@@ -64,6 +65,13 @@ for (const width of [1440, 1280]) {
     }
     await expect(preview).toHaveCount(0);
     await page.screenshot({path:info.outputPath('applied.jpg')});
+    await page.getByRole('button', {name:/3\. 排座与发布/}).click();
+    const read = async () => (await request.get(event + '/plans/' + id,{headers:{authorization}})).json();
+    await button('撤销').click();
+    await expect.poll(async () => (await read()).assignments).toEqual(original.assignments);
+    await button('重做').click();
+    await expect.poll(async () => (await read()).assignments).toEqual(state.assignments);
+    expect((await read()).planRevision).toBe(original.planRevision + 3);
     expect(errors).toEqual([]);
   });
 }

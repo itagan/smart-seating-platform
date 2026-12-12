@@ -73,7 +73,8 @@ export function projectSeatingState(plan: PlanState): SeatingProjection {
     for (const anchor of entity.anchors) {
       const assignment = assignmentBySeatId.get(anchor.seatId);
       const seatState = stateBySeatId.get(anchor.seatId);
-      const locked = Boolean(seatState?.locked || assignment?.locked || anchor.locked);
+      // 锚点只提供建方案时的默认值。解锁后显式 false 必须生效，仍尊重独立的人员锁。
+      const locked = Boolean((seatState?.locked ?? anchor.locked) || assignment?.locked);
       const disabled = Boolean(seatState?.disabled);
       const person = assignment ? (peopleById.get(assignment.personId) ?? null) : null;
       const status: SeatVisualStatus = disabled

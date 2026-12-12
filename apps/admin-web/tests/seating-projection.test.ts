@@ -156,3 +156,16 @@ describe("seating-projection", () => {
     expect(findTableLockTargets(projection, "tbl-1", false)).toEqual([]);
   });
 });
+
+it("方案显式解锁优先于会场初始锁定，人员锁仍有效", () => {
+  const plan = makePlan();
+  const entity = plan.document.entities[0]!;
+  const unlocked = {...plan, document:{...plan.document,entities:[{
+    ...entity, anchors:entity.anchors.map(anchor => ({...anchor, locked:true})),
+  }]},seatStates:[{seatId:'s-1',locked:false,disabled:false}]};
+  const projection = projectSeatingState(unlocked);
+  expect(projection.seatsById.get('s-1')?.locked).toBe(false);
+  expect(projection.seatsById.get('s-3')?.locked).toBe(true);
+  const assignmentLocked = projectSeatingState({...unlocked,assignments:[{seatId:'s-1',personId:'p-1',locked:true}]});
+  expect(assignmentLocked.seatsById.get('s-1')?.locked).toBe(true);
+});

@@ -384,6 +384,81 @@ class SeatingRuleIntegrationTest {
         });
     }
 
+    /** 完整集合、首尾快照、规则和权限均由真实命令入口核对。 */
+    @Test
+    void tableBatchRequiresExactTargetsAndCanReplayOncePerKey() {
+        String rules = createPlan();
+        String plan = rules.substring(0, rules.length() - 6);
+        String url = plan + "/commands";
+        JsonNode before = ok(get("editor", plan));
+        var body = lockTable(before, 0);
+        assertError(request("viewer", url, HttpMethod.POST, "lock", body), 403, "FORBIDDEN");
+        var invalid = new java.util.HashMap<>(body);
+        invalid.put("targets", List.of(Map.of("personId", "emp-001", "seatId", "seat-005", "locked", false)));
+        assertError(request("editor", url, HttpMethod.POST, "lock", invalid), 409, "BATCH_STATE_CHANGED");
+        assertThat(ok(get("editor", plan))).isEqualTo(before);
+
+        JsonNode locked = ok(request("editor", url, HttpMethod.POST, "lock", body));
+        assertThat(ok(request("editor", url, HttpMethod.POST, "lock", body))).isEqualTo(locked);
+        assertThat(locked.at("/state/planRevision").asInt()).isEqualTo(2);
+        assertThat(locked.at("/state/seatStates").size()).isGreaterThan(before.path("seatStates").size());
+        var undo = replayBatch("lock", "undo", 2, false);
+        JsonNode restored = ok(request("editor", url, HttpMethod.POST, "undo", undo));
+        assertThat(restored.at("/state/seatStates")).isEqualTo(before.path("seatStates"));
+        assertThat(ok(request("editor", url, HttpMethod.POST, "undo", undo))).isEqualTo(restored);
+        assertError(request("editor", url, HttpMethod.POST, "twice", replayBatch("lock", "twice", 3, false)),
+                409, "BATCH_STATE_CHANGED");
+        JsonNode redone = ok(request("editor", url, HttpMethod.POST, "redo", replayBatch("lock", "redo", 3, true)));
+        assertThat(redone.at("/state/seatStates")).isEqualTo(locked.at("/state/seatStates"));
+        ok(save("editor", rules, "changed", 0));
+        assertError(request("editor", url, HttpMethod.POST, "stale", replayBatch("lock", "stale", 4, false)),
+                409, "RULE_REVISION_CONFLICT");
+        assertThat(ok(get("editor", plan))).isEqualTo(redone.path("state"));
+    }
+
+    /** 整桌写锁后才会发现固定席被封锁，验证回滚覆盖锁态、修订和两份记录。 */
+    @Test
+    void hardRuleRollsBackTableWritesAndReceipts() {
+        String rules = createPlan();
+        String plan = rules.substring(0, rules.length() - 6);
+        JsonNode before = ok(get("editor", plan));
+        ok(save("editor", rules, "fixed", 0, fixed("host", "emp-001", "seat-005")));
+        assertError(request("editor", plan + "/commands", HttpMethod.POST, "lock", lockTable(before, 1)),
+                422, "HARD_RULE_CONFLICT");
+        assertThat(ok(get("editor", plan))).isEqualTo(before);
+        for (String table : List.of("seating_audit", "seating_command_result")) {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE plan_id=? AND command_id='lock'",
+                    Integer.class, before.path("planId").asText())).isZero();
+        }
+    }
+
+    private static Map<String, Object> replayBatch(String source, String key, int revision, boolean redo) {
+        return Map.of("type", "ReplaySeatBatch", "sourceCommandId", source, "commandId", key,
+                "baseRevision", revision, "redo", redo);
+    }
+
+    private static Map<String, Object> lockTable(JsonNode before, int revision) {
+        for (JsonNode entity : before.at("/document/entities")) {
+            if (!entity.path("anchors").findValuesAsText("seatId").contains("seat-005")) {
+                continue;
+            }
+            var targets = new java.util.ArrayList<Map<String, Object>>();
+            for (JsonNode seat : entity.path("anchors")) {
+                if (!seat.path("locked").asBoolean()) {
+                    var target = new java.util.HashMap<String, Object>();
+                    target.put("seatId", seat.path("seatId"));
+                    target.put("personId", null);
+                    target.put("locked", false);
+                    targets.add(target);
+                }
+            }
+            return Map.of("type", "AdjustTableSeats", "commandId", "lock", "baseRevision", 1,
+                    "entityId", entity.path("entityId"), "action", "LOCK", "ruleRevision", revision,
+                    "people", before.path("people"), "targets", targets);
+        }
+        throw new AssertionError("缺少测试桌台");
+    }
+
     private String createPlan() {
         String id = "rules-" + UUID.randomUUID();
         assertThat(request("editor", ROOT, HttpMethod.POST, "create", Map.of(

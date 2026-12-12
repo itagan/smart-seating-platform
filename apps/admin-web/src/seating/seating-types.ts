@@ -76,7 +76,17 @@ export type ReleaseList = Readonly<{
   items: readonly ReleaseSummary[];
 }>;
 
+/** 整桌操作冻结抽取出的目标，显式 null 表示确认时为空席。 */
+export type TableAction = 'CLEAR' | 'LOCK' | 'UNLOCK';
+export type TableCommand = Readonly<{
+  type:'AdjustTableSeats'; commandId:string; baseRevision:number; ruleRevision:number;
+  people:readonly PersonSummary[]; entityId:string; action:TableAction;
+  targets:readonly {seatId:string; personId:string | null; locked:boolean}[];
+}>;
+
 export type SeatingCommand =
+  | TableCommand
+  | { type:'ReplaySeatBatch'; commandId:string; baseRevision:number; sourceCommandId:string; redo:boolean }
   | { type: 'AssignSeat'; commandId: string; baseRevision: number; personId: string; seatId: string }
   | { type: 'UnassignSeat'; commandId: string; baseRevision: number; seatId: string }
   | { type: 'SwapSeats'; commandId: string; baseRevision: number; seatA: string; seatB: string }

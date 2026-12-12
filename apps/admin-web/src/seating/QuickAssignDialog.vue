@@ -30,6 +30,10 @@ function preview(scope:Scope) {
   const plan = workspace.activePlan.value;
   const projection = workspace.projection.value;
   if (!plan || !projection || !props.canEdit || workspace.busy.value) return;
+  if (workspace.pendingCommandId.value) {
+    workspace.error.value = '请先查回上一条命令的结果。';
+    return;
+  }
   if (workspace.conflictNeedsReload.value) {
     workspace.error.value = '方案或规则已变化，请重新加载最新方案后预览。';
     return;
