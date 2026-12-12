@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { seatStatusLabel } from './seat-lookup';
 import VenueRoomCanvas from '../venue/VenueRoomCanvas.vue';
 import type { DraftState } from '../venue/venue-draft-api';
 import type { ProjectedSeat } from './seating-projection';
@@ -123,9 +124,18 @@ const hoveredSeat = computed(() =>
 const customSelectedBounds = computed(() => {
   const targetId = props.selectedSeatId ?? props.highlightedSeatId;
   const target = targetId ? seatById.value.get(targetId) : undefined;
-  return target
-    ? { minX: target.x - 1, maxX: target.x + 1, minZ: target.z - 1, maxZ: target.z + 1 }
-    : undefined;
+  if (!target) return undefined;
+  // 同桌席位使用投影后的世界坐标，旋转或改号也不影响定位。
+  // 对超长排椅只保留目标附近的范围，避免为了显示整排而缩小到看不清席号。
+  const bounds = {minX:target.x - 1, maxX:target.x + 1, minZ:target.z - 1, maxZ:target.z + 1};
+  for (const seat of props.seats) {
+    if (seat.entityId !== target.entityId || Math.abs(seat.x - target.x) > 4 || Math.abs(seat.z - target.z) > 4) continue;
+    bounds.minX = Math.min(bounds.minX,seat.x);
+    bounds.maxX = Math.max(bounds.maxX,seat.x);
+    bounds.minZ = Math.min(bounds.minZ,seat.z);
+    bounds.maxZ = Math.max(bounds.maxZ,seat.z);
+  }
+  return bounds;
 });
 
 /**
@@ -149,11 +159,9 @@ function visibleSeatsForBounds(bounds: { minX: number; maxX: number; minZ: numbe
   );
 }
 
-function seatStatusLabel(seat: ProjectedSeat): string {
-  if (seat.disabled) return '不可用';
-  if (seat.person) return seat.locked ? `${seat.person.name}（已锁定）` : seat.person.name;
-  return seat.locked ? '空席（已锁定）' : '空闲可用';
-}
+/** 宿主只请求观察当前稳定席位，视口计算、缩放限制和渲染仍由会场画布负责。 */
+const roomCanvas = ref<InstanceType<typeof VenueRoomCanvas>>();
+defineExpose({locateSelection:() => roomCanvas.value?.locateSelection()});
 
 const highlightedZoneFeatures = computed(() => {
   if (!props.highlightedZoneIds?.length) return [];
@@ -192,7 +200,7 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
        @pointermove="onHostPointerMove"
        @pointerup="onHostPointerUp"
        @pointercancel="dragOrigin = null; dragSourceSeatId = undefined; dragOverSeatId = undefined">
-    <VenueRoomCanvas
+    <VenueRoomCanvas ref="roomCanvas"
       :draft-id="`seating:${planId}`"
       :revision="revision"
       :confirmed="document.room"
@@ -266,10 +274,41 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 <style scoped>
 .seating-canvas-host {
   position: relative;
+  container-type:inline-size;
   flex: 1;
   min-height: 0;
   display: grid;
   overflow: hidden;
+}
+/* 排座与规则两处共享停靠布局。让工具和分区占用独立行，所有席位都在实际 SVG 视口内适配。 */
+.seating-canvas-host :deep(.room-canvas) {
+  grid-template-columns:minmax(0,max-content) minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto;
+}
+.seating-canvas-host :deep(.room-canvas > svg) { grid-row:2; grid-column:1 / -1; }
+.seating-canvas-host :deep(.canvas-observation) {
+  grid-area:1/1; display:flex; align-items:center; background:white; min-width:0; overflow-x:auto;
+}
+.seating-canvas-host :deep(.viewport-tools), .seating-canvas-host :deep(.review-tools),
+.seating-canvas-host :deep(.zone-jump-bar), .seating-canvas-host :deep(.room-caption) {
+  position:static; max-width:none; border:0; border-radius:0; box-shadow:none;
+}
+.seating-canvas-host :deep(.zone-jump-bar) { grid-area:1/2; min-width:0; }
+.seating-canvas-host :deep(.room-caption) { grid-row:3; grid-column:1/-1; font-size:11px; background:white; padding:2px; }
+.seating-canvas-host :deep(.venue-viewport-toolbar) { flex-wrap:nowrap; border:0; padding:3px; }
+.seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 6px; height:28px; min-height:28px; }
+/* 笔记本优先完整展示两个常用分区，更多分区沿用横向滚动和 Tab 聚焦。 */
+@container (max-width:660px) {
+  .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 4px; }
+  .seating-canvas-host :deep(.zone-jump-bar button) { padding:0 4px; }
+  .seating-canvas-host :deep(.viewport-tools [aria-label="定位所选"] span span) { display:none; }
+}
+@container (max-width:560px) {
+  .seating-canvas-host :deep(.venue-viewport-toolbar),
+  .seating-canvas-host :deep(.review-tools),
+  .seating-canvas-host :deep(.zone-jump-bar) { gap:2px; padding:2px; }
+  .seating-canvas-host :deep(.zoom-value) { min-width:36px; }
+  .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 3px; }
 }
 .seat-node { cursor: pointer; }
 /* Chromium 会对 SVG 鼠标焦点按世界坐标放大绘制原生 outline，必须显式抑制并改用屏幕像素环。 */

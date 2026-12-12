@@ -92,6 +92,21 @@ export function useSeatingWorkspace(options: {
     selectedPersonId.value ? peopleList.value.find(item => item.personId === selectedPersonId.value) : undefined,
   );
 
+  /**
+   * 切换活动或方案时不能把旧选择带到同源模板的新实例。
+   * 同一方案重读仅保留仍存在的人员和席位，供冲突恢复后再次核对。
+   */
+  watch(activePlan, (plan, previous) => {
+    const changed = plan?.planId !== previous?.planId;
+    if (changed || (selectedSeatId.value && !projection.value?.seatsById.has(selectedSeatId.value))) {
+      selectedSeatId.value = undefined;
+    }
+    if (changed || (selectedPersonId.value && !plan?.people.some(p => p.personId === selectedPersonId.value))) {
+      selectedPersonId.value = undefined;
+    }
+    if (changed) swapSourceSeatId.value = undefined;
+  }, {flush:'sync'});
+
   /** 更新方案与下拉摘要使用同一份命令结果，避免已采纳后仍显示旧人数和修订。 */
   function acceptPlanState(state: PlanState) {
     activePlan.value = state;
@@ -330,6 +345,8 @@ export function useSeatingWorkspace(options: {
   }
 
   async function assignPersonToSeat(personId: string, seatId: string) {
+    // AssignSeat 同时支持首次入座与移动。提交前冻结原席，撤销移动须在一条命令内回到原席。
+    const previousSeatId = projection.value?.seatByPersonId.get(personId)?.seatId;
     const personName = peopleList.value.find(item => item.personId === personId)?.name ?? personId;
     const seatCode = projection.value?.seatsById.get(seatId)?.code ?? seatId;
     const ok = await runCommand(
@@ -345,7 +362,9 @@ export function useSeatingWorkspace(options: {
     if (ok) {
       pushUndoEntry({
         label: `安排「${personName}」到 ${seatCode} 号席`,
-        undo: baseRevision => ({ type: 'UnassignSeat', commandId: nextId('undo'), baseRevision, seatId }),
+        undo: baseRevision => previousSeatId
+          ? { type:'AssignSeat', commandId:nextId('undo'), baseRevision, personId, seatId:previousSeatId }
+          : { type:'UnassignSeat', commandId:nextId('undo'), baseRevision, seatId },
         redo: baseRevision => ({ type: 'AssignSeat', commandId: nextId('redo'), baseRevision, personId, seatId }),
       });
     }

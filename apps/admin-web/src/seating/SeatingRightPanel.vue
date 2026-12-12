@@ -27,7 +27,32 @@ const props = defineProps<{
   h5Url?: string;
 }>();
 
-const emit = defineEmits<{previewTable:[entityId:string, department?:string]}>();
+const emit = defineEmits<{previewTable:[entityId:string, department?:string]; assigned:[]; backToLookup:[]}>();
+const seatInfo = ref<HTMLElement>();
+const assignButton = ref<InstanceType<typeof ElButton>>();
+
+/** 仅可操作的空席提供确认。已锁定的原席、过期方案和未查回的写操作均不可移动。 */
+const previousSeat = computed(() => props.selectedPerson
+  ? props.projection?.seatByPersonId.get(props.selectedPerson.personId) : undefined);
+const canAssign = computed(() => props.canEdit && props.selectedPerson && props.selectedSeat
+  && !props.selectedSeat.person && !props.selectedSeat.locked && !props.selectedSeat.disabled
+  && !previousSeat.value?.locked && !props.workspace.swapSourceSeatId.value);
+const blocked = computed(() => props.workspace.busy.value || props.workspace.conflictNeedsReload.value
+  || !!props.workspace.pendingCommandId.value);
+
+function focusSelection() {
+  const button = assignButton.value?.$el as HTMLButtonElement | undefined;
+  if (button && !button.disabled) button.focus();
+  else seatInfo.value?.focus();
+}
+
+async function confirmSeat() {
+  if (!canAssign.value || blocked.value || !props.selectedPerson || !props.selectedSeat) return;
+  await props.workspace.assignPersonToSeat(props.selectedPerson.personId, props.selectedSeat.seatId);
+  emit('assigned');
+}
+
+defineExpose({focusSelection});
 const tableDialog = ref<InstanceType<typeof TableBatchDialog>>();
 const tableDeptFilter = ref('');
 const releaseName = ref('');
@@ -71,16 +96,22 @@ async function handlePublish() {
     <section class="seating-card">
       <h2>席位与人员操作</h2>
       <div v-if="selectedSeat" class="detail-box">
-        <p><strong>{{ selectedSeat.entityName }} · {{ selectedSeat.code }} 号席</strong></p>
-        <p class="hint">
-          状态：{{ selectedSeat.disabled ? '不可用' : selectedSeat.person ? `已排给 ${selectedSeat.person.name}` : '空闲可用' }}{{ selectedSeat.locked ? ' · 已锁定' : '' }}
-        </p>
-
+        <div ref="seatInfo" class="seat-info" tabindex="-1" role="group" aria-label="当前席位"
+             @keydown.esc.stop="emit('backToLookup')">
+          <p><strong>{{ selectedSeat.entityName }} · {{ selectedSeat.code }} 号席</strong></p>
+          <p class="hint">
+            状态：{{ selectedSeat.disabled ? '不可用' : selectedSeat.person ? `已排给 ${selectedSeat.person.name}` : selectedSeat.locked ? '空席' : '空闲可用' }}{{ selectedSeat.locked ? ' · 已锁定' : '' }}
+          </p>
+          <p v-if="previousSeat?.locked && selectedSeat.seatId !== previousSeat.seatId" class="hint">
+            原席 {{ previousSeat.code }} 已锁定，无法移动。
+          </p>
+        </div>
         <div v-if="canEdit" class="action-stack">
-          <ElButton v-if="selectedPerson && !selectedSeat.person && !selectedSeat.locked && !selectedSeat.disabled"
-                    type="primary" size="small" :disabled="workspace.busy.value"
-                    @click="workspace.assignPersonToSeat(selectedPerson.personId, selectedSeat.seatId)">
-            将「{{ selectedPerson.name }}」排入此席
+          <ElButton v-if="canAssign && selectedPerson" ref="assignButton"
+                    type="primary" size="small" :disabled="blocked"
+                    @keydown.esc.stop="emit('backToLookup')" @keydown.enter="(event:KeyboardEvent) => { if (event.repeat) event.preventDefault() }"
+                    @click="confirmSeat">
+            {{ previousSeat ? '从 ' + previousSeat.code + ' 移动' : '安排' }}「{{ selectedPerson.name }}」到 {{ selectedSeat.code }}
           </ElButton>
           <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
                     size="small" :disabled="workspace.busy.value"
@@ -129,7 +160,7 @@ async function handlePublish() {
           </div>
         </div>
       </div>
-      <p v-else class="hint">点击画布中的任意席位查看详情；先选左侧人员再点空席即可快速指派。</p>
+      <p v-else class="hint">按席号、桌名或已排姓名查找，也可点击画布查看席位。<template v-if="canEdit">先选人员，再查席确认。</template></p>
 
       <div v-if="selectedPerson" class="person-focus-box">
         <small class="hint">当前选中人员：<strong>{{ selectedPerson.name }}</strong>（{{ selectedPerson.department || '未分部门' }}）</small>
@@ -190,9 +221,14 @@ async function handlePublish() {
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  overflow: hidden;
+  overflow-y:auto;
+  scrollbar-gutter:stable;
 }
+.seat-info { display:grid; gap:4px; overflow-wrap:anywhere; }
+.seat-info:focus-visible { outline:2px solid #1d4ed8; outline-offset:2px; }
+.action-stack :deep(.el-button--primary) { white-space:normal; height:auto; min-height:34px; line-height:1.4; overflow-wrap:anywhere; }
 .seating-card {
+  flex-shrink:0;
   display: flex;
   flex-direction: column;
   gap: 8px;

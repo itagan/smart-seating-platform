@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
+import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import QuickAssignDialog from './QuickAssignDialog.vue';
 import SeatingRightPanel from './SeatingRightPanel.vue';
@@ -158,6 +159,7 @@ function isEditableInputTarget(target: EventTarget | null): boolean {
 function onWorkspaceKeyDown(event: KeyboardEvent) {
   // 核对补排时不能让删除、撤销或 Esc 穿透到背景方案。
   if (event.target instanceof Element && event.target.closest('[role=dialog]')) return;
+  if (event.defaultPrevented || event.isComposing || isEditableInputTarget(event.target)) return;
   if (event.key === 'Escape') {
     if (swapSourceSeatId.value) {
       props.workspace.swapSourceSeatId.value = undefined;
@@ -169,18 +171,17 @@ function onWorkspaceKeyDown(event: KeyboardEvent) {
       return;
     }
   }
-  if (!props.canEdit || isEditableInputTarget(event.target)) return;
+  if (!props.canEdit || props.workspace.busy.value) return;
 
   const isMod = event.metaKey || event.ctrlKey;
   if (isMod && event.key.toLowerCase() === 'z') {
     event.preventDefault();
-    if (event.shiftKey) void props.workspace.redoLastAction();
-    else void props.workspace.undoLastAction();
+    void replayByKeyboard(event.shiftKey);
     return;
   }
   if (isMod && event.key.toLowerCase() === 'y') {
     event.preventDefault();
-    void props.workspace.redoLastAction();
+    void replayByKeyboard(true);
     return;
   }
   if ((event.key === 'Delete' || event.key === 'Backspace') && selectedSeat.value?.person && !selectedSeat.value.locked) {
@@ -197,7 +198,61 @@ const highlightedSeatId = computed(() => {
   return projection.value.seatByPersonId.get(selectedPerson.value.personId)?.seatId;
 });
 
-function selectPerson(personId: string) {
+const peopleList = ref<HTMLElement>();
+const peopleSearch = ref<InstanceType<typeof ElInput>>();
+const seatLookup = ref<InstanceType<typeof SeatLookup>>();
+const seatCanvas = ref<InstanceType<typeof SeatingCanvas2D>>();
+const seatPanel = ref<InstanceType<typeof SeatingRightPanel>>();
+const errorBanner = ref<HTMLElement>();
+
+/** 人员搜索保留 Tab 路径，同时允许从输入框直接下移到首条结果。 */
+function focusFirstPerson(event:Event) {
+  if (event instanceof KeyboardEvent && event.isComposing) return;
+  const first = peopleList.value?.querySelector<HTMLButtonElement>('.person-row');
+  if (first) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+/**
+ * 检索选择只定位，保留已选人员。即便打开点选即排也必须再次确认。
+ * 中止尚未提交的互换，避免下一次点击意外沿用之前的来源。
+ */
+async function locateSeat(id:string) {
+  if (!projection.value?.seatsById.has(id)) return;
+  props.workspace.swapSourceSeatId.value = undefined;
+  props.workspace.selectedSeatId.value = id;
+  await nextTick();
+  if (viewMode.value === '2d') seatCanvas.value?.locateSelection();
+  seatPanel.value?.focusSelection();
+}
+
+/** 错误优先聚焦可执行的恢复入口，重读完成后按新状态核对，不自动重发写入。 */
+async function focusOutcome() {
+  await nextTick();
+  const banner = errorBanner.value;
+  if (banner) (banner.querySelector<HTMLButtonElement>('button:enabled') ?? banner).focus();
+  else if (selectedSeat.value) seatPanel.value?.focusSelection();
+  else seatLookup.value?.focus();
+}
+
+/** 撤销后原操作按钮可能从 DOM 移除，返回最新席位状态，防止焦点掉到页面开头。 */
+async function replayByKeyboard(redo:boolean) {
+  const workspace = props.workspace;
+  if (!(redo ? workspace.canRedo.value : workspace.canUndo.value)) return;
+  if (redo) await workspace.redoLastAction();
+  else await workspace.undoLastAction();
+  await focusOutcome();
+}
+
+async function recoverSelection() {
+  if (props.workspace.pendingCommandId.value) await props.workspace.lookupPendingCommand();
+  else if (activePlan.value) await props.workspace.openPlan(activePlan.value.planId);
+  await focusOutcome();
+}
+
+function selectPerson(personId: string, event:MouseEvent) {
   if (props.workspace.selectedPersonId.value === personId) {
     props.workspace.selectedPersonId.value = undefined;
     return;
@@ -205,6 +260,10 @@ function selectPerson(personId: string) {
   props.workspace.selectedPersonId.value = personId;
   const seat = projection.value?.seatByPersonId.get(personId);
   if (seat) props.workspace.selectedSeatId.value = seat.seatId;
+  if (event.detail === 0) {
+    if (seat) void locateSeat(seat.seatId);
+    else seatLookup.value?.focus();
+  }
 }
 
 async function handleSeatClick(seatId: string) {
@@ -337,7 +396,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
             <ElButton size="small" :aria-pressed="peopleFilter === 'assigned'" @click="peopleFilter = 'assigned'">已排</ElButton>
           </div>
         </div>
-        <ElInput v-model="peopleQuery" size="small" placeholder="搜索姓名 / 部门 / 职务…" clearable />
+        <ElInput ref="peopleSearch" v-model="peopleQuery" size="small" aria-label="查找人员"
+          placeholder="姓名、编号、部门 · ↓ 选人" clearable @keydown.down="focusFirstPerson" />
         <div v-if="departmentProgress.length > 1" class="dept-progress-bar" role="group" aria-label="按部门筛选排座进度">
           <button v-for="dept in departmentProgress" :key="dept.department" type="button"
                   class="dept-pill" :class="{ active: deptFilter === dept.department, complete: dept.unassigned === 0 }"
@@ -347,13 +407,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
             <small>{{ dept.assigned }}/{{ dept.total }}</small>
           </button>
         </div>
-        <ul class="people-list">
+        <ul ref="peopleList" class="people-list" @keydown.esc.stop="peopleSearch?.focus()">
           <li v-for="person in visiblePeople" :key="person.personId">
             <button type="button" class="person-row"
                     :class="{ selected: workspace.selectedPersonId.value === person.personId }"
                     :draggable="canEdit && !!activePlan && !projection?.seatByPersonId.has(person.personId)"
                     @dragstart="onPersonDragStart($event, person.personId)"
-                    @click="selectPerson(person.personId)">
+                    :aria-pressed="workspace.selectedPersonId.value === person.personId"
+                    @click="selectPerson(person.personId,$event)">
               <span class="person-main">
                 <strong>{{ person.name }}</strong>
                 <small v-if="person.vipLevel && person.vipLevel !== 'NONE'" class="vip-tag">{{ person.vipLevel }}</small>
@@ -434,13 +495,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
         </div>
       </div>
 
-      <p v-if="workspace.error.value" class="seating-banner error" role="alert">
+      <p v-if="workspace.error.value" ref="errorBanner" tabindex="-1" class="seating-banner error" role="alert"
+         @keydown.esc.stop="seatLookup?.focus()">
         <span>{{ workspace.error.value }}</span>
         <span class="banner-actions">
           <ElButton v-if="workspace.pendingCommandId.value" size="small" :disabled="workspace.busy.value"
-                    @click="workspace.lookupPendingCommand()">查回命令结果</ElButton>
+                    @click="recoverSelection">查回命令结果</ElButton>
           <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small" :disabled="workspace.busy.value"
-                    @click="workspace.openPlan(activePlan.planId)">重新加载最新方案</ElButton>
+                    @click="recoverSelection">重新加载最新方案</ElButton>
         </span>
       </p>
       <p v-else-if="swapSourceSeatId" class="seating-banner info" role="status">
@@ -448,7 +510,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
       </p>
       <p v-else-if="quickAssignMode && canEdit && selectedPerson && !projection?.seatByPersonId.has(selectedPerson.personId)"
          class="seating-banner info" role="status">
-        正在为「{{ selectedPerson.name }}」选座：点击画布中任意空闲席位即可安排（再次点击人员可取消）。
+        正在为「{{ selectedPerson.name }}」选座：点击空席直接安排，或查找席位后确认。
       </p>
       <p v-else-if="draftOutdated" class="seating-banner info draft-sync-banner" role="status">
         <span>会场草稿「{{ currentDraftName }}」已更新至修订 {{ currentDraftRevision }}（当前方案基于修订 {{ activePlan?.draftRevision }}）。</span>
@@ -468,10 +530,12 @@ async function handleDragSwap(seatA: string, seatB: string) {
                           :source-label="activePlan.document.room.source.detail"
                           :event-title="eventTitle"
                           @mode="viewMode = $event" @select="selectFromThree">
-        <template #summary>
-          <span class="seating-view-badge">{{ viewMode === '3d' ? '3D 观察 · 点击座椅同步选中' : '2D 分座编辑' }}</span>
+        <template #observation>
+          <SeatLookup ref="seatLookup" :seats="projection.seats" :selected="selectedSeat" @locate="locateSeat"
+            @exit="peopleSearch?.focus()" />
+          <span class="seating-view-badge">{{ viewMode === '3d' ? '3D 观察' : canEdit ? '2D 分座编辑' : '2D 只读查座' }}</span>
         </template>
-        <SeatingCanvas2D :document="activePlan.document" :plan-id="activePlan.planId"
+        <SeatingCanvas2D ref="seatCanvas" :document="activePlan.document" :plan-id="activePlan.planId"
                          :revision="activePlan.planRevision"
                          :seats="projection.seats"
                          :can-edit="canEdit && !!activePlan"
@@ -496,7 +560,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
     </main>
 
     <QuickAssignDialog ref="quickDialog" :workspace="workspace" :can-edit="canEdit"/>
-    <SeatingRightPanel
+    <SeatingRightPanel ref="seatPanel" @assigned="focusOutcome" @back-to-lookup="seatLookup?.focus()"
       @preview-table="(entityId,department) => quickDialog?.preview({strategy:'table', entityId, department})"
       :workspace="workspace"
       :can-edit="canEdit"
@@ -654,6 +718,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
 }
 .more-menu-panel :deep(.el-button) { margin-left: 0; justify-content: flex-start; width: 100%; }
+.seating-center :deep(.venue-viewport) { min-height:0; }
+.person-row:focus-visible,.seating-banner:focus-visible { outline:2px solid #1d4ed8; outline-offset:-2px; }
 .seating-center {
   position: relative;
   display: flex;

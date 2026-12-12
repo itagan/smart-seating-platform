@@ -10,6 +10,7 @@ import type { ThreeSelection } from '../venue/venue-three-engine';
 import RuleTrialReview from './RuleTrialReview.vue';
 import { planRuleTrial, type RuleTrial } from './rule-candidate';
 import RulePresetPanel from './RulePresetPanel.vue';
+import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import { groupSeatsByTable } from './seating-projection';
 import {
@@ -205,12 +206,17 @@ const sceneView3D = computed(() =>
     : undefined,
 );
 
+/** 明确查找的席位优先用于 3D 观察，改选规则后恢复该规则的命中范围。 */
+const inspectingSeat = ref(false);
+watch([activePlan,selectedRule], () => { inspectingSeat.value = false; });
+
 const threeSelection = computed<ThreeSelection>(() => {
+  const inspected = inspectingSeat.value ? props.workspace.selectedSeat.value : undefined;
   const seats = projection.value?.seats ?? [];
   return {
-    entityId: selectedHit.value?.matchedEntityIds[0],
-    entityIds: selectedHit.value?.matchedEntityIds ?? [],
-    seatId: selectedHit.value?.matchedSeatIds[0],
+    entityId: inspected?.entityId ?? selectedHit.value?.matchedEntityIds[0],
+    entityIds: inspected ? [inspected.entityId] : selectedHit.value?.matchedEntityIds ?? [],
+    seatId: inspected?.seatId ?? selectedHit.value?.matchedSeatIds[0],
     enabled: true,
     occupiedSeats: seats.filter(s => !!s.person && !s.locked && !s.disabled).map(s => s.seatId),
     lockedSeats: seats.filter(s => s.locked && !s.disabled).map(s => s.seatId),
@@ -537,6 +543,19 @@ function onCanvasSelectSeat(seatId: string) {
   ) {
     toggleEntityInSelectedRule(seat.entityId);
   }
+}
+
+const ruleCanvas = ref<InstanceType<typeof SeatingCanvas2D>>();
+const seatLookup = ref<InstanceType<typeof SeatLookup>>();
+
+/** 检索不经过画布编辑手势，避免查找席位时误改固定关系、区域范围或已冻结候选。 */
+async function locateSeat(id:string) {
+  if (!projection.value?.seatsById.has(id)) return;
+  props.workspace.selectedSeatId.value = id;
+  inspectingSeat.value = true;
+  await nextTick();
+  if (viewMode.value === '2d') ruleCanvas.value?.locateSelection();
+  seatLookup.value?.focus();
 }
 
 function locateConflict(entityId?: string, seatId?: string, ruleId?: string) {
@@ -898,10 +917,12 @@ async function onImportFileChange(event: Event) {
             @mode="viewMode = $event"
             @select="() => {}"
           >
-            <template #summary>
+            <template #observation>
+              <SeatLookup ref="seatLookup" :seats="projection.seats" :selected="workspace.selectedSeat.value" @locate="locateSeat"
+                @exit="previewTrigger?.$el.focus()" />
               <span class="rules-view-badge">{{ viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览' }}</span>
             </template>
-            <SeatingCanvas2D
+            <SeatingCanvas2D ref="ruleCanvas"
               :document="activePlan.document"
               :plan-id="activePlan.planId"
               :revision="activePlan.planRevision"
@@ -1624,6 +1645,7 @@ async function onImportFileChange(event: Event) {
   flex-direction: column;
   position: relative;
 }
+.canvas-host-wrap :deep(.venue-viewport) { min-height:0; }
 .rules-view-badge {
   font-size: 12px;
   color: #475569;

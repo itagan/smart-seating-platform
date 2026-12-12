@@ -1,3 +1,4 @@
+import { findSeatingTargets, seatStatusLabel } from '../src/seating/seat-lookup';
 import { describe, expect, it } from "vitest";
 import { buildSeatingCsv } from "../src/seating/seating-export";
 import { findTableLockTargets, groupSeatsByTable, planAutoAssignments, planTableAutoAssignments, projectSeatingState, summarizeDepartmentProgress, summarizeTableSeats } from "../src/seating/seating-projection";
@@ -168,4 +169,24 @@ it("方案显式解锁优先于会场初始锁定，人员锁仍有效", () => {
   expect(projection.seatsById.get('s-3')?.locked).toBe(true);
   const assignmentLocked = projectSeatingState({...unlocked,assignments:[{seatId:'s-1',personId:'p-1',locked:true}]});
   expect(assignmentLocked.seatsById.get('s-1')?.locked).toBe(true);
+});
+
+describe('跨视图席位查找', () => {
+  it('全角和小写席号优先精确匹配，同号保留稳定身份，支持按桌和已排姓名搜索', () => {
+    const {seats} = projectSeatingState(makePlan());
+    const sample = [{...seats[0],code:'T01-02'}, {...seats[1],code:'T01'}, {...seats[2],code:'T01'}];
+    expect(findSeatingTargets(sample,' ｔ０１ ').map(s => s.seatId)).toEqual(['s-2','s-3','s-1']);
+    expect(findSeatingTargets(sample,'张伟')).toEqual([sample[0]]);
+    expect(findSeatingTargets(sample,'长桌')).toHaveLength(3);
+    expect(findSeatingTargets(sample,'李敏')).toEqual([]);
+    expect(findSeatingTargets(sample,'  ')).toBe(sample);
+  });
+
+  it('席位状态区分锁定空席、锁定人员、禁用和可用', () => {
+    const {seats} = projectSeatingState(makePlan());
+    expect(seatStatusLabel({...seats[0],locked:true})).toBe('张伟（已锁定）');
+    expect(seatStatusLabel(seats[1])).toBe('不可用');
+    expect(seatStatusLabel(seats[2])).toBe('空闲可用');
+    expect(seatStatusLabel({...seats[2],locked:true})).toBe('空席（已锁定）');
+  });
 });
