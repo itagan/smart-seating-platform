@@ -103,7 +103,7 @@ function applyMeetingPreset(preset: MeetingScalePreset) {
         </div>
         <div v-if="zones.length || missingZone" class="field">
           <label for="meeting-zone">目标区域</label>
-          <ElSelect id="meeting-zone" :model-value="input.targetFeatureId ?? ''" :disabled="disabled"
+          <ElSelect id="meeting-zone" placeholder="自动选择可用区域" :model-value="input.targetFeatureId ?? ''" :disabled="disabled"
                     @change="id => update({ targetFeatureId: id || null })">
             <ElOption label="自动选择可用区域" value="" />
             <ElOption v-if="missingZone && input.targetFeatureId" label="原分区已不存在" :value="input.targetFeatureId" disabled />

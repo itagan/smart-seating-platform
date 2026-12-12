@@ -230,4 +230,11 @@ function submitForm() {
 .actions { display:flex; gap:8px; margin-top:2px; }
 .actions :deep(.el-button) { margin:0; }
 .actions :deep(.el-button--primary) { flex:1; }
+/* 笔记本短屏保留尺寸来源说明，压缩字段间距并让预览入口随表单滚动可达。 */
+@media (max-height: 800px) {
+  .venue-room-form { gap: 6px; }
+  .venue-room-form .field > label { min-height: 16px; line-height: 16px; margin: 0; padding-block: 0; }
+  .venue-room-form .scale-pill { min-height: 26px; line-height: 16px; padding: 2px 5px; }
+  .actions { position: sticky; bottom: 0; background: white; padding-block: 4px; z-index: 1; }
+}
 </style>

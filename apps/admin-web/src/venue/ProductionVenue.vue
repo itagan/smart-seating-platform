@@ -905,7 +905,7 @@ async function inspectSelection() {
 }
 
 /**
- * 批量快捷动作沿用稳定选择及服务预览。旋转和删除直接比较，其他动作展开参数区。
+ * 批量快捷动作沿用稳定选择及服务预览。旋转与锁定校验通过后直存，删除等待确认，其他动作展开参数区。
  * 所有候选均由现有批量命令确认；折叠不丢输入或候选。
  */
 async function openShortcutBatch(
@@ -1590,7 +1590,7 @@ watch(featureForm, () => {
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
           <ElButton v-if="state && room && !creatingRoom" size="small" type="primary" plain
                     :disabled="lockedNavigation" @click="workspaceTab = 'rules'">
-            下一步：规则编排 →
+            规则编排 →
           </ElButton>
         <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
           <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
@@ -1670,7 +1670,8 @@ watch(featureForm, () => {
         </template>
         <template v-else>
           <h2>会场草稿</h2>
-          <div class="draft-primary-actions">
+          <!-- 未打开草稿时由中央引导承担新建和案例入口，避免同屏两个同名主操作。 -->
+          <div v-if="room || creatingRoom" class="draft-primary-actions">
             <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
             <ElButton v-if="event" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
           </div>
@@ -1806,12 +1807,14 @@ watch(featureForm, () => {
           </template>
           <template #empty>
             <div v-if="event && !creatingRoom" class="empty-canvas-guide">
-              <strong>从一个有尺寸的会场草稿开始</strong>
-              <p>可新建自定义房间、载入百至万人规模典型案例，或从模板库直接套用已有规范布局。</p>
+              <strong>{{ drafts.length ? '继续已有会场，或从新布局开始' : '从一个有尺寸的会场草稿开始' }}</strong>
+              <p v-if="drafts.length">从左侧选择草稿继续编辑。{{ event.canEdit ? '新建房间后，可按人数生成标准会议布局，或逐件摆放桌椅。' : '当前活动只读。' }}</p>
+              <p v-else-if="event.canEdit">新建房间后按人数生成标准会议布局，或逐件摆放桌椅。已有布局可从场馆模板复用。</p>
+              <p v-else>当前活动只读，暂无会场草稿。</p>
               <div class="empty-canvas-actions">
                 <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
                 <ElButton :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
-                <ElButton :disabled="lockedNavigation" @click="templates.open">从模板库创建</ElButton>
+                <ElButton :disabled="lockedNavigation" @click="templates.open">{{ event.canEdit ? '复用场馆模板' : '查看场馆模板' }}</ElButton>
               </div>
             </div>
           </template>
@@ -1822,7 +1825,9 @@ watch(featureForm, () => {
           <div class="three-selection-shortcut" role="group" aria-label="3D选中快捷操作">
             <strong>{{ selectedEntity?.name ?? selectedFeature?.name ?? `已选 ${selectedObjects.length} 件物品` }}</strong>
             <ElButton size="small" @click="locate('selected')">定位所选</ElButton>
-            <ElButton v-if="event?.canEdit" size="small" @click="returnToObjectEditor">返回 2D 编辑</ElButton>
+            <!-- 属性栏已提供返回入口时避免重复，收起属性栏仍可从画布恢复编辑。 -->
+            <ElButton v-if="event?.canEdit && (!inspectorVisible || selectedFeature)" size="small"
+                      @click="returnToObjectEditor">返回 2D 编辑</ElButton>
             <span>{{ (selectedEntity?.locked || selectedFeatureLocked || selectedHasLocks) ? '只读 · 已锁定' : '只读' }}</span>
           </div>
         </template>
@@ -2074,7 +2079,8 @@ watch(featureForm, () => {
                 <span class="numeric-placement-title" :title="placingCustomPreset?.name ?? placement.preset.name">放置：{{ placingCustomPreset?.name ?? placement.preset.name }}</span>
                 <ElButton size="small" :disabled="busy" @click="cancelEdit">取消</ElButton>
               </div>
-              <details class="numeric-placement-details" :open="phase === 'conflict' || !placementInLibrary">
+              <!-- 数值放置只在选中物品后出现。默认展示输入与预览，画布点放仍可直接使用。 -->
+              <details class="numeric-placement-details" open>
                 <summary v-if="placementInLibrary">按坐标精确放置</summary>
                 <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
                 <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
@@ -2529,20 +2535,22 @@ watch(featureForm, () => {
 .draft-list nav.library-nav { display:flex; gap:3px; padding:3px; border-bottom:0; border-radius:10px; background:#f1f5fa; }
 .draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:32px; padding:0 6px; font-size:12px; font-weight:500; border:0; border-radius:7px; background:transparent; color:#52617b; }
 .draft-list nav.library-nav :deep([aria-pressed="true"]) { background:#ffffff; color:var(--blue); font-weight:600; border-bottom:0; box-shadow:0 1px 4px rgba(15, 23, 42, 0.08); }
-.resource-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.resource-actions { position:relative; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
 .resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
+/* 会议布局的标题在笔记本双列中会与下一步重叠，独占一行保留完整操作名。 */
+.resource-actions [data-start-meeting] { grid-column:1 / -1; }
 .resource-actions :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; font-weight:600; }
 /*
  * 会场管理以按需浮层承载低频入口，不挤占缩略卡；原按钮DOM与引用保持，弹窗关闭后可回焦。
  * 菜单与资源栏右沿对齐，宽度受两列资源控件约束，避免被滚动容器裁掉。
  * 候选与忙碌时仍沿用各动作原有的禁用守卫。
  */
-.scene-management { position:relative; min-width:0; }
+.scene-management { min-width:0; }
 .scene-management summary { display:flex; align-items:center; justify-content:center; height:30px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; color:#415372; font-size:12px; cursor:pointer; list-style:none; }
 .scene-management summary:hover { border-color:#9ebff0; color:var(--blue); }
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
-.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); left:0; right:auto; display:grid; gap:4px; width:174px; max-width:calc(200% + 4px); padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
+.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); right:0; display:grid; gap:4px; width:174px; max-width:100%; box-sizing:border-box; padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 /*
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。
@@ -2640,6 +2648,8 @@ watch(featureForm, () => {
   .product-header { height:46px; padding:0 12px; }
   .product-header strong { font-size:17px; }
   .workbench { padding:4px 6px 0; column-gap:6px; row-gap:4px; grid-template-rows:minmax(0,1fr) 22px; }
+  /* 与短屏左右内边距匹配，避免切换 3D 时焦点将工作台横向滚动 2px。 */
+  .editor-status { margin-inline:-6px; }
   .draft-list,.inspector { padding:10px 11px; gap:9px; border-radius:12px; }
   .workspace :deep(.view-toolbar .el-button) { height:28px; min-height:28px; }
   .editor-action-row { min-height:26px; }

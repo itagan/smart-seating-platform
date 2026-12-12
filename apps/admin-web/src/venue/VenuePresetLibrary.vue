@@ -153,6 +153,10 @@ function choose(preset: ObjectPreset) {
               :aria-selected="category === tab.key" :class="{ active: category === tab.key }"
               @click="category = tab.key">{{ tab.label }}</button>
     </div>
+    <!-- 空间要素来自本地，不能掩盖服务端桌椅、设备目录加载失败。 -->
+    <p v-if="loading" class="preset-empty" role="status">正在载入物品…</p>
+    <p v-else-if="!presets.length && category !== 'space' && category !== 'custom'" class="preset-empty" role="status">尚未载入物品，请重试物品库入口。</p>
+    <p v-else-if="searchEmpty && category !== 'custom'" class="preset-empty">没有匹配的物品</p>
     <template v-if="customItems.length || category === 'custom'">
       <h3><span>我的常用</span><span v-if="customItems.length" class="group-count">{{ customItems.length }}</span></h3>
       <p v-if="!customItems.length" class="preset-empty">在右侧选中已调好的桌椅或设备，点击「存为常用物品」即可在此复用。</p>
@@ -227,8 +231,6 @@ function choose(preset: ObjectPreset) {
         </ElButton>
       </div>
     </template>
-    <p v-if="loading" class="preset-empty" role="status">正在载入物品…</p>
-    <p v-else-if="searchEmpty" class="preset-empty">{{ presets.length ? '没有匹配的物品' : '尚未载入物品，请重试物品库入口。' }}</p>
   </section>
 </template>
 

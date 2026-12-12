@@ -63,7 +63,7 @@ test("3D shares identities and candidates, keeps view preferences outside histor
   await expect(objectX).toHaveCount(0);
   await expect(page.getByText('已保留未保存的属性输入，返回后可继续修改。', { exact:true })).toBeVisible();
   await expect(button(page, '预览修改')).toHaveCount(0);
-  await expect(button(page, '预览删除')).toHaveCount(0);
+  await expect(button(page, '删除预览')).toHaveCount(0);
   await expect(button(page, '复制与阵列')).toHaveCount(0);
   await button(page, '返回 2D 编辑').click();
   await expect(objectX).toHaveValue('5');
@@ -798,13 +798,13 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
   await button(page, "场景对象").click();
   const round = page.getByRole("complementary", { name: "活动与会场草稿" }).getByRole("button", { name: /^圆桌 .+10 席$/ });
   await round.click();
-  await button(page, "预览删除").click();
+  await button(page, "删除预览").click();
   await expect(page.getByRole("heading", { name: "确认删除物品" })).toBeFocused();
   await expect(page.getByText("1 件物品 · 10 席", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(button(page, "预览删除")).toBeFocused();
+  await expect(button(page, "删除预览")).toBeFocused();
   await expect(page.getByText("已确认 · 修订 2", { exact: true })).toBeVisible();
-  await button(page, "预览删除").click();
+  await button(page, "删除预览").click();
   await button(page, "确认删除").click();
   await expect(page.getByText("0 件物品 · 0 席", { exact: true })).toBeVisible();
   await expect(page.getByText("已确认 · 修订 3", { exact: true })).toBeVisible();
@@ -937,12 +937,6 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(page.getByText('批量参数待预览', { exact:true })).toBeVisible();
   await page.screenshot({ path:info.outputPath('production-batch-context.png'), animations:'disabled' });
   await button(page, '取消').click();
-  await shortcuts.getByRole('button', { name:'旋转 +15°', exact:true }).click();
-  await expect(page.getByRole('region', { name:'画布候选确认' })).toBeVisible();
-  await expect(selectionSummary).toContainText('X 不同值 · Z 不同值 · 朝向 0°');
-  await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
-  await button(page, '取消预览').click();
-  await button(page, '取消').click();
   await moveX.fill('4');
   await expect(moveX).toBeFocused();
   await expect(shortcuts).toHaveCount(0);
@@ -966,6 +960,13 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await button(page, "撤销：复制物品").click();
   await expect(page.getByText("已确认 · 修订 5", { exact: true })).toBeVisible();
   await expect(page.getByText("2 件物品 · 10 席", { exact: true })).toBeVisible();
+  // 多选快捷旋转已改为一次校验后直存，批量删除仍需显式确认。
+  if (await roundRow.getAttribute('aria-pressed') !== 'true') await roundRow.click();
+  if (await stageRow.getAttribute('aria-pressed') !== 'true') await stageRow.click();
+  await expect(selectionSummary).toContainText('X 不同值 · Z 不同值 · 朝向 0°');
+  await shortcuts.getByRole('button', { name:'旋转 +15°', exact:true }).click();
+  await expect(page.getByText('已确认 · 修订 6', { exact:true })).toBeVisible();
+  await expect(page.getByRole('region', { name:'画布候选确认' })).toHaveCount(0);
 });
 
 }

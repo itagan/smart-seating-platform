@@ -518,7 +518,7 @@ const roomWidthLabelY = computed(() => {
 });
 /**
  * 单选尺寸显示物品本身的宽和深，席位只用于确定标注留白。
- * 参照原型优先放在选框上方，避开旋转手柄命中区；视口边缘空间不足时换边。
+ * 存在旋转手柄时优先放在选框下方，避开手柄命中区。视口边缘空间不足时换边。
  */
 const selectionDimensions = computed(() => {
   if (props.inactive || props.selectedIds?.length !== 1 || props.removing || tableGhost.value
@@ -1237,7 +1237,9 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
 .canvas-tools :deep(.el-button + .el-button) { margin-left:0; }
 .review-tools { position:absolute; inset:12px auto auto 12px; display:flex; gap:6px; padding:4px; background:#fff; border:1px solid #dbe2ee; border-radius:10px; }
 .review-tools :deep(.el-button + .el-button) { margin-left:0; }
-.measure-note { position:absolute; inset:56px auto auto 12px; width:max-content; max-width:calc(100% - 24px); display:flex; align-items:center; gap:10px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; font-size:12px; pointer-events:auto; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
+/* 测量提示可能盖住首个取点，文本区域让点击穿透，只有清除按钮接收操作。 */
+.measure-note :deep(button) { pointer-events:auto; }
+.measure-note { position:absolute; inset:56px auto auto 12px; width:max-content; max-width:calc(100% - 24px); display:flex; align-items:center; gap:10px; padding:6px 10px; background:rgba(255,255,255,0.94); backdrop-filter:blur(8px); border:1px solid #b8c8eb; border-radius:10px; font-size:12px; pointer-events:none; box-shadow:0 4px 14px rgba(15, 23, 42, 0.08); }
 .rulers { fill:#52617b; pointer-events:none; }.rulers path { stroke:#76849a; stroke-width:1; }
 .ruler-cursor line { stroke:#1769ed; stroke-width:2; }
 .measure-line { pointer-events:none; }.measure-line line { stroke:#385dc2; stroke-width:2; }.measure-line circle { fill:#385dc2; }

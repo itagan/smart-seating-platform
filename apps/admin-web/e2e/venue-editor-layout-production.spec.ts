@@ -71,13 +71,15 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await page.screenshot({ path:info.outputPath('prototype-readonly.png'), animations:'disabled' });
     await room(page);
     const pageMarker = page.locator('.product-header [aria-current="page"]');
-    await expect(pageMarker).toHaveText('会场搭建');
-    const markerBounds = (await pageMarker.boundingBox())!;
-    expect(Math.abs(markerBounds.x + markerBounds.width / 2 - width / 2)).toBeLessThan(2);
-    await expect(page.getByRole('link', { name:'查看会场原型' })).toBeVisible();
+    // 正式工作台三步并列，当前步骤包括序号与实际席数。检查完整导航在首屏内。
+    await expect(pageMarker).toHaveText('1. 会场搭建 0席');
+    const workflow = page.getByRole('navigation', { name:'工作台主流程' });
+    await expect(workflow.getByRole('button')).toHaveCount(3);
+    await expect(workflow).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('link', { name:'H5 查座端' })).toBeVisible();
     const library = page.getByRole('region', { name: '物品库预设', exact: true });
-    await expect(library.getByRole('button')).toHaveCount(8);
-    await expect(button(page, '调整房间')).toBeEnabled();
+    await expect(library.getByRole('button', { name:/[0-9]+ 席$/ })).toHaveCount(19);
+    await expect(button(page, '房间尺寸')).toBeEnabled();
     await expect(button(page, '撤销上次场景操作')).toBeDisabled();
     await expect(page.getByRole('heading', { name: '会场草稿', exact: true })).toBeHidden();
     await expect(page.locator('.scene-management')).not.toHaveAttribute('open');
@@ -199,7 +201,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect.poll(() => canvas.evaluate(element => {
       const label = element.querySelector('[data-selection-dimensions]')!.getBoundingClientRect();
       const handle = element.querySelector('[data-rotation-handle]')!.getBoundingClientRect();
-      return handle.top - label.bottom;
+      return Math.max(handle.top - label.bottom, label.top - handle.bottom);
     })).toBeGreaterThan(0);
     const roomWidthLabel = (await canvas.locator('[data-room-width-label]').boundingBox())!;
     const selectionBar = (await canvas.getByRole('group', { name:'选中快捷操作' }).boundingBox())!;
@@ -241,7 +243,11 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await expect(objectX).toHaveValue('100');
     const repairPanel = (await inspector.boundingBox())!;
     const repairField = (await objectX.boundingBox())!;
-    expect(repairField.y - repairPanel.y).toBeLessThan(repairPanel.height / 3);
+    // 大屏属性栏可能没有足够的剩余内容把字段滚至上三分之一，此时必须已到底且可直接预览。
+    await expect(objectX).toBeInViewport({ ratio:1 });
+    const remaining = await inspector.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    if (remaining > 1) expect(repairField.y - repairPanel.y).toBeLessThan(repairPanel.height / 3);
+    else await expect(button(page, '预览修改')).toBeInViewport({ ratio:1 });
     await objectX.fill('5.5');
     if (width === 1280) {
       await expect(inspector.getByText('桌型、席位与编号', { exact:true })).toBeInViewport({ ratio:1 });
@@ -265,7 +271,7 @@ for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900
     await page.screenshot({ path:info.outputPath('production-input.png'), animations:'disabled' });
     const more = protectedTools.getByText('更多', { exact:true });
     await more.click();
-    await expect(button(page, '删除预览')).toBeDisabled();
+    await expect(protectedTools.getByRole('button', { name:'删除预览', exact:true })).toBeDisabled();
     await more.press('Escape');
     await expect(more).toBeFocused();
     await button(page, '收起属性').click();
@@ -505,7 +511,7 @@ test('default library read failure waits for explicit retry and readonly opens s
   await expect(page.getByText('尚未载入物品，请重试物品库入口。', { exact:true })).toBeVisible();
   expect(reads).toBe(1);
   await button(page, '物品库').click();
-  await expect(page.getByRole('region', { name:'物品库预设', exact:true }).getByRole('button')).toHaveCount(8);
+  await expect(page.getByRole('region', { name:'物品库预设', exact:true }).getByRole('button', { name:/[0-9]+ 席$/ })).toHaveCount(19);
   expect(reads).toBe(2);
   const name = await page.locator('.workspace-heading h1').innerText();
   const viewer = await context.newPage();
@@ -538,7 +544,7 @@ test('selection shortcuts preserve the current object and open existing candidat
   await shortcuts.getByRole('button', { name:'快捷定位所选' }).click();
   const more = shortcuts.locator('summary');
   await more.click();
-  await expect(button(page, '删除预览')).toBeVisible();
+  await expect(shortcuts.getByRole('button', { name:'删除预览', exact:true })).toBeVisible();
   await more.press('Escape');
   await expect(more).toBeFocused();
   await expect(shape).toHaveClass(/selected/);
