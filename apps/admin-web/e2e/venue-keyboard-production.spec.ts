@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { pickOption, openVenueManagement } from './helpers';
+import { pickOption, openVenueManagement, reopenCurrentDraft } from './helpers';
 import type { DraftState } from '../src/venue/venue-draft-api';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
@@ -116,12 +116,13 @@ test('locked HTTP fixture rejects keyboard before any write request', async ({ p
     await route.fulfill({ response, json: { ...state, document: { ...state.document,
       entities: state.document.entities.map(entity => ({ ...entity, locked: true })) } } });
   });
-  await openVenueManagement(page); await button(page, '草稿').click();
-  await button(page, `${name} 修订 2`).click();
+  await reopenCurrentDraft(page, name, 2);
   const shape = canvas(page).locator('[data-venue-entity]'); await shape.click(); const before = await position(shape);
   const writes: string[] = []; page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/commands')) writes.push(request.url()); });
   await canvas(page).focus(); await page.keyboard.press('ArrowRight');
-  await expect(page.getByRole('alert')).toContainText('物品已锁定');
+  const notice = page.getByRole('status').filter({hasText:'位置已锁定，不可移动'});
+  await expect(notice).toBeVisible();
+  await expect(notice.getByRole('button',{name:'立即解锁'})).toBeVisible();
   expect(await position(shape)).toEqual(before); expect(writes).toEqual([]);
   await revision(page, 2); await expect(canvas(page).locator('[data-keyboard-preview]')).toHaveCount(0);
 });

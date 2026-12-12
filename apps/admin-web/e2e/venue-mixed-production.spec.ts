@@ -40,7 +40,7 @@ for (const [width, height] of [[1280,720],[1366,768],[1440,900],[1920,1080]] as 
     await button(page, '预览房间').click();
     await button(page, '确认保存').click();
     const catalog = page.getByRole('region', { name:'物品库预设' });
-    await expect(catalog.getByRole('button')).toHaveCount(8);
+    await expect(catalog.getByRole('button')).toHaveCount(25);
     let revision = 1;
     let total = 0;
     for (const [kind, seats, x, z] of items) {

@@ -63,9 +63,12 @@ test('top observation tools use the same viewport and hide during 3D observation
 test('thumbnail library filters locally and cannot change a pending placement', async ({ page }) => {
   await scene(page); await button(page, '物品库').click();
   const library = page.getByRole('region', { name: '物品库预设', exact: true });
-  await expect(library.getByRole('button')).toHaveCount(8);
+  await expect(library.getByRole('button')).toHaveCount(25);
   await page.getByLabel('搜索物品', { exact: true }).fill('圆桌');
-  await expect(library.getByRole('button')).toHaveCount(1);
+  await expect(library.getByRole('button')).toHaveCount(3);
+  for (const name of ['圆桌 10 席','小圆桌 6 席','大宴会圆桌 12 席']) {
+    await expect(library.getByRole('button', { name, exact:true })).toBeVisible();
+  }
   await page.getByLabel('搜索物品', { exact: true }).fill('不存在的类型');
   await expect(library).toContainText('没有匹配的物品');
   await page.getByLabel('搜索物品', { exact: true }).fill('');

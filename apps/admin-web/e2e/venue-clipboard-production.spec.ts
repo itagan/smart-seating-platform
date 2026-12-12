@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { pickOption, openVenueManagement } from './helpers';
+import { pickOption, openVenueManagement, reopenCurrentDraft } from './helpers';
 import type { DraftState } from '../src/venue/venue-draft-api';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
@@ -200,7 +200,7 @@ test('cut blocked by a locked seat keeps the snapshot and explains why no deleti
       entities: state.document.entities.map(entity => ({ ...entity,
         anchors: entity.anchors.map((seat, index) => ({ ...seat, locked: index === 0 })) })) } } });
   });
-  await openVenueManagement(page); await button(page, '草稿').click(); await button(page, `${name} 修订 2`).click();
+  await reopenCurrentDraft(page, name, 2);
   await shapes(page).click();
   const protection = page.getByRole('group', { name:'当前选择摘要', exact:true });
   await expect(protection).toContainText('0 件锁定物品 · 1 个锁定席位');
@@ -274,9 +274,7 @@ test('locked single selection disables array while keeping offset copy available
     await route.fulfill({ response, json: { ...state, document: { ...state.document,
       entities: state.document.entities.map((entity, index) => ({ ...entity, locked: index === 0 })) } } });
   });
-  await openVenueManagement(page);
-  await button(page, '草稿').click();
-  await button(page, `${name} 修订 3`).click();
+  await reopenCurrentDraft(page, name, 3);
   await shapes(page).first().click();
 
   await expect(canvas(page).getByText('布局锁定', { exact: true })).toBeVisible();
@@ -284,7 +282,11 @@ test('locked single selection disables array while keeping offset copy available
   await page.screenshot({ path: info.outputPath('locked-selection.png'), animations: 'disabled' });
   await button(page, '按偏移复制').click();
   await expect(page.getByText('布局锁定 · 按偏移复制', { exact: true })).toBeVisible();
-  await expect(page.getByRole('group', { name: '批量模式', exact: true })).toHaveCount(0);
+  const modes = page.getByRole('group', { name: '批量模式', exact: true });
+  await expect(modes.getByRole('button', { name: '复制', exact: true })).toHaveAttribute('aria-pressed','true');
+  // 只可复制或变更保护状态，不允许通过批量面板绕过锁定修改原件。
+  await expect(modes.getByRole('button', { disabled: false })).toHaveText(['复制','锁定','解锁']);
+  await expect(modes.getByRole('button', { disabled: true })).toHaveText(['移动','对齐','分布','阵列','扇形','编号','删除']);
   await button(page, '预览批量操作').click();
   await expect(canvas(page).locator('g.preview')).toHaveCount(1);
   await expect(shapes(page)).toHaveCount(2);

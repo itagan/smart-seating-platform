@@ -89,8 +89,13 @@ test('right click selects the hit object and shares delete preview and pointer c
   const viewerHit = await point(viewer, 5, 4);
   await viewer.mouse.click(viewerHit.x, viewerHit.y, { button:'right' });
   const viewerMenu = viewer.getByRole('menu', { name:'对象操作菜单' });
-  await expect(viewerMenu.getByRole('menuitem')).toHaveCount(1);
+  // 只读用户可扩展选择和查看属性，菜单不得提供写入入口。
+  await expect(viewerMenu.getByRole('menuitem')).toHaveText(['选中同类','查看属性']);
+  await expect(viewerMenu.getByRole('menuitem', { name:'选中同类' })).toBeFocused();
+  await viewer.keyboard.press('ArrowDown');
   await expect(viewerMenu.getByRole('menuitem', { name:'查看属性' })).toBeFocused();
+  await viewer.keyboard.press('Escape');
+  await expect(canvas(viewer)).toBeFocused();
   await viewer.close();
 });
 

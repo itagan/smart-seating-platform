@@ -44,23 +44,27 @@ test('rotation only previews until release, keeps identities and undoes as one e
   await expect(shape(page)).toHaveAttribute('transform', before!);
 });
 
-test('size annotation moves below the object when panning clips the preferred upper edge', async ({ page }, info) => {
+test('size annotation avoids the upper rotation handle and moves above when the lower edge is clipped', async ({ page }, info) => {
   await scene(page);
   const label = canvas(page).locator('[data-selection-dimensions]');
   const svg = canvas(page).locator(':scope > svg');
   const currentView = await svg.getAttribute('viewBox');
   const labelZ = Number(await label.getAttribute('y'));
-  const moveUp = await svg.evaluate((node, z) => {
+  // 手柄在上侧时尺寸优先放在下侧，向下平移到下沿才应触发换边。
+  expect(labelZ).toBeGreaterThan(6.25);
+  const moveDown = await svg.evaluate((node, z) => {
     const surface = node as SVGSVGElement;
-    return (z - surface.viewBox.baseVal.y) * surface.getScreenCTM()!.d + 4;
+    const view = surface.viewBox.baseVal;
+    return (view.y + view.height - z) * surface.getScreenCTM()!.d + 4;
   }, labelZ);
   const start = (await svg.boundingBox())!;
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height * 0.75);
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height * 0.25);
   await page.mouse.down({ button:'middle' });
-  await page.mouse.move(start.x + start.width / 2, start.y + start.height * 0.75 - moveUp, { steps:6 });
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height * 0.25 + moveDown, { steps:6 });
   await page.mouse.up({ button:'middle' });
   await expect(svg).not.toHaveAttribute('viewBox', currentView!);
-  expect(Number(await label.getAttribute('y'))).toBeGreaterThan(6.25);
+  await expect(label).toBeVisible();
+  expect(Number(await label.getAttribute('y'))).toBeLessThan(6.25);
   const visible = await label.evaluate(element => {
     const bounds = element.getBoundingClientRect();
     const surface = element.closest('svg')!.getBoundingClientRect();

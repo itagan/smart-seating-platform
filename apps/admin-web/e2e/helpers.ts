@@ -8,6 +8,16 @@ export async function openVenueManagement(page: Page) {
     await menu.getByText('会场管理', { exact: true }).click();
   }
 }
+/** 重读当前草稿，确保锁定夹具作用在原选择所在的修订。 */
+export async function reopenCurrentDraft(page: Page, name: string, revision: number) {
+  const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+  await openVenueManagement(page);
+  await button(page, '草稿').click();
+  const currentDraft = button(page, `${name} 修订 ${revision} · 当前`);
+  await expect(currentDraft).toHaveAttribute('aria-current', 'true');
+  await currentDraft.click();
+}
+
 export const surface = (page: Page) => page.locator('.venue-interactive-svg');
 export const objects = (page: Page) => surface(page).locator('g[data-entity-id]');
 export async function revision(page: Page) {

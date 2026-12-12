@@ -60,7 +60,10 @@ test('fixed review survives dropped response, later edits, reload and viewer acc
   await expect(dialog.getByLabel('评审名称', { exact: true })).toBeInViewport();
   expect(await dialog.locator('.el-dialog__body').evaluate(element => element.scrollTop)).toBe(0);
   await dialog.getByRole('button', { name: '返回草稿', exact: true }).click();
-  await expect(button(page, '评审版本')).toBeFocused();
+  // 打开评审时管理菜单收起，返回后焦点须落在可见的管理入口。
+  const management = page.locator('.scene-management summary');
+  await expect(management).toBeVisible();
+  await expect(management).toBeFocused();
   await expect(page.getByText('已确认 · 修订 2', { exact: true })).toBeVisible();
   await page.getByRole('region', { name: '会场平面', exact: true }).locator('[data-venue-entity]').click();
   await page.getByLabel('圆桌席数', { exact: true }).fill('12');

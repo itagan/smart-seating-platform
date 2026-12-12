@@ -75,7 +75,8 @@ for (const [width, height] of [[1280,720], [1366,768], [1440,900], [1920,1080]] 
     await expect(ghost).toHaveCount(6);
     await expect(ghost.first()).toHaveCSS('opacity', '0.65');
     await expect(ghost.locator('.candidate-outline')).toHaveCount(6);
-    await expect(ghost.locator('circle')).toHaveCount(48);
+    // 只计直接属于物品的椅圈，讲台装饰中的麦克风也包含一个圆形。
+    await expect(ghost.locator(':scope > circle')).toHaveCount(48);
     await expect(scene.locator('[data-label-key^="meeting:"][data-label-visible="true"]').first()).toBeVisible();
     const panelTop = (await candidate.boundingBox())!.y;
     const bottom = await ghost.evaluateAll(nodes => Math.max(...nodes.map(node => node.getBoundingClientRect().bottom)));
