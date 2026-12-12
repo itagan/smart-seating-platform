@@ -18,6 +18,7 @@ const mode = ref<'library' | 'save' | 'review' | 'mapping' | 'combination'>('lib
 const open = ref(false);
 const creatingEvent = ref(false);
 const previewing = ref(false);
+const comparingImpact = ref(false);
 const versions = ref<readonly RulePresetVersion[]>([]);
 const sourceEvent = ref('');
 const selectedVersion = ref<RulePresetVersion>();
@@ -47,6 +48,7 @@ watch(open, visible => {
   if (!visible) {
     creatingEvent.value = false;
     previewing.value = false;
+    comparingImpact.value = false;
     candidate.value = undefined;
     retry = undefined;
     pending.value = false;
@@ -158,7 +160,7 @@ function apply() {
   </div>
   <ElDialog v-model="open" :title="mode === 'combination' ? '我的活动模板' : mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
     :show-close="!creatingEvent" :close-on-press-escape="!creatingEvent"
-    :top="mode === 'combination' ? '4vh' : undefined" width="min(600px, 92vw)" append-to-body :close-on-click-modal="false">
+    :top="mode === 'combination' ? '4vh' : undefined" :width="comparingImpact ? 'min(780px, 92vw)' : 'min(600px, 92vw)'" append-to-body :close-on-click-modal="false">
     <div v-if="error" role="alert">{{ error }}</div>
     <template v-if="mode === 'library'">
       <label for="preset-source-event">预设来源活动</label>
@@ -177,7 +179,7 @@ function apply() {
       <p v-if="pending" role="status">正在读取规则来源…</p>
       <ElButton v-else @click="refresh">重新读取</ElButton>
     </template>
-    <EventTemplateLibrary @previewing="previewing = $event" @creating="creatingEvent = $event" v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
+    <EventTemplateLibrary @impact="comparingImpact = $event" @previewing="previewing = $event" @creating="creatingEvent = $event" v-else-if="open && mode === 'combination'" :library="workspace.presetLibrary()" :presets="versions" :can-edit="canEdit"/>
     <template v-else-if="mode === 'save'">
       <label for="personal-preset-name">预设名称</label>
       <ElInput id="personal-preset-name" v-model="name" maxlength="80" :disabled="pending"/>

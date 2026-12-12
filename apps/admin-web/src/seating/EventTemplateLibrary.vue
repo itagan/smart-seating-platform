@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
+import TemplateImpact from './TemplateImpact.vue';
 import CandidatePanel from './EventTemplatePreview.vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import EventTemplateComparison from './EventTemplateComparison.vue';
@@ -8,7 +9,7 @@ import { VenueHttpError } from '../venue/venue-draft-api';
 import type { EventTemplatePreview, EventTemplateVersion, RulePresetVersion, SaveEventTemplate } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
-const emit = defineEmits<{creating:[value:boolean]; previewing:[value:boolean]}>();
+const emit = defineEmits<{impact:[value:boolean]; creating:[value:boolean]; previewing:[value:boolean]}>();
 const kindLabels = {PERSON:'人员', SEAT:'固定席', TABLE:'桌台', ZONE:'分区', CONDITION:'人员条件', DEPARTMENT:'部门'};
 
 const props = defineProps<{
@@ -93,6 +94,16 @@ watch([name, roomId, roomVersion, presetKey], () => { retry = undefined; feedbac
 watch(roomId, () => { roomVersion.value = room.value?.latestVersion ?? 1; });
 
 const candidate = ref<EventTemplatePreview>();
+const impactOpen = ref(false);
+watch(impactOpen, value => emit('impact',value));
+const impactButton = ref<InstanceType<typeof ElButton>>();
+
+/** 只切换可见面板，保留未提交的个人模板名称及来源选项。 */
+async function backToLibrary() {
+  impactOpen.value = false;
+  await nextTick();
+  impactButton.value?.$el.focus();
+}
 const source = computed(() => versions.value.find(preset => preset.name === candidate.value?.template.presetName
   && preset.version === candidate.value?.template.presetVersion));
 let opener: HTMLElement | null = null;
@@ -180,7 +191,9 @@ async function save() {
     :can-edit="canEdit" :library="library" @creating="emit('creating',$event)" @cancel="cancelPreview"/>
   <EventTemplateComparison v-if="review" v-bind="review" :name="name.trim()" :version="baseVersion"
     :busy="busy" @cancel="back" @confirm="save"/>
-  <div v-if="loaded" v-show="!candidate && !review">
+  <TemplateImpact v-if="impactOpen" :read="library.impact" @back="backToLibrary"/>
+  <div v-if="loaded" v-show="!candidate && !review && !impactOpen">
+    <ElButton ref="impactButton" size="small" :disabled="busy" @click="impactOpen = true">查看本场升级影响</ElButton>
     <ul v-if="saved.length" aria-label="已保存活动模板">
       <li v-for="item in saved" :key="JSON.stringify([item.name,item.version])">
         <strong>{{ item.name }} · v{{ item.version }}</strong><br>

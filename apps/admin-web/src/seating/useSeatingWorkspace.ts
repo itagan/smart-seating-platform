@@ -572,6 +572,7 @@ export function useSeatingWorkspace(options: {
       rooms: () => venueDraftApi(auth).templates(event),
       roomVersion: (templateId: string, version: number) => venueDraftApi(auth).template(event, {templateId, version}),
       combinations: () => client.eventTemplates(event),
+      impact: (version?:number) => client.templateImpact(event,plan.planId,version),
       createCombination: (input: Parameters<typeof client.createTemplateEvent>[1]) =>
         client.createTemplateEvent(event, input),
       enterCreatedEvent: options.enterCreatedEvent,

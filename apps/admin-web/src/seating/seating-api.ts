@@ -1,3 +1,4 @@
+import type { ImpactReport } from './template-impact';
 import type { FieldChange, FieldConfirmation, FieldPreview, FieldReceipt } from './roster-field-change';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type {
@@ -111,6 +112,9 @@ export function seatingApi(authorization: string) {
         'POST',
         ruleRevision,
       ),
+    templateImpact: (eventId:string, planId:string, version?:number) =>
+      request<ImpactReport>(eventRoot(eventId) + '/plans/' + encodeURIComponent(planId)
+        + '/template-impact' + (version === undefined ? '' : '?version=' + version)),
     eventTemplates: (eventId: string) =>
       request<EventTemplateVersion[]>(eventRoot(eventId) + '/event-templates'),
     createTemplateEvent: (eventId: string, input: CreateTemplateEvent) =>

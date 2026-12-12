@@ -1,3 +1,4 @@
+import { checkImpact } from './template-impact-journey';
 import { checkFieldChange } from './roster-field-journey';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { batchInput, newBatchForm } from '../src/venue/venue-batch';
@@ -174,6 +175,10 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   await pickOption(page, '场馆模板', label);
   await pickOption(page, '规则预设版本', label + ' · v1');
   await page.getByLabel('活动模板名称', {exact:true}).fill(label);
+  await button('查看本场升级影响').click();
+  await expect(page.getByText(/当前方案没有可读取的个人组合来源/)).toBeVisible();
+  await button('返回模板库').click();
+  await expect(page.getByLabel('活动模板名称',{exact:true})).toHaveValue(label);
   await button('保存为 v1').click();
   await expect(page.getByRole('status').filter({hasText:'已保存「' + label + '」v1'})).toBeVisible();
   const entry = page.getByRole('listitem').filter({hasText:label + ' · v1'});
@@ -520,6 +525,10 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     // 来源预设和组合都追加新版，再按原发布身份读取，核对旧名单、座次、规则及修订。
     await post(planPath + '/rule-presets',{name,baseVersion:conference ? 2 : 1,ruleSet:{schemaVersion:1,rules:[]}});
     await post('/event-templates',{name,baseVersion:conference ? 2 : 1,presetName:name,presetVersion:conference ? 3 : 2,roomId:room.templateId,roomVersion:1});
+    if (conference) {
+      await post('/event-templates',{name,baseVersion:3,presetName:name,presetVersion:2,roomId:room.templateId,roomVersion:2});
+      await checkImpact(page,info,target,headers,seat.seatId);
+    }
     const history = target.split('/plans/')[0] + '/releases/' + published.summary.releaseId;
     expect(await (await request.get(history,{headers})).json()).toEqual(published);
   } else {
