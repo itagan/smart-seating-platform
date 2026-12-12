@@ -32,6 +32,12 @@ class EventTemplateRepository {
                 (row, index) -> version(row), event, actor);
     }
 
+    /** 组合名称允许斜杠等文本，因此按命令中的原名及版本取值，不解析为 URL 路径。 */
+    Optional<EventTemplateLibrary.Version> find(String event, String actor, String name, int number) {
+        return jdbc.query(SELECT_VERSION + " AND c.name=? AND c.version=?",
+                (row, index) -> version(row), event, actor, name, number).stream().findFirst();
+    }
+
     Optional<Receipt> receipt(String event, String actor, String key) {
         return jdbc.query(SELECT_VERSION + " AND c.command_id=?",
                 (row, index) -> new Receipt(row.getString("request_hash"), version(row)),

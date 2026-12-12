@@ -2,11 +2,18 @@ package com.seating.venue.seating;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.seating.venue.draft.VenueTemplateService;
+import com.seating.venue.model.VenueSceneDocument;
+import com.seating.venue.model.VenueTemplateSnapshot;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * 个人活动模板只引用同一来源活动中的两条不可变版本。
@@ -20,10 +27,16 @@ class EventTemplateLibrary {
     record Version(String name, int version, String roomId, String roomName, int roomVersion,
                    String presetName, int presetVersion, JsonNode bindings) { }
 
+    record Selection(String name, int version) { }
+    record Reference(String ruleId, String ruleName, String path, String kind, String targetId) { }
+    record Preview(Version template, VenueSceneDocument document, List<Reference> references) { }
+
+    private final VenueTemplateService rooms;
     private final SeatingService seating;
     private final EventTemplateRepository repository;
 
-    EventTemplateLibrary(SeatingService seating, EventTemplateRepository repository) {
+    EventTemplateLibrary(SeatingService seating, EventTemplateRepository repository, VenueTemplateService rooms) {
+        this.rooms = rooms;
         this.seating = seating;
         this.repository = repository;
     }
@@ -35,6 +48,44 @@ class EventTemplateLibrary {
     public List<Version> list(String event, String actor) {
         seating.authorize(event, actor, false);
         return repository.list(event, actor);
+    }
+
+    /**
+     * 一个只读事务固定两条来源。候选用新的房间、桌席身份，关闭时无需撤销。
+     * 只有保存时已核对的模板局部键可以自动映射，其他参数保留待指定。
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Preview preview(String event, String actor, String body) throws JsonProcessingException {
+        seating.authorize(event, actor, false);
+        Selection selection = SeatingJson.request(body, Selection.class);
+        Version template = repository.find(event, actor, selection.name(), selection.version()).orElseThrow(() ->
+                SeatingFailure.missing("EVENT_TEMPLATE_NOT_FOUND", "所选个人活动模板版本不可用"));
+        VenueTemplateSnapshot snapshot = rooms.version(event, template.roomId(), template.roomVersion(), actor).snapshot();
+        VenueSceneDocument document = snapshot.instantiateRoom(() -> UUID.randomUUID().toString(), template.roomName());
+        var keys = snapshot.roomInstanceKeys(document);
+        Map<String, String> tables = targets(keys.entities());
+        Map<String, String> seats = targets(keys.seats());
+        List<Reference> references = new ArrayList<>();
+        for (JsonNode binding : template.bindings()) {
+            String kind = binding.path("kind").asText();
+            String key = binding.path("sourceKey").textValue();
+            String target = switch (kind) {
+                case "SEAT" -> seats.get(key);
+                case "TABLE" -> tables.get(key);
+                default -> null;
+            };
+            references.add(new Reference(binding.path("ruleId").asText(), binding.path("ruleName").asText(),
+                    binding.path("path").asText(), kind, target));
+        }
+        return new Preview(template, document, List.copyOf(references));
+    }
+
+    /** 多个对象对应同一来源键时保留未映射，交给运营选择。 */
+    private static Map<String, String> targets(Map<String, String> keys) {
+        Map<String, String> result = new HashMap<>();
+        keys.forEach((target, key) -> result.compute(key, (ignored, previous) -> previous == null ? target : ""));
+        result.values().removeIf(String::isEmpty);
+        return result;
     }
 
     /**

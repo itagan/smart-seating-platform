@@ -652,6 +652,7 @@ export function useSeatingWorkspace(options: {
     return {
       rooms: () => venueDraftApi(auth).templates(event),
       combinations: () => client.eventTemplates(event),
+      previewCombination: (name: string, version: number) => client.previewEventTemplate(event, name, version),
       saveCombination: (input: Parameters<typeof client.saveEventTemplate>[1]) => client.saveEventTemplate(event, input),
       list: (sourceEvent = event) => client.rulePresets(sourceEvent),
       validate: (rules: Parameters<typeof client.validatePlanRules>[2]) => client.validatePlanRules(event, plan.planId, rules),

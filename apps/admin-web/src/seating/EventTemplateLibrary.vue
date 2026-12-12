@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import CandidatePanel from './EventTemplatePreview.vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import type { TemplateSummary } from '../venue/venue-templates';
 import { VenueHttpError } from '../venue/venue-draft-api';
-import type { EventTemplateVersion, RulePresetVersion, SaveEventTemplate } from './seating-types';
+import type { EventTemplatePreview, EventTemplateVersion, RulePresetVersion, SaveEventTemplate } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
 const kindLabels = {PERSON:'人员', SEAT:'固定席', TABLE:'桌台', ZONE:'分区', CONDITION:'人员条件', DEPARTMENT:'部门'};
@@ -33,6 +34,33 @@ const baseVersion = computed(() => saved.value.find(item => item.name === name.v
 let retry: SaveEventTemplate | undefined;
 watch([name, roomId, roomVersion, presetKey], () => { retry = undefined; feedback.value = ''; }, {flush:'sync'});
 watch(room, selected => { roomVersion.value = selected?.latestVersion ?? 1; });
+
+const candidate = ref<EventTemplatePreview>();
+const source = computed(() => props.presets.find(preset => preset.name === candidate.value?.template.presetName
+  && preset.version === candidate.value?.template.presetVersion));
+let opener: HTMLElement | null = null;
+
+/** 保存的组合始终读取所选固定版本，失败时保留列表供重试。 */
+async function preview(item: EventTemplateVersion, event: MouseEvent) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = '';
+  opener = event.currentTarget as HTMLElement;
+  try {
+    candidate.value = await props.library.previewCombination(item.name, item.version);
+    if (!source.value) throw new Error('规则预设版本不可用，请重新打开模板库');
+    await nextTick();
+    document.getElementById('event-preview-heading')?.focus();
+  } catch (cause) {
+    candidate.value = undefined;
+    error.value = cause instanceof Error ? cause.message : '预览失败';
+  } finally { busy.value = false; }
+}
+async function cancelPreview() {
+  candidate.value = undefined;
+  await nextTick();
+  opener?.focus();
+}
 
 async function load() {
   busy.value = true;
@@ -79,11 +107,13 @@ async function save() {
   <p v-if="busy" role="status">正在处理活动模板…</p>
   <p v-if="error" role="alert">{{ error }}</p>
   <ElButton v-if="!loaded && !busy" @click="load">重新读取</ElButton>
-  <template v-if="loaded">
+  <CandidatePanel v-if="candidate && source" :preview="candidate" :source="source.ruleSet" @cancel="cancelPreview"/>
+  <div v-if="loaded" v-show="!candidate">
     <ul v-if="saved.length" aria-label="已保存活动模板">
       <li v-for="item in saved" :key="JSON.stringify([item.name,item.version])">
         <strong>{{ item.name }} · v{{ item.version }}</strong><br>
         场馆：{{ item.roomName }} v{{ item.roomVersion }} · 规则：{{ item.presetName }} v{{ item.presetVersion }}
+        <ElButton size="small" :disabled="busy" @click="preview(item,$event)">预览新活动</ElButton>
         <details v-if="item.bindings.length">
           <summary>引用核对（{{ item.bindings.filter(binding => !binding.sourceKey).length }} 项需在新活动指定）</summary>
           <div v-for="binding in item.bindings" :key="JSON.stringify([binding.ruleId, binding.path])">
@@ -112,7 +142,7 @@ async function save() {
       </form>
     </template>
     <p v-if="feedback" role="status">{{ feedback }}</p>
-  </template>
+  </div>
 </template>
 <style scoped>
 form { display: grid; gap: 10px; }

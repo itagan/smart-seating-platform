@@ -239,6 +239,19 @@ class SeatingRuleIntegrationTest {
         assertThat(first.at("/bindings/0/sourceKey").isNull()).isTrue();
         assertThat(first.at("/bindings/1/sourceKey").textValue()).isNotBlank().isNotEqualTo("seat-005");
         assertThat(first.toString()).doesNotContain("emp-001");
+        String preview = library + "/preview";
+        var selection = Map.of("name", name, "version", 1);
+        assertError(request("viewer", preview, HttpMethod.POST, null, selection), 404, "EVENT_TEMPLATE_NOT_FOUND");
+        JsonNode plansBefore = ok(get("editor", ROOT));
+        JsonNode candidate = ok(request("editor", preview, HttpMethod.POST, null, selection));
+        assertThat(candidate.at("/references/0/targetId").isNull()).isTrue();
+        String mapped = candidate.at("/references/1/targetId").textValue();
+        assertThat(mapped).isNotBlank().isNotEqualTo("seat-005");
+        assertThat(candidate.path("document").findValuesAsText("seatId")).contains(mapped);
+        JsonNode another = ok(request("editor", preview, HttpMethod.POST, null, selection));
+        assertThat(another.at("/references/1/targetId").textValue()).isNotEqualTo(mapped);
+        assertThat(ok(get("editor", ROOT))).isEqualTo(plansBefore);
+
         String next = UUID.randomUUID().toString();
         var updated = new java.util.HashMap<>(input);
         updated.put("commandId", next);

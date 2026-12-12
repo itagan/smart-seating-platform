@@ -117,6 +117,12 @@ class SeatingController {
         return eventTemplates.save(eventId, actorName(actor), key, body);
     }
 
+    @PostMapping("/event-templates/preview")
+    EventTemplateLibrary.Preview previewEventTemplate(@PathVariable String eventId, Principal actor,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return eventTemplates.preview(eventId, actorName(actor), body);
+    }
+
     @GetMapping("/rule-presets")
     List<JsonNode> presets(@PathVariable String eventId, Principal actor) {
         return ruleService.presets(eventId, actorName(actor));

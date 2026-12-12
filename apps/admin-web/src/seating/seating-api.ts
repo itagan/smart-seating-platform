@@ -1,6 +1,7 @@
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type {
   EventTemplateVersion,
+  EventTemplatePreview,
   SaveEventTemplate,
   PeoplePage,
   RulePresetVersion,
@@ -98,6 +99,8 @@ export function seatingApi(authorization: string) {
       ),
     eventTemplates: (eventId: string) =>
       request<EventTemplateVersion[]>(eventRoot(eventId) + '/event-templates'),
+    previewEventTemplate: (eventId: string, name: string, version: number) =>
+      request<EventTemplatePreview>(eventRoot(eventId) + '/event-templates/preview', {name, version}),
     saveEventTemplate: (eventId: string, input: SaveEventTemplate) =>
       request<EventTemplateVersion>(eventRoot(eventId) + '/event-templates', input, input.commandId),
     rulePresets: (eventId: string) =>

@@ -1,3 +1,4 @@
+import {inspectPreview, previewRoster, previewZone} from '../src/seating/event-template-preview';
 import { describe, expect, it } from 'vitest';
 import {
   projectSeatingState,
@@ -168,4 +169,28 @@ describe('seating 5000-seat scale baseline', () => {
     expect(planned.length).toBe(1000);
     expect(elapsedMs).toBeLessThan(1500);
   });
+});
+
+it('300 席分区会议在空方案中定位越区固定席，修复后重新检查', () => {
+  const base = buildLargePlan(30, 10);
+  const [front, , back] = base.document.entities;
+  const zone = previewZone('zone-speakers','发言区',front,front);
+  const plan = {...base, assignments:[], seatStates:[], document:{...base.document,features:[zone]}};
+  const personId = plan.people[0].personId;
+  const scope = {id:'scope',name:'发言区限定',type:'RESTRICT_DOMAIN' as const,enabled:true,strength:'HARD' as const,
+    priorityTier:1 as const,weight:1,selector:{kind:'PERSON' as const,personId},params:{allowedZoneIds:[zone.featureId],allowedEntityIds:[]}};
+  const fixed = {id:'fixed',name:'发言席',type:'FIXED_SEAT' as const,enabled:true,strength:'HARD' as const,
+    priorityTier:1 as const,weight:1,params:{personId,seatId:back.anchors[0].seatId}};
+  const before = inspectPreview(plan,{schemaVersion:1,rules:[scope,fixed]});
+  expect(before.issues.some(issue => issue.message.includes('「发言席」落在「发言区限定」允许范围外'))).toBe(true);
+  const repaired = {...fixed,params:{personId,seatId:front.anchors[0].seatId}};
+  expect(inspectPreview(plan,{schemaVersion:1,rules:[scope,repaired]}).issues).toEqual([]);
+});
+
+it('粘贴名单以编号稳定标识人员并定位重号行', () => {
+  const ids = new Map<string,string>();
+  const initial = previewRoster('a\t甲\nb\t乙',ids);
+  const next = previewRoster('b\t乙\na\t甲改名\na\t丙',ids);
+  expect(next.people[1].personId).toBe(initial.people[0].personId);
+  expect(next.errors).toEqual(['第 3 行人员编号重复']);
 });

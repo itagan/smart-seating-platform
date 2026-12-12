@@ -196,3 +196,78 @@ test('组合模板固定场馆与规则版本并可从个人库重新查看', as
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('新活动候选可修复嘉宾区缺口并核对固定席，取消保留来源', async ({page,request}, info) => {
+  const root = '/api/v2/events/showcase-100';
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const id = crypto.randomUUID();
+  const name = '候选核对-' + id.slice(0,8);
+  const get = async (path: string) => {
+    const reply = await request.get(root + path,{headers});
+    expect(reply.ok()).toBeTruthy();
+    return reply.json();
+  };
+  const post = async (path: string, input: object) => {
+    const commandId = crypto.randomUUID();
+    const reply = await request.post(root + path,{headers:{...headers,'Idempotency-Key':commandId},data:{...input,commandId}});
+    expect(reply.ok(),await reply.text()).toBeTruthy();
+    return reply.json();
+  };
+  const draft = '/scene-drafts/draft-case-100';
+  const room = await post(draft + '/template-versions',{name,baseRevision:(await get(draft)).revision,
+    kind:'ROOM',entityId:null,templateId:null,expectedLatestVersion:null});
+  await post('/plans',{draftId:'draft-case-100',planId:id,name});
+  const planPath = '/plans/' + id;
+  const plan = await get(planPath);
+  const tables = plan.document.entities.filter((t:{anchors:unknown[]}) => t.anchors.length);
+  await post(planPath + '/rule-presets',{name,baseVersion:0,ruleSet:{schemaVersion:1,rules:[
+    {id:'scope',name:'嘉宾区限定',type:'RESTRICT_DOMAIN',enabled:true,strength:'HARD',selector:{kind:'ALL'},
+      params:{allowedZoneIds:['zone-vip'],allowedEntityIds:[]}},
+    {id:'host',name:'主持人席',type:'FIXED_SEAT',enabled:true,strength:'HARD',
+      params:{personId:plan.people[0].personId,seatId:tables[3].anchors[0].seatId}},
+  ]}});
+  await post('/event-templates',{name,baseVersion:0,presetName:name,presetVersion:1,roomId:room.templateId,roomVersion:1});
+  await page.setViewportSize({width:1280,height:720});
+  const errors: string[] = [];
+  page.on('pageerror',e => errors.push(e.message));
+  await page.goto('/seating-rules');
+  await page.getByLabel('服务账户',{exact:true}).fill('editor');
+  await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
+  const button = (text:string) => page.getByRole('button',{name:text,exact:true});
+  await button('连接会场服务').click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(name));
+  await button('我的规则预设').click();
+  await button('我的活动模板').click();
+  const opener = page.getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'预览新活动'});
+  await opener.click();
+  await expect(page.getByRole('heading',{name:name + ' · v1'})).toBeFocused();
+  await page.getByLabel('本场名单',{exact:true}).fill(Array.from({length:21},(_,i) => (i+1) + '\t嘉宾' + (i === 1 ? 1 : i+1)).join('\n'));
+  await page.getByLabel('分区名',{exact:true}).fill('本场嘉宾区');
+  await pickOption(page,'起点桌台',tables[0].name);
+  await pickOption(page,'终点桌台',tables[1].name);
+  await button('加入候选分区').click();
+  await pickOption(page,'嘉宾区限定 · 限定分区','本场嘉宾区');
+  await page.getByLabel('分区名',{exact:true}).fill('本场嘉宾区');
+  await expect(page.getByText('分区名称已使用，请改名或调整已有分区。')).toBeVisible();
+  await button('放弃本次范围调整').click();
+  await pickOption(page,'主持人席 · 指定人员','嘉宾1 · 1');
+  await button('检查本场配置').click();
+  await expect(page.getByText(/允许域内仅 20 个未禁用席位（缺口 1）/)).toBeVisible();
+  await expect(page.getByText('固定席「主持人席」落在「嘉宾区限定」允许范围外')).toBeVisible();
+  await expect(page.getByRole('region',{name:'本地预检结果'})).toBeFocused();
+  await page.screenshot({path:info.outputPath('event-preview-capacity.jpg')});
+  await button('调整主持人席').click();
+  await expect(page.getByRole('combobox',{name:'主持人席 · 固定席'})).toBeFocused();
+  await button('调整范围').click();
+  await expect(page.getByText(/本地预检 ·/)).toHaveCount(0);
+  await pickOption(page,'终点桌台',tables[2].name);
+  await button('更新范围').click();
+  await pickOption(page,'主持人席 · 固定席',tables[1].name + ' · ' + tables[1].anchors[0].code);
+  await button('检查本场配置').click();
+  await expect(page.getByText('本地预检 · 0 项阻断')).toBeVisible();
+  await button('取消预览').click();
+  await expect(opener).toBeFocused();
+  expect(await get(planPath)).toEqual(plan);
+  expect(errors).toEqual([]);
+});

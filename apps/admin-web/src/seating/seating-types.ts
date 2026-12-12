@@ -285,6 +285,13 @@ export interface EventTemplateVersion {
   presetVersion: number;
 }
 
+/** 同一次预览的桌席与引用共享临时身份；每次重新打开均重新实例化。 */
+export interface EventTemplatePreview {
+  template: EventTemplateVersion;
+  document: PlanState['document'];
+  references: readonly (Omit<EventTemplateBinding, 'sourceKey'> & {targetId: string | null})[];
+}
+
 export type SaveEventTemplate = Omit<EventTemplateVersion, 'version' | 'roomName' | 'bindings'> & {
   baseVersion: number;
   commandId: string;

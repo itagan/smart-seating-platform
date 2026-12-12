@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * 不改写来源草稿、撤销游标或已从模板生成的物品。
  */
 @Service
-class VenueTemplateService {
+public class VenueTemplateService {
     private final VenueDraftRepository drafts;
     private final VenueTemplateRepository templates;
     private final ObjectMapper mapper;

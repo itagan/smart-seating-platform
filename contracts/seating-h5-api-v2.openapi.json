@@ -11,6 +11,24 @@
     }
   ],
   "paths": {
+    "/api/v2/events/{eventId}/event-templates/preview": {
+      "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
+      "post": {
+        "operationId": "previewPersonalEventTemplate",
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,
+          "required":["name","version"],"properties":{"name":{"type":"string"},"version":{"type":"integer","minimum":1}}}}}},
+        "responses": {
+          "200": {"description":"Read-only candidate with fresh instance identities and unresolved references",
+            "content":{"application/json":{"schema":{"type":"object","required":["template","document","references"],"properties":{
+              "template":{"$ref":"#/components/schemas/EventTemplateVersion"},"document":{"$ref":"./venue-scene-v2.schema.json"},
+              "references":{"type":"array","items":{"type":"object","required":["ruleId","ruleName","kind","path","targetId"],"properties":{
+                "ruleId":{"type":"string"},"ruleName":{"type":"string"},"kind":{"type":"string"},"path":{"type":"string"},"targetId":{"type":["string","null"]}
+              }}}
+            }}}}},
+          "403":{"description":"Event access denied"},"404":{"description":"No such version in this member's library"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/event-templates": {
       "parameters": [{"name": "eventId", "in": "path", "required": true, "schema": {"type": "string"}}],
       "get": {

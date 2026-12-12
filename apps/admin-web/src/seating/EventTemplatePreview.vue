@@ -1,0 +1,175 @@
+<script setup lang="ts">
+import VenueObjectGlyph from '../venue/VenueObjectGlyph.vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import type { VenueFeature } from '../venue/venue-features';
+import type { EventTemplatePreview, PlanState, RuleSetV1 } from './seating-types';
+import { crossEventFields, mapCrossEventRules, unmappedPresetFields } from './cross-event-rule-mapping';
+import { inspectPreview, previewRoster, previewZone } from './event-template-preview';
+
+const props = defineProps<{preview: EventTemplatePreview; source: RuleSetV1}>();
+const emit = defineEmits<{cancel:[]}>();
+const tables = computed(() => props.preview.document.entities.filter(entity => entity.anchors.length));
+const seatCount = computed(() => tables.value.reduce((sum, table) => sum + table.anchors.length, 0));
+const rosterText = ref('');
+const identities = new Map<string,string>();
+const roster = computed(() => previewRoster(rosterText.value, identities));
+const zones = ref<VenueFeature[]>([]);
+const zoneName = ref('');
+const editingZone = ref('');
+const endpoints = new Map<string, readonly [string,string]>();
+const first = ref('');
+const last = ref('');
+const zoneDraft = computed(() => {
+  const a = tables.value.find(t => t.entityId === first.value);
+  const b = tables.value.find(t => t.entityId === last.value);
+  return a && b && zoneName.value.trim() ? previewZone('',zoneName.value.trim(),a,b) : null;
+});
+const zoneTables = computed(() => {
+  const z = zoneDraft.value;
+  return z ? tables.value.filter(t => Math.abs(t.x-z.x) <= z.width/2 && Math.abs(t.z-z.z) <= z.depth/2) : [];
+});
+const target = computed<PlanState>(() => ({
+  planId:props.preview.document.sceneId, name:props.preview.template.name, draftId:props.preview.document.sceneId,
+  draftRevision:0, planRevision:0, updatedAt:'', activeReleaseId:null, people:roster.value.people, assignments:[], seatStates:[],
+  document:{...props.preview.document, features:[...props.preview.document.features,...zones.value]},
+}));
+/** 同名人员需要展示本场编号，选择值始终是候选 personId。 */
+const personLabels = computed(() => {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const person of roster.value.people) {
+    if (names.has(person.name)) duplicates.add(person.name);
+    names.add(person.name);
+  }
+  return new Map(roster.value.people.filter(person => duplicates.has(person.name))
+    .map(person => [person.personId, person.name + ' · ' + person.externalId]));
+});
+const duplicateZone = computed(() => target.value.document.features.some(feature =>
+  feature.kind === 'ZONE' && feature.featureId !== editingZone.value && feature.name === zoneName.value.trim()));
+const unsupported = computed(() => unmappedPresetFields(props.source));
+const fields = computed(() => crossEventFields(props.source,target.value));
+/** 只采用同一候选返回的具体目标身份。人员、条件以及失效的桌席均留空。 */
+const values = ref<Record<string,string>>({});
+for (const slot of props.preview.references) {
+  if (slot.targetId) values.value[JSON.stringify([slot.ruleId,...slot.path.slice(1).split('/').map(p => /^\d+$/.test(p) ? Number(p) : p)])] = slot.targetId;
+}
+const mapped = computed(() => mapCrossEventRules(props.source,fields.value,values.value));
+const zonePending = computed(() => !!(zoneName.value || first.value || last.value));
+const missingFields = computed(() => fields.value.filter(field => {
+  const value = values.value[field.key];
+  return !value?.trim() || (field.choices && !field.choices.some(choice => choice.id === value));
+}));
+const ready = computed(() => !zonePending.value && !!mapped.value && !unsupported.value.length && !!roster.value.people.length && !roster.value.errors.length);
+const checked = ref<ReturnType<typeof inspectPreview>>();
+watch([mapped,target,zonePending], () => { checked.value = undefined; }, {flush:'sync'});
+
+function addZone() {
+  if (!zoneDraft.value || duplicateZone.value) return;
+  const featureId = editingZone.value || crypto.randomUUID();
+  const zone = {...zoneDraft.value, featureId};
+  zones.value = editingZone.value ? zones.value.map(old => old.featureId === featureId ? zone : old) : [...zones.value,zone];
+  endpoints.set(featureId, [first.value,last.value]);
+  clearZoneForm();
+}
+function clearZoneForm() {
+  editingZone.value = zoneName.value = first.value = last.value = '';
+}
+function editZone(zone: VenueFeature) {
+  editingZone.value = zone.featureId;
+  zoneName.value = zone.name;
+  [first.value, last.value] = endpoints.get(zone.featureId)!;
+}
+const resultsPanel = ref<HTMLElement>();
+/** 检查入口固定在滚动区外，完成后把键盘焦点带到结果，并允许回到受影响规则。 */
+async function check() {
+  if (!ready.value || !mapped.value) return;
+  checked.value = inspectPreview(target.value,mapped.value);
+  await nextTick();
+  resultsPanel.value?.focus();
+}
+
+function repair(ruleId: string) {
+  const matches = fields.value.filter(field => props.source.rules[field.ruleIndex].id === ruleId);
+  const field = matches.find(item => item.path.at(-1) === 'seatId')
+    ?? matches.find(item => item.path.includes('allowedZoneIds'))
+    ?? matches[0];
+  if (field) document.getElementById('preview-' + field.key)?.focus();
+}
+</script>
+
+<template>
+  <h3 tabindex="-1" id="event-preview-heading">{{ preview.template.name }} · v{{ preview.template.version }}</h3>
+  <p>场馆 {{ preview.template.roomName }} v{{ preview.template.roomVersion }} · 规则 {{ preview.template.presetName }} v{{ preview.template.presetVersion }}</p>
+  <p>{{ tables.length }} 个桌组 · {{ seatCount }} 席 · 本场名单 {{ roster.people.length }} 人</p>
+  <div class="content">
+    <details>
+      <summary>查看候选会场</summary>
+      <svg :viewBox="'0 0 ' + target.document.room.width + ' ' + target.document.room.depth" role="img" aria-label="候选桌台与分区俯视图">
+        <rect v-for="zone in [...zones, ...(zoneDraft ? [zoneDraft] : [])]" :key="zone.featureId" class="zone"
+          :x="zone.x-zone.width/2" :y="zone.z-zone.depth/2" :width="zone.width" :height="zone.depth"/>
+        <VenueObjectGlyph v-for="object in target.document.entities"  :key="object.entityId"
+          :kind="object.kind" :width="object.width" :depth="object.depth" :x="object.x" :z="object.z" :rotation-y="object.rotationY"
+          :slots="object.anchors" :hide-seats="seatCount > 500"/>
+
+      </svg>
+    </details>
+    <label>本场名单
+      <ElInput v-model="rosterText" aria-label="本场名单" type="textarea" :rows="3" placeholder="从表格粘贴，每行一人，列用制表符分隔"/>
+    </label>
+    <small>依次为编号、姓名、部门、职务、嘉宾等级、状态。前两列必填。</small>
+    <p v-if="roster.errors.length" role="alert">{{ roster.errors.join('；') }}</p>
+    <details v-if="preview.references.some(slot => slot.kind === 'ZONE')" open>
+      <summary>划定本场分区</summary>
+      <ul v-if="zones.length"><li v-for="zone in zones" :key="zone.featureId">{{ zone.name }}
+        <ElButton size="small" :disabled="zonePending" @click="editZone(zone)">调整范围</ElButton>
+      </li></ul>
+      <label>分区名<ElInput v-model="zoneName" aria-label="分区名"/></label>
+      <div class="bounds">
+        <label v-for="side in ['起点桌台','终点桌台']" :key="side">{{ side }}
+          <ElSelect :model-value="side === '起点桌台' ? first : last" :aria-label="side" placeholder="选择桌台" filterable
+            @change="(id:string) => side === '起点桌台' ? first = id : last = id">
+            <ElOption v-for="t in tables" :key="t.entityId" :value="t.entityId" :label="t.name"/>
+          </ElSelect>
+        </label>
+      </div>
+      <small v-if="zoneDraft">矩形范围含 {{ zoneTables.map(t => t.name).join('、') }}，共 {{ zoneTables.reduce((n,t) => n+t.anchors.length,0) }} 席</small>
+      <p v-if="duplicateZone" role="alert">分区名称已使用，请改名或调整已有分区。</p>
+      <ElButton :disabled="!zoneDraft || duplicateZone" @click="addZone">{{ editingZone ? '更新范围' : '加入候选分区' }}</ElButton>
+      <ElButton v-if="zonePending" @click="clearZoneForm">放弃本次范围调整</ElButton>
+    </details>
+    <p v-if="unsupported.length" role="alert">来源规则含未支持字段：{{ unsupported.join('、') }}</p>
+    <label v-for="field in fields" :key="field.key">{{ field.ruleName }} · {{ field.label }}
+      <ElSelect v-if="field.choices" v-model="values[field.key]" :id="'preview-' + field.key" :aria-label="field.ruleName + ' · ' + field.label" placeholder="选择本场对应项" filterable>
+        <ElOption v-for="choice in field.choices" :key="choice.id" :label="personLabels.get(choice.id) ?? choice.name" :value="choice.id"/>
+      </ElSelect>
+      <ElInput v-else :id="'preview-' + field.key" v-model="values[field.key]" :aria-label="field.ruleName + ' · ' + field.label"/>
+    </label>
+    <small v-if="!roster.people.length">请填写本场名单后检查。</small>
+    <small v-else-if="missingFields.length">尚需指定 {{ missingFields.length }} 项，首项为「{{ missingFields[0].ruleName }} · {{ missingFields[0].label }}」。</small>
+    <small v-else-if="zonePending">请先保存或放弃当前分区调整。</small>
+    <section v-if="checked" ref="resultsPanel" tabindex="-1" aria-label="本地预检结果" aria-live="polite">
+      <b>本地预检 · {{ checked.issues.filter(i => i.severity === 'ERROR').length }} 项阻断</b>
+      <p v-for="rule in source.rules.filter(r => r.enabled)" :key="rule.id">{{ rule.name }} · 命中 {{ checked.hits[rule.id]?.matchedPersonIds.length ?? 0 }} 人</p>
+      <p v-for="(issue,index) in checked.issues" :key="index" :class="{blocking:issue.severity === 'ERROR'}">{{ issue.message }}
+        <ElButton v-if="fields.some(field => source.rules[field.ruleIndex].id === issue.ruleId)" size="small"
+          :aria-label="'调整' + issue.ruleName" @click="repair(issue.ruleId)">调整规则</ElButton>
+      </p>
+    </section>
+  </div>
+  <div class="actions"><ElButton @click="emit('cancel')">取消预览</ElButton>
+    <ElButton type="primary" :disabled="!ready" @click="check">检查本场配置</ElButton>
+  </div>
+</template>
+<style scoped>
+.blocking { color:var(--el-color-danger-dark-2); }
+section { padding:8px; background:var(--el-fill-color-light); border-radius:6px; }
+.content { display:grid; gap:8px; max-height:50vh; overflow:auto; padding:0 6px 5px 0; }
+svg { display:block; width:100%; max-height:180px; background:var(--el-fill-color-light); }
+svg rect {fill:var(--el-color-primary); fill-opacity:0.65}
+svg rect.zone {fill:var(--el-color-success); fill-opacity:0.3}
+label {display:grid; gap:4px}
+.bounds {display:grid; grid-template-columns:1fr 1fr; gap:8px}
+.actions {display:flex; justify-content:flex-end; margin-top:12px}
+small {color:var(--el-text-color-secondary)}
+</style>
