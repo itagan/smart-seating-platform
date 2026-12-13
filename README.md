@@ -15,7 +15,7 @@
 
 ## 本地管理端
 
-首页与 `/venue` 进入会场工作台，`/seating-rules` 直达规则。历史 PC 演示与容量实验从 `/prototype` 访问。源码与运行方式见 [apps/admin-web](apps/admin-web/README.md)。依赖与生成产物不提交；首次 Git 提交保存现有可追溯基线，后续按任务提交变更。私有仓库：[itagan/smart-seating-platform](https://github.com/itagan/smart-seating-platform)，默认分支为 `main`。
+首页与 `/venue` 进入会场工作台，`/seating-rules` 直达规则，`/?service=1` 保留早期单桌组 API 验证入口；历史 PC 原型入口 `/prototype` 已退役移除。源码与运行方式见 [apps/admin-web](apps/admin-web/README.md)。依赖与生成产物不提交；首次 Git 提交保存现有可追溯基线，后续按任务提交变更。私有仓库：[itagan/smart-seating-platform](https://github.com/itagan/smart-seating-platform)，默认分支为 `main`。
 
 ## 文档检查
 
