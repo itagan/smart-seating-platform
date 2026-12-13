@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createRoom, previewObjectPlacement, confirmObject, selectObject, pickOption, openVenueManagement } from './helpers';
+import { pickOption, openVenueManagement } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -19,56 +19,10 @@ async function room(page: Page) {
 }
 
 for (const [width, height] of [[1200, 650], [1280, 720], [1366, 768], [1440, 900], [1920, 1080]] as const) {
-  test(`same-state visual comparison and navigation preserve the draft at ${width}`, async ({ page, context }, info) => {
+  test(`layout, navigation and responsive states preserve the draft at ${width}`, async ({ page, context }, info) => {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     await page.setViewportSize({ width, height });
-    await createRoom(page);
-    await page.screenshot({ path: info.outputPath('prototype-empty.png'), animations:'disabled' });
-    if (width === 1280) {
-      await button(page, '场景说明').click();
-      await expect(page.getByRole('dialog', { name:'场景说明与演示控制' })).toBeVisible();
-      await page.screenshot({ path:info.outputPath('prototype-scene-info.png'), animations:'disabled' });
-      await button(page, '关闭场景说明').click();
-      const prototypeHelp = page.locator('.venue-plan-help summary');
-      await prototypeHelp.click();
-      await page.screenshot({ path:info.outputPath('prototype-help.png'), animations:'disabled' });
-      await prototypeHelp.click();
-    }
-    await previewObjectPlacement(page, '圆桌', 5, 4);
-    await expect(button(page, '确认对象操作')).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-placement.png'), animations:'disabled' });
-    await confirmObject(page); await selectObject(page);
-    await button(page, '2D').click();
-    await page.locator('#venue-library').evaluate(element => element.scrollTo(0, 0));
-    await page.screenshot({ path: info.outputPath('prototype-selected.png'), animations:'disabled' });
-    const prototypeX = page.getByLabel('对象 X', { exact:true });
-    await prototypeX.fill('100');
-    await button(page, '预览对象修改').click();
-    await expect(page.locator('.editor-error')).toContainText('超出范围');
-    await page.screenshot({ path:info.outputPath('prototype-error.png'), animations:'disabled' });
-    await prototypeX.fill('5.5');
-    await page.screenshot({ path:info.outputPath('prototype-input.png'), animations:'disabled' });
-    await button(page, '预览对象修改').click();
-    await expect(button(page, '确认对象操作')).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-candidate.png'), animations:'disabled' });
-    await button(page, '3D').click();
-    await expect(page.locator('.room-three canvas')).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-3d.png'), animations:'disabled' });
-    await button(page, '适应候选范围').click();
-    await expect(page.locator('.venue-interactive-svg')).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-candidate-fit.png'), animations:'disabled' });
-    await button(page, '专注画布').click();
-    await expect(button(page, '确认对象操作')).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-focused.png'), animations:'disabled' });
-    await button(page, '退出专注').click();
-    await button(page, '取消对象预览').click();
-    await button(page, '演示控制').click();
-    await page.getByRole('combobox', { name:'角色', exact:true }).selectOption('现场工作人员');
-    await button(page, '演示控制').click();
-    await expect(page.getByText(/业务编辑只读/)).toBeVisible();
-    await button(page, '适应全场').click();
-    await page.screenshot({ path:info.outputPath('prototype-readonly.png'), animations:'disabled' });
     await room(page);
     const pageMarker = page.locator('.product-header [aria-current="page"]');
     // 正式工作台三步并列，当前步骤包括序号与实际席数。检查完整导航在首屏内。

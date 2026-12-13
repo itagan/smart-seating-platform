@@ -1,8 +1,20 @@
 import {test,expect} from 'vitest';
 import * as T from 'three';
 import {RoomObjectProjection} from '../src/room-object-projection';
-import {createObject,bounded} from '../src/room-objects';
 import {roomHitIdentity} from '../src/room-three-batches';
+import type {RenderEntity,RenderObject,RenderObjectKind} from '../src/venue-render-geometry';
+function createObject(kind:RenderObjectKind,entityId:string,x:number,z:number):RenderObject{
+ const isRound=kind==='圆桌',isLong=kind==='长桌';
+ const width=isRound?1.8:isLong?2.4:1.2,depth=isRound?1.8:isLong?1.2:.8,height=isRound||isLong?.75:1.15;
+ const seats=isRound||isLong?Array.from({length:isRound?10:8},(_,i)=>({seatId:`${entityId}-s${i+1}`,anchorId:`${entityId}-a${i+1}`,x:Math.cos(i*Math.PI/4)*1.1,z:Math.sin(i*Math.PI/4)*1.1,locked:false})):[];
+ const pad=seats.length?1.5:0;
+ return {entityId,minX:x-width/2-pad,maxX:x+width/2+pad,minZ:z-depth/2-pad,maxZ:z+depth/2+pad,topY:Math.max(height,seats.length?.9:0),
+  entity:{kind,name:`${kind} ${entityId}`,x,z,rotationY:0,width,depth,height,templateVersionId:'v1',locked:false,seats}};
+}
+function bounded(entityId:string,entity:RenderEntity):RenderObject{
+ const pad=entity.seats.length?1.5:0;
+ return {entityId,minX:entity.x-entity.width/2-pad,maxX:entity.x+entity.width/2+pad,minZ:entity.z-entity.depth/2-pad,maxZ:entity.z+entity.depth/2+pad,topY:Math.max(entity.height,entity.seats.length?.9:0),entity};
+}
 function hit(layer:RoomObjectProjection,target:T.Vector3){layer.root.updateMatrixWorld(true);return new T.Raycaster(target.clone().add(new T.Vector3(0,5,0)),new T.Vector3(0,-1,0)).intersectObject(layer.root,true).map(roomHitIdentity).find(Boolean);}
 test('selection and occupied colors reuse geometry, instances and topology without changing business facts',()=>{
  const a=createObject('圆桌','a',5,5),b=createObject('长桌','b',15,5),before=JSON.stringify([a,b]),layer=new RoomObjectProjection(4096);

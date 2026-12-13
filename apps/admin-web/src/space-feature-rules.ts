@@ -1,4 +1,28 @@
-import type { RoomState, SpaceFeature, SpaceFeatureKind } from "./room-core";
+export type SpaceFeatureKind =
+  | "ZONE"
+  | "ENTRANCE"
+  | "COLUMN"
+  | "NO_PLACEMENT"
+  | "CHANNEL"
+  | "EMERGENCY_EXIT";
+
+export type SpaceFeature = {
+  featureId: string;
+  kind: SpaceFeatureKind;
+  name: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  source: "SYNTHETIC" | "USER_UNVERIFIED";
+  minimumWidth?: number;
+  thresholdSource?: string;
+};
+
+export type RoomDimensions = {
+  width: number;
+  depth: number;
+};
 
 export const spaceFeatureKinds: {
   kind: SpaceFeatureKind;
@@ -30,7 +54,7 @@ export function intersects(
 }
 
 export function validateSpaceFeatures(
-  room: NonNullable<RoomState["room"]>,
+  room: RoomDimensions,
   features: readonly SpaceFeature[],
 ) {
   if (features.length > 100) throw Error("本轮原型最多100个空间要素");

@@ -47,14 +47,16 @@ describe("rulerTicks", () => {
 });
 
 import { viewportCull } from "../src/venue-display";
-import { createObject } from "../src/room-objects";
 
 describe("viewportCull", () => {
   const view = { x: 0, z: 0, width: 10, depth: 10 };
+  const makeBox = (entityId: string, cx: number, cz: number) => ({
+    entityId, minX: cx - 1.4, maxX: cx + 1.4, minZ: cz - 1.4, maxZ: cz + 1.4,
+  });
   const objects = [
-    createObject("圆桌", "in", 5, 5),      // 完全在视口内
-    createObject("圆桌", "edge", 10.2, 5), // 中心在视口外但占地与余量相交
-    createObject("圆桌", "far", 60, 60),   // 远离视口
+    makeBox("in", 5, 5),      // 完全在视口内
+    makeBox("edge", 10.2, 5), // 中心在视口外但占地与余量相交
+    makeBox("far", 60, 60),   // 远离视口
   ];
   it("剔除远离视口的对象，保留视口内与余量相交者", () => {
     const kept = viewportCull(objects, view).map(o => o.entityId);

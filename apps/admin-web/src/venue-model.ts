@@ -1,5 +1,24 @@
 import type {RenderEntity as RoomEntity} from './venue-render-geometry';
-import {bodyParts} from './room-objects';
+
+function bodyParts(e: Pick<RoomEntity, "kind" | "width" | "depth">) {
+ if (e.kind === "圆桌" || e.kind === "剧院式") return [];
+ if (e.kind === "U 型")
+  return [
+   { x: -1.2, z: 0, width: 0.25, depth: 1.2 },
+   { x: 1.2, z: 0, width: 0.25, depth: 1.2 },
+   { x: 0, z: 0.475, width: 2.65, depth: 0.25 },
+  ];
+ if (e.kind === "课桌式") {
+  if (e.depth < 1.0) {
+   return [{ x: 0, z: 0, width: e.width, depth: Math.min(0.55, e.depth * 0.7) }];
+  }
+  return [
+   { x: 0, z: -0.45, width: e.width, depth: 0.3 },
+   { x: 0, z: 0.45, width: e.width, depth: 0.3 },
+  ];
+ }
+ return [{ x: 0, z: 0, width: e.width, depth: e.depth }];
+}
 export const VENUE_MODEL_VERSION='venue-lowpoly-v2';
 export type ModelPart={kind:'box'|'cylinder';x:number;y:number;z:number;width:number;height:number;depth:number;rotationY?:number;seatId?:string;tone?:number;color?:string};
 /** Visual assemblies stay inside existing body/seat proxies; they never define seats. */

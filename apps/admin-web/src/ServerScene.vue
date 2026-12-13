@@ -199,7 +199,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", guard));
     <h1>服务端场景 · 单桌组切片</h1>
     <p>
       Java / MySQL · 合成 18 × 12.5 米房间 · 非实测场地 ·
-      <a href="/prototype">返回 R6 演示原型</a>
+      <a href="/">前往正式会场工作台</a>
     </p>
     <form class="service-auth" @submit.prevent="load">
       <label

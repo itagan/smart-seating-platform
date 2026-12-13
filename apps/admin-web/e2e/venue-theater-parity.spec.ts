@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createRoom, objects, pickOption } from './helpers';
+import { pickOption } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact:true });
@@ -25,27 +25,8 @@ async function poses(glyphs: Locator) {
 }
 
 for (const [width, height] of [[1280,720], [1366,768], [1440,900], [1920,1080]] as const) {
-  test(`balanced theater 48-seat prototype and production comparison at ${width}`, async ({ page, context }, info) => {
+  test(`balanced theater 48-seat production layout and recovery at ${width}`, async ({ page, context }, info) => {
     await page.setViewportSize({ width, height });
-    await createRoom(page);
-    await button(page, '标准会议布局').click();
-    await pickOption(page, '会议形式', '剧院式');
-    await page.getByLabel('目标人数', { exact:true }).fill('48');
-    await button(page, '生成均衡预览').click();
-    await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.locator('.inventory-bar')).toContainText('0 个物品 · 0 业务席位');
-    await expect(button(page, '确认对象操作')).toBeInViewport({ ratio:1 });
-    await page.screenshot({ path:info.outputPath('prototype-theater-candidate.png'), animations:'disabled' });
-    await button(page, '确认对象操作').click();
-    const prototypeGlyphs = objects(page);
-    await expect(prototypeGlyphs).toHaveCount(6);
-    await expect(prototypeGlyphs.and(page.locator('.venue-object-selected'))).toHaveCount(6);
-    await expect(prototypeGlyphs.locator('[data-seat-id]')).toHaveCount(48);
-    const prototypePoses = await poses(prototypeGlyphs);
-    await page.screenshot({ path:info.outputPath('prototype-theater-2d.png'), animations:'disabled' });
-    await button(page, '3D').click();
-    await expect(page.locator('.room-three canvas')).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-theater-3d.png'), animations:'disabled' });
 
     await connect(page, 'editor');
     const name = `剧院 48 席-${crypto.randomUUID().slice(0, 7)}`;
@@ -124,8 +105,10 @@ for (const [width, height] of [[1280,720], [1366,768], [1440,900], [1920,1080]] 
     expect(xBounds.height).toBeLessThanOrEqual(32);
     await expect(batch.getByRole('button', { name:'预览整体移动' })).toBeInViewport({ ratio:1 });
     const productionPoses = await poses(glyphs);
-    await info.attach('confirmed-geometry', { body:JSON.stringify({ prototypePoses, productionPoses }, null, 2), contentType:'application/json' });
-    expect(productionPoses).toEqual(prototypePoses);
+    await info.attach('confirmed-geometry', { body:JSON.stringify({ productionPoses }, null, 2), contentType:'application/json' });
+    expect(productionPoses).toHaveLength(6);
+    expect(new Set(productionPoses.map(pose => pose[0])).size).toBe(4);
+    expect(productionPoses.every(pose => pose[2] === 1 && pose[3] === 0)).toBe(true);
     const ids = await glyphs.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-venue-entity')).sort());
     await page.screenshot({ path:info.outputPath('production-theater-2d.png'), animations:'disabled' });
     await button(page, '3D').click();

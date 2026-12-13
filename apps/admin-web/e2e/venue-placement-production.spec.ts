@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createRoom, library as openLibrary, pickOption } from './helpers';
+import { pickOption } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -34,18 +34,8 @@ async function place(page: Page, px: number, pz: number) {
   await expect(x(page)).toHaveValue(''); await expect(z(page)).toHaveValue('');
 }
 
-test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page, context }, info) => {
+test('paused 3D placement counts only confirmed facts until an explicit numeric preview exists', async ({ page }, info) => {
   await page.setViewportSize({ width:1280, height:720 });
-  const prototype = await context.newPage();
-  await prototype.setViewportSize({ width:1280, height:720 });
-  await createRoom(prototype);
-  await openLibrary(prototype);
-  await prototype.locator('.catalog-item').filter({ hasText:'圆桌' }).click();
-  await button(prototype, '3D').click();
-  await expect(prototype.getByRole('status').filter({ hasText:'放置已暂停' })).toBeVisible();
-  await expect(prototype.locator('.room-three canvas')).toHaveAttribute('data-render-token', /.+/);
-  await prototype.screenshot({ path:info.outputPath('prototype-paused-placement.png'), animations:'disabled' });
-  await prototype.close();
   await scene(page);
   await x(page).fill('5'); await z(page).fill('4');
   await button(page, '3D').click();

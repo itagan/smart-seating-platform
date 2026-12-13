@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addObject, createRoom, pickOption, world } from './helpers';
+import { pickOption } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -35,16 +35,6 @@ async function createScene(page: Page) {
 }
 test('right click selects the hit object and shares delete preview and pointer copy', async ({ page, context }, info) => {
   await page.setViewportSize({ width:1280, height:720 });
-  const prototype = await context.newPage();
-  await prototype.setViewportSize({ width:1280, height:720 });
-  await createRoom(prototype);
-  await addObject(prototype, '圆桌', 5, 4);
-  await prototype.locator('#venue-library').evaluate(el => el.scrollTo(0,0));
-  const prototypePoint = await world(prototype, 5, 4);
-  await prototype.mouse.click(prototypePoint.x, prototypePoint.y, { button:'right' });
-  await expect(prototype.getByRole('menu', { name:'对象操作菜单' })).toBeVisible();
-  await prototype.screenshot({ path:info.outputPath('prototype-context.png') });
-  await prototype.close();
 
   const name = await createScene(page);
   const originalId = await glyphs(page).first().getAttribute('data-venue-entity');

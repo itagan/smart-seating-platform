@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addObject, createRoom, openVenueManagement, pickOption } from './helpers';
+import { openVenueManagement, pickOption } from './helpers';
 
 test.skip(process.env.VENUE_LIVE_E2E !== '1', 'requires isolated Java/MySQL fixture');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact:true });
@@ -22,16 +22,6 @@ async function connect(page: Page, actor = 'editor') {
 for (const [width, height] of [[1280,720],[1366,768],[1440,900],[1920,1080]] as const) {
   test(`eight presets, shared viewing and persisted mixed scene at ${width}`, async ({ page, context }, info) => {
     await page.setViewportSize({ width, height });
-    await createRoom(page);
-    for (const [kind, , x, z] of items) await addObject(page, kind, x, z);
-    await expect(page.getByText('8 个物品 · 44 业务席位', { exact:true })).toBeVisible();
-    await expect(page.locator('#room-objects').getByRole('heading', { name:/^讲台 / })).toBeVisible();
-    await page.locator('#venue-library').evaluate(element => element.scrollTo(0, 0));
-    await page.screenshot({ path:info.outputPath('prototype-mixed-2d.png'), animations:'disabled' });
-    await button(page, '3D').click();
-    await expect(page.locator('.room-three canvas')).toBeVisible();
-    await expect(page.locator('#room-objects').getByRole('heading', { name:/^讲台 / })).toBeVisible();
-    await page.screenshot({ path:info.outputPath('prototype-mixed-3d.png'), animations:'disabled' });
 
     await connect(page);
     const name = `八类混排-${crypto.randomUUID().slice(0, 8)}`;

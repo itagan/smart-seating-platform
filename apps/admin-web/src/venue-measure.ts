@@ -1,5 +1,5 @@
 /** Measurement overlay math: pure visual annotations. Never scene state, never history, never a check result. */
-import type { Point } from "./venue-editing";
+export type Point = { x: number; z: number };
 
 export type MeasureState = {
   /** 取点时的场景修订；几何修订变化后测量清除（撤销/重做不回活）。 */

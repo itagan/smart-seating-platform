@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {venueModelParts,VENUE_MODEL_VERSION} from './venue-model';
-import {seatCode} from './table-configuration';
 import {visibleLabelKeys,type ThreeDisplay} from './venue-display';
 import {atlasCell,billboardRaycast} from './room-three-batches';
 import type {RenderEntity as RoomEntity,RenderObject as RoomObject} from './venue-render-geometry';
+const seatCode=(s:RoomEntity['seats'][number],index:number)=>s.code??String(index+1).padStart(2,'0');
 type ProjectedLabelMode = ThreeDisplay['labels'] | 'hidden';
 export type ProjectionStatus={selected?:string;selectedIds?:readonly string[];selectedSeat?:string;occupied?:readonly string[];disabled?:readonly string[];reserved?:readonly string[];previewIds?:readonly string[];removedIds?:readonly string[];mutedIds?:readonly string[];hover?:string};
 type Slot={key:string;index:number;local:T.Matrix4;seatId?:string};

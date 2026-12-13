@@ -10,9 +10,7 @@
     "check": "vue-tsc --noEmit && tsc -p tsconfig.e2e.json",
     "test": "vitest run --maxWorkers=2 tests/*.test.ts",
     "test:sites": "node --test tests/sites-worker.test.mjs",
-    "test:e2e": "playwright test",
-    "test:bench": "playwright test --config playwright.benchmark.config.ts",
-    "test:gate": "node scripts/run-venue-gates.mjs"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@tabler/icons-vue": "^3.35.0",

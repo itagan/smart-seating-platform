@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { addObject, createRoom, pickOption, openVenueManagement } from "./helpers";
+import { pickOption, openVenueManagement } from "./helpers";
 
 // This journey writes real data. Enable only against a disposable, local v2 fixture.
 test.skip(process.env.VENUE_LIVE_E2E !== "1", "requires a dedicated Java/MySQL fixture");
@@ -825,21 +825,21 @@ test("deletion can be cancelled, undone and redone after reopening the draft", a
  * 在相同选择下分别收起一侧。每次先复原，再测试另一侧，
  * 避免将单侧布局混成专注模式或用两个不同的选择状态配对。
  */
-async function captureMultiPanelStates(page: Page, info: TestInfo, version: 'prototype' | 'production') {
+async function captureMultiPanelStates(page: Page, info: TestInfo) {
   const selection = page.locator('.selection-shortcuts');
-  const surface = page.locator(version === 'prototype' ? '.venue-interactive-svg' : '.room-canvas');
+  const surface = page.locator('.room-canvas');
   const bounds = (await surface.boundingBox())!;
-  await page.screenshot({ path:info.outputPath(`${version}-multi-shortcuts.png`), animations:'disabled' });
-  for (const [side, label, prototypeId, productionId] of [
-    ['resources', '资源', '#venue-library', '#production-resources'],
-    ['inspector', '属性', '#room-objects', '#production-inspector'],
+  await page.screenshot({ path:info.outputPath('production-multi-shortcuts.png'), animations:'disabled' });
+  for (const [side, label, productionId] of [
+    ['resources', '资源', '#production-resources'],
+    ['inspector', '属性', '#production-inspector'],
   ]) {
-    const panel = page.locator(version === 'prototype' ? prototypeId : productionId);
+    const panel = page.locator(productionId);
     await button(page, `收起${label}`).click();
     await expect(panel).toBeHidden();
     await expect(selection).toContainText(/已选 2/);
     expect((await surface.boundingBox())!.width).toBeGreaterThan(bounds.width);
-    await page.screenshot({ path:info.outputPath(`${version}-multi-${side}-collapsed.png`), animations:'disabled' });
+    await page.screenshot({ path:info.outputPath(`production-multi-${side}-collapsed.png`), animations:'disabled' });
     await button(page, `展开${label}`).click();
     await expect(panel).toBeVisible();
     await expect(selection).toContainText(/已选 2/);
@@ -850,21 +850,6 @@ async function captureMultiPanelStates(page: Page, info: TestInfo, version: 'pro
 for (const viewport of [{ width:1280, height:720 }, { width:1366, height:768 }, { width:1440, height:900 }, { width:1920, height:1080 }]) {
 test(`mixed multi-selection rejects an invalid move and pastes both objects as one edit at ${viewport.width}`, async ({ page }, info) => {
   await page.setViewportSize(viewport);
-  await createRoom(page);
-  await addObject(page, '圆桌', 5, 5);
-  await addObject(page, '舞台', 12, 3);
-  await button(page, '场景对象').click();
-  const prototypeSelection = page.locator('.selection-list input[type=checkbox]');
-  await prototypeSelection.first().check();
-  await prototypeSelection.last().check();
-  await expect(page.locator('.selection-shortcuts')).toContainText(/已选 2/);
-  await captureMultiPanelStates(page, info, 'prototype');
-  await button(page, '3D').click();
-  await expect(page.locator('.room-three canvas')).toBeVisible();
-  await expect(page.locator('#room-objects').getByRole('heading', { name:'已选 2 个物品', exact:true })).toBeVisible();
-  await button(page, '所选对象').click();
-
-  await page.screenshot({ path:info.outputPath('prototype-multi-3d.png'), animations:'disabled' });
   await connect(page);
   await button(page, "新建房间").click();
   await page.getByLabel("房间名称", { exact: true }).fill(`批量验收-${crypto.randomUUID().slice(0, 8)}`);
@@ -907,7 +892,7 @@ test(`mixed multi-selection rejects an invalid move and pastes both objects as o
   await expect(selectionGlyphs.last()).not.toHaveClass(/secondary/);
   await expect(selectionGlyphs.locator('[data-selection-outline]')).toHaveCount(2);
   await expect(selectionGlyphs.first().locator('[data-selection-outline]')).toHaveCSS('pointer-events', 'none');
-  await captureMultiPanelStates(page, info, 'production');
+  await captureMultiPanelStates(page, info);
   await expect(page.getByText('已确认 · 修订 3', { exact:true })).toBeVisible();
   await button(page, '3D').click();
   await expect(page.locator('canvas[aria-label="会场3D观察画布"]')).toBeVisible();
