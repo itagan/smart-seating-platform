@@ -75,3 +75,30 @@ export function stepYaw(radians: number, deltaDegrees: number) {
   const angle = angleLabel(radians) + deltaDegrees;
   return (((angle + 180) % 360 + 360) % 360 - 180) * Math.PI / 180;
 }
+
+/**
+ * 固定朝向下，先在原点计算完整占地，再反推可放置的中心范围。
+ * 席位可能只在桌子一侧，不能用总宽度的一半估算两侧留量。
+ * 只修正越界轴，向房间内取整到毫米，避免显示的数值复制后再次越界。
+ * 不检查其它物品与通道，返回值仅供填写表单，仍须预览。
+ */
+export function suggestInsideRoom(room: Pick<VenueRoom, "width" | "depth" | "height">,
+  body: {width:number; depth:number; height:number}, seats: readonly PresetSlot[], pose:ObjectPose) {
+  if (![pose.x,pose.z,pose.rotationY].every(Number.isFinite) || Math.abs(pose.rotationY) > Math.PI) return;
+  const b = footprintBounds(body,seats,0,0,pose.rotationY);
+  const changes:Partial<RoomPoint> = {};
+  const limits:string[] = [];
+  for (const axis of ["x","z"] as const) {
+    const min = axis === "x" ? -b.minX : -b.minZ;
+    const max = axis === "x" ? room.width - b.maxX : room.depth - b.maxZ;
+    if (pose[axis] >= min - EPSILON && pose[axis] <= max + EPSILON) continue;
+    const lower = Math.ceil((min - EPSILON) * 1000) / 1000;
+    const upper = Math.floor((max + EPSILON) * 1000) / 1000;
+    if (lower > upper) return;
+    changes[axis] = pose[axis] < min ? lower : upper;
+    limits.push(axis.toUpperCase() + " " + lower + "～" + upper);
+  }
+  const next = {...pose,...changes};
+  if (!limits.length || !fitsVenueRoom(room,body,seats,next.x,next.z,next.rotationY)) return;
+  return {changes, range:limits.join("、") + " 米"};
+}

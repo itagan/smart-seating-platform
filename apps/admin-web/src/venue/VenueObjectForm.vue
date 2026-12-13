@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { ObjectPose } from "./venue-draft-api";
-import { angleLabel } from "./venue-footprint";
+import { angleLabel, type RoomPoint } from "./venue-footprint";
 
 const pose = defineModel<ObjectPose>({ required: true });
 const props = defineProps<{
@@ -10,6 +10,7 @@ const props = defineProps<{
   /**
    * 只接收位姿字段校验错误，候选和席位配置的错误由各自上下文呈现。
    */
+  repair?: Partial<RoomPoint>;
   fieldIssue?: string;
   invalidFields?: readonly (keyof ObjectPose)[];
 }>();
@@ -21,6 +22,21 @@ function fieldError(field: keyof ObjectPose) {
   return props.fieldIssue && props.invalidFields?.includes(field) ? {
     'aria-invalid':true, 'aria-describedby':'venue-transform-issue', class:'invalid-field',
   } : {};
+}
+/**
+ * 输入修正后原按钮随错误一起消失。将焦点放回修正的首个坐标，
+ * 保留未提交状态，避免一次键盘操作直接打开确认候选。
+ */
+const form = ref<HTMLFormElement>();
+const repairLabel = computed(() => (["x","z"] as const)
+  .filter(axis => props.repair?.[axis] !== undefined)
+  .map(axis => axis.toUpperCase() + " " + props.repair?.[axis]).join(" · "));
+async function repairCoordinates() {
+  if (!props.repair || props.disabled || props.frozen) return;
+  const axis = props.repair.x !== undefined ? "x" : "z";
+  pose.value = {...pose.value,...props.repair};
+  await nextTick();
+  form.value?.querySelector<HTMLInputElement>("#venue-object-" + axis)?.focus();
 }
 const emit = defineEmits<{ preview: [] }>();
 
@@ -49,7 +65,7 @@ const name = computed({
 </script>
 
 <template>
-  <form class="object-form" :class="{ grouped: $slots.dimensions }" novalidate @submit.prevent="canPreview && emit('preview')">
+  <form ref="form" class="object-form" :class="{ grouped: $slots.dimensions }" novalidate @submit.prevent="canPreview && emit('preview')">
     <strong v-if="$slots.dimensions">基础信息</strong>
     <div class="field-row">
       <label for="venue-object-name">物品名称</label>
@@ -66,6 +82,8 @@ const name = computed({
       <ElInput id="venue-object-yaw" v-bind="fieldError('rotationY')" v-model.number="yaw" type="number" min="-180" max="180" :disabled="disabled" />
     </div>
     <p v-if="fieldIssue" id="venue-transform-issue" class="field-issue" role="status">{{ fieldIssue }}</p>
+    <ElButton v-if="repair && !frozen" size="small" plain type="primary" native-type="button"
+              :disabled="disabled" @click="repairCoordinates">填入 {{ repairLabel }} 米</ElButton>
     <ElButton v-if="!frozen" class="preview-action" native-type="submit" type="primary"
               :disabled="!canPreview">预览修改</ElButton>
   </form>
@@ -87,5 +105,6 @@ const name = computed({
 .grouped :deep(.el-input__inner) { height:28px; }
 .invalid-field :deep(.el-input__wrapper) { box-shadow:0 0 0 1px #b73949 inset; background:#fff6f7; }
 .field-issue { margin:0; color:#7b2634; font-size:12px; }
+.object-form .el-button + .el-button { margin-left:0; }
 .preview-action { width:100%; margin-top:4px; border-radius:8px; }
 </style>

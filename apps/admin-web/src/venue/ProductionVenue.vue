@@ -1900,7 +1900,7 @@ watch(featureForm, () => {
           <div id="venue-candidate-overlay" />
           <div v-if="visibleTransformProblem" class="floating-candidate transform-error">
             <div class="candidate-content">
-              <span role="alert">{{ visibleTransformProblem.message }}</span>
+              <span role="alert">{{ visibleTransformProblem.repair ? '物品或座位超出房间，可按建议修正坐标。' : visibleTransformProblem.message }}</span>
               <details v-if="selectedEntity">
                 <summary>错误详情与对象身份</summary>
                 <p>{{ selectedEntity.name }} · 已确认中心 X {{ selectedEntity.x }} 米、Z {{ selectedEntity.z }} 米</p>
@@ -2220,6 +2220,7 @@ watch(featureForm, () => {
                            :disabled="busy || phase !== 'ready' || editMode === 'table' || !selectedEntity || selectedEntity.locked"
                            :frozen="editMode === 'table'"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
+                           :repair="visibleTransformProblem?.repair?.changes"
                            :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
                            @preview="preview">
             <template v-if="selectedEntity" #dimensions>

@@ -7,7 +7,7 @@ import {
   type PendingVenueCommand, type PendingRoomCommand, type PlacementInput, type RoomInput,
   type TableInput, type TablePreview, type VenueRoom,
 } from "./venue-draft-api";
-import { fitsVenueRoom, samePose, stepYaw } from "./venue-footprint";
+import { fitsVenueRoom, samePose, stepYaw, suggestInsideRoom } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
 import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
@@ -155,9 +155,9 @@ export function useVenueDraft() {
   });
   /**
    * 同一份校验供字段提示、预览和手势使用；越界涉及完整占地，
-   * 因此标记位置与朝向组，不猜测哪一个字段单独造成越界。
+   * 由当前朝向下的完整占地计算各轴可用范围。
    */
-  function transformProblem(input: ObjectPose): { message: string; fields: (keyof ObjectPose)[] } | undefined {
+  function transformProblem(input: ObjectPose): { message: string; fields: (keyof ObjectPose)[]; repair?: ReturnType<typeof suggestInsideRoom> } | undefined {
     const entity = selectedEntity.value;
     if (!entity || !state.value) return { message:"物品已不在最新草稿中，请结束编辑。", fields:[] };
     if (entity.locked) return { message:"物品已锁定，不能调整。", fields:[] };
@@ -170,11 +170,11 @@ export function useVenueDraft() {
     if (samePose(input, entity)) return { message:"物品属性没有变化。", fields:[] };
     const room = state.value.document.room;
     if (!fitsVenueRoom(room, entity, entity.anchors, input.x, input.z, input.rotationY)) {
-      // 中心本身越界时可确定相关轴；完整轮廓越界时保留几何字段分组。
-      const outside: (keyof ObjectPose)[] = [];
-      if (input.x < 0 || input.x > room.width) outside.push("x");
-      if (input.z < 0 || input.z > room.depth) outside.push("z");
-      return { message:"物品或座位超出房间，请调整位置或朝向。", fields:outside.length ? outside : ["x", "z", "rotationY"] };
+      // 只标记需要修正的坐标。当前朝向下无可用位置时不提供无效的一键操作。
+      const repair = suggestInsideRoom(room,entity,entity.anchors,input);
+      if (!repair) return {message:"物品或座位超出房间，请调整朝向或尺寸。", fields:["x","z","rotationY"]};
+      const outside = (["x","z"] as const).filter(axis => repair.changes[axis] !== undefined);
+      return {message:"物品或座位超出房间，可填范围：" + repair.range,fields:outside,repair};
     }
   }
   const transformInputProblem = computed(() => editMode.value === "transform" && transformForm.value
