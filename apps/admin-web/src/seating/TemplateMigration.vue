@@ -7,7 +7,7 @@ import { summarizeRulePlain } from './seating-rules';
 import { describeConditions } from './person-fields';
 import type { RuleValidationIssue } from './seating-types';
 import { projectSeatingState } from './seating-projection';
-import { layoutOptions, layoutRequest, mappedRules, migrationRules, ruleOptions,
+import { layoutOptions, layoutRequest, migrationMapping, migrationRules, ruleOptions,
   type MigrationActions, type MigrationCommand, type MigrationSelection, type MigrationInput, type MigrationPreview, type MigrationSource } from './template-migration';
 
 const props = defineProps<{
@@ -47,7 +47,51 @@ const visible = computed(() => objects.filter(row => (row.local + ' ' + row.inco
 const target = computed(() => layout.value && {...props.source.plan,document:layout.value.document,
   assignments:layout.value.assignments});
 const config = computed(() => target.value && migrationRules(props.source,target.value,incoming.value));
-const rules = computed(() => config.value && mappedRules(config.value,edits.value));
+const mapping = computed(() => config.value && migrationMapping(config.value,edits.value));
+const rules = computed(() => mapping.value?.rules);
+const unresolved = computed(() => mapping.value?.missing ?? []);
+const container = ref<HTMLElement>();
+type MappingField = ReturnType<typeof migrationRules>['fields'][number];
+
+/**
+ * 同一规则可能有多项限定桌台、多个条件。显示序号用于核对，定位则使用规则身份和字段路径。
+ */
+function fieldName(item: MappingField) {
+  const index = item.path[2];
+  return item.label + (typeof index === 'number' ? ' ' + (index + 1) : '');
+}
+
+/**
+ * 同一规则可能同时触发锁定和人席不符。保留全部诊断，按稳定规则 ID 只提供一组修改入口。
+ * 规则没有可映射字段时仍显示原因和建议，避免出现无效的跳转按钮。
+ */
+const diagnostics = computed(() => {
+  const groups = new Map<string, {issues:RuleValidationIssue[]; fields:MappingField[]}>();
+  for (const issue of checked.value?.issues ?? []) {
+    const group = groups.get(issue.ruleId) ?? {issues:[],fields:[]};
+    group.issues.push(issue);
+    groups.set(issue.ruleId,group);
+  }
+  const current = config.value;
+  if (current) {
+    for (const field of current.fields) groups.get(current.rules.rules[field.ruleIndex].id)?.fields.push(field);
+  }
+  return groups;
+});
+
+/**
+ * 从服务端诊断退回修改必须先清除已核对的命令。等待输入控件重建后再聚焦，
+ * 仅在当前面板按完整键查找，避免把外部规则 ID 拼进 CSS 选择器。
+ */
+async function locate(item: MappingField) {
+  if (step.value === 2) show(1);
+  await nextTick();
+  const rows = container.value?.querySelectorAll<HTMLElement>('[data-mapping-key]');
+  const row = Array.from(rows ?? []).find(element => element.dataset.mappingKey === item.key);
+  const input = row?.querySelector<HTMLInputElement>('input:not([type=hidden])');
+  input?.focus({preventScroll:true});
+  row?.scrollIntoView({block:'nearest'});
+}
 const projection = computed(() => target.value && projectSeatingState(target.value));
 const places = computed(() => projection.value?.seats.filter(seat => seat.status === 'available') ?? []);
 const people = new Map(props.source.plan.people.map(p => [p.personId,p.name + ' · ' + p.externalId]));
@@ -138,7 +182,11 @@ async function inspect() {
         movePage.value = Math.floor(layout.value!.displaced.findIndex(id => !moves.value[id]) / pageSize);
         throw new Error('请补齐 ' + missing.value + ' 名失去原席人员的新席位。');
       }
-      if (!rules.value) throw new Error('请补齐规则映射，检查人员、字段、分区和桌席。');
+      if (!rules.value) {
+        const first = unresolved.value[0];
+        throw new Error(first ? '请补齐 ' + unresolved.value.length + ' 项映射，先指定「' + first.ruleName + '」的' + fieldName(first) + '。'
+          : '请检查不支持的规则字段。');
+      }
       request.ruleSet = rules.value;
       request.moves = layout.value!.displaced.map(personId => ({personId,seatId:moves.value[personId]}));
       // 保存请求的 JSON 副本，避免 Vue 响应式对象或新输入改变已核对的命令。
@@ -190,7 +238,14 @@ async function inspect() {
       <ElButton size="small" :disabled="busy || stale" @click="selected.clear(); followRoom=false; error=''">全部保留本场</ElButton>
       <ElButton size="small" :disabled="busy || stale" @click="selected=new Set(objects.map(row=>row.id)); followRoom=true; error=''">会场全部跟随新版</ElButton>
     </div>
-    <div :key="step" class="scroll" tabindex="0" aria-label="候选配置">
+    <div v-if="step === 1 && unresolved.length" class="remap">
+      <strong role="status">待指定 {{ unresolved.length }} 项</strong>
+      <ElButton size="small" :disabled="busy || stale" @click="locate(unresolved[0])">
+        定位下一项
+      </ElButton>
+      <span>{{ unresolved[0].ruleName }} · {{ fieldName(unresolved[0]) }}</span>
+    </div>
+    <div :key="step" ref="container" class="scroll" tabindex="0" aria-label="候选配置">
       <template v-if="step === 0">
         <p>勾选后采用新版，未勾选的保留本场。自建物品和分区保留，调整会场后需重新映射。</p>
         <ElCheckbox v-model="followRoom" :disabled="busy || stale">采用新版房间尺寸 · {{ source.next!.room.room?.width }} × {{ source.next!.room.room?.depth }} 米</ElCheckbox>
@@ -235,15 +290,16 @@ async function inspect() {
             {{ row.local?.name ?? '本场未使用' }} → {{ row.incoming?.name ?? '移除规则' }}</ElCheckbox>
           <p v-if="incoming.has(row.id) && row.incoming && 'selector' in row.incoming && row.incoming.selector.kind === 'MATCH'">
             来源条件 · {{ describeConditions(row.incoming.selector) }}</p>
-          <div v-for="item in config.fields.filter(f => f.rowId === row.id)" :key="item.key" class="mapping">
-            <span>{{ item.label }}<small v-if="item.path[1] === 'conditions'"> {{ Number(item.path[2])+1 }}</small>
-              <small v-if="item.incoming && !edits[item.key]"> · 请重新指定</small></span>
+          <div v-for="item in config.fields.filter(f => f.rowId === row.id)" :key="item.key" class="mapping"
+            :data-mapping-key="item.key">
+            <span>{{ fieldName(item) }}
+              <small class="warn" v-if="unresolved.includes(item)">{{ item.incoming ? ' · 请重新指定' : ' · 本场引用失效或未填' }}</small></span>
             <ElSelect v-if="item.choices" :model-value="edits[item.key] ?? item.initial" filterable :disabled="busy || stale"
-              :aria-label="item.ruleName + ' · ' + item.label" placeholder="请选择本场对应项" @change="value => { edits[item.key]=value; error=''; }">
+              :aria-label="item.ruleName + ' · ' + fieldName(item)" placeholder="请选择本场对应项" @change="value => { edits[item.key]=value; error=''; }">
               <ElOption v-for="option in item.choices" :key="option.id" :label="option.name" :value="option.id"/>
             </ElSelect>
             <ElInput v-else :model-value="edits[item.key] ?? item.initial" :disabled="busy || stale"
-              :aria-label="item.ruleName + ' · ' + item.label" placeholder="填写本场条件值" @input="value => { edits[item.key]=value; error=''; }"/>
+              :aria-label="item.ruleName + ' · ' + fieldName(item)" placeholder="填写本场条件值" @input="value => { edits[item.key]=value; error=''; }"/>
           </div>
         </div>
         <p v-if="config.conflicts.length" role="alert">新版「{{ config.conflicts.join('、') }}」与本场规则编号重复，请只保留一条。</p>
@@ -253,8 +309,15 @@ async function inspect() {
         <strong :class="{warn:blocking}">{{ blocking ? '存在阻断，请返回修改' : '服务端检查未发现阻断' }}</strong>
         <p>将另存为「{{ command?.selection.name }}」，保留原方案及发布版本。</p>
         <p>可用 {{ checked.capacity }} 席 · 保持原席 {{ layout?.assignments.length }} 人 · 换座 {{ layout?.displaced.length }} 人 · 规则 {{ rules?.rules.length }} 条</p>
-        <p v-for="(issue,i) in checked.issues" :key="i" :class="{warn:issue.severity==='ERROR'}">
-          {{ location(issue) }} · {{ issue.message }}。{{ issue.suggestion }}</p>
+        <div v-for="[ruleId, group] in diagnostics" :key="ruleId" class="diagnostics">
+          <p v-for="(issue,i) in group.issues" :key="i" :class="{blocking:issue.severity==='ERROR'}">
+            {{ location(issue) }} · {{ issue.message }}。{{ issue.suggestion }}
+          </p>
+          <div v-if="group.fields.length" class="repairs">
+            <ElButton v-for="field in group.fields" :key="field.key" size="small"
+              :aria-label="'修改' + field.ruleName + ' · ' + fieldName(field)" @click="locate(field)">修改{{ fieldName(field) }}</ElButton>
+          </div>
+        </div>
         <details v-if="options.length" open><summary>规则取舍</summary>
           <div class="decision" v-for="row in review" :key="row.id">
             <b>{{ row.name }}</b> · {{ row.source }} · {{ row.status }}
@@ -295,6 +358,15 @@ li { flex:1; list-style:none; padding:7px; text-align:center; border-radius:5px;
 li[aria-current] { color:#1555b4; background:#e7f1ff; font-weight:600; }
 .toolbar :deep(.el-input) { max-width:270px; margin-right:auto; }
 .toolbar :deep(.el-button), footer :deep(.el-button) { margin:0; }
+.diagnostics { display:grid; gap:6px; padding:10px; margin-top:8px; background:#f4f7fb; border-radius:6px; }
+.diagnostics .blocking { color:#933512; }
+.repairs { display:flex; flex-wrap:wrap; gap:6px; }
+.repairs :deep(.el-button) { margin:0; }
+.remap { display:flex; align-items:center; gap:10px; background:#fff3e9; padding:5px 8px; border-radius:6px; color:#92400e; }
+.remap span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.remap strong { flex-shrink:0; }
+.remap + .scroll { max-height:calc(90vh - 356px); }
+.mapping:focus-within { background:#e3efff; border-radius:4px; }
 .scroll { max-height:calc(90vh - 306px); overflow:auto; padding:3px; }
 table { width:100%; border-collapse:collapse; table-layout:fixed; }
 th,td { text-align:left; border-bottom:1px solid #e4ebf4; padding:4px 8px; }

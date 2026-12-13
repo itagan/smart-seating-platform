@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { compareImpact, type ImpactReport } from '../src/seating/template-impact';
-import { layoutOptions, layoutRequest, mappedRules, migrationRules, type MigrationSource } from '../src/seating/template-migration';
+import { layoutOptions, layoutRequest, migrationMapping, migrationRules, type MigrationSource } from '../src/seating/template-migration';
 
 const a = {key:'a',slot:'left',code:'01',x:0,z:1};
 const b = {key:'b',slot:'right',code:'02',x:0,z:-1};
@@ -90,17 +90,19 @@ it('本场有效映射默认保留，失去原席和切换来源均需重新选�
   const data = sample();
   const source = data as unknown as MigrationSource;
   const local = migrationRules(source,source.plan,new Set());
-  expect(mappedRules(local,{})?.rules[0]).toEqual(host);
+  expect(migrationMapping(local,{}).rules?.rules[0]).toEqual(host);
   const incoming = migrationRules(source,source.plan,new Set(['host']));
-  expect(mappedRules(incoming,{})).toBeNull();
+  expect(migrationMapping(incoming,{}).missing.map(item => item.label)).toEqual(['指定人员','固定席']);
+  expect(migrationMapping(incoming,{}).rules).toBeNull();
   expect(incoming.fields[0].choices?.[0].name).toBe('甲 · 02');
   const edits = {[incoming.fields[0].key]:'guest',[incoming.fields[1].key]:'A'};
-  expect(mappedRules(incoming,edits)?.rules[0].params).toEqual({personId:'guest',seatId:'A'});
-  expect(mappedRules(local,edits)?.rules[0]).toEqual(host);
+  expect(migrationMapping(incoming,edits).rules?.rules[0].params).toEqual({personId:'guest',seatId:'A'});
+  expect(migrationMapping(local,edits).rules?.rules[0]).toEqual(host);
   data.plan.document.entities[0].anchors.shift();
   const missing = migrationRules(source,source.plan,new Set());
-  expect(mappedRules(missing,edits)).toBeNull();
-  expect(mappedRules(missing,{[missing.fields[1].key]:'A'})?.rules[0].params).toEqual({personId:'guest',seatId:'A'});
+  expect(migrationMapping(missing,edits).missing.map(item => item.label)).toEqual(['固定席']);
+  expect(migrationMapping(missing,edits).rules).toBeNull();
+  expect(migrationMapping(missing,{[missing.fields[1].key]:'A'}).rules?.rules[0].params).toEqual({personId:'guest',seatId:'A'});
   expect(data.next.rules[0]).toEqual(sourceRule);
 });
 
@@ -115,8 +117,10 @@ it('来源多条件须重新指定本场字段和值，保留运算符和任一�
   const config = migrationRules(source,source.plan,new Set(['host']));
   const values = ['desk','custom:代表团','北','department','会务'];
   const edits = Object.fromEntries(config.fields.map((f,i) => [f.key,values[i]]));
-  expect(mappedRules(config,{...edits,[config.fields[1].key]:'custom:地区'})).toBeNull();
-  expect(mappedRules(config,edits)?.rules[0]).toMatchObject({selector:{matchMode:'ANY',conditions:[
+  expect(migrationMapping(config,{...edits,[config.fields[1].key]:'custom:地区',[config.fields[4].key]:'  '})
+    .missing.map(item => item.path)).toEqual([['selector','conditions',0,'field'],['selector','conditions',1,'value']]);
+  expect(migrationMapping(config,{...edits,[config.fields[1].key]:'custom:地区'}).rules).toBeNull();
+  expect(migrationMapping(config,edits).rules?.rules[0]).toMatchObject({selector:{matchMode:'ANY',conditions:[
     {field:'custom:代表团',op:'CONTAINS',value:'北'},{field:'department',op:'EQUALS',value:'会务'},
   ]}});
 });
@@ -127,7 +131,7 @@ it('跨预设同号规则分别核对，同时保留时阻断，明确移除本�
   const source = data as unknown as MigrationSource;
   const collision = migrationRules(source,source.plan,new Set(['new:host']));
   expect(collision.conflicts).toEqual(['主持人席']);
-  expect(mappedRules(collision,{})).toBeNull();
+  expect(migrationMapping(collision,{}).rules).toBeNull();
   const config = migrationRules(source,source.plan,new Set(['local:host','new:host']));
   expect(config.origins).toEqual(['new:host']);
   expect(config.conflicts).toEqual([]);

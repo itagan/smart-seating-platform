@@ -1,6 +1,6 @@
 import type { ImpactReport } from './template-impact';
 import type { PlanState, RuleSetV1, RuleValidationIssue, SeatingRule } from './seating-types';
-import { crossEventFields, mapCrossEventRules, unmappedPresetFields } from './cross-event-rule-mapping';
+import { crossEventFields, mapCrossEventRules, unmappedPresetFields, validMapping } from './cross-event-rule-mapping';
 import { projectSeatingState } from './seating-projection';
 
 /** 迁移选择只携带固定版本、基线与选择结果。几何、席位锁和名单均从服务端重建。 */
@@ -118,12 +118,18 @@ export function migrationRules(source:MigrationSource, target:PlanState, selecte
   return {rules,fields,origins,conflicts,unsupported:unmappedPresetFields(rules)};
 }
 
-/** 目标候选只允许从当前可用项选择。旧方案固定字段的空比较值保持原语义。 */
-export function mappedRules(config:ReturnType<typeof migrationRules>, edits:Record<string,string>) {
+/**
+ * 旧方案允许空的条件比较值，原样保留时无需重填。采用新版时一律重新确认。
+ * 待处理清单与候选共用字段筛选和可选项校验，不能按显示名称推断引用有效。
+ */
+export function migrationMapping(config:ReturnType<typeof migrationRules>, edits:Record<string,string>) {
   const values:Record<string,string> = {};
   const fields = config.fields.filter(field => {
     values[field.key] = edits[field.key] ?? field.initial;
     return field.incoming || field.choices || field.initial || values[field.key];
   });
-  return config.conflicts.length || config.unsupported.length ? null : mapCrossEventRules(config.rules,fields,values);
+  const missing = fields.filter(field => !validMapping(field, values[field.key]));
+  const rules = config.conflicts.length || config.unsupported.length || missing.length
+    ? null : mapCrossEventRules(config.rules,fields,values);
+  return {missing,rules};
 }

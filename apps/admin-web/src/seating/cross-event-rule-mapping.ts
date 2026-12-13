@@ -82,12 +82,19 @@ export function crossEventFields(source: RuleSetV1, target: PlanState): Field[] 
   return fields;
 }
 
+/**
+ * 跨活动重选和本场升级共享同一判断，避免表单标记已完成但组装候选时仍被拒绝。
+ */
+export function validMapping(field: Field, value: string | undefined) {
+  return !!value?.trim() && (!field.choices || field.choices.some(choice => choice.id === value));
+}
+
 /** 路径仅由上面的六类规则枚举生成。对新副本一次性映射，保留数组顺序以支持 A、B 互换。 */
 export function mapCrossEventRules(source: RuleSetV1, fields: Field[], values: Record<string,string>): RuleSetV1 | null {
   const copy = JSON.parse(JSON.stringify(source));
   for (const field of fields) {
     const value = values[field.key];
-    if (!value?.trim() || (field.choices && !field.choices.some(c => c.id === value))) return null;
+    if (!validMapping(field, value)) return null;
     let parent = copy.rules[field.ruleIndex];
     for (const part of field.path.slice(0,-1)) parent = parent[part];
     parent[field.path[field.path.length - 1]] = value;
