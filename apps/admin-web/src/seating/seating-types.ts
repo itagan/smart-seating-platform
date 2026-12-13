@@ -336,7 +336,8 @@ export interface CreatedTemplateEvent {
  * 课桌培训的桌组规格由布局引擎决定，groupSize 在此场景固定传 0。
  */
 export interface BuiltinSettings {
-  version: 1;
+  /** 内置布局算法版本，与排座发布序号独立。 */
+  version: 1 | 2;
   scenario: 'BANQUET' | 'WORKSHOP' | 'CLASSROOM';
   attendance: number;
   groupSize: number;

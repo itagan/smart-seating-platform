@@ -174,7 +174,7 @@ async function createEvent() {
 
 <template>
   <h3 tabindex="-1" id="event-preview-heading">{{ preview.template.name }} · v{{ preview.template.version }}</h3>
-  <p v-if="builtin">预估房间 {{ builtin.width }} × {{ builtin.depth }} 米 · 未测绘 · {{ source.rules.map(rule => rule.name).join('、') || '不预设排座偏好' }}</p>
+  <p v-if="builtin">预估房间 {{ builtin.width }} × {{ builtin.depth }} 米 · 未测绘 · <template v-if="builtin.version === 2">{{ builtin.scenario === 'BANQUET' ? '中央留过道' : '按排居中' }} · </template>{{ source.rules.map(rule => rule.name).join('、') || '不预设排座偏好' }}</p>
   <p v-else-if="'roomName' in preview.template">场馆 {{ preview.template.roomName }} v{{ preview.template.roomVersion }} · 规则 {{ preview.template.presetName }} v{{ preview.template.presetVersion }}</p>
   <p>{{ tables.length }} 个桌组 · {{ seatCount }} 席 · 本场名单 {{ roster.people.length }} 人</p>
   <div class="content" :inert="!!pending">

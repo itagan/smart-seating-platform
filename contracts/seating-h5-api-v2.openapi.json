@@ -565,7 +565,7 @@
         "type":"object","additionalProperties":false,
         "required":["version","scenario","attendance","groupSize","width","depth","density","frontGroups","cluster"],
         "properties":{
-          "version":{"const":1},"scenario":{"enum":["BANQUET","WORKSHOP","CLASSROOM"]},
+          "version":{"enum":[1,2],"description":"1 保留原布局，2 按排居中并保留宴会中央过道"},"scenario":{"enum":["BANQUET","WORKSHOP","CLASSROOM"]},
           "attendance":{"type":"integer","minimum":2,"maximum":10000},
           "groupSize":{"type":"integer","enum":[0,6,8,10,12]},
           "width":{"type":"number","minimum":1,"maximum":400},"depth":{"type":"number","minimum":1,"maximum":400},

@@ -47,7 +47,7 @@ final class BuiltinEventTemplate {
      * 即使两组参数恰好生成相同桌数也不能互换候选。尺寸来自用户输入，未经测绘。
      */
     static Preview generate(String event, String actor, Settings settings, String previewId) {
-        if (settings == null || settings.version() != 1 || settings.scenario() == null
+        if (settings == null || (settings.version() != 1 && settings.version() != 2) || settings.scenario() == null
                 || settings.density() == null || settings.frontGroups() < 0
                 || settings.scenario() == Scenario.CLASSROOM && settings.groupSize() != 0) {
             throw invalid("请核对内置模板版本、布局和前排桌组数");
@@ -65,7 +65,10 @@ final class BuiltinEventTemplate {
                 VenueMeetingLayout.Direction.NORTH, null);
         try {
             var empty = VenueSceneDocument.empty(ids.get(), room);
-            var proposal = VenueMeetingLayout.proposal(empty, input, settings.density());
+            // 版本参与候选身份，创建时按预览版本重算，旧请求继续使用原始列位置。
+            var proposal = settings.version() == 2
+                    ? VenueMeetingLayout.centeredProposal(empty, input, settings.density())
+                    : VenueMeetingLayout.proposal(empty, input, settings.density());
             if (!proposal.canGenerate()) {
                 throw invalid(String.join("；", proposal.risks()) + "。请调整尺寸、密度或目标人数。");
             }

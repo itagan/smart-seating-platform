@@ -49,7 +49,7 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   await field('目标人数').fill('24');
   await pickOption(page,'布局密度','均衡');
   await preview.click();
-  await expect(page.getByRole('heading',{name:'分组研讨 · v1'})).toBeFocused();
+  await expect(page.getByRole('heading',{name:'分组研讨 · v2'})).toBeFocused();
   await expect(page.getByText(/3 个桌组 · 24 席/)).toBeVisible();
   await field('新活动名称').fill('本场宴会');
   const people = Array.from({length:24},(_,i) => [i+1,'嘉宾'+(i+1),'部门'+(i%3)].join('\t')).join('\n');
@@ -59,7 +59,7 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   await page.getByRole('button',{name:/课桌培训/}).click();
   await expect(field('每组席数')).toHaveCount(0);
   await preview.click();
-  await expect(page.getByRole('heading',{name:'课桌培训 · v1'})).toBeFocused();
+  await expect(page.getByRole('heading',{name:'课桌培训 · v2'})).toBeFocused();
   await expect(field('本场名单')).toHaveValue(people);
   await button('返回调整参数').click();
   await page.getByRole('button',{name:/圆桌宴会/}).click();
@@ -78,7 +78,7 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   const reply = page.waitForResponse('**/builtin/preview');
   await preview.click();
   const candidate = await (await reply).json();
-  await expect(page.getByRole('heading',{name:'圆桌宴会 · v1'})).toBeFocused();
+  await expect(page.getByRole('heading',{name:'圆桌宴会 · v2'})).toBeFocused();
   await expect(field('新活动名称')).toHaveValue('本场宴会');
   await expect(field('本场名单')).toHaveValue(people);
   await expect(button('检查本场配置')).toBeInViewport({ratio:1});
@@ -157,10 +157,11 @@ test('300 人内置布局预览、取消和返回个人模板不写活动', asyn
   expect(await read()).toEqual(before);
 });
 
-for (const [scenario,count,kind] of [
-  ['分组研讨',24,'LONG_TABLE'],['课桌培训',24,'CLASSROOM'],['圆桌宴会',300,'ROUND_TABLE'],
+for (const [scenario,count,kind,manual] of [
+  ['分组研讨',24,'LONG_TABLE',false],['课桌培训',24,'CLASSROOM',false],['圆桌宴会',300,'ROUND_TABLE',false],
+  ['分组研讨',24,'LONG_TABLE',true],['课桌培训',54,'CLASSROOM',true],['圆桌宴会',30,'ROUND_TABLE',true],
 ] as const) {
-  test('内置场景发布核对 ' + scenario + ' · ' + count, async ({page,request},info) => {
+  test('内置场景发布核对 ' + scenario + ' · ' + count + (manual ? ' 手动大场地' : ''), async ({page,request},info) => {
     const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
     const button = (name:string) => page.getByRole('button',{name,exact:true});
     const field = (label:string) => page.getByLabel(label,{exact:true});
@@ -180,15 +181,27 @@ for (const [scenario,count,kind] of [
     await page.getByRole('button',{name:new RegExp(scenario)}).click();
     await field('目标人数').fill(String(count));
     await expect(page.getByText('自动推荐',{exact:true})).toBeVisible();
+    if (manual) {
+      await field('房间宽度（米）').fill('48');
+      await field('房间进深（米）').fill('42');
+    }
     const preview = page.waitForResponse('**/builtin/preview');
     await button('预览布局并填写名单').click();
     const scene = await (await preview).json();
     const groups = scene.document.entities.filter((item:{anchors:unknown[]})=>item.anchors.length);
     expect(groups.every((table:{kind:string})=>table.kind===kind)).toBe(true);
-    if (kind === 'LONG_TABLE') {
-      expect(scene.document.room.width).toBe(19);
-      const xs = groups.map((group:{x:number}) => group.x);
-      expect(Math.min(...xs) + Math.max(...xs)).toBeCloseTo(19);
+    expect(scene.template.version).toBe(2);
+    if (manual) expect(scene.document.room).toMatchObject({width:48,depth:42});
+    if (kind !== 'ROUND_TABLE') {
+      await expect(page.getByText(/按排居中/)).toBeVisible();
+      const rows = new Map<number,number[]>();
+      for (const {x,z} of groups) rows.set(z,[...(rows.get(z) ?? []),x]);
+      for (const xs of rows.values()) {
+        expect(Math.min(...xs) + Math.max(...xs)).toBeCloseTo(scene.document.room.width);
+      }
+    } else if (manual) {
+      await expect(page.getByText(/中央留过道/)).toBeVisible();
+      expect(groups.map((table:{x:number}) => table.x)).toEqual([17.8,21.8,26.2]);
     }
     const seats = groups.flatMap((table:{anchors:{seatId:string}[]})=>table.anchors.map(a=>a.seatId));
     expect(seats).toHaveLength(count);
@@ -246,7 +259,7 @@ test('三种密度下推荐尺寸与真实服务的排数、组数、席数一�
       for (const groupSize of scenario === 'CLASSROOM' ? [0] : [6,8,10,12]) {
         for (const attendance of [2,25,120]) {
           const suggestion = suggestBuiltinRoom(scenario,attendance,groupSize,density)!;
-          const data = {version:1,scenario,density,groupSize,attendance,width:suggestion.width,
+          const data = {version:2,scenario,density,groupSize,attendance,width:suggestion.width,
             depth:suggestion.depth,frontGroups:1,cluster:true};
           const response = await request.post('/api/v2/events/showcase-100/event-templates/builtin/preview',{headers,data});
           const label = JSON.stringify(data);

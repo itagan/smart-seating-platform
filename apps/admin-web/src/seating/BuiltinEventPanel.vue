@@ -93,7 +93,7 @@ async function preview() {
     if (!/^\d+$/.test(front.value.trim()) || Number(front.value) > 10000) {
       throw new Error('前排桌组数请填写 0 至 10000 的整数，0 表示关闭。');
     }
-    const settings: BuiltinSettings = {version:1,scenario:selected.value.kind,attendance:number,
+    const settings: BuiltinSettings = {version:2,scenario:selected.value.kind,attendance:number,
       width:Number(width.value),depth:Number(depth.value),density:density.value,groupSize:size.value,
       frontGroups:Number(front.value),cluster:cluster.value};
     const result = await library.value.previewBuiltin(settings);

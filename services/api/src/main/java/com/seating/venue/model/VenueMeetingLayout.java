@@ -100,6 +100,18 @@ public final class VenueMeetingLayout {
         return proposal(input, environment(scene, input), density);
     }
 
+    /**
+     * 内置场景 v2 按实际桌数对齐每排。保留原入口供标准布局和 v1 候选重建，
+     * 防止已预览的座位在升级后未经确认改变位置。
+     */
+    public static Proposal centeredProposal(VenueSceneDocument scene, Input input, Density density) {
+        validate(input);
+        if (density == null) {
+            throw new IllegalArgumentException("请选择布局密度");
+        }
+        return proposal(input, environment(scene, input), density, true);
+    }
+
     private static void validate(Input input) {
         if (input == null || !VERSION.equals(input.version()) || input.kind() == null || input.direction() == null
                 || input.includeStage() == null || input.targetAttendance() == null
@@ -182,6 +194,10 @@ public final class VenueMeetingLayout {
     }
 
     private static Proposal proposal(Input input, Environment env, Density density) {
+        return proposal(input, env, density, false);
+    }
+
+    private static Proposal proposal(Input input, Environment env, Density density, boolean centerRows) {
         List<String> risks = new ArrayList<>(env.risks());
         List<ObjectSpec> objects = new ArrayList<>();
         int tables = 0;
@@ -197,7 +213,7 @@ public final class VenueMeetingLayout {
                 width = depth;
                 depth = originalWidth;
             }
-            objects.addAll(tables(input, r, width, depth));
+            objects.addAll(tables(input, r, width, depth, centerRows));
             tables = objects.size();
             double center = width / 2;
             for (EntityKind kind : env.equipment()) {
@@ -230,7 +246,8 @@ public final class VenueMeetingLayout {
                 env.regionLabel(), env.blockerCount());
     }
 
-    private static List<ObjectSpec> tables(Input input, Recipe r, double width, double depth) {
+    private static List<ObjectSpec> tables(Input input, Recipe r, double width, double depth,
+                                           boolean centerRows) {
         if (input.kind() == Kind.BOARDROOM || input.kind() == Kind.U_SHAPE) {
             double z = r.margin() + r.front() + Math.max(depth - r.margin() * 2 - r.front(), 0) / 2;
             if (input.kind() == Kind.U_SHAPE) return List.of(spec("u-table", EntityKind.U_SHAPE, "U 型会议桌", width / 2, z, null));
@@ -239,14 +256,15 @@ public final class VenueMeetingLayout {
                     r.tableDepth(), a, b, "", 1);
             return List.of(spec("board-table", EntityKind.LONG_TABLE, "董事会长桌", width / 2, z, configuration));
         }
-        if (input.kind() == Kind.BANQUET) return banquet(input, r, width, depth);
+        if (input.kind() == Kind.BANQUET) return banquet(input, r, width, depth, centerRows);
         if (input.kind() == Kind.CRESCENT) return crescent(input, r, width, depth);
         if (input.kind() == Kind.FISHBONE) return fishbone(input, r, width, depth);
         if (input.kind() == Kind.ARENA_ARC) return arenaArc(input, r, width, depth);
-        return grid(input, r, width, depth);
+        return grid(input, r, width, depth, centerRows);
     }
 
-    private static List<ObjectSpec> grid(Input input, Recipe r, double width, double depth) {
+    private static List<ObjectSpec> grid(Input input, Recipe r, double width, double depth,
+                                           boolean centerRows) {
         boolean workshop = input.kind() == Kind.WORKSHOP;
         boolean theater = input.kind() == Kind.THEATER;
         boolean workshopLong = workshop && input.workshopTableKind() == WorkshopTable.LONG_TABLE;
@@ -273,12 +291,17 @@ public final class VenueMeetingLayout {
         for (int i = 0; i < units; i++) {
             String label = workshop ? (workshopLong ? "研讨长桌 G" : "研讨课桌 G") + pad(i + 1)
                     : (theater ? "剧院式" : "课桌式") + " R" + pad(i / cols + 1) + "C" + pad(i % cols + 1);
-            result.add(spec("unit-" + i, kind, label, startX + i % cols * sx, startZ + i / cols * sz, configuration));
+            // 整排与不足一排共享列间距，只移动空列造成的水平偏差，不改变编号顺序。
+            int occupied = Math.min(cols, units - i / cols * cols);
+            double rowStart = centerRows ? startX + (cols - occupied) * sx / 2 : startX;
+            result.add(spec("unit-" + i, kind, label, rowStart + i % cols * sx,
+                    startZ + i / cols * sz, configuration));
         }
         return result;
     }
 
-    private static List<ObjectSpec> banquet(Input input, Recipe r, double width, double depth) {
+    private static List<ObjectSpec> banquet(Input input, Recipe r, double width, double depth,
+                                           boolean centerRows) {
         int seats = input.unitSeatCount();
         double diameter = 1.4 + (seats - 6) * .1, footprint = diameter + .6;
         double front = r.margin() + r.front(), available = depth - front - r.margin();
@@ -297,8 +320,13 @@ public final class VenueMeetingLayout {
         double startZ = front + Math.max(0, available - (((units + cols - 1) / cols - 1) * r.banquet().z() + footprint)) / 2 + footprint / 2;
         VenueTableLayout.Input configuration = new VenueTableLayout.Input(round(diameter), round(diameter), seats, 0, "B", 1);
         List<ObjectSpec> result = new ArrayList<>(units);
-        for (int i = 0; i < units; i++) result.add(spec("banquet-" + i, EntityKind.ROUND_TABLE, "宴会圆桌 B" + pad(i + 1),
-                columns.get(i % cols), startZ + i / cols * r.banquet().z(), configuration));
+        for (int i = 0; i < units; i++) {
+            // 宴会从靠近中央过道的成对列向外取位。奇数桌左侧多一桌，不能挪到过道中间。
+            int occupied = Math.min(cols, units - i / cols * cols);
+            int first = centerRows ? (cols - occupied) / 2 : 0;
+            result.add(spec("banquet-" + i, EntityKind.ROUND_TABLE, "宴会圆桌 B" + pad(i + 1),
+                    columns.get(first + i % cols), startZ + i / cols * r.banquet().z(), configuration));
+        }
         return result;
     }
 

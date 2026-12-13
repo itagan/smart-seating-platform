@@ -471,6 +471,30 @@ class SeatingRuleIntegrationTest {
     }
 
     @Test
+    void builtinRowsKeepOriginalCoordinatesForV1AndCenterV2WithoutFillingAisle() {
+        String path = ROOT.replaceFirst("/plans$", "/event-templates/builtin/preview");
+        var settings = new java.util.HashMap<String, Object>(Map.of("version", 1, "scenario", "WORKSHOP",
+                "attendance", 24, "groupSize", 8, "width", 48, "depth", 42, "density", "BALANCED",
+                "frontGroups", 0, "cluster", true));
+        var old = ok(request("editor", path, HttpMethod.POST, null, settings));
+        assertThat(old.at("/document/entities/1/x").asDouble()).isEqualTo(9.5);
+        settings.put("version", 2);
+        var centered = ok(request("editor", path, HttpMethod.POST, null, settings));
+        assertThat(centered.at("/document/entities/1/x").asDouble()).isEqualTo(24);
+        settings.put("attendance", 72);
+        var partial = ok(request("editor", path, HttpMethod.POST, null, settings));
+        assertThat(partial.at("/document/entities/8/x").asDouble()).isEqualTo(24);
+        settings.put("scenario", "BANQUET");
+        settings.put("attendance", 24);
+        var tables = ok(request("editor", path, HttpMethod.POST, null, settings)).at("/document/entities");
+        assertThat(tables.get(0).path("x").asDouble()).isEqualTo(17.9);
+        assertThat(tables.get(1).path("x").asDouble()).isEqualTo(21.9);
+        assertThat(tables.get(2).path("x").asDouble()).isEqualTo(26.1);
+        settings.put("version", 3);
+        assertError(request("editor", path, HttpMethod.POST, null, settings), 422, "INVALID_BUILTIN_TEMPLATE");
+    }
+
+    @Test
     void builtinCreationRestoresPreviewAndRollsBackOnMissingReceipt() {
         String root = ROOT.replaceFirst("/plans$", "/event-templates/builtin");
         String path = root + "/create";
@@ -491,6 +515,9 @@ class SeatingRuleIntegrationTest {
         assertError(request("viewer", path, HttpMethod.POST, key, command), 403, "FORBIDDEN");
         assertError(request("editor", path, HttpMethod.POST, key, command), 422, "INVALID_EVENT_CANDIDATE");
         input.put("ruleSet", preview.path("rules"));
+        settings.put("version", 2);
+        assertError(request("editor", path, HttpMethod.POST, key, command), 422, "INVALID_EVENT_CANDIDATE");
+        settings.put("version", 1);
         settings.put("width", 39);
         assertError(request("editor", path, HttpMethod.POST, key, command), 422, "INVALID_EVENT_CANDIDATE");
         settings.put("width", 38);
