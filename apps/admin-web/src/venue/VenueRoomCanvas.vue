@@ -235,9 +235,12 @@ const { viewBox, zoom, maxZoomPercent, panTool, panMode, panning } = viewport;
 const visibleView = computed(() => visibleSvgViewport(viewport.view.value, svgSize.value));
 const labelViewKey = computed(() => [viewBox.value, svgSize.value.width, svgSize.value.height].join('/'));
 /**
- * 排座远景只看占用状态，局部放大后由同一标签层决定文字是否有空间。
+ * 适应全场时，小房间也可能已有足够的席间距。以标准席位投影直径
+ * 判断是否值得生成文字，再由标签层用实际文字边界避让。
+ * 局部放大保留近景门槛，避免影响原有查座和分区定位。
  */
 const labelDisplay = computed(() => props.seatCaptions && zoom.value < 180
+  && 2 * SEAT_GLYPH_RADIUS * rulerScale.value < 17
   ? {...displayOptions.value,seats:'hidden' as const} : displayOptions.value);
 /**
  * 2D 空间网格按已确认可见实体集合缓存，供点选、框选命中及拖拽参考线共享，

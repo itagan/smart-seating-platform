@@ -69,10 +69,32 @@ test('无活动账号核对授权并筹备首场', async ({page,request},info) =
   expect(keys).toHaveLength(2);
   expect(keys[1]).toBe(keys[0]);
   expect(await events()).toHaveLength(1);
+  const captions = page.locator('text[data-caption-seat-id][data-label-visible="true"]');
+  await expect(captions).toHaveCount(8);
+  await page.screenshot({path:info.outputPath('first-codes.jpg'),animations:'disabled'});
   await button('试排预览').click();
   await button('确认应用').click();
   await page.getByRole('button',{name:/3. 排座与发布 8\/8/}).click();
   await button('发布不可变排座版本').click();
   await expect(page.getByText(/查座使用 v1/)).toBeVisible();
+  // 同一桌的空席号随采纳切换为姓名。适应全场及窗口往返后，姓名仍须对应实际命中对象。
+  for (const [width,height] of [[1280,720],[1440,900],[1280,720]]) {
+    await page.setViewportSize({width,height});
+    await expect(page.locator('.zoom-value')).toHaveText('100%');
+    await expect(captions).toHaveCount(8);
+    await expect.poll(() => captions.evaluateAll(nodes => {
+      const seats = Array.from(nodes[0]?.closest('svg')?.querySelectorAll('.seat-node') ?? []);
+      const dots = seats.map(seat => seat.querySelector('.seat-dot')!.getBoundingClientRect());
+      const texts = nodes.map(node => node.querySelector('tspan')!.getBoundingClientRect());
+      return nodes.filter((node,i) => {
+        const seat = seats.find(item => item.getAttribute('data-seat-id') === node.getAttribute('data-caption-seat-id'));
+        const name = node.querySelector('tspan')!.textContent!;
+        const box = texts[i];
+        return !name.startsWith('参会人') || !seat?.getAttribute('aria-label')?.endsWith(' · ' + name)
+          || dots.concat(texts.slice(i+1)).some(other => box.left < other.right + 2 && box.right > other.left - 2
+            && box.top < other.bottom + 2 && box.bottom > other.top - 2);
+      }).length;
+    })).toBe(0);
+  }
   await page.screenshot({path:info.outputPath('first-release.jpg'),animations:'disabled'});
 });
