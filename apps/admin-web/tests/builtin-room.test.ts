@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { suggestBuiltinRoom } from '../src/seating/builtin-room';
+import { estimateBuiltinLayout, suggestBuiltinRoom } from '../src/seating/builtin-room';
 
 it('人数或组数非法时不显示旧的估算', () => {
   for (const count of [NaN,1,24.5,10001]) {
@@ -25,4 +25,18 @@ it('最大人数的估算仍在房间输入范围内，课桌每排不超过 20 
       if (scenario === 'BANQUET') expect(room.columns % 2).toBe(0);
     }
   }
+});
+
+it('比较同一房间时保留宴会中央过道并按实际能放下的整组计缺口', () => {
+  const manual = {width:'13',depth:'12'};
+  expect(estimateBuiltinLayout('BANQUET',50,10,'BALANCED',manual))
+    .toMatchObject({groups:4,rows:2,columns:2,seats:40,spare:-10});
+  expect(estimateBuiltinLayout('WORKSHOP',24,8,'BALANCED',manual))
+    .toMatchObject({groups:3,rows:2,columns:2,seats:24,spare:0});
+  expect(estimateBuiltinLayout('CLASSROOM',24,0,'BALANCED',manual))
+    .toMatchObject({groups:2,rows:2,columns:1,seats:12,spare:-12});
+  expect(estimateBuiltinLayout('BANQUET',24,10,'BALANCED')).toMatchObject({seats:30,spare:6});
+  expect(estimateBuiltinLayout('WORKSHOP',24,8,'BALANCED',{width:'',depth:'20'})).toBeUndefined();
+  expect(estimateBuiltinLayout('CLASSROOM',24,0,'BALANCED',{width:'1',depth:'20'}))
+    .toMatchObject({groups:0,rows:0,seats:0,spare:-24});
 });

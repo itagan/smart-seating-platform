@@ -4,7 +4,8 @@ import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import type { EventSummary } from '../venue/venue-draft-api';
 import type { BuiltinPreview, BuiltinSettings } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
-import { suggestBuiltinRoom } from './builtin-room';
+import BuiltinScenarioSketch from './BuiltinScenarioSketch.vue';
+import { estimateBuiltinLayout, suggestBuiltinRoom } from './builtin-room';
 import EventTemplatePreview from './EventTemplatePreview.vue';
 
 const props = defineProps<{
@@ -16,19 +17,21 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{writing:[value:boolean]; back:[]}>();
 
+/** 三个场景共用标准布局生成器，初始偏好允许在预览前调整。 */
+type Scenario = {kind:BuiltinSettings['scenario']; name:string; description:string;
+  size:number; front:number; cluster:boolean; customFront?:string};
 /**
- * 场景差异只体现在建议参数。三个入口共用既有标准布局生成器，用户仍能修改规模和偏好。
+ * 每次打开面板创建独立参数。房间、密度和目标人数是同一场活动的条件，
+ * 桌型席数及排座偏好只属于所选场景，来回比较时保留尚未提交的修改。
  */
-const scenarios = [
-  {kind:'BANQUET',name:'圆桌宴会',description:'圆桌围坐 · 每桌 6–12 席',size:10,front:2,cluster:true},
-  {kind:'WORKSHOP',name:'分组研讨',description:'长桌分组 · 每组 6–12 席',size:8,front:0,cluster:true},
-  {kind:'CLASSROOM',name:'课桌培训',description:'面向屏幕 · 按人数排列',size:0,front:1,cluster:false},
-] as const;
-type Scenario = typeof scenarios[number];
-const selected = ref<Scenario>(scenarios[0]);
-const size = ref<number>(selected.value.size);
-const customFront = ref<string>();
-const cluster = ref<boolean>(selected.value.cluster);
+const scenarios = ref<Scenario[]>([
+  {kind:'BANQUET',name:'圆桌宴会',description:'围桌用餐',size:10,front:2,cluster:true},
+  {kind:'WORKSHOP',name:'分组研讨',description:'长桌讨论',size:8,front:0,cluster:true},
+  {kind:'CLASSROOM',name:'课桌培训',description:'分排听课',size:0,front:1,cluster:false},
+]);
+const selected = ref(scenarios.value[0]);
+const size = computed({get:()=>selected.value.size, set:(value:number)=>{ selected.value.size = value; }});
+const cluster = computed({get:()=>selected.value.cluster, set:(value:boolean)=>{ selected.value.cluster = value; }});
 const attendance = ref(props.attendance.trim() || '120');
 const density = ref<BuiltinSettings['density']>('BALANCED');
 /**
@@ -36,15 +39,31 @@ const density = ref<BuiltinSettings['density']>('BALANCED');
  * 直到运营明确恢复自动模式。人数暂时为空时不拿旧建议代替本次估算。
  */
 const manual = ref<{width:string; depth:string}>();
-const suggestion = computed(() => /^\d+$/.test(attendance.value.trim())
-  ? suggestBuiltinRoom(selected.value.kind,Number(attendance.value),size.value,density.value) : undefined);
+const count = computed(() => /^\d+$/.test(attendance.value.trim()) ? Number(attendance.value) : NaN);
+const suggestion = computed(() => suggestBuiltinRoom(selected.value.kind,count.value,size.value,density.value));
+
+/** 自动前排数按目标桌数截断，手填值不静默改写。 */
+function frontValue(item:Scenario) {
+  const groups = Math.ceil(count.value / (item.size || 6));
+  return item.customFront ?? String(count.value >= 2 ? Math.min(item.front,groups) : item.front);
+}
+
+/** 比较阶段只使用本地空场估算，不提前发出三个候选请求。 */
+const comparisons = computed(() => scenarios.value.map(item => {
+  const layout = estimateBuiltinLayout(item.kind,count.value,item.size,density.value,manual.value);
+  const text = frontValue(item);
+  const vip = !/^\d+$/.test(text.trim()) || +text > 10000 || (layout && +text > Math.ceil(count.value / layout.perGroup))
+    ? '核对前排数' : +text ? `VIP 前排 ${+text} 组` : '';
+  const preference = [vip,item.cluster ? '同部门聚拢' : ''].filter(Boolean).join(' · ') || '无预设偏好';
+  return {item,layout,preference};
+}));
 const width = computed(() => manual.value?.width ?? String(suggestion.value?.width ?? ''));
 const depth = computed(() => manual.value?.depth ?? String(suggestion.value?.depth ?? ''));
 
 /** 小场次的默认前排数不能大于实际桌数，手动填写的数值仍需明确核对。 */
 const front = computed({
-  get: () => customFront.value ?? String(Math.min(selected.value.front, suggestion.value?.groups ?? selected.value.front)),
-  set: (value:string) => { customFront.value = value; },
+  get: () => frontValue(selected.value),
+  set: (value:string) => { selected.value.customFront = value; },
 });
 const widthInput = ref<InstanceType<typeof ElInput>>();
 function restoreSuggestion() {
@@ -70,9 +89,6 @@ onBeforeUnmount(() => { active = false; });
 function choose(item: Scenario) {
   if (selected.value.kind === item.kind) return;
   selected.value = item;
-  size.value = item.size;
-  customFront.value = undefined;
-  cluster.value = item.cluster;
   error.value = '';
 }
 
@@ -126,10 +142,19 @@ async function adjust(text: NonNullable<typeof draft.value>) {
     :can-edit="(first || !!source?.canEdit) && !workspace.unsavedEventRules.value && current?.canEdit !== false"
     @creating="emit('writing',$event)" @cancel="adjust"/>
   <div v-else class="builtin">
+    <small>{{ manual ? '按同一手动尺寸' : '按各场景推荐尺寸' }}估算桌席，实际布局以预览为准。</small>
     <div ref="options" class="options" role="group" aria-label="选择办会场景">
-      <button v-for="item in scenarios" :key="item.kind" type="button" :disabled="busy"
+      <button v-for="{item,layout,preference} in comparisons" :key="item.kind" type="button" :disabled="busy"
         :aria-pressed="selected.kind === item.kind" @click="choose(item)">
-        <strong>{{ item.name }}</strong><span>{{ item.description }}</span>
+        <strong>{{ item.name }}<small>{{ item.description }} · 每组 {{ item.size || 6 }} 席</small></strong>
+        <BuiltinScenarioSketch v-if="layout?.groups" :kind="item.kind" :layout="layout"/>
+        <span v-else class="empty">{{ layout ? '放不下一组桌席' : '请核对人数和尺寸' }}</span>
+        <span v-if="layout" class="totals" :class="{short:layout.spare < 0}">
+          {{ layout.groups }} 组 · {{ layout.seats }} 席 ·
+          {{ layout.spare < 0 ? '缺 ' + (-layout.spare) + ' 席' : layout.spare ? '余 ' + layout.spare + ' 席' : '席数匹配' }}
+        </span>
+        <span v-else class="totals">暂无法估算</span>
+        <span>{{ preference }}</span>
       </button>
     </div>
     <div class="fields" :inert="busy" @input="error=''" @change="error=''">
@@ -170,7 +195,7 @@ async function adjust(text: NonNullable<typeof draft.value>) {
       <ElCheckbox v-model="cluster" class="wide">同部门尽量聚拢</ElCheckbox>
       <p class="wide">前排填 0 可关闭。创建后可继续编排规则。</p>
     </div>
-    <p><template v-if="!first">所选活动仅用于核对权限，不复制名单或座次。</template>预估尺寸未经测绘，房高按 6 米生成。</p>
+    <p><template v-if="!first">所选活动仅用于核对权限，不复制名单或座次。</template>桌席示意仅供估算，以预览为准。房高 6 米，尺寸未经测绘。</p>
     <p v-if="source && (!source.canEdit || current?.canEdit === false || workspace.unsavedEventRules.value)">
       当前为只读或有规则未保存，仅可预览。
     </p>
@@ -185,7 +210,12 @@ async function adjust(text: NonNullable<typeof draft.value>) {
 <style scoped>
 .builtin { display:grid; gap:12px; color:#1e293b; }
 .options,.fields { display:grid; gap:10px; grid-template-columns:repeat(3,minmax(0,1fr)); }
-.options button { display:grid; gap:5px; padding:14px; border-radius:8px; border:1px solid #cbd5e1; text-align:left; color:#334155; background:white; cursor:pointer; }
+.options button { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:10px 12px; min-width:0; border-radius:8px; border:1px solid #cbd5e1; text-align:left; color:#334155; background:white; cursor:pointer; }
+.options strong { display:flex; align-items:baseline; justify-content:space-between; font-size:15px; }
+.options small { font-size:12px; font-weight:400; color:#52617b; }
+.options .totals { font-weight:600; color:inherit; }
+.options .short,.options .empty { color:#a33a0c; }
+.options .empty { height:58px; display:grid; align-items:center; }
 .options button[aria-pressed=true] { border-color:#2563eb; color:#1d4ed8; background:#eff6ff; box-shadow:inset 0 0 0 1px #2563eb; }
 .options button:focus-visible { outline:2px solid #1e40af; outline-offset:2px; }
 .options span,p { font-size:13px; color:#52617b; line-height:1.5; margin:0; }

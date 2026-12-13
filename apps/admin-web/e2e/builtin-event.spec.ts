@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { suggestBuiltinRoom } from '../src/seating/builtin-room';
+import { estimateBuiltinLayout, suggestBuiltinRoom } from '../src/seating/builtin-room';
 import { pickOption } from './helpers';
 
 test.skip(process.env.SEATING_RULE_LIVE_E2E !== '1', '仅在隔离 MySQL 合成活动上运行');
@@ -26,6 +26,14 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   await button('选择内置场景').click();
   await expect(page.getByRole('button',{name:/圆桌宴会/})).toBeFocused();
   await expect(field('目标人数')).toHaveValue('24');
+  const banquet = page.getByRole('button',{name:/圆桌宴会/});
+  const workshop = page.getByRole('button',{name:/分组研讨/});
+  await expect(banquet).toContainText('余 6 席');
+  await expect(workshop).toContainText('席数匹配');
+  await expect(page.getByRole('button',{name:/课桌培训/})).toContainText('4 组 · 24 席');
+  await field('目标人数').fill('');
+  await expect(page.getByText('暂无法估算')).toHaveCount(3);
+  await field('目标人数').fill('24');
   await expect(button('预览布局并填写名单')).toBeDisabled();
   await pickOption(page,'创建权限所在活动','百人案例 · 圆桌宴会厅 (120席)');
   await page.getByRole('button',{name:/分组研讨/}).click();
@@ -34,6 +42,23 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   await page.screenshot({path:info.outputPath('builtin-settings.jpg'),animations:'disabled'});
   await expect(field('房间宽度（米）')).toHaveValue('19');
   await expect(field('房间进深（米）')).toHaveValue('8');
+  await pickOption(page,'每组席数','6 席');
+  await field('VIP 前排桌组数').fill('3');
+  await page.getByText('同部门尽量聚拢',{exact:true}).click();
+  await banquet.press('Enter');
+  await expect(field('VIP 前排桌组数')).toHaveValue('2');
+  await workshop.press('Enter');
+  await expect(workshop).toContainText('4 组 · 24 席');
+  await expect(workshop).toContainText('VIP 前排 3 组');
+  await expect(workshop).not.toContainText('同部门聚拢');
+  await expect(field('VIP 前排桌组数')).toHaveValue('3');
+  await pickOption(page,'每组席数','8 席');
+  await field('VIP 前排桌组数').fill('0');
+  await page.getByText('同部门尽量聚拢',{exact:true}).click();
+  await field('房间宽度（米）').fill('19.5');
+  await expect(banquet).toContainText('余 6 席');
+  await expect(page.getByRole('button',{name:/课桌培训/})).toContainText('缺 24 席');
+  await page.screenshot({path:info.outputPath('compare-manual.jpg'),animations:'disabled'});
   await field('房间宽度（米）').fill('26.5');
   await field('目标人数').fill('48');
   await pickOption(page,'布局密度','宽松');
@@ -288,6 +313,8 @@ test('三种密度下推荐尺寸与真实服务的排数、组数、席数一�
             depth:suggestion.depth,frontGroups:1,cluster:true};
           const response = await request.post('/api/v2/events/showcase-100/event-templates/builtin/preview',{headers,data});
           const label = JSON.stringify(data);
+          const card = estimateBuiltinLayout(scenario,attendance,groupSize,density);
+          expect(card,label).toMatchObject({seats:suggestion.seats,groups:suggestion.groups,rows:suggestion.rows});
           expect(response.ok(),label).toBe(true);
           const scene = await response.json();
           const tables = scene.document.entities.filter((e:{anchors:unknown[]}) => e.anchors.length);
