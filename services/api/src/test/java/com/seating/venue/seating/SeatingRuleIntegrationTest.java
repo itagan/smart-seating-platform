@@ -339,6 +339,7 @@ class SeatingRuleIntegrationTest {
         String path = impact + "/preview";
         JsonNode report = ok(get("editor", impact));
         var data = migrationInput(report);
+        assertError(request("editor", path, HttpMethod.POST, null, data), 422, "INVALID_MIGRATION");
         data.put("removeIds", report.at("/plan/document/entities").findValuesAsText("entityId"));
         JsonNode layout = ok(request("editor", path, HttpMethod.POST, null, data));
         assertThat(layout.path("assignments")).isEmpty();
@@ -354,7 +355,60 @@ class SeatingRuleIntegrationTest {
         assertThat(checked.path("displaced")).isEmpty();
         assertThat(checked.at("/assignments/0/seatId").asText()).isEqualTo(fresh);
         assertThat(checked.path("issues")).isEmpty();
+        verifyMigrationApply(target, data, fresh);
         assertThat(ok(get("editor", impact))).isEqualTo(report);
+    }
+
+    /** 真实 HTTP 检查来源防篡改、名单过期、末尾故障回滚、原命令重放和新方案独立来源。 */
+    private void verifyMigrationApply(String target, Map<String, Object> candidate, String seat) {
+        String path = target + "/template-impact";
+        String apply = path + "/apply";
+        String event = target.split("/plans/")[0];
+        String eventId = event.substring(event.lastIndexOf('/') + 1);
+        var selection = Map.of("candidate", candidate, "followRules", List.of("host"), "name", "同号新席",
+                "baseline", ok(get("editor", path)).get("baseline"));
+        String id = UUID.randomUUID().toString();
+        Object mapped = candidate.get("ruleSet");
+        var changed = new java.util.HashMap<>(fixed("host", "new-person", seat));
+        changed.put("strength", "SOFT");
+        candidate.put("ruleSet", ruleSet(List.of(changed)));
+        assertError(request("editor", path + "/review", HttpMethod.POST, null, selection), 422, "INVALID_MIGRATION_RULES");
+        candidate.put("ruleSet", mapped);
+        JsonNode review = ok(request("editor", path + "/review", HttpMethod.POST, null, selection));
+        assertThat(review.at("/preview/assignments/0/seatId").asText()).isEqualTo(seat);
+        var body = Map.of("commandId", id, "selection", selection, "fingerprint", review.get("fingerprint"));
+        JsonNode plans = ok(get("editor", event + "/plans"));
+        JsonNode drafts = ok(get("editor", event + "/scene-drafts"));
+        assertError(request("viewer", apply, HttpMethod.POST, id, body), 403, "FORBIDDEN");
+        String rename = "UPDATE event_person SET name=? WHERE event_id=? AND person_id='new-person'";
+        jdbc.update(rename, "并发修改", eventId);
+        assertError(request("editor", path + "/review", HttpMethod.POST, null, selection), 409, "MIGRATION_STALE");
+        assertError(request("editor", apply, HttpMethod.POST, id, body), 409, "MIGRATION_STALE");
+        jdbc.update(rename, "本场嘉宾", eventId);
+        jdbc.execute("""
+                CREATE TRIGGER reject_migration BEFORE INSERT ON seating_event_migration
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='rollback test'
+                """);
+        try {
+            assertError(request("editor", apply, HttpMethod.POST, id, body), 503, "DATABASE_UNAVAILABLE");
+        } finally {
+            jdbc.execute("DROP TRIGGER reject_migration");
+        }
+        assertThat(ok(get("editor", event + "/plans"))).isEqualTo(plans);
+        assertThat(ok(get("editor", event + "/scene-drafts"))).isEqualTo(drafts);
+        JsonNode receipt = ok(request("editor", apply, HttpMethod.POST, id, body));
+        assertThat(ok(request("editor", apply, HttpMethod.POST, id, body))).isEqualTo(receipt);
+        assertThat(ok(get("editor", event + "/plans"))).hasSize(plans.size() + 1);
+        assertThat(ok(get("editor", event + "/scene-drafts"))).hasSize(drafts.size() + 1);
+        String next = event + "/plans/" + receipt.path("planId").asText();
+        JsonNode migrated = ok(get("editor", next + "/template-impact"));
+        assertThat(migrated.at("/fixed/template/version").asInt()).isEqualTo(3);
+        assertThat(migrated.at("/keys/seats").has(seat)).isTrue();
+        assertThat(migrated.at("/plan/assignments")).isEqualTo(review.at("/preview/assignments"));
+        assertThat(migrated.path("currentRules")).isEqualTo(migrated.path("initialRules"));
+        assertThat(migrated.at("/initialRules/rules/0/params/seatId").asText()).isEqualTo(seat);
+        assertError(request("editor", next + "/template-impact/apply", HttpMethod.POST, id, body),
+                422, "IDEMPOTENCY_KEY_REUSED");
     }
 
     /** 复用界面首次检查的默认请求，采用新版全部物品，尚未选定替代席或规则。 */

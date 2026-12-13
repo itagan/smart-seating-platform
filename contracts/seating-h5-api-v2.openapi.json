@@ -29,10 +29,48 @@
         }
       }
     },
+    "/api/v2/events/{eventId}/plans/{planId}/template-impact/review": {
+      "post":{
+        "operationId":"reviewEventMigration",
+        "description":"核对完整的版本选择和规则映射，只读返回人席结果及指纹。",
+        "parameters":[
+          {"name":"eventId","in":"path","required":true,"schema":{"type":"string"}},
+          {"name":"planId","in":"path","required":true,"schema":{"type":"string"}}
+        ],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MigrationSelection"}}}},
+        "responses":{
+          "200":{"description":"候选及诊断，ERROR 阻断","content":{"application/json":{"schema":{"$ref":"#/components/schemas/MigrationReview"}}}},
+          "403":{"description":"无本场读取权限"},
+          "404":{"description":"方案或来源不可用"},
+          "409":{"description":"方案或规则修订已变化"},
+          "422":{"description":"版本、会场、锁定或映射无法通过校验"}
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/plans/{planId}/template-impact/apply": {
+      "post":{
+        "operationId":"applyEventMigration",
+        "description":"在本场创建新草稿、方案、座次、规则及升级回执。须使用核对时的选择和指纹，命令号与请求头相同。原方案、草稿和发布版本不变。",
+        "parameters":[
+          {"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string","maxLength":64}},
+          {"name":"eventId","in":"path","required":true,"schema":{"type":"string"}},
+          {"name":"planId","in":"path","required":true,"schema":{"type":"string"}}
+        ],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MigrationConfirmation"}}}},
+        "responses":{
+          "503":{"description":"服务暂不可用，重试原命令"},
+          "200":{"description":"已创建的草稿及方案身份。原命令重试返回首次回执","content":{"application/json":{"schema":{"$ref":"#/components/schemas/MigrationReceipt"}}}},
+          "403":{"description":"缺少本场编辑或来源读取权限"},
+          "404":{"description":"方案或来源不可用"},
+          "409":{"description":"候选基线或输入已变化"},
+          "422":{"description":"版本、会场、锁定或映射无法通过校验"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/plans/{planId}/template-impact": {
       "get":{
         "operationId":"readTemplateImpact",
-        "description":"只读核对建场版本与本人同名组合的后续版本，默认最新。权限或草稿不匹配时隐藏来源。无新版时省略 next。",
+        "description":"只读核对建场或最近升级固定的版本与本人同名组合的后续版本，默认最新。权限或草稿不匹配时隐藏来源。无新版时省略 next。",
         "parameters":[
           {"name":"eventId","in":"path","required":true,"schema":{"type":"string"}},
           {"name":"planId","in":"path","required":true,"schema":{"type":"string"}},
@@ -497,6 +535,30 @@
           "ruleSet":{"$ref":"#/components/schemas/RulePresetConfig"}
         }
       },
+      "MigrationSelection": {
+        "type":"object","additionalProperties":false,"required":["name","baseline","candidate","followRules"],
+        "properties":{
+          "name":{"type":"string","minLength":1,"maxLength":80},
+          "baseline":{"type":"string","description":"升级影响报告中的本场基线"},
+          "candidate":{"allOf":[{"$ref":"#/components/schemas/MigrationInput"},{"properties":{"ruleSet":{"type":"object"}}}]},
+          "followRules":{"type":"array","uniqueItems":true,"items":{"type":"string"},
+            "description":"勾选跟随新版的行键，含删除项。同预设用规则 ID，跨预设按 local: 或 new: 前缀区分。"}
+        }
+      },
+      "MigrationReview": {
+        "type":"object","required":["preview","fingerprint"],
+        "properties":{"preview":{"$ref":"#/components/schemas/MigrationPreview"},"fingerprint":{"type":"string"}}
+      },
+      "MigrationConfirmation": {
+        "type":"object","additionalProperties":false,"required":["commandId","selection","fingerprint"],
+        "properties":{"commandId":{"type":"string","maxLength":64},"selection":{"$ref":"#/components/schemas/MigrationSelection"},
+          "fingerprint":{"type":"string"}}
+      },
+      "MigrationReceipt": {
+        "type":"object","required":["commandId","planId","draftId","name","version"],
+        "properties":{"commandId":{"type":"string"},"planId":{"type":"string"},"draftId":{"type":"string"},
+          "name":{"type":"string"},"version":{"type":"integer","minimum":2}}
+      },
       "MigrationInput": {
         "type":"object","additionalProperties":false,
         "required":["version","planRevision","ruleRevision","followRoom","removeIds","adoptKeys","moves","ruleSet"],
@@ -537,9 +599,9 @@
       "TemplateImpact": {
         "oneOf":[
           {"type":"object","additionalProperties":false,"required":["available"],"properties":{"available":{"const":false}}},
-          {"type":"object","required":["available","latest","fixed","keys","initialRules","plan","ruleRevision","currentRules"],
+          {"type":"object","required":["available","baseline","latest","fixed","keys","initialRules","plan","ruleRevision","currentRules"],
            "properties":{
-             "available":{"const":true},"latest":{"type":"integer","minimum":1},
+             "available":{"const":true},"baseline":{"type":"string"},"latest":{"type":"integer","minimum":1},
              "fixed":{"$ref":"#/components/schemas/ImpactSource"},"next":{"$ref":"#/components/schemas/ImpactSource"},
              "keys":{"type":"object","required":["entities","seats","features"],"additionalProperties":{"type":"object","additionalProperties":{"type":"string"}}},
              "initialRules":{"$ref":"#/components/schemas/RulePresetConfig"},

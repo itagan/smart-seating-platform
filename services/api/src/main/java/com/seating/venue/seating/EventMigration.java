@@ -34,7 +34,8 @@ final class EventMigration {
     record Input(int version, long planRevision, long ruleRevision, boolean followRoom,
                  List<String> removeIds, List<String> adoptKeys, List<Move> moves, RuleSetV1 ruleSet) { }
     record Preview(VenueSceneDocument document, List<Assignment> assignments, List<String> displaced,
-                   int capacity, List<RuleValidationIssue> issues) { }
+                   int capacity, List<RuleValidationIssue> issues,
+                   @com.fasterxml.jackson.annotation.JsonIgnore SourceKeys keys) { }
 
     private final EventTemplateImpact.Report report;
     private final PlanState plan;
@@ -53,16 +54,19 @@ final class EventMigration {
     }
 
     Preview preview() {
-        VenueSceneDocument document;
+        VenueTemplateReconciler.Plan merged;
         try {
-            document = layout();
+            merged = layout();
         } catch (VenueTemplateReconciler.Rejected | IllegalArgumentException error) {
             throw invalid(error.getMessage());
         }
+        // 临时组合绑定仅用于差异合并。来源映射由迁移回执持有，不能伪装成活动内的场馆模板。
+        var document = merged.document().withBindings(null);
         var definition = new SeatingRuleDefinition(document, plan.people());
         Map<String, SeatState> states = index(plan.seatStates(), SeatState::seatId);
         Map<String, Assignment> occupied = index(plan.assignments(), Assignment::seatId);
         checkLocks(definition, states, occupied);
+        checkCoincidentTables(document);
         // 显式解锁覆盖默认锁。删除旧席位后不把其状态带入候选，新增席位使用锚点默认值。
         states.keySet().retainAll(definition.seats.keySet());
         definition.seats.forEach((id, seat) -> {
@@ -91,7 +95,8 @@ final class EventMigration {
             issues.addAll(new SeatingRuleDiagnostics(definition, projectFixed(assigned, effective), effective)
                     .inspect(input.ruleSet()).issues());
         }
-        return new Preview(document, assigned, displaced, capacity, issues);
+        return new Preview(document, assigned, displaced, capacity, issues,
+                lineage(merged.binding().keys(), definition));
     }
 
     /**
@@ -124,7 +129,7 @@ final class EventMigration {
      * 保留本场未选中的物品、空间要素及房间名。只把选中的新版物品传入既有会场合并器。
      * 移除仅允许对应到已从来源消失的物品，防止通过此接口扩大删除范围。
      */
-    private VenueSceneDocument layout() {
+    private VenueTemplateReconciler.Plan layout() {
         var fixed = report.fixed();
         var next = report.next();
         var current = plan.document();
@@ -161,12 +166,39 @@ final class EventMigration {
                 target.objects().stream().filter(item -> take.contains(item.key())).toList(), List.of());
         // 已在上面显式处理移除。空旧集合避免合并器再自动删除未选择的旧物品。
         var empty = new VenueTemplateSnapshot(target.schemaVersion(), target.kind(), target.room(), List.of(), List.of());
-        var result = VenueTemplateReconciler.plan(base, binding, empty, subset, next.template().roomVersion(),
+        return VenueTemplateReconciler.plan(base, binding, empty, subset, next.template().roomVersion(),
                 false, SourceKeys.empty(), List.of(reservations(subset)), () -> {
                     throw invalid("候选缺少稳定的桌席映射");
                 });
-        // 临时组合绑定只用于本次几何计算，不伪装成已生效的场馆模板绑定。
-        return result.document().withBindings(null);
+    }
+
+    /**
+     * 只沿用同一场馆内、新版仍包含且本场仍存在的来源键。跨场馆保留的旧桌变成本场自建物品。
+     * 混合使用后顺序与来源已不同，后续升级必须直接读此映射，不能按下标恢复。
+     */
+    private SourceKeys lineage(SourceKeys adopted, SeatingRuleDefinition definition) {
+        if (!report.fixed().template().roomId().equals(report.next().template().roomId())) {
+            return adopted;
+        }
+        Set<String> tables = new HashSet<>();
+        Set<String> slots = new HashSet<>();
+        for (var object : report.next().room().objects()) {
+            tables.add(object.key());
+            object.slots().forEach(slot -> slots.add(slot.key()));
+        }
+        Map<String, String> entities = new HashMap<>(adopted.entities());
+        Map<String, String> seats = new HashMap<>(adopted.seats());
+        report.keys().entities().forEach((id, key) -> {
+            if (definition.entities.containsKey(id) && tables.contains(key)) {
+                entities.putIfAbsent(id, key);
+            }
+        });
+        report.keys().seats().forEach((id, key) -> {
+            if (definition.seats.containsKey(id) && slots.contains(key)) {
+                seats.putIfAbsent(id, key);
+            }
+        });
+        return new SourceKeys(entities, seats, Map.of());
     }
 
     /**
@@ -190,6 +222,32 @@ final class EventMigration {
     private String identity(String kind, String key) {
         String seed = SeatingJson.write(List.of(plan.draftId(), report.next().template().roomId(), kind, key));
         return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    /**
+     * 跨场馆部分采纳后，未采用的新版桌可能与保留桌完全同位。再次勾选不能把同一位置算成双倍容量。
+     * 只阻断新引入的桌心重合，不替代会场的通道、间距和真实场地检查。
+     */
+    private void checkCoincidentTables(VenueSceneDocument document) {
+        Map<String, Entity> originals = index(plan.document().entities(), Entity::entityId);
+        Map<Center, Entity> centers = new HashMap<>();
+        for (Entity table : document.entities()) {
+            if (table.anchors().isEmpty()) {
+                continue;
+            }
+            Entity other = centers.putIfAbsent(new Center(table.x() + 0.0, table.z() + 0.0), table);
+            if (other != null && (!samePosition(table, originals.get(table.entityId()))
+                    || !samePosition(other, originals.get(other.entityId())))) {
+                throw invalid("「" + table.name() + "」与「" + other.name() + "」桌心重合，请取消新增或保留原位置。");
+            }
+        }
+    }
+
+    private record Center(double x, double z) { }
+
+    private static boolean samePosition(Entity table, Entity original) {
+        return original != null && !original.anchors().isEmpty()
+                && table.x() == original.x() && table.z() == original.z();
     }
 
     /** 席位锁与人席锁分别生效。除席位身份外，还需保护桌台位置、朝向与锚点局部坐标。 */

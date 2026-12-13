@@ -14,7 +14,7 @@ import java.util.List;
 
 /**
  * 已有活动对照新版组合。读事务一次固定来源、建场映射、所选方案和已保存规则，
- * 防止把不同修订的人席与锁定状态放到同一份报告。此入口不创建候选或写入回执。
+ * 防止把不同修订的人席与锁定状态放到同一份报告。只读入口不写回执。
  */
 @Service
 class EventTemplateImpact {
@@ -24,6 +24,12 @@ class EventTemplateImpact {
     record Report(boolean available, Integer latest, Source fixed, Source next,
                   VenueTemplateSnapshot.SourceKeys keys, JsonNode initialRules,
                   SeatingContracts.PlanState plan, Long ruleRevision, RuleSetV1 currentRules) {
+        /** 名单和锁定不由规则修订完整表达。从运营看到影响报告起固定本场事实，追加新版不影响所选来源。 */
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public String baseline() {
+            return available ? SeatingRuleDefinition.requestHash(List.of(plan, ruleRevision, currentRules, fixed, keys)) : null;
+        }
+
         static Report unavailable() {
             return new Report(false, null, null, null, null, null, null, null, null);
         }
@@ -54,6 +60,13 @@ class EventTemplateImpact {
             return Report.unavailable();
         }
         var plan = seating.plan(event, planId, actor);
+        // 迁移另存的草稿有独立基线，旧方案仍指向原版本。仅沿同一建场人可读的来源链查找。
+        var migrated = templates.migration(event, actor, plan.draftId());
+        if (migrated.isPresent()) {
+            var previous = migrated.get();
+            origin = new EventTemplateRepository.Origin(origin.event(), origin.name(), previous.version(),
+                    previous.plan(), plan.draftId(), previous.mapped());
+        }
         if (!plan.draftId().equals(origin.draft())) {
             return Report.unavailable();
         }
@@ -71,7 +84,7 @@ class EventTemplateImpact {
         if (!initial.draftId().equals(origin.draft()) || initial.draftRevision() != 1) {
             return Report.unavailable();
         }
-        var keys = fixed.room().roomInstanceKeys(initial.document());
+        var keys = migrated.isPresent() ? migrated.get().keys() : fixed.room().roomInstanceKeys(initial.document());
         var current = rules.find(event, planId, false);
         return new Report(true, latest, fixed, next, keys, origin.mapped(), plan,
                 current.map(SeatingRuleContracts.PlanRuleSetState::ruleRevision).orElse(0L),

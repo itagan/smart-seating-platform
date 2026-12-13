@@ -1,6 +1,7 @@
 package com.seating.venue.seating;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.seating.venue.model.VenueTemplateSnapshot.SourceKeys;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -100,9 +101,7 @@ class EventTemplateRepository {
     void createEvent(String event, String actor, EventTemplateCreation.Input input, String draft, String document) {
         jdbc.update("INSERT INTO venue_event(event_id,name) VALUES (?,?)", event, input.eventName().strip());
         jdbc.update("INSERT INTO event_member(event_id,actor,can_edit) VALUES (?,?,TRUE)", event, actor);
-        jdbc.update("""
-                INSERT INTO scene_draft(event_id,draft_id,revision,document,document_version) VALUES (?,?,1,?,2)
-                """, event, draft, document);
+        createDraft(event, draft, document);
         jdbc.batchUpdate("""
                 INSERT INTO event_person(event_id,person_id,external_id,name,department,title,vip_level,status,custom_fields)
                 VALUES (?,?,?,?,?,?,?,?,?)
@@ -153,5 +152,51 @@ class EventTemplateRepository {
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 """, event, actor, version.name(), version.version(), version.roomId(), version.roomVersion(),
                 version.presetName(), version.presetVersion(), SeatingJson.write(version.bindings()), key, hash);
+    }
+
+    record Migration(int version, String plan, SourceKeys keys, JsonNode mapped) { }
+
+    /** 迁移时按草稿记录实际映射。后来基于同一草稿另建的方案也能找到自己的固定版本。 */
+    Optional<Migration> migration(String event, String actor, String draft) {
+        return jdbc.query("""
+                SELECT template_version,plan_id,source_keys,selection FROM seating_event_migration
+                WHERE event_id=? AND actor=? AND draft_id=?
+                """, (row, index) -> {
+            try {
+                return new Migration(row.getInt(1), row.getString(2),
+                        SeatingJson.request(row.getString(3), SourceKeys.class),
+                        SeatingJson.tree(row.getString(4)).at("/candidate/ruleSet"));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+                throw new IllegalStateException("升级来源记录无法读取", error);
+            }
+        }, event, actor, draft).stream().findFirst();
+    }
+
+    Optional<SeatingRepository.Receipt> migrationReceipt(String event, String actor, String command) {
+        return jdbc.query("""
+                SELECT request_hash,receipt FROM seating_event_migration
+                WHERE event_id=? AND actor=? AND command_id=?
+                """, (row, index) -> new SeatingRepository.Receipt(actor, row.getString(1), row.getString(2)),
+                event, actor, command).stream().findFirst();
+    }
+
+    /** 新建独立会场，不修改原草稿历史、锁定状态或其他方案的会场基线。 */
+    void createDraft(String event, String draft, String document) {
+        jdbc.update("""
+                INSERT INTO scene_draft(event_id,draft_id,revision,document,document_version) VALUES (?,?,1,?,2)
+                """, event, draft, document);
+    }
+
+    /** 最后写入幂等回执与来源，任何失败均由外层事务回滚。 */
+    void recordMigration(String event, String parent, String actor, String hash,
+                         EventMigrationService.Selection selection, SourceKeys keys,
+                         EventMigrationService.Receipt receipt) {
+        jdbc.update("""
+                INSERT INTO seating_event_migration
+                (event_id,actor,command_id,request_hash,parent_plan_id,draft_id,plan_id,
+                 template_version,source_keys,selection,receipt)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                """, event, actor, receipt.commandId(), hash, parent, receipt.draftId(), receipt.planId(),
+                receipt.version(), SeatingJson.write(keys), SeatingJson.write(selection), SeatingJson.write(receipt));
     }
 }

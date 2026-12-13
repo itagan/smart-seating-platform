@@ -36,9 +36,12 @@ class SeatingController {
     private final EventTemplateCreation creation;
     private final RosterFieldService fields;
     private final EventTemplateImpact impact;
+    private final EventMigrationService migrations;
 
     SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates,
-                      EventTemplateCreation creation, RosterFieldService fields, EventTemplateImpact impact) {
+                      EventTemplateCreation creation, RosterFieldService fields, EventTemplateImpact impact,
+                      EventMigrationService migrations) {
+        this.migrations = migrations;
         this.impact = impact;
         this.fields = fields;
         this.creation = creation;
@@ -130,6 +133,19 @@ class SeatingController {
     EventTemplateImpact.Report templateImpact(@PathVariable String eventId, @PathVariable String planId,
             @RequestParam(required = false) Integer version, Principal actor) {
         return impact.read(eventId, planId, actorName(actor), version);
+    }
+
+    @PostMapping("/plans/{planId}/template-impact/review")
+    EventMigrationService.Review reviewMigration(@PathVariable String eventId, @PathVariable String planId,
+            Principal actor, @RequestBody(required = false) String body) throws JsonProcessingException {
+        return migrations.review(eventId, planId, actorName(actor), body);
+    }
+
+    @PostMapping("/plans/{planId}/template-impact/apply")
+    JsonNode applyMigration(@PathVariable String eventId, @PathVariable String planId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return migrations.apply(eventId, planId, actorName(actor), key, body);
     }
 
     @PostMapping("/plans/{planId}/template-impact/preview")

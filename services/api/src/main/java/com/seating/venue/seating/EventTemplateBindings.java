@@ -15,8 +15,13 @@ final class EventTemplateBindings {
     private EventTemplateBindings() { }
 
     static List<Binding> describe(JsonNode preset, JsonNode keys, boolean sameDraft) {
+        return describeRules(preset.at("/ruleSet/rules"), keys, sameDraft);
+    }
+
+    /** 创建和升级共享可映射字段清单，避免某一入口放开规则强度或运算符。 */
+    static List<Binding> describeRules(Iterable<JsonNode> rules, JsonNode keys, boolean sameDraft) {
         List<Binding> result = new ArrayList<>();
-        for (JsonNode rule : preset.at("/ruleSet/rules")) {
+        for (JsonNode rule : rules) {
             JsonNode params = rule.path("params");
             JsonNode entities = sameDraft ? keys.path("entities") : null;
             JsonNode seats = sameDraft ? keys.path("seats") : null;
