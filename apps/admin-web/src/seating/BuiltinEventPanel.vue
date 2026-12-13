@@ -4,6 +4,7 @@ import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import type { EventSummary } from '../venue/venue-draft-api';
 import type { BuiltinPreview, BuiltinSettings } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
+import { suggestBuiltinRoom } from './builtin-room';
 import EventTemplatePreview from './EventTemplatePreview.vue';
 
 const props = defineProps<{
@@ -25,12 +26,31 @@ const scenarios = [
 type Scenario = typeof scenarios[number];
 const selected = ref<Scenario>(scenarios[0]);
 const size = ref<number>(selected.value.size);
-const front = ref(String(selected.value.front));
+const customFront = ref<string>();
 const cluster = ref<boolean>(selected.value.cluster);
 const attendance = ref(props.attendance.trim() || '120');
-const width = ref('38');
-const depth = ref('30');
 const density = ref<BuiltinSettings['density']>('BALANCED');
+/**
+ * 首次手动输入时同时记住宽和深。后续切换场景、修改人数只刷新建议，
+ * 直到运营明确恢复自动模式。人数暂时为空时不拿旧建议代替本次估算。
+ */
+const manual = ref<{width:string; depth:string}>();
+const suggestion = computed(() => /^\d+$/.test(attendance.value.trim())
+  ? suggestBuiltinRoom(selected.value.kind,Number(attendance.value),size.value,density.value) : undefined);
+const width = computed(() => manual.value?.width ?? String(suggestion.value?.width ?? ''));
+const depth = computed(() => manual.value?.depth ?? String(suggestion.value?.depth ?? ''));
+
+/** 小场次的默认前排数不能大于实际桌数，手动填写的数值仍需明确核对。 */
+const front = computed({
+  get: () => customFront.value ?? String(Math.min(selected.value.front, suggestion.value?.groups ?? selected.value.front)),
+  set: (value:string) => { customFront.value = value; },
+});
+const widthInput = ref<InstanceType<typeof ElInput>>();
+function restoreSuggestion() {
+  manual.value = undefined;
+  error.value = '';
+  nextTick(() => widthInput.value?.focus());
+}
 const sourceId = ref(props.current?.eventId ?? '');
 const source = computed(() => props.events.find(item => item.eventId === sourceId.value));
 const library = computed(() => props.workspace.templateSource(sourceId.value));
@@ -50,7 +70,7 @@ function choose(item: Scenario) {
   if (selected.value.kind === item.kind) return;
   selected.value = item;
   size.value = item.size;
-  front.value = String(item.front);
+  customFront.value = undefined;
   cluster.value = item.cluster;
   error.value = '';
 }
@@ -124,14 +144,27 @@ async function adjust(text: NonNullable<typeof draft.value>) {
         </ElSelect>
       </label>
       <p v-else>课桌按标准布局自动分组</p>
-      <label>房间宽度（米）<ElInput v-model="width" aria-label="房间宽度（米）" inputmode="decimal"/></label>
-      <label>房间进深（米）<ElInput v-model="depth" aria-label="房间进深（米）" inputmode="decimal"/></label>
+      <label>房间宽度（米）<ElInput ref="widthInput" :model-value="width" @update:model-value="manual={width:$event,depth}" aria-label="房间宽度（米）" inputmode="decimal"/></label>
+      <label>房间进深（米）<ElInput :model-value="depth" @update:model-value="manual={width,depth:$event}" aria-label="房间进深（米）" inputmode="decimal"/></label>
       <label>布局密度
         <ElSelect v-model="density" aria-label="布局密度">
           <ElOption value="COMPACT" label="紧凑"/><ElOption value="BALANCED" label="均衡"/><ElOption value="SPACIOUS" label="宽松"/>
         </ElSelect>
       </label>
       <label>VIP 前排桌组数<ElInput v-model="front" aria-label="VIP 前排桌组数" inputmode="numeric"/></label>
+      <div class="estimate">
+        <p role="status">
+          <template v-if="suggestion">
+            <strong>{{ manual ? '手动尺寸' : '自动推荐' }}</strong>
+            <template v-if="manual">建议 {{ suggestion.width }} × {{ suggestion.depth }} 米，手动尺寸的容量请预览核对</template>
+            <template v-else>{{ suggestion.width }} × {{ suggestion.depth }} 米 · 预计 {{ suggestion.rows }} 排 ·
+              {{ suggestion.groups }} 个桌组 · {{ suggestion.seats }} 席</template>
+          </template>
+          <template v-else>填写 2 至 10000 人后可查看推荐尺寸</template>
+        </p>
+        <ElButton v-if="manual" link type="primary" :disabled="!suggestion" @click="restoreSuggestion">恢复推荐尺寸</ElButton>
+        <span v-else>修改宽度或进深可固定尺寸</span>
+      </div>
       <ElCheckbox v-model="cluster" class="wide">同部门尽量聚拢</ElCheckbox>
       <p class="wide">前排填 0 可关闭。创建后可继续编排规则。</p>
     </div>
@@ -158,6 +191,8 @@ async function adjust(text: NonNullable<typeof draft.value>) {
 .fields label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; display:grid; gap:4px; font-size:13px; min-width:0; }
 .fields :deep(.el-select__input),.fields :deep(.el-input__inner) { min-height:0; }
 .fields :deep(.el-select__wrapper),.fields :deep(.el-input__wrapper) { min-height:38px; box-sizing:border-box; }
+.estimate { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; min-height:32px; padding:4px 10px; background:#eff6ff; border-radius:6px; color:#475569; font-size:13px; }
+.estimate strong { color:#1d4ed8; margin-right:6px; }
 .wide { grid-column:span 2; }
 [role=alert] { color:#9a3412; background:#fff7ed; border-radius:6px; padding:8px; max-height:66px; overflow:auto; }
 footer { display:flex; justify-content:flex-end; }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { suggestBuiltinRoom } from '../src/seating/builtin-room';
 import { pickOption } from './helpers';
 
 test.skip(process.env.SEATING_RULE_LIVE_E2E !== '1', '仅在隔离 MySQL 合成活动上运行');
@@ -31,6 +32,22 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   const preview = button('预览布局并填写名单');
   await expect(preview).toBeInViewport({ratio:1});
   await page.screenshot({path:info.outputPath('builtin-settings.jpg'),animations:'disabled'});
+  await expect(field('房间宽度（米）')).toHaveValue('19');
+  await expect(field('房间进深（米）')).toHaveValue('8');
+  await field('房间宽度（米）').fill('26.5');
+  await field('目标人数').fill('48');
+  await pickOption(page,'布局密度','宽松');
+  await expect(field('房间宽度（米）')).toHaveValue('26.5');
+  await expect(field('房间进深（米）')).toHaveValue('8');
+  await page.getByRole('button',{name:/课桌培训/}).click();
+  await expect(field('房间宽度（米）')).toHaveValue('26.5');
+  await expect(page.getByText(/手动尺寸的容量请预览核对/)).toBeVisible();
+  await page.getByRole('button',{name:/分组研讨/}).click();
+  await button('恢复推荐尺寸').press('Enter');
+  await expect(field('房间宽度（米）')).toBeFocused();
+  await expect(field('房间进深（米）')).not.toHaveValue('8');
+  await field('目标人数').fill('24');
+  await pickOption(page,'布局密度','均衡');
   await preview.click();
   await expect(page.getByRole('heading',{name:'分组研讨 · v1'})).toBeFocused();
   await expect(page.getByText(/3 个桌组 · 24 席/)).toBeVisible();
@@ -46,6 +63,10 @@ test('首次登录从内置场景调参、保留名单、创建和发布', async
   await expect(field('本场名单')).toHaveValue(people);
   await button('返回调整参数').click();
   await page.getByRole('button',{name:/圆桌宴会/}).click();
+  await field('目标人数').fill('8');
+  await expect(field('VIP 前排桌组数')).toHaveValue('1');
+  await field('目标人数').fill('24');
+  await expect(field('VIP 前排桌组数')).toHaveValue('2');
   await field('房间宽度（米）').fill('2');
   await preview.click();
   await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused();
@@ -158,13 +179,17 @@ for (const [scenario,count,kind] of [
     await pickOption(page,'创建权限所在活动','百人案例 · 圆桌宴会厅 (120席)');
     await page.getByRole('button',{name:new RegExp(scenario)}).click();
     await field('目标人数').fill(String(count));
-    await field('房间宽度（米）').fill('48');
-    await field('房间进深（米）').fill('42');
+    await expect(page.getByText('自动推荐',{exact:true})).toBeVisible();
     const preview = page.waitForResponse('**/builtin/preview');
     await button('预览布局并填写名单').click();
     const scene = await (await preview).json();
     const groups = scene.document.entities.filter((item:{anchors:unknown[]})=>item.anchors.length);
     expect(groups.every((table:{kind:string})=>table.kind===kind)).toBe(true);
+    if (kind === 'LONG_TABLE') {
+      expect(scene.document.room.width).toBe(19);
+      const xs = groups.map((group:{x:number}) => group.x);
+      expect(Math.min(...xs) + Math.max(...xs)).toBeCloseTo(19);
+    }
     const seats = groups.flatMap((table:{anchors:{seatId:string}[]})=>table.anchors.map(a=>a.seatId));
     expect(seats).toHaveLength(count);
     await field('新活动名称').fill(scenario + ' · 核对');
@@ -213,3 +238,26 @@ for (const [scenario,count,kind] of [
     await page.screenshot({path:info.outputPath('release-'+kind+'.jpg'),animations:'disabled'});
   });
 }
+
+test('三种密度下推荐尺寸与真实服务的排数、组数、席数一致', async ({request}) => {
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  for (const scenario of ['WORKSHOP','CLASSROOM','BANQUET'] as const) {
+    for (const density of ['COMPACT','BALANCED','SPACIOUS'] as const) {
+      for (const groupSize of scenario === 'CLASSROOM' ? [0] : [6,8,10,12]) {
+        for (const attendance of [2,25,120]) {
+          const suggestion = suggestBuiltinRoom(scenario,attendance,groupSize,density)!;
+          const data = {version:1,scenario,density,groupSize,attendance,width:suggestion.width,
+            depth:suggestion.depth,frontGroups:1,cluster:true};
+          const response = await request.post('/api/v2/events/showcase-100/event-templates/builtin/preview',{headers,data});
+          const label = JSON.stringify(data);
+          expect(response.ok(),label).toBe(true);
+          const scene = await response.json();
+          const tables = scene.document.entities.filter((e:{anchors:unknown[]}) => e.anchors.length);
+          expect(tables,label).toHaveLength(suggestion.groups);
+          expect(new Set(tables.map((e:{z:number}) => e.z)).size,label).toBe(suggestion.rows);
+          expect(tables.flatMap((e:{anchors:unknown[]}) => e.anchors),label).toHaveLength(suggestion.seats);
+        }
+      }
+    }
+  }
+});
