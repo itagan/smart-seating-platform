@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
 import type { PersonSummary } from './seating-types';
@@ -83,12 +83,51 @@ async function showBasis(id: string) {
   }
 }
 
-async function handlePublish() {
-  if (!props.activePlan) return;
+/**
+ * 正式版属于活动，编辑修订属于方案。名称可能重复，只有稳定 ID 能判断是否换了方案。
+ * 发布摘要不含规则修订，因此同一排座修订也不宣称规则与正式版完全一致。
+ */
+const plan = computed(() => props.workspace.activePlan.value);
+const live = computed(() => props.workspace.releases.value.find(
+  item => item.releaseId === props.workspace.activeReleaseId.value,
+));
+const sourceName = computed(() => props.workspace.plans.value.find(
+  item => item.planId === live.value?.planId,
+)?.name ?? live.value?.planId);
+const switching = computed(() => !!live.value && !!plan.value && live.value.planId !== plan.value.planId);
+const reviewing = ref(false);
+const publishButton = ref<InstanceType<typeof ElButton>>();
+const reviewBox = ref<HTMLElement>();
+
+/**
+ * 名称随方案隔离。确认期间任何基线变化都要重新核对，避免第二次点击采用新输入。
+ */
+watch([props.workspace.eventId, () => plan.value?.planId], () => { releaseName.value = ''; });
+watch([plan, live, releaseName, props.workspace.ruleSetRevision, rulesPending, blocked,
+  () => props.canEdit], () => { reviewing.value = false; }, { flush: 'sync' });
+
+async function cancelReview() {
+  reviewing.value = false;
+  await nextTick();
+  publishButton.value?.$el.focus();
+}
+
+async function handlePublish(confirmed = false) {
+  if (!props.activePlan || blocked.value || rulesPending.value || !props.canEdit) return;
+  if (confirmed && !reviewing.value) return;
+  if (switching.value && !confirmed) {
+    reviewing.value = true;
+    await nextTick();
+    reviewBox.value?.focus();
+    return;
+  }
+  const submitted = plan.value;
   const published = await props.workspace.publishCurrentPlan(
     releaseName.value.trim() || `${props.activePlanName || '排座方案'} · 正式版`,
   );
+  if (submitted !== plan.value) return;
   if (published) releaseName.value = '';
+  if (confirmed) await cancelReview();
 }
 </script>
 
@@ -179,6 +218,11 @@ async function handlePublish() {
           打开 H5 查座端
         </a>
       </div>
+      <div v-if="live" class="release-context" :class="{ switching }" role="status">
+        <strong>查座使用 v{{ live.versionNumber }} · {{ sourceName }} r{{ live.planRevision }}</strong>
+        <span v-if="switching">编辑 r{{ plan?.planRevision }} · {{ plan?.name }}</span>
+        <span v-else-if="plan && plan.planRevision !== live.planRevision">正在编辑同一方案 r{{ plan.planRevision }}</span>
+      </div>
       <div v-if="canEdit && activePlan" class="publish-box">
         <ElButton v-if="!workspace.ruleBaselineReady.value && workspace.ruleSyncStatus.value === 'local-only'"
           size="small" @click="workspace.retryRuleLoad()">重新读取规则版本</ElButton>
@@ -186,15 +230,24 @@ async function handlePublish() {
         <small v-else-if="workspace.ruleSetRevision.value">发布前复核规则 r{{ workspace.ruleSetRevision.value }}</small>
         <small v-else>本地建议规则未保存，发布时不包含这些建议。</small>
         <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
-        <ElButton type="primary" size="small" :disabled="workspace.busy.value || rulesPending || !!workspace.pendingCommandId.value || workspace.conflictNeedsReload.value"
-                  @click="handlePublish">
-          发布不可变排座版本
+        <div v-if="reviewing && live && plan" ref="reviewBox" tabindex="-1" role="group"
+          aria-label="确认切换查座方案" class="publish-review" @keydown.esc.stop.prevent="cancelReview">
+          <strong>将切换至另一方案</strong>
+          <span>发布后，查座端将使用「{{ plan.name }}」的 {{ plan.assignments.length }} 人座次。v{{ live.versionNumber }} 保留在历史版本中。</span>
+          <div>
+            <ElButton size="small" @click="cancelReview">取消</ElButton>
+            <ElButton type="primary" size="small" @click="handlePublish(true)">确认切换并发布</ElButton>
+          </div>
+        </div>
+        <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || rulesPending"
+                  @click="handlePublish()">
+          {{ switching ? '核对并切换发布方案' : '发布不可变排座版本' }}
         </ElButton>
       </div>
       <ul v-if="workspace.releases.value.length" class="release-list">
         <li v-for="rel in workspace.releases.value" :key="rel.releaseId"
             :class="{ active: rel.releaseId === workspace.activeReleaseId.value }">
-          <strong>v{{ rel.versionNumber }} · {{ rel.name }}</strong>
+          <strong>{{ rel.releaseId === workspace.activeReleaseId.value ? '当前' : '历史' }} v{{ rel.versionNumber }} · {{ rel.name }}</strong>
           <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
           <ElButton size="small" @click="showBasis(rel.releaseId)">查看规则依据</ElButton>
           <div v-if="selectedRelease === rel.releaseId" aria-live="polite">
@@ -274,6 +327,14 @@ async function handlePublish() {
   gap: 6px;
 }
 .action-stack :deep(.el-button) { margin-left: 0; justify-content: flex-start; }
+.release-context, .publish-review {
+  display:grid; gap:4px; padding:8px; border-radius:6px; font-size:12px;
+  line-height:1.5; overflow-wrap:anywhere; background:#eff6ff; color:#1e40af;
+}
+.release-context.switching { background:#fff7ed; color:#92400e; }
+.publish-review:focus { outline:2px solid #2563eb; }
+.publish-review > div { display:flex; flex-wrap:wrap; gap:4px; }
+.publish-review :deep(.el-button) { margin-left:0; }
 .release-list {
   flex: 1;
   min-height: 0;

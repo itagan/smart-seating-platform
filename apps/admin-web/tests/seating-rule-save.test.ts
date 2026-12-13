@@ -141,3 +141,29 @@ it('组合升级遇到未结束的会场编辑、规则未保存或权限变化�
   expect(() => session.apply(input)).toThrow('权限已变化');
   expect(transport).toHaveBeenCalledTimes(1);
 });
+
+it.each([true, false])('发布后读取版本失败，按活动隔离成功回执（切换活动 %s）', async switched => {
+  let finish!: (r: Response) => void;
+  const summary = {releaseId:'rel-A', planId:'A', versionNumber:2};
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(1)))
+    .mockResolvedValueOnce(reply({summary}))
+    .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
+  vi.stubGlobal('fetch', transport);
+  const eventId = ref('source');
+  const workspace = useSeatingWorkspace({getAuth:()=>'fixture',eventId,canEdit:ref(true),active:ref(false)});
+  workspace.activePlan.value = plan('A');
+  await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
+  const pending = workspace.publishCurrentPlan('第一次发布');
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(3));
+  if (switched) {
+    eventId.value = 'target';
+    await nextTick();
+    workspace.busy.value = true;
+  }
+  finish(reply({},503));
+  expect(await pending).toEqual(switched ? null : summary);
+  expect(workspace.releases.value).toEqual(switched ? [] : [summary]);
+  expect(workspace.activeReleaseId.value).toBe(switched ? null : 'rel-A');
+  expect(workspace.busy.value).toBe(switched);
+  expect(workspace.message.value).toEqual(switched ? '' : expect.stringContaining('无需重复发布'));
+});

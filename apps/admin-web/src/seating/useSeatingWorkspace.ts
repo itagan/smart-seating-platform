@@ -687,6 +687,11 @@ export function useSeatingWorkspace(options: {
     const current = activePlan.value;
     if (!client || !eventId || !current || !options.canEdit.value || busy.value || pendingCommandId.value
         || conflictNeedsReload.value || !ruleBaselineReady.value || !['synced','local-only'].includes(ruleSyncStatus.value)) return null;
+    /**
+     * 发布可能跨越活动或方案切换。新读取接管后，旧回执不能更新其正式版、提示或忙碌状态。
+     */
+    const generation = planReadGeneration;
+    const ownsView = () => generation === planReadGeneration && eventId === options.eventId.value;
     busy.value = true;
     error.value = '';
     conflictNeedsReload.value = false;
@@ -698,16 +703,29 @@ export function useSeatingWorkspace(options: {
         baseRevision: current.planRevision,
         name: releaseName.trim() || `${current.name} · 正式发布版`,
       }, ruleSetRevision.value);
-      const releaseReply = await client.releases(eventId);
-      releases.value = releaseReply.items;
-      activeReleaseId.value = releaseReply.activeReleaseId;
+      if (!ownsView()) return null;
+      /**
+       * 写入已获成功回执。列表读取失败时保留这次发布，避免把读失败提示成写失败，引导重复发布。
+       */
+      try {
+        const releaseReply = await client.releases(eventId);
+        if (!ownsView()) return null;
+        releases.value = releaseReply.items;
+        activeReleaseId.value = releaseReply.activeReleaseId;
+      } catch {
+        if (!ownsView()) return null;
+        releases.value = [reply.summary, ...releases.value.filter(item => item.releaseId !== reply.summary.releaseId)];
+        activeReleaseId.value = reply.summary.releaseId;
+        message.value = `已发布 v${reply.summary.versionNumber}，版本列表未同步，请刷新核对，无需重复发布。`;
+        return reply.summary;
+      }
       message.value = `已发布不可变排座版本 v${reply.summary.versionNumber}（${reply.summary.assignedCount}/${reply.summary.seatCount} 席）。`;
       return reply.summary;
     } catch (err) {
-      error.value = describeError(err);
+      if (ownsView()) error.value = describeError(err);
       return null;
     } finally {
-      busy.value = false;
+      if (ownsView()) busy.value = false;
     }
   }
 
@@ -717,6 +735,7 @@ export function useSeatingWorkspace(options: {
       overviewLoaded.value = false;
       autoInitAttemptedKey.value = '';
       if (!eventId || eventId !== previous?.[0]) {
+        busy.value = false;
         // 模板创建后直接切换活动。新请求返回前也不能显示来源名单、发布版本或操作提示。
         planReadGeneration++;
         clearUndoHistory();
