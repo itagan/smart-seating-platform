@@ -49,7 +49,8 @@ import { VENUE_MAX_OBJECTS } from "./venue-scale";
 import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
-import { angleLabel, stepYaw, footprintBounds } from "./venue-footprint";
+import VenueSeatFinder from "./VenueSeatFinder.vue";
+import { angleLabel, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-form";
 import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
@@ -729,6 +730,10 @@ const {
  * 切草稿清空关键字，避免新草稿因旧筛选看似没有物品。
  */
 const objectSearch = ref('');
+const findSeat = ref(false);
+const seatQuery = ref('');
+const seatFinder = ref<InstanceType<typeof VenueSeatFinder>>();
+const objectInput = ref<InstanceType<typeof ElInput>>();
 /**
  * 分区检索按原型的占地相交规则。只读取当前确认文档，允许跨区对象同时匹配多个分区。
  * 中心点归属另用于分区摘要，筛选不改归属、显隐和已选身份。
@@ -744,17 +749,19 @@ const objectZoneMatches = computed(() => new Map(objectZones.value.map(zone => {
   return [zone.featureId, new Set(objectFootprints.value.filter(item => intersects(bounds, item.bounds)).map(item => item.entityId))] as const;
 })));
 const objectZone = computed(() => objectZones.value.find(zone => zone.featureId === objectZoneId.value));
+const zoneEntities = computed(() => {
+  const zoneMatches = objectZoneMatches.value.get(objectZoneId.value);
+  return zoneMatches ? entities.value.filter(entity => zoneMatches.has(entity.entityId)) : entities.value;
+});
 const listedEntities = computed(() => {
   const query = objectSearch.value.trim().toLocaleLowerCase();
-  const zoneMatches = objectZoneMatches.value.get(objectZoneId.value);
-  return entities.value.filter(entity => (!zoneMatches || zoneMatches.has(entity.entityId))
-    && entity.name.toLocaleLowerCase().includes(query));
+  return zoneEntities.value.filter(entity => entity.name.toLocaleLowerCase().includes(query));
 });
 const filteredSelectionCount = computed(() => {
   const listedIds = new Set(listedEntities.value.map(entity => entity.entityId));
   return selectedIds.value.filter(id => !listedIds.has(id)).length;
 });
-watch(() => state.value?.draftId, () => { objectSearch.value = ''; objectZoneId.value = ''; });
+watch(() => state.value?.draftId, () => { findSeat.value = false; seatQuery.value = ''; objectSearch.value = ''; objectZoneId.value = ''; });
 watch(objectZones, zones => {
   if (objectZoneId.value && !zones.some(zone => zone.featureId === objectZoneId.value)) objectZoneId.value = '';
 });
@@ -864,7 +871,7 @@ const sceneView = computed(() => {
 const displayedSceneView = computed(() => displayVenueView(sceneView.value, displayLayers.value));
 const threeSelection = computed(() => ({ entityId: selectedId.value, entityIds: selectedIds.value,
   seatId: selectedSeatId.value, featureId: selectedFeatureId.value, enabled: canSelectObject.value }));
-function selectFromThree(value: { entityId: string; seatId?: string } | { featureId: string }) {
+function selectVenueTarget(value: { entityId: string; seatId?: string } | { featureId: string }) {
   if (!canSelectObject.value) return;
   if ('featureId' in value) {
     if (!state.value?.document.features.some(feature => feature.featureId === value.featureId)) return;
@@ -875,6 +882,29 @@ function selectFromThree(value: { entityId: string; seatId?: string } | { featur
     if (!entity || (value.seatId && !entity.anchors.some(seat => seat.seatId === value.seatId))) return;
     features.select(); selectObject(value.entityId); selectedSeatId.value = value.seatId;
   }
+}
+
+/**
+ * 查席复用三维点选的身份校验和属性栏。只有显式定位才切回平面并显示桌组，
+ * 不允许旧检索结果覆盖新选择或中断属性输入。
+ */
+async function locateVenueSeat(entityId:string, seatId:string) {
+  if (!canSelectObject.value || !zoneEntities.value.some(entity =>
+    entity.entityId === entityId && entity.anchors.some(seat => seat.seatId === seatId))) return;
+  const fromInput = objectInput.value?.input === document.activeElement;
+  selectVenueTarget({entityId,seatId});
+  if (inspectorMode.value === '3d') sceneViewport.value?.show2d();
+  if (selectionHidden.value) await revealSelection();
+  else {
+    await nextTick();
+    if (canSelectObject.value && selectedSeat.value?.seatId === seatId) roomCanvas.value?.locateSelection();
+  }
+  if (fromInput && findSeat.value && selectedSeat.value?.seatId === seatId) objectInput.value?.focus();
+}
+
+function toggleSeatFinder() {
+  findSeat.value = !findSeat.value;
+  nextTick(() => objectInput.value?.focus());
 }
 
 async function connect() {
@@ -1596,8 +1626,14 @@ watch(featureForm, () => {
           <ElInput id="venue-preset-search" v-model="presetSearch" aria-label="搜索物品" placeholder="搜索名称" />
         </div>
         <div v-else-if="showObjects && room" class="resource-search">
-          <label for="venue-object-search">名称搜索</label>
-          <ElInput id="venue-object-search" v-model="objectSearch" aria-label="搜索已放置物品" placeholder="搜索名称"
+          <div class="search-mode">
+            <span>{{ findSeat ? '席号搜索' : '名称搜索' }}</span>
+            <ElButton link type="primary" size="small" @click="toggleSeatFinder">{{ findSeat ? '按名称查找' : '按席号查找' }}</ElButton>
+          </div>
+          <ElInput v-if="findSeat" ref="objectInput" v-model="seatQuery" aria-label="搜索已放置席号"
+                   placeholder="输入完整或部分席号" clearable @keydown.enter.stop="seatFinder?.locateUnique($event)"
+                   @keydown.esc.stop.prevent="seatQuery = ''" />
+          <ElInput v-else ref="objectInput" id="venue-object-search" v-model="objectSearch" aria-label="搜索已放置物品" placeholder="搜索名称"
             @keydown.esc.stop.prevent="objectSearch = ''" />
         </div>
         <div v-if="event" class="resource-actions">
@@ -1632,7 +1668,7 @@ watch(featureForm, () => {
                           @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" @back="selectLibrary" />
         <template v-else-if="showObjects && room">
           <h2>场景对象 · {{ entities.length }}</h2>
-          <div class="resource-search object-zone-filter">
+          <div v-if="!findSeat || objectZones.length" class="resource-search object-zone-filter">
             <label for="venue-object-zone">分区筛选</label>
             <ElSelect id="venue-object-zone" v-model="objectZoneId" aria-label="对象分区筛选" placeholder="全部分区" :disabled="!objectZones.length">
               <ElOption value="" label="全部分区" />
@@ -1641,32 +1677,36 @@ watch(featureForm, () => {
             </ElSelect>
             <ElButton size="small" :disabled="!objectZone || !canSelectObject" @click="locateObjectZone">定位所选分区</ElButton>
           </div>
-          <p class="hint placed-filter-status" role="status">
-            <span>显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件<template v-if="filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</template></span>
-            <span v-if="objectZone">按已确认占地相交筛选。</span>
-          </p>
-          <div class="placed-selection-tools">
-            <ElButton size="small" :disabled="!canSelectObject || !listedEntities.length"
-                      @click="selectMany(listedEntities.map(entity => entity.entityId))">全选搜索结果</ElButton>
-            <ElButton size="small" :disabled="!canSelectObject || !selectedIds.length" @click="selectObject()">清空选择</ElButton>
-          </div>
-          <VenueSelectionSummary v-if="selectedObjects.length" accessible-name="场景对象选择摘要"
-                                 :inventory="selectedInventory" :primary-name="primarySelection?.name" :locked="selectedHasLocks" />
-          <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
-          <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品{{ objectZone ? '，可调整名称或分区筛选。' : '，清空搜索可查看全部。' }}</p>
-          <ul v-else class="placed-options">
-            <li v-for="entity in listedEntities" :key="entity.entityId">
-              <ElButton class="placed-option" :class="{ 'primary-object': primarySelection?.entityId === entity.entityId }"
-                        :aria-pressed="selectedIds.includes(entity.entityId)" :aria-description="rowSelection(entity.entityId)"
-                        :disabled="!canSelectObject" @click="selectObject(entity.entityId, true)">
-                <span class="placed-check" aria-hidden="true">{{ selectedIds.includes(entity.entityId) ? '✓' : '' }}</span>
-                <span class="draft-entry">
-                  <span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span>
-                  <small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}<span v-if="rowSelection(entity.entityId)" class="placed-role" aria-hidden="true"> · {{ rowSelection(entity.entityId) }}</span></small>
-                </span>
-              </ElButton>
-            </li>
-          </ul>
+          <VenueSeatFinder v-if="findSeat" ref="seatFinder" :query="seatQuery" :entities="zoneEntities" :disabled="!canSelectObject"
+                           :selected-id="selectedSeat?.seatId" @locate="locateVenueSeat" />
+          <template v-else>
+            <p class="hint placed-filter-status" role="status">
+              <span>显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件<template v-if="filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</template></span>
+              <span v-if="objectZone">按已确认占地相交筛选。</span>
+            </p>
+            <div class="placed-selection-tools">
+              <ElButton size="small" :disabled="!canSelectObject || !listedEntities.length"
+                        @click="selectMany(listedEntities.map(entity => entity.entityId))">全选搜索结果</ElButton>
+              <ElButton size="small" :disabled="!canSelectObject || !selectedIds.length" @click="selectObject()">清空选择</ElButton>
+            </div>
+            <VenueSelectionSummary v-if="selectedObjects.length" accessible-name="场景对象选择摘要"
+                                   :inventory="selectedInventory" :primary-name="primarySelection?.name" :locked="selectedHasLocks" />
+            <p v-if="!entities.length" class="hint">草稿中还没有物品。</p>
+            <p v-else-if="!listedEntities.length" class="hint">没有匹配的物品{{ objectZone ? '，可调整名称或分区筛选。' : '，清空搜索可查看全部。' }}</p>
+            <ul v-else class="placed-options">
+              <li v-for="entity in listedEntities" :key="entity.entityId">
+                <ElButton class="placed-option" :class="{ 'primary-object': primarySelection?.entityId === entity.entityId }"
+                          :aria-pressed="selectedIds.includes(entity.entityId)" :aria-description="rowSelection(entity.entityId)"
+                          :disabled="!canSelectObject" @click="selectObject(entity.entityId, true)">
+                  <span class="placed-check" aria-hidden="true">{{ selectedIds.includes(entity.entityId) ? '✓' : '' }}</span>
+                  <span class="draft-entry">
+                    <span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span>
+                    <small>{{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}<span v-if="rowSelection(entity.entityId)" class="placed-role" aria-hidden="true"> · {{ rowSelection(entity.entityId) }}</span></small>
+                  </span>
+                </ElButton>
+              </li>
+            </ul>
+          </template>
         </template>
         <template v-else-if="showLibrary && room && event?.canEdit">
           <div class="library-placement-controls">
@@ -1718,7 +1758,7 @@ watch(featureForm, () => {
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             :event-title="event?.name"
-                            @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectFromThree">
+                            @mode="inspectorMode = $event; pointerCopy = undefined" @select="selectVenueTarget">
         <template #secondary>
           <div class="editor-action-row">
           <VenuePanelTools :resources="resourcesVisible" :inspector="inspectorVisible" :focused="focused"
@@ -1794,6 +1834,13 @@ watch(featureForm, () => {
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
                          @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="handleCanvasReject">
+          <template #svg-overlay>
+            <!-- 圆环随已确认桌组旋转，不覆盖预览或拦截拖动。 -->
+            <circle v-if="selectedSeat && selectedEntity && !selectionHidden && !lockedNavigation && !pointerCopy"
+              :data-located-seat="selectedSeat.seatId" :cx="selectedSeat.x" :cy="selectedSeat.z" :r="SEAT_GLYPH_RADIUS + .06"
+              :transform="`translate(${selectedEntity.x} ${selectedEntity.z}) rotate(${-selectedEntity.rotationY * 180 / Math.PI})`"
+              fill="none" stroke="#c35607" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none" />
+          </template>
           <template v-if="selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :all-locked="selectedAllLocked" :hidden="selectionHidden"
@@ -2157,6 +2204,9 @@ watch(featureForm, () => {
         </template>
         <template v-else-if="selectedEntity || inspectorPose || inspectorTable">
           <h2 class="object-title" tabindex="-1">{{ selectedEntity?.name ?? '物品属性' }}</h2>
+          <dl v-if="selectedSeat && !editMode">
+            <div><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
+          </dl>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
           <VenueSelectionSummary v-if="selectedEntity" single :inventory="selectedInventory" :protection="selectedProtection" />
           <div v-if="inspectorPose || inspectorTable" class="object-edit-state">
@@ -2187,11 +2237,10 @@ watch(featureForm, () => {
           <template v-if="selectedEntity && !editMode">
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
             <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
-            <dl v-if="!inspectorPose || selectedSeat">
+            <dl v-if="!inspectorPose">
               <div v-if="!inspectorPose"><dt>物品尺寸</dt><dd>{{ selectedDimensions }}</dd></div>
               <div v-if="!inspectorPose"><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
               <div v-if="!inspectorPose"><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
-              <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
             <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
@@ -2374,6 +2423,7 @@ watch(featureForm, () => {
 .empty-canvas-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin-top:4px; }
 .empty-canvas-actions :deep(.el-button + .el-button) { margin-left:0; }
 .placed-filter-status { display:grid; gap:4px; margin:0; }
+.search-mode { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:#52617b; }
 .placed-selection-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
 .placed-selection-tools :deep(.el-button) { margin:0; padding:0 6px; font-size:11px; min-width:0; }
 /*
