@@ -11,6 +11,7 @@ const props = defineProps<{
   people:readonly PersonSummary[];
   clear:boolean;
   busy:boolean;
+  overlapCount?:number;
   delta:{beforeConflicts:number; afterConflicts:number} | null;
 }>();
 const emit = defineEmits<{confirm:[goSeating:boolean]; cancel:[]; locate:[ruleId:string]}>();
@@ -62,7 +63,8 @@ function locate(id:string) {
       <strong v-if="trial.timedOut">试排超时，未保留部分结果。请缩小范围或保留原分配后重试。</strong>
       <template v-else>
         <strong>{{ clear ? '重排' : '新排' }} {{ trial.pairs.length }} 人 · 未写入</strong>
-        <span v-if="delta">冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }}</span>
+        <span v-if="overlapCount" class="attention">范围冲突 {{ overlapCount }} 组未解决</span>
+        <span v-else-if="delta">冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }}</span>
         <span v-else-if="!trial.unseated.length">已有座次，无需补排</span>
         <span :class="{attention:trial.unseated.length}">仍未排 {{ trial.unseated.length }} 人</span>
         <span v-if="trial.relaxed.length" class="attention">偏好未满足 {{ trial.relaxed.length }} 项</span>

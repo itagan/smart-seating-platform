@@ -1,3 +1,4 @@
+import { ruleOverlaps } from "../src/seating/rule-overlap";
 import { domainCapacity } from "../src/seating/rule-capacity";
 import { planRuleTrial } from '../src/seating/rule-candidate';
 import { describe, expect, it } from 'vitest';
@@ -548,5 +549,39 @@ describe('限定范围核对', () => {
     expect(domainCapacity(projection.seats,['p-3'],['table-1'])).toMatchObject({
       total:1,usable:0,excluded:2,shortfall:1,options:[],
     });
+  });
+});
+
+describe('本地硬规则共同范围', () => {
+  const plan = makePlanState();
+  const base = {enabled:true,strength:'HARD',priorityTier:1,weight:100} as const;
+  const front = {...base,id:'front',name:'前排',type:'VIP_FRONT_TABLES',params:{frontTableCount:1}} as const;
+  const fixed = {...base,id:'fixed',name:'固定',type:'FIXED_SEAT',params:{personId:'p-1',seatId:'s-3'}} as const;
+  const domain = {...base,id:'all',name:'限定',type:'RESTRICT_DOMAIN',selector:{kind:'ALL'},
+    params:{allowedZoneIds:['zone-vip'],allowedEntityIds:[]}} as const;
+  function review(rules:SeatingRule[], input=plan) {
+    const set = {schemaVersion:1,rules} as const;
+    const projection = projectSeatingState(input);
+    return ruleOverlaps(set,evaluateRuleHits(projection,set,input.document),input.people,projection);
+  }
+
+  it('固定席与 VIP 前排没有交集时定位两条规则，停用和软偏好不参与', () => {
+    expect(review([front,fixed])).toMatchObject([{capacity:0,common:0,people:[{personId:'p-1'}],
+      limits:[{id:'front'},{id:'fixed'}]}]);
+    expect(review([front,{...fixed,enabled:false}])).toEqual([]);
+    expect(review([fixed,{...front,strength:'SOFT'}])).toEqual([]);
+  });
+
+  it('保留桌资格取补集，缺席人员不参与自动分座范围判断', () => {
+    const reserved = {...base,id:'vip',name:'仅嘉宾',type:'RESERVED_SEAT_POLICY',selector:{kind:'ALL'},
+      params:{tableEntityIds:['table-1'],requireVip:true}} as const;
+    const people = plan.people.map(p => p.personId === 'p-3' ? {...p,status:'ABSENT'} : p);
+    expect(review([domain,reserved],{...plan,people})).toMatchObject([{capacity:0,people:[{personId:'p-2'}]}]);
+  });
+
+  it('同一范围组共用容量，保留已锁给组内的席位，扣除禁用席', () => {
+    const other = {...domain,id:'second',params:{allowedZoneIds:[],allowedEntityIds:['table-1','table-2']}};
+    expect(review([domain,other],{...plan,seatStates:[{seatId:'s-1',locked:false,disabled:true}],
+      assignments:[{seatId:'s-2',personId:'p-1',locked:true}]})).toMatchObject([{common:2,capacity:1}]);
   });
 });

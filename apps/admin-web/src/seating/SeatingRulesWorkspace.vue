@@ -9,6 +9,8 @@ import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import RosterFieldDialog from './RosterFieldDialog.vue';
+import { ruleOverlaps } from './rule-overlap';
+import RuleOverlapReview from './RuleOverlapReview.vue';
 import RuleDomainCapacity from './RuleDomainCapacity.vue';
 import { resolveZoneEntityIds } from './rule-matching';
 import RuleMatchReview from './RuleMatchReview.vue';
@@ -213,6 +215,25 @@ const hitsByRule = computed(() =>
     ? evaluateRuleHits(projection.value, ruleSet.value, activePlan.value?.document)
     : {},
 );
+
+/**
+ * 本地范围检查独立于服务端对当前座次的诊断。成功校验不能抹去未排人员的
+ * 交集冲突，亦不能将本地提示计入服务端返回的诊断条数。
+ */
+const overlaps = computed(() => projection.value && activePlan.value && !awaitingRules.value
+  ? ruleOverlaps(ruleSet.value,hitsByRule.value,activePlan.value.people,projection.value) : []);
+/** 每人只归一组，按所选规则汇总受影响组的最少缺口。 */
+const selectedShortfall = computed(() => overlaps.value.reduce((sum,group) =>
+  group.limits.some(limit => limit.id === selectedRule.value?.id) ? sum+group.people.length-group.capacity : sum,0));
+
+async function reviewOverlap(id:string) {
+  if (domainIds.value.has(id)) return reviewDomain(id);
+  if (!ruleSet.value.rules.some(rule => rule.id === id)) return;
+  selectedRuleId.value = id;
+  await nextTick();
+  parameterRail.value?.scrollTo({top:0});
+  parameterRail.value?.querySelector<HTMLElement>('[data-parameter-title]')?.focus();
+}
 
 const selectedHit = computed(() =>
   selectedRule.value ? hitsByRule.value[selectedRule.value.id] : undefined,
@@ -684,7 +705,8 @@ async function handleValidate() {
   if (issues === null) {
     props.workspace.message.value = `服务端校验未完成，本地检查发现 ${localConflicts.value.length} 项提示/冲突。`;
   } else {
-    props.workspace.message.value = `已完成服务端规则校验，共发现 ${issues.length} 项提示/冲突。`;
+    props.workspace.message.value = `已完成服务端规则校验，共发现 ${issues.length} 项提示/冲突。`
+      + (overlaps.value.length ? `本地检查发现 ${overlaps.value.length} 组范围冲突，请核对。` : '');
   }
 }
 
@@ -835,7 +857,8 @@ async function onImportFileChange(event: Event) {
                   : workspace.ruleBaselineReady.value ? '本地建议未保存' : '未读取规则版本'
           }}
         </ElTag>
-        <ElTag v-if="activePlan && !awaitingRules" size="small" :type="allConflicts.length ? 'danger' : workspace.serverValidationIssues.value ? 'success' : 'info'">
+        <RuleOverlapReview v-if="overlaps.length" :key="activePlan?.planId" :issues="overlaps" @review="reviewOverlap" />
+        <ElTag v-else-if="activePlan && !awaitingRules" size="small" :type="allConflicts.length ? 'danger' : workspace.serverValidationIssues.value ? 'success' : 'info'">
           {{ workspace.serverValidationIssues.value ? '服务端' : '本地' }} · {{ allConflicts.length ? allConflicts.length + ' 项提示' : '未发现冲突' }}
         </ElTag>
       </div>
@@ -1003,7 +1026,7 @@ async function onImportFileChange(event: Event) {
       <!-- 中栏：2D/3D 规则命中与冲突预览画布 -->
       <main class="rules-canvas-stage">
         <RuleTrialReview v-if="trialPreview && projection && activePlan"
-          :trial="trialPreview" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
+          :trial="trialPreview" :overlap-count="overlaps.length" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
           :busy="workspace.busy.value || !canEdit" :delta="trialDelta"
           @confirm="handleConfirmTrial" @cancel="cancelTrial" @locate="locateTrialRule" />
         <div v-else class="canvas-stage-bar">
@@ -1059,7 +1082,7 @@ async function onImportFileChange(event: Event) {
       <!-- 右栏：规则参数编辑与冲突诊断 -->
       <aside ref="parameterRail" class="rules-right-rail" aria-label="规则参数与冲突诊断">
         <div v-if="selectedRule" class="rail-section">
-          <div class="rail-title">规则参数编辑</div>
+          <div class="rail-title" data-parameter-title tabindex="-1">规则参数编辑</div>
           <p v-if="selectedStaleRefs.length" class="stale-ref-alert" role="alert">
             引用已失效：{{ selectedStaleRefs.join('；') }}，请重新选择有效对象或保存清理。
           </p>
@@ -1102,7 +1125,7 @@ async function onImportFileChange(event: Event) {
             </div>
 
             <RuleDomainCapacity ref="domainPanel" v-if="selectedRule.type === 'RESTRICT_DOMAIN' && selectedHit && projection"
-              :key="selectedRule.id" :hit="selectedHit" :projection="projection" :enabled="selectedRule.enabled"
+              :key="selectedRule.id" :overlap-shortfall="selectedShortfall" :hit="selectedHit" :projection="projection" :enabled="selectedRule.enabled"
               :editable="canEdit && !workspace.busy.value" @add="toggleEntityInSelectedRule" />
 
             <!-- 按规则类型渲染差异化参数 -->
@@ -1343,7 +1366,7 @@ async function onImportFileChange(event: Event) {
 
         <div class="rail-section rail-list-wrap">
           <div class="rail-title-row">
-            <span class="rail-title">冲突诊断（{{ allConflicts.length }}）</span>
+            <span class="rail-title">{{ overlaps.length ? (workspace.serverValidationIssues.value ? '服务端诊断' : '单项诊断') : '冲突诊断' }}（{{ allConflicts.length }}）</span>
             <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="handleValidate">服务端校验</ElButton>
           </div>
           <div v-if="allConflicts.length" class="rail-title-row">
@@ -1360,7 +1383,7 @@ async function onImportFileChange(event: Event) {
             </span>
           </div>
           <div v-if="!filteredConflicts.length" class="empty-hint">
-            {{ allConflicts.length ? '当前筛选下无匹配冲突。' : '当前规则与已排席位无冲突。' }}
+            {{ allConflicts.length ? '当前筛选下无匹配冲突。' : overlaps.length ? '请在顶部核对范围冲突。' : '当前规则与已排席位无冲突。' }}
           </div>
           <div v-else class="conflict-list">
             <div v-for="(issue, idx) in filteredConflicts" :key="`${issue.ruleId}-${idx}`" class="conflict-card">

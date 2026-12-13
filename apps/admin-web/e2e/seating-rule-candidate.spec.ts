@@ -170,3 +170,74 @@ test('限定范围容量与服务诊断一致，按桌扩容后重新校验并�
   await expect(panel.locator('.option').first()).toBeVisible();
   await expect(panel.getByRole('button',{name:/加入桌台/})).toHaveCount(0);
 });
+
+test('两条硬限定各自有余席时仍提示共同缺口并支持逐桌修复',async ({page,request},info) => {
+  const plans = '/api/v2/events/showcase-100/plans';
+  const id = crypto.randomUUID(), name = '共同范围-' + id.slice(0,8);
+  const authorization = 'Basic ' + Buffer.from('editor:editor-local').toString('base64');
+  const create = await request.post(plans + '?carryOverAssignments=false',{
+    headers:{authorization,'Idempotency-Key':id},data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(create.status()).toBe(201);
+  const plan:PlanState = (await create.json()).state;
+  const tables = plan.document.entities.filter(entity => entity.anchors.length);
+  const rules = ['嘉宾接待区','发言席范围'].map((name,index) => ({
+    id:'area-'+index,name,type:'RESTRICT_DOMAIN',strength:'HARD',enabled:true,priorityTier:1,weight:100,
+    selector:{kind:'DEPARTMENT',department:'特邀嘉宾'},
+    params:{allowedZoneIds:[],allowedEntityIds:tables.slice(2+index*2,4+index*2).map(entity => entity.entityId)},
+  }));
+  const key = crypto.randomUUID();
+  const path = plans + '/' + id;
+  const save = await request.put(path + '/rules',{headers:{authorization,'Idempotency-Key':key},
+    data:{commandId:key,baseRevision:0,ruleSet:{schemaVersion:1,rules}}});
+  expect(save.ok()).toBe(true);
+  const read = async (suffix='') => (await request.get(path+suffix,{headers:{authorization}})).json();
+  const btn = (name:string) => page.getByRole('button',{name,exact:true});
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto('/seating-rules');
+  await page.getByLabel('服务账户',{exact:true}).fill('editor');
+  await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
+  await btn('连接会场服务').click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(name));
+  const panel = page.getByRole('region',{name:'限定范围容量'});
+  const trigger = btn('范围冲突 1 组');
+  await expect(trigger).toBeVisible();
+  await expect(panel).toContainText('仅本条够用');
+  await expect(panel).toContainText('至少缺 18 席');
+  await btn('服务端校验').click();
+  await expect(page.getByText(/共发现 0 项提示.*本地检查发现 1 组/)).toBeVisible();
+  await btn('试排预览').click();
+  await expect(page.getByText('范围冲突 1 组未解决')).toBeVisible();
+  await btn('取消预览').click();
+  await trigger.press('Enter');
+  const dialog = page.getByRole('dialog',{name:'硬规则范围冲突'});
+  await expect(dialog).toContainText('18 人 · 没有共同席位');
+  await dialog.locator('summary').click();
+  await expect(dialog.locator('li')).toHaveCount(18);
+  await page.screenshot({path:info.outputPath('disjoint.jpg'),animations:'disabled'});
+  await btn('核对规则 发言席范围').press('Enter');
+  await expect(panel.locator('summary')).toBeFocused();
+  expect((await read('/rules')).ruleRevision).toBe(1);
+  await btn('加入桌台 03号圆桌').click();
+  await expect(panel).toContainText('至少缺 8 席');
+  await trigger.click();
+  await expect(dialog).toContainText('共同可用 10 席');
+  await expect(dialog).toContainText('缺 8 席');
+  await page.screenshot({path:info.outputPath('partial.jpg'),animations:'disabled'});
+  await btn('返回工作台').click();
+  await expect(dialog).toHaveCount(0);
+  await btn('加入桌台 04号圆桌').click();
+  await expect(trigger).toHaveCount(0);
+  await expect.poll(async () => (await read('/rules')).ruleSet.rules[1].params.allowedEntityIds.length).toBe(4);
+  expect((await read()).assignments).toEqual(plan.assignments);
+  await btn('试排预览').click();
+  await btn('确认应用').click();
+  await expect.poll(async () => (await read()).assignments.length).toBeGreaterThan(0);
+  const result:PlanState = await read();
+  const common = new Set(tables.slice(2,4).flatMap(t => t.anchors.map(s => s.seatId)));
+  for (const guest of result.people.filter(p => p.department === '特邀嘉宾')) {
+    const seat = result.assignments.find(a => a.personId === guest.personId);
+    expect(seat && common.has(seat.seatId)).toBe(true);
+  }
+});
