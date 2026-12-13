@@ -4,6 +4,7 @@ import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import type { EventSummary } from '../venue/venue-draft-api';
+import BuiltinEventPanel from './BuiltinEventPanel.vue';
 import EventTemplatePreview from './EventTemplatePreview.vue';
 import { searchEventTemplates } from './event-template-search';
 import TemplateImpact from './TemplateImpact.vue';
@@ -17,6 +18,15 @@ const props = defineProps<{
   locked: boolean;
 }>();
 const open = ref(false);
+const builtin = ref(false);
+const builtinButton = ref<InstanceType<typeof ElButton>>();
+
+/** 返回个人列表时保留来源、人数、版本过滤和原有滚动位置。 */
+async function returnToPersonal() {
+  builtin.value = false;
+  await nextTick();
+  builtinButton.value?.$el.focus();
+}
 const writing = ref(false);
 const loading = ref(false);
 const error = ref('');
@@ -45,6 +55,7 @@ watch([() => props.current?.eventId, () => props.current?.canEdit, plan], () => 
 watch(open, visible => {
   generation++;
   if (!visible) {
+    builtin.value = false;
     candidate.value = impact.value = undefined;
     writing.value = loading.value = false;
     opener = null;
@@ -118,15 +129,21 @@ async function back() {
 <template>
   <ElButton type="primary" plain aria-haspopup="dialog" :disabled="locked" @click="start">活动模板</ElButton>
   <ElDialog v-model="open" append-to-body destroy-on-close top="4vh" width="min(780px,92vw)"
-    :title="impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
+    :title="builtin ? '内置场景 · 新建活动' : impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
     :close-on-click-modal="false" :close-on-press-escape="!writing && !impact" :show-close="!writing">
+    <BuiltinEventPanel v-if="builtin" :workspace="workspace" :current="current" :events="events" :attendance="attendance"
+      @back="returnToPersonal" @writing="writing = $event"/>
     <TemplateImpact v-if="impact" :read="impact.impact" :preview="impact.previewMigration" :actions="impact.migration"
       :can-edit="!!current?.canEdit" @writing="writing = $event" @back="back" />
     <EventTemplatePreview v-if="candidate" :library="library" :preview="candidate.preview" :source="candidate.rules"
       :can-edit="!!source?.canEdit && current?.canEdit !== false && !workspace.unsavedEventRules.value"
       @creating="writing = $event" @cancel="back" />
-    <div v-show="!impact && !candidate" class="finder">
-      <h3>用模板新建活动</h3>
+    <div v-show="!builtin && !impact && !candidate" class="finder">
+      <div class="starter">
+        <div><strong>从内置场景开始</strong><p>圆桌宴会、分组研讨、课桌培训，可按人数和房间尺寸调整。</p></div>
+        <ElButton ref="builtinButton" :disabled="loading" type="primary" @click="builtin = true">选择内置场景</ElButton>
+      </div>
+      <h3>用我的模板新建活动</h3>
       <p>复用场馆和规则，重新填写名单。选择来源不会切换当前活动。</p>
       <div class="filters">
         <label>模板来源活动
@@ -150,7 +167,7 @@ async function back() {
         </div>
         <ElButton size="small" @click="attendance = ''">清除人数</ElButton>
       </div>
-      <p v-if="!source" class="empty">请先选择保存模板的活动，可输入活动名称查找。首次办会可关闭此窗口，从「会场搭建」开始。</p>
+      <p v-if="!source" class="empty">请先选择保存模板的活动，可输入活动名称查找。没有个人模板时可直接选择内置场景。</p>
       <ul v-else-if="match.results.length" aria-label="可复用活动模板">
         <li v-for="item in match.results" :key="JSON.stringify([item.name,item.version])">
           <div><strong>{{ item.name }} · v{{ item.version }}</strong>
@@ -184,10 +201,11 @@ p { color:#52617b; font-size:13px; line-height:1.6; }
 .filters :deep(.el-select__wrapper) { min-height:38px; }
 .filters :deep(.el-select__input), .filters :deep(.el-input__inner) { min-height:0; }
 .filters :deep(.el-input__wrapper) { min-height:36px; }
-ul { padding:0; max-height:35vh; overflow:auto; list-style:none; }
+ul { padding:0; max-height:clamp(105px,calc(90vh - 440px),32vh); overflow:auto; list-style:none; }
 .seats { display:inline-block; margin-left:8px; font-size:12px; font-weight:600; color:#1e40af; }
 .capacity { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#f8fafc; border-radius:6px; font-size:13px; }
-li, .current { display:flex; align-items:center; gap:16px; justify-content:space-between; padding:12px; }
+.starter { background:#f0f7ff; border-radius:8px; }
+li, .current, .starter { display:flex; align-items:center; gap:16px; justify-content:space-between; padding:12px; }
 li { border-top:1px solid #e2e8f0; }
 .current { background:#eff6ff; border-radius:8px; }
 .empty { padding:24px 12px; background:#f8fafc; }

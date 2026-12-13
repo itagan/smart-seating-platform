@@ -166,6 +166,19 @@ class SeatingController {
         return eventTemplates.save(eventId, actorName(actor), key, body);
     }
 
+    @PostMapping("/event-templates/builtin/preview")
+    BuiltinEventTemplate.Preview previewBuiltin(@PathVariable String eventId, Principal actor,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return creation.previewBuiltin(eventId, actorName(actor), body);
+    }
+
+    @PostMapping("/event-templates/builtin/create")
+    JsonNode createBuiltin(@PathVariable String eventId, Principal actor,
+            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+            @RequestBody(required = false) String body) throws JsonProcessingException {
+        return creation.createBuiltin(eventId, actorName(actor), key, body);
+    }
+
     @PostMapping("/event-templates/create")
     JsonNode createFromCombination(@PathVariable String eventId, Principal actor,
             @RequestHeader(value = "Idempotency-Key", required = false) String key,

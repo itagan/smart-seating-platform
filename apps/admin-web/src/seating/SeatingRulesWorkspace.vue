@@ -107,6 +107,12 @@ const draftOutdated = computed(() =>
 );
 const ruleSet = computed(() => props.workspace.ruleSetV1.value);
 const ruleSyncStatus = computed(() => props.workspace.ruleSyncStatus.value);
+/**
+ * 建场后方案与规则分别返回。规则未就绪时不展示占位建议或允许按其试排。
+ * 保留编辑失败及冲突时重新保存草稿的入口。
+ */
+const awaitingRules = computed(() => activePlan.value && !props.workspace.ruleBaselineReady.value
+  && ['loading','local-only'].includes(ruleSyncStatus.value));
 const ruleRevision = computed(() => props.workspace.ruleSetRevision.value);
 
 /** 确认期间只使用当前候选的命令身份，输入变化即撤销确认资格。 */
@@ -649,7 +655,7 @@ async function handleValidate() {
 }
 
 async function handlePreviewAssign() {
-  if (!projection.value || !activePlan.value) return;
+  if (awaitingRules.value || !projection.value || !activePlan.value) return;
   const plan = activePlan.value;
   const clear = clearUnlockedOnTrial.value;
   if (clear && plan.people.length > 5000) {
@@ -767,7 +773,7 @@ async function onImportFileChange(event: Event) {
             :label="`${p.name}（r${p.planRevision}）`"
           />
         </ElSelect>
-        <ElTag size="small" type="info">
+        <ElTag v-if="activePlan && !awaitingRules" size="small" type="info">
           {{ ruleSet.rules.length }} 条规则 · 必须 {{ hardCount }} / 尽量 {{ softCount }}
         </ElTag>
         <ElButton
@@ -781,7 +787,7 @@ async function onImportFileChange(event: Event) {
           {{ ruleSyncStatus === 'conflict' ? '以本地草稿覆盖最新修订' : '保存失败 · 点击重试' }}
         </ElButton>
         <ElTag
-          v-else
+          v-else-if="activePlan && !awaitingRules"
           size="small"
           :type="ruleSyncStatus === 'synced' ? 'success' : ruleSyncStatus === 'dirty' ? 'warning' : 'info'"
         >
@@ -795,7 +801,7 @@ async function onImportFileChange(event: Event) {
                   : workspace.ruleBaselineReady.value ? '本地建议未保存' : '未读取规则版本'
           }}
         </ElTag>
-        <ElTag v-if="activePlan" size="small" :type="allConflicts.length ? 'danger' : workspace.serverValidationIssues.value ? 'success' : 'info'">
+        <ElTag v-if="activePlan && !awaitingRules" size="small" :type="allConflicts.length ? 'danger' : workspace.serverValidationIssues.value ? 'success' : 'info'">
           {{ workspace.serverValidationIssues.value ? '服务端' : '本地' }} · {{ allConflicts.length ? allConflicts.length + ' 项提示' : '未发现冲突' }}
         </ElTag>
       </div>
@@ -811,11 +817,11 @@ async function onImportFileChange(event: Event) {
         <ElCheckbox v-model="clearUnlockedOnTrial" size="small" :disabled="!activePlan || !canEdit || workspace.busy.value">
           清空未锁定重排
         </ElCheckbox>
-        <ElButton ref="previewTrigger" size="small" type="primary" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
+        <ElButton ref="previewTrigger" size="small" type="primary" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
           试排预览
         </ElButton>
         <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
-        <details ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
+        <details v-if="!awaitingRules" ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
           <summary>更多 ▾</summary>
           <div class="more-menu-panel">
             <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="showFields">
@@ -840,7 +846,7 @@ async function onImportFileChange(event: Event) {
       <span>
         会场草稿「{{ currentDraftName || currentDraftId }}」已更新至 r{{ currentDraftRevision }}，当前规则基于方案旧版快照（r{{ activePlan?.draftRevision }}）。
       </span>
-      <ElButton v-if="canEdit && currentDraftId" size="small" type="primary" plain :disabled="workspace.busy.value"
+      <ElButton v-if="canEdit && currentDraftId && !awaitingRules" size="small" type="primary" plain :disabled="workspace.busy.value"
                 @click="syncPlanFromVenueDraft">
         同步新版会场并继承规则
       </ElButton>
@@ -866,6 +872,13 @@ async function onImportFileChange(event: Event) {
       </template>
     </div>
 
+    <div v-else-if="awaitingRules" class="rules-empty">
+      <p v-if="ruleSyncStatus === 'loading'" role="status">正在读取「{{ activePlan.name }}」的规则…</p>
+      <template v-else>
+        <p role="alert">暂时无法核对方案规则，重新读取后可继续编辑和试排。</p>
+        <ElButton type="primary" @click="workspace.retryRuleLoad()">重新读取规则版本</ElButton>
+      </template>
+    </div>
     <div v-else class="rules-body">
       <!-- 左栏：场景预设、模板库与规则清单 -->
       <aside class="rules-left-rail" aria-label="规则模板与清单">

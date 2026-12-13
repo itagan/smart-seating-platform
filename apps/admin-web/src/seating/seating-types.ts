@@ -330,3 +330,24 @@ export interface CreatedTemplateEvent {
   draftId: string;
   planId: string;
 }
+
+/**
+ * 内置组合仅携带配方参数，桌席几何和具体身份由服务端预览生成。
+ * 课桌培训的桌组规格由布局引擎决定，groupSize 在此场景固定传 0。
+ */
+export interface BuiltinSettings {
+  version: 1;
+  scenario: 'BANQUET' | 'WORKSHOP' | 'CLASSROOM';
+  attendance: number;
+  groupSize: number;
+  width: number;
+  depth: number;
+  density: 'BALANCED' | 'COMPACT' | 'SPACIOUS';
+  frontGroups: number;
+  cluster: boolean;
+}
+
+export type BuiltinPreview = Pick<EventTemplatePreview,'previewId'|'document'> & {
+  template: CreateTemplateEvent['selection'];
+  rules: RuleSetV1;
+};

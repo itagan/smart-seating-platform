@@ -127,6 +127,26 @@ class EventTemplateRepository {
         });
     }
 
+    /** 同一来源、创建人和命令号只允许返回原来的新活动。 */
+    Optional<SeatingRepository.Receipt> builtinReceipt(String event, String actor, String key) {
+        return jdbc.query("""
+                SELECT request_hash, receipt FROM seating_builtin_event_creation
+                WHERE source_event_id=? AND actor=? AND command_id=?
+                """, (row, index) -> new SeatingRepository.Receipt(actor, row.getString(1), row.getString(2)),
+                event, actor, key).stream().findFirst();
+    }
+
+    /** 原始参数与建场回执同事务保存，后续编辑不回写内置模板来源。 */
+    void recordBuiltin(String event, String actor, String key, String hash, BuiltinEventTemplate.Settings settings,
+                       JsonNode result) {
+        jdbc.update("""
+                INSERT INTO seating_builtin_event_creation
+                (source_event_id, actor, command_id, request_hash, event_id, settings, receipt)
+                VALUES (?,?,?,?,?,?,?)
+                """, event, actor, key, hash, result.path("eventId").asText(),
+                SeatingJson.write(settings), SeatingJson.write(result));
+    }
+
     /** 最后一笔同时冻结首次映射结果及来源，便于后续规则编辑后追溯。 */
     void recordCreation(String event, String actor, EventTemplateCreation.Input input, String hash, JsonNode result) {
         jdbc.update("""

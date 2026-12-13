@@ -1511,7 +1511,7 @@ watch(featureForm, () => {
                 :disabled="lockedNavigation"
                 @click="workspaceTab = 'rules'">
           2. 规则编排
-          <small v-if="seatingWorkspace.ruleSetV1.value.rules.length" class="tab-badge">
+          <small v-if="seatingWorkspace.ruleBaselineReady.value && seatingWorkspace.ruleSetV1.value.rules.length" class="tab-badge">
             {{ seatingWorkspace.ruleSetV1.value.rules.length }}条
           </small>
         </button>

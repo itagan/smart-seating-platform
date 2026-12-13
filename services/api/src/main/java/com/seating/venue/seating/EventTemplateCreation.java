@@ -64,6 +64,56 @@ class EventTemplateCreation {
         var preview = library.instantiate(event, actor, input.selection(), input.previewId());
         VenueSceneDocument document = withZones(preview.document(), input);
         validateMapping(event, actor, preview.template(), input.ruleSet());
+        JsonNode result = persist(actor, key, input, document);
+        repository.recordCreation(event, actor, input, hash, result);
+        return result;
+    }
+
+    /**
+     * 内置模板以有编辑权限的活动限定创建范围。预览只生成候选，名单及草稿均不落库。
+     */
+    @Transactional(readOnly = true)
+    public BuiltinEventTemplate.Preview previewBuiltin(String event, String actor, String body)
+            throws JsonProcessingException {
+        seating.authorize(event, actor, false);
+        var settings = SeatingJson.request(body, BuiltinEventTemplate.Settings.class);
+        return BuiltinEventTemplate.generate(event, actor, settings, UUID.randomUUID().toString());
+    }
+
+    /**
+     * 与个人模板共用活动写锁、人员校验和建场事务。独立回执避免向个人模板库写入虚构的来源，
+     * 请求摘要覆盖布局参数及完整候选，重放时先校验权限和原请求。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode createBuiltin(String event, String actor, String key, String body) throws JsonProcessingException {
+        seating.lockEventForWrite(event, actor);
+        var command = SeatingJson.request(body, BuiltinEventTemplate.Command.class);
+        Input input = command.candidate();
+        if (input == null) {
+            throw invalid("请重新预览内置模板");
+        }
+        SeatingService.requireKey(key, input.commandId());
+        String hash = SeatingRuleDefinition.requestHash(command);
+        var replay = repository.builtinReceipt(event, actor, key);
+        if (replay.isPresent()) {
+            if (!hash.equals(replay.get().requestHash())) {
+                throw invalid("创建命令已用于其他配置，请重新预览");
+            }
+            return SeatingJson.tree(replay.get().json());
+        }
+        validateRoster(input);
+        var preview = BuiltinEventTemplate.generate(event, actor, command.settings(), input.previewId());
+        if (!preview.template().equals(input.selection()) || !preview.rules().equals(input.ruleSet())) {
+            throw invalid("场景或规则与内置模板不一致，请重新预览");
+        }
+        var result = persist(actor, key, input, withZones(preview.document(), input));
+        repository.recordBuiltin(event, actor, key, hash, command.settings(), result);
+        return result;
+    }
+
+    /** 持久化仅接收服务端恢复并验证的场馆，创建空座次方案，外层事务最后追加来源回执。 */
+    private JsonNode persist(String actor, String key, Input input, VenueSceneDocument document)
+            throws JsonProcessingException {
         validateRules(input, document);
 
         String target = UUID.randomUUID().toString();
@@ -75,10 +125,8 @@ class EventTemplateCreation {
         plans.createPlan(target, new SeatingContracts.CreatePlan(plan, key, draft, "初始排座"),
                 new SeatingRepository.Draft(1, json), now);
         rules.save(new PlanRuleSetState(target, plan, 1, input.ruleSet(), actor, now.toString()));
-        JsonNode result = SeatingJson.tree(SeatingJson.write(Map.of("eventId", target, "draftId", draft,
+        return SeatingJson.tree(SeatingJson.write(Map.of("eventId", target, "draftId", draft,
                 "planId", plan, "name", input.eventName().strip())));
-        repository.recordCreation(event, actor, input, hash, result);
-        return result;
     }
 
     /** 名单数据库按外部编号和人员身份分别唯一，提前给出有行号的业务错误。 */

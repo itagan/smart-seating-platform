@@ -48,10 +48,11 @@ final class SeatingJson {
     static <T> T request(String body, Class<T> type) throws JsonProcessingException {
         String json = body == null ? "" : body;
         T value;
-        if (type == EventTemplateCreation.Input.class || type == SeatingContracts.Command.class
+        if (type == EventTemplateCreation.Input.class || type == BuiltinEventTemplate.Command.class
+                || type == SeatingContracts.Command.class
                 || type == SeatingBatch.Snapshot.class) {
             JsonNode root = MAPPER.readTree(json);
-            restorePersonFields(root);
+            restorePersonFields(type == BuiltinEventTemplate.Command.class ? root.path("candidate") : root);
             value = MAPPER.treeToValue(root, type);
         } else {
             value = MAPPER.readValue(json, type);

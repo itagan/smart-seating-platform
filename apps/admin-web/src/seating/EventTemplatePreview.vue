@@ -5,23 +5,28 @@ import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import type { VenueFeature } from '../venue/venue-features';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
-import type { CreateTemplateEvent, CreatedTemplateEvent, EventTemplatePreview, PlanState, RuleSetV1 } from './seating-types';
+import type { BuiltinPreview, BuiltinSettings, CreateTemplateEvent, CreatedTemplateEvent, EventTemplatePreview, PlanState, RuleSetV1 } from './seating-types';
 import { crossEventFields, mapCrossEventRules, unmappedPresetFields } from './cross-event-rule-mapping';
 import { describeConditions } from './person-fields';
 import { inspectPreview, previewRoster, previewZone } from './event-template-preview';
 
-const props = defineProps<{preview: EventTemplatePreview; source: RuleSetV1; canEdit:boolean;
+/**
+ * 两种来源共用名单、分区、预检与创建回执。只有内置场景允许返回调参，
+ * 保留文本输入，原场馆对应的分区与校验结果不得带到新桌席上。
+ */
+type Draft = { name:string; roster:string; columns:string };
+const props = defineProps<{preview: EventTemplatePreview | BuiltinPreview; builtin?:BuiltinSettings; draft?:Draft; source: RuleSetV1; canEdit:boolean;
   library:ReturnType<ReturnType<typeof useSeatingWorkspace>['templateSource']>}>();
-const emit = defineEmits<{cancel:[]; creating:[value:boolean]}>();
-const eventName = ref('');
+const emit = defineEmits<{cancel:[draft:Draft]; creating:[value:boolean]}>();
+const eventName = ref(props.draft?.name ?? '');
 const submitting = ref(false);
 const failure = ref('');
 const pending = shallowRef<CreateTemplateEvent>();
 const created = shallowRef<CreatedTemplateEvent>();
 const tables = computed(() => props.preview.document.entities.filter(entity => entity.anchors.length));
 const seatCount = computed(() => tables.value.reduce((sum, table) => sum + table.anchors.length, 0));
-const rosterText = ref('');
-const columnNames = ref('');
+const rosterText = ref(props.draft?.roster ?? '');
+const columnNames = ref(props.draft?.columns ?? '');
 const rosterInput = ref<InstanceType<typeof ElInput>>();
 const columnPanel = ref<HTMLDetailsElement>();
 const zonePanel = ref<HTMLDetailsElement>();
@@ -66,7 +71,8 @@ const unsupported = computed(() => unmappedPresetFields(props.source));
 const fields = computed(() => crossEventFields(props.source,target.value));
 /** 只采用同一候选返回的具体目标身份。人员、条件以及失效的桌席均留空。 */
 const values = ref<Record<string,string>>({});
-for (const slot of props.preview.references) {
+const references = 'references' in props.preview ? props.preview.references : [];
+for (const slot of references) {
   if (slot.targetId) values.value[JSON.stringify([slot.ruleId,...slot.path.slice(1).split('/').map(p => /^\d+$/.test(p) ? Number(p) : p)])] = slot.targetId;
 }
 const mapped = computed(() => mapCrossEventRules(props.source,fields.value,values.value));
@@ -149,7 +155,8 @@ async function createEvent() {
   emit('creating',true);
   failure.value = '';
   try {
-    created.value ??= await props.library.createCombination(pending.value);
+    created.value ??= props.builtin ? await props.library.createBuiltin(props.builtin,pending.value)
+      : await props.library.createCombination(pending.value);
     await props.library.enterCreatedEvent?.(created.value);
   } catch (cause) {
     if (!created.value && cause instanceof VenueHttpError && [400,403,404,409,422].includes(cause.status)) {
@@ -167,13 +174,15 @@ async function createEvent() {
 
 <template>
   <h3 tabindex="-1" id="event-preview-heading">{{ preview.template.name }} · v{{ preview.template.version }}</h3>
-  <p>场馆 {{ preview.template.roomName }} v{{ preview.template.roomVersion }} · 规则 {{ preview.template.presetName }} v{{ preview.template.presetVersion }}</p>
+  <p v-if="builtin">预估房间 {{ builtin.width }} × {{ builtin.depth }} 米 · 未测绘 · {{ source.rules.map(rule => rule.name).join('、') || '不预设排座偏好' }}</p>
+  <p v-else-if="'roomName' in preview.template">场馆 {{ preview.template.roomName }} v{{ preview.template.roomVersion }} · 规则 {{ preview.template.presetName }} v{{ preview.template.presetVersion }}</p>
   <p>{{ tables.length }} 个桌组 · {{ seatCount }} 席 · 本场名单 {{ roster.people.length }} 人</p>
   <div class="content" :inert="!!pending">
     <label v-if="canEdit">新活动名称<ElInput v-model="eventName" maxlength="120" aria-label="新活动名称"/></label>
-    <details>
+    <details :open="!!builtin">
       <summary>查看候选会场</summary>
       <svg :viewBox="'0 0 ' + target.document.room.width + ' ' + target.document.room.depth" role="img" aria-label="候选桌台与分区俯视图">
+        <rect v-if="builtin" class="room-boundary" :width="target.document.room.width" :height="target.document.room.depth"/>
         <rect v-for="zone in [...zones, ...(zoneDraft ? [zoneDraft] : [])]" :key="zone.featureId" class="zone"
           :x="zone.x-zone.width/2" :y="zone.z-zone.depth/2" :width="zone.width" :height="zone.depth"/>
         <VenueObjectGlyph v-for="object in target.document.entities"  :key="object.entityId"
@@ -185,6 +194,7 @@ async function createEvent() {
     <label>本场名单
       <ElInput ref="rosterInput" v-model="rosterText" aria-label="本场名单" type="textarea" :rows="3" placeholder="从表格粘贴，每行一人，列用制表符分隔"/>
     </label>
+    <small v-if="builtin">返回调整参数会保留名称和名单，分区需要按新布局重画。</small>
     <small>依次为编号、姓名、部门、职务、嘉宾等级、状态。前两列必填。</small>
     <details ref="columnPanel" :open="!!columnNames || !!roster.errors.length">
       <summary>自定义人员字段（可选）</summary>
@@ -201,7 +211,7 @@ async function createEvent() {
     <p v-if="roster.errors.length" class="blocking" role="alert">{{ roster.errors.slice(0,3).join('；') }}
       <span v-if="roster.errors.length > 3">（共 {{ roster.errors.length }} 项）</span>
     </p>
-    <details ref="zonePanel" v-if="preview.references.some(slot => slot.kind === 'ZONE')" open>
+    <details ref="zonePanel" v-if="builtin || references.some(slot => slot.kind === 'ZONE')" :open="!builtin">
       <summary>划定本场分区</summary>
       <ul v-if="zones.length"><li v-for="zone in zones" :key="zone.featureId">{{ zone.name }}
         <ElButton size="small" :disabled="zonePending" @click="editZone(zone)">调整范围</ElButton>
@@ -252,7 +262,9 @@ async function createEvent() {
         待配置 {{ missingFields.length }} 项 · 前往{{ needsZone ? '划定分区' : missingFields[0].label }}
       </ElButton>
     </div>
-    <ElButton v-if="!pending" @click="emit('cancel')">取消预览</ElButton>
+    <ElButton v-if="!pending" @click="emit('cancel',{name:eventName,roster:rosterText,columns:columnNames})">
+      {{ builtin ? '返回调整参数' : '取消预览' }}
+    </ElButton>
     <ElButton v-if="!pending && (!canEdit || !checked || checked.issues.some(issue => issue.severity === 'ERROR'))"
       type="primary" :disabled="!ready" @click="check">检查本场配置</ElButton>
     <ElButton v-else-if="canEdit" type="primary" :loading="submitting" :disabled="!eventName.trim()" @click="createEvent">
@@ -266,6 +278,7 @@ section { padding:8px; background:var(--el-fill-color-light); border-radius:6px;
 .content { display:grid; gap:8px; max-height:54vh; overflow:auto; padding:0 6px 5px 0; }
 svg { display:block; width:100%; max-height:180px; background:var(--el-fill-color-light); }
 svg rect {fill:var(--el-color-primary); fill-opacity:0.65}
+svg rect.room-boundary { fill:white; fill-opacity:1; stroke:#94a3b8; stroke-width:2; vector-effect:non-scaling-stroke; }
 svg rect.zone {fill:var(--el-color-success); fill-opacity:0.3}
 h3, p { margin: 6px 0; overflow-wrap: anywhere; }
 .content label:not(.el-checkbox):not(.el-radio):not(.el-switch) { display:grid; gap:4px; margin:0; min-width:0; }

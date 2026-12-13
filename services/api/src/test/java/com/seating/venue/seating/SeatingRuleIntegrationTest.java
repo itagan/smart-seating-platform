@@ -470,6 +470,49 @@ class SeatingRuleIntegrationTest {
         }
     }
 
+    @Test
+    void builtinCreationRestoresPreviewAndRollsBackOnMissingReceipt() {
+        String root = ROOT.replaceFirst("/plans$", "/event-templates/builtin");
+        String path = root + "/create";
+        var settings = new java.util.HashMap<String, Object>(Map.of("version", 1, "scenario", "BANQUET",
+                "attendance", 120, "groupSize", 10, "width", 38, "depth", 30, "density", "BALANCED",
+                "frontGroups", 2, "cluster", true));
+        String key = UUID.randomUUID().toString();
+        var before = ok(get("editor", "/api/v2/events"));
+        var preview = ok(request("editor", root + "/preview", HttpMethod.POST, null, settings));
+        assertThat(preview.path("document").findValuesAsText("seatId")).hasSize(120);
+        assertThat(preview.at("/rules/rules").size()).isEqualTo(2);
+        var input = new java.util.HashMap<String, Object>(Map.of("commandId", key, "eventName", key,
+                "selection", preview.path("template"), "previewId", preview.get("previewId"),
+                "sceneId", preview.at("/document/sceneId"), "zones", List.of(), "people", List.of(
+                        new SeatingContracts.Person("guest", "01", "本场嘉宾", "会务", "", "", "ACTIVE")),
+                "ruleSet", ruleSet(List.of())));
+        var command = Map.of("settings", settings, "candidate", input);
+        assertError(request("viewer", path, HttpMethod.POST, key, command), 403, "FORBIDDEN");
+        assertError(request("editor", path, HttpMethod.POST, key, command), 422, "INVALID_EVENT_CANDIDATE");
+        input.put("ruleSet", preview.path("rules"));
+        settings.put("width", 39);
+        assertError(request("editor", path, HttpMethod.POST, key, command), 422, "INVALID_EVENT_CANDIDATE");
+        settings.put("width", 38);
+        jdbc.execute("CREATE TRIGGER fail_builtin BEFORE INSERT ON seating_builtin_event_creation "
+                + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'");
+        try {
+            assertError(request("editor", path, HttpMethod.POST, key, command), 503, "DATABASE_UNAVAILABLE");
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_builtin");
+        }
+        assertThat(ok(get("editor", "/api/v2/events"))).isEqualTo(before);
+        JsonNode created = ok(request("editor", path, HttpMethod.POST, key, command));
+        assertThat(ok(request("editor", path, HttpMethod.POST, key, command))).isEqualTo(created);
+        String target = "/api/v2/events/" + created.path("eventId").asText() + "/plans/" + created.path("planId").asText();
+        JsonNode plan = ok(get("editor", target));
+        assertThat(plan.path("document")).isEqualTo(preview.path("document"));
+        assertThat(plan.path("assignments").size()).isZero();
+        assertThat(ok(get("editor", target + "/rules")).path("ruleSet")).isEqualTo(preview.path("rules"));
+        settings.put("width", 39);
+        assertError(request("editor", path, HttpMethod.POST, key, command), 422, "INVALID_EVENT_CANDIDATE");
+    }
+
     private String verifyAtomicCreation(String library, JsonNode candidate, String name, String seat) {
         String key = UUID.randomUUID().toString();
         String path = library + "/create";

@@ -115,6 +115,47 @@
         }
       }
     },
+    "/api/v2/events/{eventId}/event-templates/builtin/preview": {
+      "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
+      "post": {
+        "operationId":"previewBuiltinEvent",
+        "description":"根据标准布局和偏好生成只读候选。已有活动仅用于核对成员权限。",
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/BuiltinSettings"}}}},
+        "responses":{
+          "200":{"description":"Candidate scene and rules","content":{"application/json":{"schema":{
+            "type":"object","required":["previewId","template","document","rules"],
+            "properties":{
+              "previewId":{"type":"string","format":"uuid"},
+              "template":{"$ref":"#/components/schemas/CreateTemplateEvent/properties/selection"},
+              "document":{"$ref":"./venue-scene-v2.schema.json"},
+              "rules":{"$ref":"#/components/schemas/RulePresetConfig"}
+            }
+          }}}},
+          "403":{"description":"Membership required"},
+          "422":{"description":"Invalid settings or insufficient space"}
+        }
+      }
+    },
+    "/api/v2/events/{eventId}/event-templates/builtin/create": {
+      "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
+      "post": {
+        "operationId":"createBuiltinEvent",
+        "parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string"}}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{
+          "type":"object","additionalProperties":false,"required":["settings","candidate"],
+          "properties":{"settings":{"$ref":"#/components/schemas/BuiltinSettings"},"candidate":{"$ref":"#/components/schemas/CreateTemplateEvent"}}
+        }}}},
+        "responses":{
+          "200":{"description":"Created event or original command receipt","content":{"application/json":{"schema":{
+            "type":"object","required":["eventId","name","draftId","planId"],
+            "properties":{"eventId":{"type":"string"},"name":{"type":"string"},"draftId":{"type":"string"},"planId":{"type":"string"}}
+          }}}},
+          "403":{"description":"Edit permission required"},
+          "422":{"description":"Stale settings, invalid candidate or altered rules"},
+          "503":{"description":"Retry with the original settings and candidate"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/event-templates/create": {
       "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
       "post": {
@@ -519,6 +560,22 @@
           "plans":{"type":"integer","minimum":0},
           "migratedPlans":{"type":"integer","minimum":0}
         }
+      },
+      "BuiltinSettings": {
+        "type":"object","additionalProperties":false,
+        "required":["version","scenario","attendance","groupSize","width","depth","density","frontGroups","cluster"],
+        "properties":{
+          "version":{"const":1},"scenario":{"enum":["BANQUET","WORKSHOP","CLASSROOM"]},
+          "attendance":{"type":"integer","minimum":2,"maximum":10000},
+          "groupSize":{"type":"integer","enum":[0,6,8,10,12]},
+          "width":{"type":"number","minimum":1,"maximum":400},"depth":{"type":"number","minimum":1,"maximum":400},
+          "density":{"enum":["COMPACT","BALANCED","SPACIOUS"]},
+          "frontGroups":{"type":"integer","minimum":0,"description":"不超过候选桌组总数，0 关闭前排偏好"},
+          "cluster":{"type":"boolean"}
+        },
+        "if":{"properties":{"scenario":{"const":"CLASSROOM"}}},
+        "then":{"properties":{"groupSize":{"const":0}}},
+        "else":{"properties":{"groupSize":{"enum":[6,8,10,12]}}}
       },
       "CreateTemplateEvent": {
         "type":"object","additionalProperties":false,

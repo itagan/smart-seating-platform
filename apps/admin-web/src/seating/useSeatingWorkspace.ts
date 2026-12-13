@@ -574,6 +574,9 @@ export function useSeatingWorkspace(options: {
     if (!auth || !event) throw new Error('请选择模板来源活动');
     const client = seatingApi(auth);
     return {
+      previewBuiltin: (settings: Parameters<typeof client.previewBuiltin>[1]) => client.previewBuiltin(event,settings),
+      createBuiltin: (settings: Parameters<typeof client.createBuiltin>[1], candidate: Parameters<typeof client.createBuiltin>[2]) =>
+        client.createBuiltin(event,settings,candidate),
       combinations: () => client.eventTemplates(event),
       presets: () => client.rulePresets(event),
       createCombination: (input: Parameters<typeof client.createTemplateEvent>[1]) =>

@@ -3,6 +3,7 @@ import type { ImpactReport } from './template-impact';
 import type { FieldChange, FieldConfirmation, FieldPreview, FieldReceipt } from './roster-field-change';
 import { VenueHttpError } from '../venue/venue-draft-api';
 import type {
+  BuiltinSettings, BuiltinPreview,
   EventTemplateVersion,
   EventTemplatePreview,
   CreateTemplateEvent,
@@ -125,6 +126,11 @@ export function seatingApi(authorization: string) {
     templateImpact: (eventId:string, planId:string, version?:number) =>
       request<ImpactReport>(eventRoot(eventId) + '/plans/' + encodeURIComponent(planId)
         + '/template-impact' + (version === undefined ? '' : '?version=' + version)),
+    previewBuiltin: (eventId: string, settings: BuiltinSettings) =>
+      request<BuiltinPreview>(eventRoot(eventId) + '/event-templates/builtin/preview', settings),
+    createBuiltin: (eventId: string, settings: BuiltinSettings, candidate: CreateTemplateEvent) =>
+      request<CreatedTemplateEvent>(eventRoot(eventId) + '/event-templates/builtin/create',
+        {settings,candidate}, candidate.commandId),
     eventTemplates: (eventId: string) =>
       request<EventTemplateVersion[]>(eventRoot(eventId) + '/event-templates'),
     createTemplateEvent: (eventId: string, input: CreateTemplateEvent) =>

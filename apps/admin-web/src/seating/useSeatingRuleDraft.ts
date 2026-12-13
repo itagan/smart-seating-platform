@@ -18,7 +18,7 @@ export function useSeatingRuleDraft(options: {
     const key = JSON.stringify([eventId, planId]);
     const rules = ref(loadPlanRuleSetV1(key, undefined, planId));
     const revision = ref(0);
-    const status = ref<'synced' | 'saving' | 'dirty' | 'local-only' | 'error' | 'conflict'>('local-only');
+    const status = ref<'loading' | 'synced' | 'saving' | 'dirty' | 'local-only' | 'error' | 'conflict'>('loading');
     return { key, eventId, planId, rules, revision, status, loaded: ref(false), edited: false,
       loadGeneration: 0, load: Promise.resolve(), writing: undefined as Promise<boolean> | undefined,
       retry: undefined as {commandId: string; baseRevision: number; ruleSet: RuleSetV1} | undefined };
@@ -77,6 +77,11 @@ export function useSeatingRuleDraft(options: {
       }
       return;
     }
+    /**
+     * 初次进入新活动和重开已有方案时先隔离缓存和本地建议。只有成功读取 r0 后
+     * 才允许把建议作为试排输入，防止确认前被迟到的真实规则替换。
+     */
+    draft.status.value = 'loading';
     draft.loaded.value = false;
     draft.load = (async () => {
       try {
