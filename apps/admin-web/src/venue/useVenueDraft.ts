@@ -217,6 +217,17 @@ export function useVenueDraft() {
     }
   }
 
+  /** 仅在空账号引导中刷新，管理员补充成员关系后无需重新输入密码。 */
+  async function refreshEmptyAccount() {
+    const session = client;
+    if (!session || events.value.length) return;
+    const list = await session.events();
+    if (client === session && !events.value.length && list.length) {
+      events.value = list;
+      message.value = "选择一个活动开始建房或打开草稿。";
+    }
+  }
+
   async function signIn(user: string, password: string) {
     await run(async () => {
       const auth = authorization(user.trim(), password);
@@ -1038,7 +1049,7 @@ export function useVenueDraft() {
      * 只向只读历史列表提供当前认证客户端，不向展示组件传递凭据。
      */
     historyApi: () => client,
-    authHeader: () => activeAuth,
+    authHeader: () => activeAuth, refreshEmptyAccount,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
     canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,

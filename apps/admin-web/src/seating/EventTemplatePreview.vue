@@ -16,7 +16,7 @@ import { inspectPreview, previewRoster, previewZone } from './event-template-pre
  */
 type Draft = { name:string; roster:string; columns:string };
 const props = defineProps<{preview: EventTemplatePreview | BuiltinPreview; builtin?:BuiltinSettings; draft?:Draft; source: RuleSetV1; canEdit:boolean;
-  library:ReturnType<ReturnType<typeof useSeatingWorkspace>['templateSource']>}>();
+  library:ReturnType<ReturnType<typeof useSeatingWorkspace>['templateSource' | 'firstEvent']>}>();
 const emit = defineEmits<{cancel:[draft:Draft]; creating:[value:boolean]}>();
 const eventName = ref(props.draft?.name ?? '');
 const submitting = ref(false);
@@ -155,8 +155,11 @@ async function createEvent() {
   emit('creating',true);
   failure.value = '';
   try {
-    created.value ??= props.builtin ? await props.library.createBuiltin(props.builtin,pending.value)
-      : await props.library.createCombination(pending.value);
+    if (!created.value) {
+      if (props.builtin) created.value = await props.library.createBuiltin(props.builtin,pending.value);
+      else if ('createCombination' in props.library) created.value = await props.library.createCombination(pending.value);
+      else throw new Error('首场仅支持内置场景');
+    }
     await props.library.enterCreatedEvent?.(created.value);
   } catch (cause) {
     if (!created.value && cause instanceof VenueHttpError && [400,403,404,409,422].includes(cause.status)) {
@@ -268,7 +271,7 @@ async function createEvent() {
     <ElButton v-if="!pending && (!canEdit || !checked || checked.issues.some(issue => issue.severity === 'ERROR'))"
       type="primary" :disabled="!ready" @click="check">检查本场配置</ElButton>
     <ElButton v-else-if="canEdit" type="primary" :loading="submitting" :disabled="!eventName.trim()" @click="createEvent">
-      {{ created ? '进入已创建活动' : pending ? '重试原请求' : '创建活动并应用' }}
+      {{ submitting ? (created ? '正在进入活动' : '正在创建活动') : created ? '进入已创建活动' : pending ? '重试原请求' : '创建活动并应用' }}
     </ElButton>
   </div>
 </template>

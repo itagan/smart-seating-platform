@@ -12,6 +12,7 @@ const props = defineProps<{
   current?: EventSummary;
   events: readonly EventSummary[];
   attendance: string;
+  first?: boolean;
 }>();
 const emit = defineEmits<{writing:[value:boolean]; back:[]}>();
 
@@ -53,7 +54,7 @@ function restoreSuggestion() {
 }
 const sourceId = ref(props.current?.eventId ?? '');
 const source = computed(() => props.events.find(item => item.eventId === sourceId.value));
-const library = computed(() => props.workspace.templateSource(sourceId.value));
+const library = computed(() => props.first ? props.workspace.firstEvent() : props.workspace.templateSource(sourceId.value));
 const busy = ref(false);
 const error = ref('');
 const feedback = ref<HTMLElement>();
@@ -79,7 +80,7 @@ function choose(item: Scenario) {
  * 预览请求期间固定输入。失败只展示修复提示，关闭后不能让迟到的请求把焦点移到另一窗口。
  */
 async function preview() {
-  if (busy.value || !source.value) return;
+  if (busy.value || (!props.first && !source.value)) return;
   error.value = '';
   busy.value = true;
   try {
@@ -122,7 +123,7 @@ async function adjust(text: NonNullable<typeof draft.value>) {
 <template>
   <EventTemplatePreview v-if="candidate" :preview="candidate.preview" :builtin="candidate.settings"
     :library="library" :draft="draft" :source="candidate.preview.rules"
-    :can-edit="!!source?.canEdit && !workspace.unsavedEventRules.value && current?.canEdit !== false"
+    :can-edit="(first || !!source?.canEdit) && !workspace.unsavedEventRules.value && current?.canEdit !== false"
     @creating="emit('writing',$event)" @cancel="adjust"/>
   <div v-else class="builtin">
     <div ref="options" class="options" role="group" aria-label="选择办会场景">
@@ -132,7 +133,8 @@ async function adjust(text: NonNullable<typeof draft.value>) {
       </button>
     </div>
     <div class="fields" :inert="busy" @input="error=''" @change="error=''">
-      <label class="wide">创建权限所在活动
+      <p v-if="first" class="wide">首场使用内置布局和规则。预览后填写活动名称和名单，确认创建才会使用本次授权。</p>
+      <label v-else class="wide">创建权限所在活动
         <ElSelect v-model="sourceId" filterable aria-label="创建权限所在活动" placeholder="选择一个有权限的活动">
           <ElOption v-for="event in events" :key="event.eventId" :label="event.name" :value="event.eventId"/>
         </ElSelect>
@@ -168,14 +170,14 @@ async function adjust(text: NonNullable<typeof draft.value>) {
       <ElCheckbox v-model="cluster" class="wide">同部门尽量聚拢</ElCheckbox>
       <p class="wide">前排填 0 可关闭。创建后可继续编排规则。</p>
     </div>
-    <p>所选活动仅用于核对权限，不复制名单或座次。预估尺寸未经测绘，房高按 6 米生成。</p>
+    <p><template v-if="!first">所选活动仅用于核对权限，不复制名单或座次。</template>预估尺寸未经测绘，房高按 6 米生成。</p>
     <p v-if="source && (!source.canEdit || current?.canEdit === false || workspace.unsavedEventRules.value)">
       当前为只读或有规则未保存，仅可预览。
     </p>
     <p v-if="error" role="alert" ref="feedback" tabindex="-1">{{ error }}</p>
     <footer>
-      <ElButton :disabled="busy" @click="emit('back')">返回我的模板</ElButton>
-      <ElButton type="primary" ref="button" :loading="busy" :disabled="!source" @click="preview">预览布局并填写名单</ElButton>
+      <ElButton :disabled="busy" @click="emit('back')">{{ first ? '返回首场引导' : '返回我的模板' }}</ElButton>
+      <ElButton type="primary" ref="button" :loading="busy" :disabled="!first && !source" @click="preview">预览布局并填写名单</ElButton>
     </footer>
   </div>
 </template>

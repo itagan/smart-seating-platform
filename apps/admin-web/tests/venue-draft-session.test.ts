@@ -278,3 +278,28 @@ describe("venue draft session", () => {
     expect(fetch).toHaveBeenCalledTimes(4);
   });
 });
+
+it('空账号重新检查时只加载当次登录的成员关系，保留服务端只读权限', async () => {
+  let finish!: (value: Response) => void;
+  const late = new Promise<Response>(resolve => { finish = resolve; });
+  const joined = [{eventId, name:'加入的活动', canEdit:false}];
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(response([]))
+    .mockReturnValueOnce(late)
+    .mockResolvedValueOnce(response([]))
+    .mockResolvedValueOnce(response(joined));
+  vi.stubGlobal('fetch',fetch);
+  const session = useVenueDraft();
+  await session.signIn('first','placeholder');
+  const old = session.refreshEmptyAccount();
+  session.signOut();
+  await session.signIn('second','placeholder');
+  finish(response([{eventId:'old',name:'前一账号',canEdit:true}]));
+  await old;
+  expect(session.events.value).toEqual([]);
+  await session.refreshEmptyAccount();
+  expect(session.events.value).toEqual(joined);
+  expect(session.event.value).toBeUndefined();
+  await session.refreshEmptyAccount();
+  expect(fetch).toHaveBeenCalledTimes(4);
+});

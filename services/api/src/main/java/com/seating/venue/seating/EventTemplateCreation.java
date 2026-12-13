@@ -101,14 +101,72 @@ class EventTemplateCreation {
             }
             return SeatingJson.tree(replay.get().json());
         }
+        var result = persistBuiltin(event, actor, key, command);
+        repository.recordBuiltin(event, actor, key, hash, command.settings(), result);
+        return result;
+    }
+
+    /** 资格状态仅供引导，预览与创建都重新鉴权。 */
+    @Transactional(readOnly = true)
+    public boolean canStart(String actor) {
+        return repository.firstGrant(actor, false).filter(grant -> grant.eventId() == null).isPresent()
+                && !repository.hasMembership(actor);
+    }
+
+    @Transactional(readOnly = true)
+    public BuiltinEventTemplate.Preview previewFirst(String actor, String body) throws JsonProcessingException {
+        if (!canStart(actor)) {
+            throw noGrant();
+        }
+        var settings = SeatingJson.request(body, BuiltinEventTemplate.Settings.class);
+        return BuiltinEventTemplate.generate("", actor, settings, UUID.randomUUID().toString());
+    }
+
+    /**
+     * 首场以授权行代替来源活动写锁。同一账号多窗口竞争，只有一个命令能消费资格。
+     * 重放先复核新活动编辑权限，避免撤权后仍从回执读到活动信息。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode createFirst(String actor, String key, String body) throws JsonProcessingException {
+        var grant = repository.firstGrant(actor, true).orElseThrow(EventTemplateCreation::noGrant);
+        var command = SeatingJson.request(body, BuiltinEventTemplate.Command.class);
+        if (command.candidate() == null) {
+            throw invalid("请重新预览首场布局");
+        }
+        SeatingService.requireKey(key, command.candidate().commandId());
+        String hash = SeatingRuleDefinition.requestHash(command);
+        if (grant.eventId() != null) {
+            seating.authorize(grant.eventId(), actor, true);
+            if (!grant.commandId().equals(key)) {
+                throw new SeatingFailure(409, "FIRST_EVENT_EXISTS", "首场已经创建，请重新登录查看活动", null);
+            }
+            if (!hash.equals(grant.hash())) {
+                throw invalid("创建命令已用于其他配置，请重新预览");
+            }
+            return SeatingJson.tree(grant.receipt());
+        }
+        if (repository.hasMembership(actor)) {
+            throw noGrant();
+        }
+        // 空串只用于首场候选的身份摘要，活动路径参数不可能为空，不会与活动内预览混用。
+        var result = persistBuiltin("", actor, key, command);
+        repository.issueFirst(actor, key, hash, command.settings(), result);
+        return result;
+    }
+
+    private static SeatingFailure noGrant() {
+        return new SeatingFailure(403, "FIRST_EVENT_DENIED", "当前账号没有可用的首场创建权限，请重新检查", null);
+    }
+
+    private JsonNode persistBuiltin(String event, String actor, String key, BuiltinEventTemplate.Command command)
+            throws JsonProcessingException {
+        Input input = command.candidate();
         validateRoster(input);
         var preview = BuiltinEventTemplate.generate(event, actor, command.settings(), input.previewId());
         if (!preview.template().equals(input.selection()) || !preview.rules().equals(input.ruleSet())) {
             throw invalid("场景或规则与内置模板不一致，请重新预览");
         }
-        var result = persist(actor, key, input, withZones(preview.document(), input));
-        repository.recordBuiltin(event, actor, key, hash, command.settings(), result);
-        return result;
+        return persist(actor, key, input, withZones(preview.document(), input));
     }
 
     /** 持久化仅接收服务端恢复并验证的场馆，创建空座次方案，外层事务最后追加来源回执。 */

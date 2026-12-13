@@ -66,7 +66,12 @@ export function seatingApi(authorization: string) {
 
   const eventRoot = (eventId: string) => `${root}/${encodeURIComponent(eventId)}`;
 
+  /** 无来源活动的首场请求有单独的权限与回执范围。 */
+  const builtinRoot = (event:string | undefined) => event === undefined
+    ? '/api/v2/first-event' : eventRoot(event) + '/event-templates/builtin';
+
   return {
+    firstEventAccess: () => request<{allowed:boolean}>(builtinRoot(undefined)),
     people: (eventId: string, query?: string, limit = 200) => {
       const params = new URLSearchParams({ limit: String(limit) });
       if (query?.trim()) params.set('q', query.trim());
@@ -126,10 +131,10 @@ export function seatingApi(authorization: string) {
     templateImpact: (eventId:string, planId:string, version?:number) =>
       request<ImpactReport>(eventRoot(eventId) + '/plans/' + encodeURIComponent(planId)
         + '/template-impact' + (version === undefined ? '' : '?version=' + version)),
-    previewBuiltin: (eventId: string, settings: BuiltinSettings) =>
-      request<BuiltinPreview>(eventRoot(eventId) + '/event-templates/builtin/preview', settings),
-    createBuiltin: (eventId: string, settings: BuiltinSettings, candidate: CreateTemplateEvent) =>
-      request<CreatedTemplateEvent>(eventRoot(eventId) + '/event-templates/builtin/create',
+    previewBuiltin: (eventId: string | undefined, settings: BuiltinSettings) =>
+      request<BuiltinPreview>(builtinRoot(eventId) + '/preview', settings),
+    createBuiltin: (eventId: string | undefined, settings: BuiltinSettings, candidate: CreateTemplateEvent) =>
+      request<CreatedTemplateEvent>(builtinRoot(eventId) + '/create',
         {settings,candidate}, candidate.commandId),
     eventTemplates: (eventId: string) =>
       request<EventTemplateVersion[]>(eventRoot(eventId) + '/event-templates'),

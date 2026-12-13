@@ -471,6 +471,80 @@ class SeatingRuleIntegrationTest {
     }
 
     @Test
+    void firstEventRequiresUnusedGrantAndCommitsOnlyOneCommand() throws Exception {
+        String root = "/api/v2/first-event";
+        String actor = "outsider";
+        String path = root + "/create";
+        var settings = Map.of("version", 2, "scenario", "WORKSHOP", "attendance", 24, "groupSize", 8,
+                "width", 19, "depth", 8, "density", "BALANCED", "frontGroups", 0, "cluster", true);
+        assertThat(ok(get(actor, root)).path("allowed").asBoolean()).isFalse();
+        assertError(request(actor, root + "/preview", HttpMethod.POST, null, settings), 403, "FIRST_EVENT_DENIED");
+        assertError(request(actor, path, HttpMethod.POST, "deny", Map.of()), 403, "FIRST_EVENT_DENIED");
+        jdbc.update("INSERT INTO seating_first_event_grant(actor) VALUES ('outsider'),('viewer')");
+        try {
+            assertThat(ok(get("viewer", root)).path("allowed").asBoolean()).isFalse();
+            assertError(request("viewer", root + "/preview", HttpMethod.POST, null, settings), 403, "FIRST_EVENT_DENIED");
+            assertThat(ok(get(actor, root)).path("allowed").asBoolean()).isTrue();
+            var preview = ok(request(actor, root + "/preview", HttpMethod.POST, null, settings));
+            String key = UUID.randomUUID().toString();
+            var input = new java.util.HashMap<String, Object>(Map.of("commandId", key, "eventName", key,
+                    "selection", preview.path("template"), "previewId", preview.get("previewId"),
+                    "sceneId", preview.at("/document/sceneId"), "zones", List.of(), "people", List.of(
+                            new SeatingContracts.Person("guest", "01", "首场嘉宾", "会务", "", "", "ACTIVE")),
+                    "ruleSet", preview.path("rules")));
+            var command = Map.of("settings", settings, "candidate", input);
+            jdbc.update("DELETE FROM seating_first_event_grant WHERE actor='outsider'");
+            assertError(request(actor, path, HttpMethod.POST, key, command), 403, "FIRST_EVENT_DENIED");
+            jdbc.update("INSERT INTO seating_first_event_grant(actor) VALUES ('outsider')");
+            jdbc.execute("CREATE TRIGGER fail_first_issue BEFORE UPDATE ON seating_first_event_grant "
+                    + "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'");
+            try {
+                assertError(request(actor, path, HttpMethod.POST, key, command), 503, "DATABASE_UNAVAILABLE");
+            } finally {
+                jdbc.execute("DROP TRIGGER fail_first_issue");
+            }
+            assertThat(ok(get(actor, "/api/v2/events"))).isEmpty();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM venue_event WHERE name=?", Integer.class, key)).isZero();
+            var pool = Executors.newFixedThreadPool(2);
+            var start = new CountDownLatch(1);
+            try {
+                var other = new java.util.HashMap<>(input);
+                other.put("commandId", "other");
+                var one = pool.submit(() -> {
+                    start.await();
+                    return request(actor, path, HttpMethod.POST, key, command);
+                });
+                var two = pool.submit(() -> {
+                    start.await();
+                    return request(actor, path, HttpMethod.POST, "other", Map.of("settings", settings, "candidate", other));
+                });
+                start.countDown();
+                var first = one.get(15, TimeUnit.SECONDS);
+                var second = two.get(15, TimeUnit.SECONDS);
+                boolean won = first.getStatusCode().value() == 200;
+                var created = ok(won ? first : second);
+                assertError(won ? second : first, 409, "FIRST_EVENT_EXISTS");
+                String winner = won ? key : "other";
+                input.put("commandId", winner);
+                assertThat(ok(request(actor, path, HttpMethod.POST, winner, command))).isEqualTo(created);
+                assertThat(ok(get(actor, "/api/v2/events"))).hasSize(1);
+                assertThat(ok(get(actor, root)).path("allowed").asBoolean()).isFalse();
+                input.put("eventName", "改名");
+                assertError(request(actor, path, HttpMethod.POST, winner, command), 422, "INVALID_EVENT_CANDIDATE");
+                input.put("eventName", key);
+                jdbc.update("DELETE FROM event_member WHERE actor=? AND event_id=?", actor, created.path("eventId").asText());
+                assertError(request(actor, path, HttpMethod.POST, winner, command), 403, "FORBIDDEN");
+            } finally {
+                pool.shutdownNow();
+            }
+        } finally {
+            jdbc.update("DELETE FROM event_member WHERE actor='outsider' AND event_id IN "
+                    + "(SELECT event_id FROM seating_first_event_grant WHERE actor='outsider')");
+            jdbc.update("DELETE FROM seating_first_event_grant WHERE actor IN ('viewer','outsider')");
+        }
+    }
+
+    @Test
     void builtinRowsKeepOriginalCoordinatesForV1AndCenterV2WithoutFillingAisle() {
         String path = ROOT.replaceFirst("/plans$", "/event-templates/builtin/preview");
         var settings = new java.util.HashMap<String, Object>(Map.of("version", 1, "scenario", "WORKSHOP",

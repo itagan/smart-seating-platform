@@ -127,6 +127,33 @@ class EventTemplateRepository {
         });
     }
 
+    /** 一次性资格与成功回执共用账号主键。无记录即未开通，空回执表示尚未消费。 */
+    record FirstGrant(String eventId, String commandId, String hash, String receipt) { }
+
+    Optional<FirstGrant> firstGrant(String actor, boolean lock) {
+        String sql = "SELECT event_id, command_id, request_hash, receipt FROM seating_first_event_grant WHERE actor=?";
+        return jdbc.query(lock ? sql + " FOR UPDATE" : sql, (row, index) -> new FirstGrant(
+                row.getString(1), row.getString(2), row.getString(3), row.getString(4)), actor).stream().findFirst();
+    }
+
+    /** 包括只读成员。已有活动的账号仍须走活动权限检查。 */
+    boolean hasMembership(String actor) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM event_member WHERE actor=?)", Boolean.class, actor));
+    }
+
+    /** 最后一步绑定活动和请求摘要。任何写入失败都须回滚新活动和成员关系。 */
+    void issueFirst(String actor, String key, String hash, BuiltinEventTemplate.Settings settings, JsonNode result) {
+        int count = jdbc.update("""
+                UPDATE seating_first_event_grant SET event_id=?, command_id=?, request_hash=?,
+                    issued_at=CURRENT_TIMESTAMP(3), settings=?, receipt=?
+                WHERE actor=? AND event_id IS NULL
+                """, result.path("eventId").asText(), key, hash, SeatingJson.write(settings), result.toString(), actor);
+        if (count != 1) {
+            throw new IllegalStateException("首场授权记录已变更");
+        }
+    }
+
     /** 同一来源、创建人和命令号只允许返回原来的新活动。 */
     Optional<SeatingRepository.Receipt> builtinReceipt(String event, String actor, String key) {
         return jdbc.query("""

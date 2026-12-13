@@ -2,10 +2,8 @@ package com.seating.venue.seating;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,7 +24,7 @@ import static com.seating.venue.seating.SeatingContracts.*;
  */
 @RestController
 @RequestMapping(path = "/api/v2/events/{eventId}", produces = MediaType.APPLICATION_JSON_VALUE)
-class SeatingController {
+class SeatingController extends SeatingHttpErrors {
     private final SeatingService service;
 
     private final SeatingRuleService ruleService;
@@ -231,23 +229,6 @@ class SeatingController {
     LookupReply lookup(@PathVariable String eventId, Principal actor, @RequestParam(required = false) String q,
                        @RequestParam(required = false) String releaseId) {
         return service.lookup(eventId, releaseId, actorName(actor), q);
-    }
-
-    @ExceptionHandler(SeatingFailure.class)
-    ResponseEntity<SeatingFailure.ApiError> rejected(SeatingFailure error) {
-        return ResponseEntity.status(error.status()).body(error.error());
-    }
-
-    @ExceptionHandler(JsonProcessingException.class)
-    ResponseEntity<SeatingFailure.ApiError> invalidJson() {
-        return ResponseEntity.unprocessableEntity()
-                .body(SeatingFailure.error("INVALID_JSON", "请求字段、类型或结构不受支持", null, false));
-    }
-
-    @ExceptionHandler(DataAccessException.class)
-    ResponseEntity<SeatingFailure.ApiError> unavailable() {
-        return ResponseEntity.status(503)
-                .body(SeatingFailure.error("DATABASE_UNAVAILABLE", "保存结果待确认，请先查回命令", null, true));
     }
 
     private static String actorName(Principal actor) {

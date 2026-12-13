@@ -565,6 +565,20 @@ export function useSeatingWorkspace(options: {
     };
   }
 
+  /** 首场只暴露内置场景，不读取任何活动的个人模板或名单。 */
+  function firstEvent() {
+    const auth = options.getAuth();
+    if (!auth) throw new Error('请重新登录');
+    const client = seatingApi(auth);
+    return {
+      access: client.firstEventAccess,
+      previewBuiltin: (settings: Parameters<typeof client.previewBuiltin>[1]) => client.previewBuiltin(undefined,settings),
+      createBuiltin: (settings: Parameters<typeof client.createBuiltin>[1], candidate: Parameters<typeof client.createBuiltin>[2]) =>
+        client.createBuiltin(undefined,settings,candidate),
+      enterCreatedEvent: options.enterCreatedEvent,
+    };
+  }
+
   /**
    * 查找个人活动模板只依赖来源活动，不应触发目标活动的方案初始化。
    * 预览和创建绑定同一来源，服务端按登录身份复核版本及权限。
@@ -816,7 +830,7 @@ export function useSeatingWorkspace(options: {
     saveRuleSetToServer,
     validateRuleSetOnServer,
     fieldSession,
-    templateSource,
+    firstEvent, templateSource,
     unsavedEventRules,
     presetLibrary,
     eventId: options.eventId,

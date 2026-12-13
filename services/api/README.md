@@ -23,6 +23,18 @@ java -jar target/scene-api-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 
 Vite 开发和本地构建预览均可用 `SEATING_API_TARGET` 代理同源 `/api`；Sites 构建只验证原型包装，Sites Worker 没有托管 Java 或转发此服务，发布包不能被当成后端集成环境。
 
+## 首场授权
+
+V22 默认没有授权记录。拥有活动成员关系（包括只读）的账号继续走原有活动入口。独立首场资格由服务端按已认证账号检查。当前没有管理员授权界面。
+
+在独立本地联调库复现时，使用没有任何活动的合成账号。授权前先以 `SEATING_FIRST_EVENT_E2E=denied` 运行管理端 `npm run test:e2e -- e2e/first-event.spec.ts`，确认无权限和读取失败的恢复。随后由数据库管理员在同一隔离库执行下列语句，改用 `SEATING_FIRST_EVENT_E2E=granted` 运行同一用例。浏览器预览使用最新管理端构建和指向该服务的 `SEATING_API_TARGET`。
+
+```sql
+INSERT INTO seating_first_event_grant(actor) VALUES ('outsider');
+```
+
+示例仅用于这一独立合成测试，常规回归库保持默认无授权。预览不消费资格，确认后该账号成为新活动的可编辑成员。授权行同时保存首次成功的命令回执，不要删除已使用的记录。未使用的资格可由管理员按账号及 `event_id IS NULL` 条件撤回。首场接口不提供账号注册、角色变更或跨账号授权。
+
 ## 数据库验证
 
 从仓库根目录执行 `bash services/api/scripts/verify-mysql.sh`。该入口为本机与 CI 启动一次性 MySQL 8.4，随机分配 loopback 端口，创建专用 `seating_test`，运行真实 HTTP 集成测试，退出仅清理本次容器。已运行的开发数据库不参与。Maven 不在 PATH 时可设置 `MAVEN_BIN` 为已安装 Maven 的绝对路径。以下是需要手动诊断数据库时的等价方式。

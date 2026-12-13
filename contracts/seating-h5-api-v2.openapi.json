@@ -115,6 +115,55 @@
         }
       }
     },
+    "/api/v2/first-event": {
+      "get":{
+        "operationId":"firstEventAccess",
+        "description":"检查当前认证账号是否仍有首场开通资格，创建时重新核对。",
+        "responses":{"200":{"description":"Current eligibility","content":{"application/json":{"schema":{
+          "type":"object","required":["allowed"],"properties":{"allowed":{"type":"boolean"}}
+        }}}}}
+      }
+    },
+    "/api/v2/first-event/preview": {
+      "post": {
+        "operationId":"previewFirstEvent",
+        "description":"仅未加入活动且有一次性授权的账号可预览，预览不消费授权。",
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/BuiltinSettings"}}}},
+        "responses":{
+          "200":{"description":"Candidate scene and rules","content":{"application/json":{"schema":{
+            "type":"object","required":["previewId","template","document","rules"],
+            "properties":{
+              "previewId":{"type":"string","format":"uuid"},
+              "template":{"$ref":"#/components/schemas/CreateTemplateEvent/properties/selection"},
+              "document":{"$ref":"./venue-scene-v2.schema.json"},
+              "rules":{"$ref":"#/components/schemas/RulePresetConfig"}
+            }
+          }}}},
+          "403":{"description":"First event grant required"},
+          "422":{"description":"Invalid settings or insufficient space"}
+        }
+      }
+    },
+    "/api/v2/first-event/create": {
+      "post": {
+        "operationId":"createFirstEvent",
+        "parameters":[{"name":"Idempotency-Key","in":"header","required":true,"schema":{"type":"string"}}],
+        "requestBody":{"required":true,"content":{"application/json":{"schema":{
+          "type":"object","additionalProperties":false,"required":["settings","candidate"],
+          "properties":{"settings":{"$ref":"#/components/schemas/BuiltinSettings"},"candidate":{"$ref":"#/components/schemas/CreateTemplateEvent"}}
+        }}}},
+        "responses":{
+          "200":{"description":"Created event or original command receipt","content":{"application/json":{"schema":{
+            "type":"object","required":["eventId","name","draftId","planId"],
+            "properties":{"eventId":{"type":"string"},"name":{"type":"string"},"draftId":{"type":"string"},"planId":{"type":"string"}}
+          }}}},
+          "403":{"description":"Unused grant or replay permission required"},
+          "409":{"description":"First event already created by a different command"},
+          "422":{"description":"Stale settings, invalid candidate or altered rules"},
+          "503":{"description":"Retry with the original settings and candidate"}
+        }
+      }
+    },
     "/api/v2/events/{eventId}/event-templates/builtin/preview": {
       "parameters": [{"name":"eventId","in":"path","required":true,"schema":{"type":"string"}}],
       "post": {

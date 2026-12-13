@@ -56,6 +56,7 @@ import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from 
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import SeatingWorkspace from '../seating/SeatingWorkspace.vue';
 import SeatingRulesWorkspace from '../seating/SeatingRulesWorkspace.vue';
+import FirstEventStart from '../seating/FirstEventStart.vue';
 import EventTemplateFinder from '../seating/EventTemplateFinder.vue';
 import { useSeatingWorkspace } from '../seating/useSeatingWorkspace';
 import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
@@ -71,7 +72,7 @@ const {
   presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable, previewTable,
-  deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi, authHeader,
+  deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi, authHeader, refreshEmptyAccount,
   batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
@@ -108,6 +109,11 @@ function handleGoToVenueFromRules(opts?: { openSpaces?: boolean }) {
     showLibrary.value = false;
   }
 }
+/** 首场回执已到但进入活动尚未完成时保留引导，读取失败可以用同一回执重试。 */
+const firstWriting = ref(false);
+const firstEntering = ref(false);
+const onboarding = computed(() => signedIn.value && (!events.value.length || firstEntering.value));
+watch(signedIn, connected => { if (!connected) firstEntering.value = false; });
 const seatingWorkspace = useSeatingWorkspace({
   getAuth: authHeader,
   canEnterMigration: () => !lockedNavigation.value,
@@ -115,12 +121,16 @@ const seatingWorkspace = useSeatingWorkspace({
   /** 创建回执已由服务端确认。重新走活动切换入口，让规则列表按新方案加载。 */
   async enterCreatedEvent(result) {
     if (lockedNavigation.value) throw new Error('请先结束会场编辑，再进入已创建的活动');
+    if (firstWriting.value) firstEntering.value = true;
     if (!events.value.some(item => item.eventId === result.eventId)) {
       events.value = [...events.value, {eventId:result.eventId, name:result.name, canEdit:true}];
     }
     await chooseEvent(result.eventId);
     if (event.value?.eventId !== result.eventId) throw new Error('活动已创建，请重试进入');
     await openDraft(result.draftId);
+    if (state.value?.draftId !== result.draftId) throw new Error('会场已创建，请重试读取');
+    firstEntering.value = false;
+    firstWriting.value = false;
     workspaceTab.value = 'rules';
   },
   eventId: computed(() => event.value?.eventId),
@@ -1490,7 +1500,7 @@ watch(featureForm, () => {
     <header class="product-header">
       <div class="header-context">
         <strong><IconArmchair :size="24" aria-hidden="true" />智能排座</strong>
-        <div v-if="signedIn" class="activity-switch">
+        <div v-if="signedIn && !onboarding" class="activity-switch">
           <label for="venue-event">当前活动</label>
           <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
                     :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
@@ -1499,7 +1509,7 @@ watch(featureForm, () => {
           </ElSelect>
         </div>
       </div>
-      <nav v-if="signedIn" class="header-tabs" aria-label="工作台主流程">
+      <nav v-if="signedIn && !onboarding" class="header-tabs" aria-label="工作台主流程">
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'venue' }"
                 :aria-current="workspaceTab === 'venue' ? 'page' : undefined"
                 @click="workspaceTab = 'venue'">
@@ -1525,13 +1535,13 @@ watch(featureForm, () => {
           </small>
         </button>
       </nav>
-      <span v-else class="header-current" aria-current="page">会场搭建</span>
+      <span v-else class="header-current" aria-current="page">{{ onboarding ? '活动准备' : '会场搭建' }}</span>
       <div class="header-actions">
-        <EventTemplateFinder v-if="signedIn && events.length" :workspace="seatingWorkspace" :events="events"
+        <EventTemplateFinder v-if="signedIn && !onboarding" :workspace="seatingWorkspace" :events="events"
           :current="event" :locked="lockedNavigation || seatingWorkspace.busy.value || !!seatingWorkspace.pendingCommandId.value || seatingWorkspace.conflictNeedsReload.value" />
         <span class="local-badge">本地联调</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
-        <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>
+        <ElButton v-if="signedIn" :disabled="lockedNavigation || firstWriting" @click="signOut">退出</ElButton>
       </div>
     </header>
     <!-- 权限来自服务返回的活动成员身份。专注模式在状态栏保留同一提示。 -->
@@ -1553,6 +1563,8 @@ watch(featureForm, () => {
       </form>
     </main>
 
+    <FirstEventStart v-else-if="onboarding" :workspace="seatingWorkspace" :refresh="refreshEmptyAccount"
+      @writing="firstWriting = $event" @closed="firstEntering = false"/>
     <template v-else>
     <SeatingWorkspace v-if="workspaceTab === 'seating'"
                       :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
