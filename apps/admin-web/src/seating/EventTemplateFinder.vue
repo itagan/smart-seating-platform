@@ -5,6 +5,7 @@ import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import type { EventSummary } from '../venue/venue-draft-api';
 import EventTemplatePreview from './EventTemplatePreview.vue';
+import { searchEventTemplates } from './event-template-search';
 import TemplateImpact from './TemplateImpact.vue';
 import type { EventTemplatePreview as Preview, EventTemplateVersion, RuleSetV1 } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
@@ -32,15 +33,10 @@ let opener: HTMLElement | null = null;
 let generation = 0;
 
 /**
- * 版本号只在同名模板内可比。先确定最新版再搜索，旧场馆名称不能把历史版冒充成最新版。
+ * 预计人数属于本次办会需求。更换模板来源仍保留人数，关闭后重新打开则恢复全部规模。
  */
-const results = computed(() => {
-  const latest = new Map<string, number>();
-  for (const item of items.value) latest.set(item.name, Math.max(item.version, latest.get(item.name) ?? 0));
-  const needle = query.value.trim().toLowerCase();
-  return items.value.filter(item => (history.value || latest.get(item.name) === item.version)
-    && [item.name, item.roomName, item.presetName].some(name => name.toLowerCase().includes(needle)));
-});
+const attendance = ref('');
+const match = computed(() => searchEventTemplates(items.value, query.value, history.value, attendance.value));
 
 /**
  * 来源选择仅控制弹窗。切换或关闭后废弃旧请求，包括同一来源关闭后再打开的响应。
@@ -71,6 +67,7 @@ async function load() {
 }
 
 function start() {
+  attendance.value = '';
   sourceId.value = props.current?.eventId ?? '';
   history.value = false;
   query.value = '';
@@ -138,23 +135,35 @@ async function back() {
           </ElSelect>
         </label>
         <label>查找模板<ElInput v-model="query" :disabled="!source" clearable aria-label="查找模板" placeholder="模板、场馆或规则预设名称"/></label>
+        <label>预计人数<ElInput v-model="attendance" inputmode="numeric" clearable aria-label="预计人数"
+          :aria-invalid="match.invalid" placeholder="不限"/></label>
         <label class="history"><input v-model="history" :disabled="!source" type="checkbox">含历史版本</label>
       </div>
       <p v-if="workspace.unsavedEventRules.value">本场规则尚未保存，暂时只能预览。请保存后再新建活动。</p>
       <p v-else-if="source && (!source.canEdit || current?.canEdit === false)">只读权限下仅可预览。</p>
       <p v-if="loading" role="status">正在读取模板…</p>
       <p v-else-if="error" role="alert">{{ error }} <ElButton size="small" @click="load">重新读取</ElButton></p>
+      <p v-if="match.invalid" role="alert">预计人数请填正整数，留空可看全部规模。</p>
+      <div v-else-if="match.count && source && items.length" class="capacity" role="status">
+        <div>符合人数 {{ match.results.length }} 个版本 · 席数不足 {{ match.short }} 个<span v-if="match.unknown"> · 席数未知 {{ match.unknown }} 个</span>
+          <p>按席数从少到多排列，实际可排人数还需核对规则和名单。</p>
+        </div>
+        <ElButton size="small" @click="attendance = ''">清除人数</ElButton>
+      </div>
       <p v-if="!source" class="empty">请先选择保存模板的活动，可输入活动名称查找。首次办会可关闭此窗口，从「会场搭建」开始。</p>
-      <ul v-else-if="results.length" aria-label="可复用活动模板">
-        <li v-for="item in results" :key="JSON.stringify([item.name,item.version])">
+      <ul v-else-if="match.results.length" aria-label="可复用活动模板">
+        <li v-for="item in match.results" :key="JSON.stringify([item.name,item.version])">
           <div><strong>{{ item.name }} · v{{ item.version }}</strong>
+            <span class="seats">{{ item.seatCount == null ? '席数待预览' : item.seatCount + ' 席' }}<template v-if="match.count && item.seatCount != null">
+              · {{ item.seatCount === match.count ? '刚好满席' : '余 ' + (item.seatCount - match.count) + ' 席' }}</template></span>
             <p>场馆 {{ item.roomName }} v{{ item.roomVersion }} · 规则 {{ item.presetName }} v{{ item.presetVersion }}</p>
           </div>
           <ElButton type="primary" plain :disabled="loading" @click="preview(item,$event)">预览新活动</ElButton>
         </li>
       </ul>
-      <p v-else-if="!loading && !error" class="empty" role="status">
+      <p v-else-if="!loading && !error && !match.invalid" class="empty" role="status">
         {{ !items.length ? '此来源暂无个人活动模板。可更换来源，或在「规则编排 → 我的活动模板」组合已保存的场馆与规则。'
+          : match.count && (match.short || match.unknown) ? '没有已知席数达到预计人数的版本。可查看历史版本或更换来源活动。'
           : '未找到匹配模板，请修改关键词或勾选「含历史版本」。' }}
       </p>
       <div v-if="plan && current" class="current">
@@ -169,13 +178,15 @@ async function back() {
 .finder { display:grid; gap:10px; overflow-wrap:anywhere; color:#1e293b; }
 h3, p, ul { margin:0; }
 p { color:#52617b; font-size:13px; line-height:1.6; }
-.filters { display:grid; grid-template-columns:1fr 1fr auto; align-items:end; gap:12px; }
+.filters { display:grid; grid-template-columns:1fr 1fr 106px auto; align-items:end; gap:12px; }
 .filters label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; display:grid; min-width:0; gap:5px; font-size:13px; }
 .filters .history { grid-auto-flow:column; align-items:center; min-height:38px; }
 .filters :deep(.el-select__wrapper) { min-height:38px; }
 .filters :deep(.el-select__input), .filters :deep(.el-input__inner) { min-height:0; }
 .filters :deep(.el-input__wrapper) { min-height:36px; }
 ul { padding:0; max-height:35vh; overflow:auto; list-style:none; }
+.seats { display:inline-block; margin-left:8px; font-size:12px; font-weight:600; color:#1e40af; }
+.capacity { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#f8fafc; border-radius:6px; font-size:13px; }
 li, .current { display:flex; align-items:center; gap:16px; justify-content:space-between; padding:12px; }
 li { border-top:1px solid #e2e8f0; }
 .current { background:#eff6ff; border-radius:8px; }

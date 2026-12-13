@@ -268,6 +268,7 @@ class SeatingRuleIntegrationTest {
         assertError(request("viewer", library, HttpMethod.POST, key, input), 403, "FORBIDDEN");
         JsonNode first = ok(request("editor", library, HttpMethod.POST, key, input));
         assertThat(first.path("presetVersion").asInt()).isOne();
+        assertThat(first.path("seatCount").asInt()).isPositive().isEqualTo(room.getBody().path("seatCount").asInt());
         assertThat(first.at("/bindings/0/kind").asText()).isEqualTo("PERSON");
         assertThat(first.at("/bindings/0/sourceKey").isNull()).isTrue();
         assertThat(first.at("/bindings/1/sourceKey").textValue()).isNotBlank().isNotEqualTo("seat-005");
@@ -277,6 +278,7 @@ class SeatingRuleIntegrationTest {
         assertError(request("viewer", preview, HttpMethod.POST, null, selection), 404, "EVENT_TEMPLATE_NOT_FOUND");
         JsonNode plansBefore = ok(get("editor", ROOT));
         JsonNode candidate = ok(request("editor", preview, HttpMethod.POST, null, selection));
+        assertThat(candidate.path("template").path("seatCount")).isEqualTo(first.path("seatCount"));
         assertThat(candidate.at("/references/0/targetId").isNull()).isTrue();
         String mapped = candidate.at("/references/1/targetId").textValue();
         assertThat(mapped).isNotBlank().isNotEqualTo("seat-005");

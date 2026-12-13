@@ -18,9 +18,17 @@ class EventTemplateRepository {
     record Sources(String roomName, JsonNode keys, JsonNode preset, boolean sameDraft) { }
     record Receipt(String hash, EventTemplateLibrary.Version version) { }
 
+    /**
+     * 场馆采集时每个席位恰好生成一个来源键。按组合固定的版本统计，不能读取模板最新版本，
+     * 也不能从本场分配反推容量。列表只传回数量，避免逐条反序列化场馆几何或暴露来源身份。
+     */
     private static final String SELECT_VERSION = """
-            SELECT c.*, t.name AS room_name FROM seating_event_template_version c JOIN venue_template t
-              ON t.event_id=c.event_id AND t.template_id=c.room_id WHERE c.event_id=? AND c.actor=?
+            SELECT c.*, t.name AS room_name, JSON_LENGTH(v.source_keys, '$.seats') AS seat_count
+            FROM seating_event_template_version c
+            JOIN venue_template t ON t.event_id=c.event_id AND t.template_id=c.room_id
+            JOIN venue_template_version v ON v.event_id=c.event_id AND v.template_id=c.room_id
+              AND v.version_no=c.room_version
+            WHERE c.event_id=? AND c.actor=?
             """;
     private final JdbcTemplate jdbc;
 
@@ -47,7 +55,8 @@ class EventTemplateRepository {
 
     private static EventTemplateLibrary.Version version(ResultSet row) throws SQLException {
         return new EventTemplateLibrary.Version(row.getString("name"), row.getInt("version"), row.getString("room_id"),
-                row.getString("room_name"), row.getInt("room_version"), row.getString("preset_name"),
+                row.getString("room_name"), row.getInt("room_version"), row.getObject("seat_count", Integer.class),
+                row.getString("preset_name"),
                 row.getInt("preset_version"), SeatingJson.tree(row.getString("bindings")));
     }
 

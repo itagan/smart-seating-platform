@@ -26,7 +26,10 @@ class EventTemplateLibrary {
     record Save(String commandId, String name, int baseVersion, String roomId, int roomVersion,
                 String presetName, int presetVersion) { }
 
-    record Version(String name, int version, String roomId, String roomName, int roomVersion,
+    /**
+     * 固定版本的名义席数仅用于选择模板。缺少席位键的旧数据保持未知，实际可排人数由预检决定。
+     */
+    record Version(String name, int version, String roomId, String roomName, int roomVersion, Integer seatCount,
                    String presetName, int presetVersion, JsonNode bindings) { }
 
     record Selection(String name, int version) { }
@@ -125,8 +128,10 @@ class EventTemplateLibrary {
             throw new SeatingFailure(409, "TEMPLATE_CHANGED", "同名模板已有新版本，请重新核对", (long) current);
         }
         var bindings = EventTemplateBindings.describe(sources.preset(), sources.keys(), sources.sameDraft());
+        JsonNode seats = sources.keys().path("seats");
+        Integer seatCount = seats.isObject() ? seats.size() : null;
         Version version = new Version(name, current + 1, input.roomId(), sources.roomName(), input.roomVersion(),
-                input.presetName(), input.presetVersion(), SeatingJson.tree(SeatingJson.write(bindings)));
+                seatCount, input.presetName(), input.presetVersion(), SeatingJson.tree(SeatingJson.write(bindings)));
         repository.append(event, actor, key, hash, version);
         return version;
     }

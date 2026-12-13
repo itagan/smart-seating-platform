@@ -287,6 +287,8 @@ export interface EventTemplateBinding {
 }
 
 export interface EventTemplateVersion {
+  /** 固定版本的名义席数。旧服务可能未返回，此时需在预览中核对。 */
+  seatCount?: number | null;
   bindings: readonly EventTemplateBinding[];
   name: string;
   version: number;
@@ -305,7 +307,7 @@ export interface EventTemplatePreview {
   references: readonly (Omit<EventTemplateBinding, 'sourceKey'> & {targetId: string | null})[];
 }
 
-export type SaveEventTemplate = Omit<EventTemplateVersion, 'version' | 'roomName' | 'bindings'> & {
+export type SaveEventTemplate = Omit<EventTemplateVersion, 'version' | 'roomName' | 'bindings' | 'seatCount'> & {
   baseVersion: number;
   commandId: string;
 };

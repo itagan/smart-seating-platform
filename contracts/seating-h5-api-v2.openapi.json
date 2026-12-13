@@ -613,6 +613,7 @@
       "EventTemplateVersion": {
         "type": "object", "required": ["name", "version", "roomId", "roomName", "roomVersion", "presetName", "presetVersion", "bindings"],
         "properties": {
+          "seatCount": {"type": ["integer","null"], "minimum": 0, "description": "固定场馆版本的名义席数。旧服务可缺省，未知时不可据此判断容量。"},
           "bindings": {"type": "array", "items": {"type": "object", "required": ["ruleId","ruleName","path","kind","sourceKey"], "properties": {
             "ruleId": {"type":"string"}, "ruleName": {"type":"string"}, "path": {"type":"string"}, "kind": {"enum":["PERSON","SEAT","TABLE","ZONE","CONDITION","DEPARTMENT"]}, "sourceKey": {"type":["string","null"]}
           }}},
