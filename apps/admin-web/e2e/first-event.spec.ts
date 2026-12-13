@@ -11,7 +11,7 @@ test('无活动账号核对授权并筹备首场', async ({page,request},info) =
   const button = (name:string) => page.getByRole('button',{name,exact:true});
   const field = (label:string) => page.getByLabel(label,{exact:true});
   await page.setViewportSize({width:1280,height:720});
-  await page.goto('/venue');
+  await page.goto('/');
   await field('服务账户').fill('outsider');
   await field('服务密码').fill('outsider-local');
   await page.route('**/api/v2/first-event', route => route.abort('failed'), {times:1});

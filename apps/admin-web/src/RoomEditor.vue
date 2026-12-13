@@ -905,7 +905,7 @@ function defaultRoom(){return experimental.value?{...syntheticRoom("pending-room
 const labOpen=ref(false),exitLabOpen=ref(false);
 let approvedExit=false;
 function requestExitLab(){if(operationBusy.value||interactiveBusy.value||inputDirty.value){error.value="请先处理输入或候选，再退出实验。";return;}infoOpen.value=false;exitLabOpen.value=true;}
-function exitLab(){if(operationBusy.value||interactiveBusy.value||inputDirty.value){exitLabOpen.value=false;error.value="请先处理输入或候选，再退出实验。";return;}approvedExit=true;window.location.assign("/");}
+function exitLab(){if(operationBusy.value||interactiveBusy.value||inputDirty.value){exitLabOpen.value=false;error.value="请先处理输入或候选，再退出实验。";return;}approvedExit=true;window.location.assign("/prototype");}
 const draft = reactive(defaultRoom());
 const roomDraftDirty = computed(() => {
   const baseline = props.state.room || defaultRoom();
@@ -1700,7 +1700,7 @@ onBeforeUnmount(() => {
 
     <VenueReviewDialog :open="labOpen" title="独立大场实验会话" @cancel="labOpen=false">
       <p>在新标签页开启空场，复用相同编辑器与命令。当前会话保持；实验不代表扩容资格或真实场地安全。按500→1000→1003逐级验证，普通模式仍为200物品。</p>
-      <p v-for="profile in experimentalProfiles" :key="profile.id"><a :href="`/?venueLab=${profile.id}`" target="_blank" rel="noopener">{{profile.label}} · {{profile.id}}</a></p>
+      <p v-for="profile in experimentalProfiles" :key="profile.id"><a :href="`/prototype?venueLab=${profile.id}`" target="_blank" rel="noopener">{{profile.label}} · {{profile.id}}</a></p>
       <template #footer><button @click="labOpen=false">关闭实验入口</button></template>
     </VenueReviewDialog>
     <VenueReviewDialog :open="exitLabOpen" title="退出大场实验并清空会话" return-focus-selector=".room-editor .room-layout-tools button[aria-label=场景说明]" @cancel="exitLabOpen=false">

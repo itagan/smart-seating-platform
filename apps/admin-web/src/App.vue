@@ -809,7 +809,7 @@ const isMobile = computed(
 </script>
 
 <template>
-  <div v-if="capacityError" role="alert"><p>{{capacityError}}</p><a href="/">返回普通模式空场</a></div>
+  <div v-if="capacityError" role="alert"><p>{{capacityError}}</p><a href="/prototype">返回普通模式空场</a></div>
   <div v-else class="app" :class="{ 'mobile-lookup': isMobile, 'venue-editing': page === 'venue', 'venue-building': localMode && page === 'venue', 'arrangement-editing': ['workbench','rules','tasks'].includes(page), 'canvas-focus': (page === 'venue' && venueMode === 'room' && roomFocus) || operationsFocus }">
     <header class="app-header">
       <a class="brand" href="#workbench" @click.prevent="navigate('workbench')"

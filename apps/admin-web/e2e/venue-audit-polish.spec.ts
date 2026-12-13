@@ -20,7 +20,7 @@ test('venue toolbar controls own their hit targets with both desktop panels open
 
 test('1366px standard layout keeps all candidates above the compact review', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/');
+  await page.goto('/prototype');
   const setup = page.getByRole('button', { name: '预览空房间', exact: true });
   await setup.click();
   await page.getByRole('button', { name: '取消房间预览', exact: true }).click();

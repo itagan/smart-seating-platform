@@ -1,4 +1,4 @@
-name: Prototype checks
+name: Admin web checks
 on:
   push:
     paths: ['apps/admin-web/**', '.github/workflows/prototype.yml']

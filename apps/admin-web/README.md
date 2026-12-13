@@ -1,8 +1,16 @@
-# 智能排座 · 本地交互原型
+# 智能排座 · PC 管理端
+
+启动[本地 Java/MySQL 服务](../../services/api/README.md)后，用 `npm run dev -- --port 5173 --strictPort` 启动管理端。`/` 与 `/venue` 进入正式会场工作台，`/seating-rules` 直达规则编排。使用隔离服务时，将 `SEATING_API_TARGET` 指向该服务。
+
+首页验收使用隔离 MySQL 和具有首场授权的合成账号。运行 `SEATING_FIRST_EVENT_E2E=granted npm run test:e2e -- e2e/first-event.spec.ts`，从 `/` 进入，创建 8 人研讨会，试排、采纳并发布，再用 1280×720 和 1440×900 核对座次。用例将过程截图保存到 `test-results/first-event-*/`。旧原型入口与退出恢复由 `e2e/large-venue.spec.ts` 覆盖。
+
+## 历史 PC 原型
+
+访问 `/prototype` 复现下列演示、回归和容量实验。`/?service=1` 仍用于早期单桌组 API 验证。仅有静态托管时，可通过 `/prototype` 使用演示，正式工作台需要可访问的 Java 服务。
 
 Vue 3 + TypeScript + Vite + PixiJS + Three.js，浅色中文专业工具界面。产品与设计入口：[迭代计划](../../docs/planning/产品需求与设计稿迭代计划.md)。
 
-本地预览：http://127.0.0.1:4173 。仅使用虚构、确定性会话数据；刷新恢复基线。默认进入空的本地活动会场编辑，近期唯一开发主线为会场编辑；R10保留旅程见下文；公共活动选择中的「原示意样例（未标定）」保留5,000 人、5,500 席，初始已排 4,982/未排 18、50 席受限保留。新增席与人员后按记录计算统计。
+历史预览地址为 http://127.0.0.1:4173/prototype 。使用虚构、确定性会话数据，刷新恢复基线。进入时是空的本地活动会场编辑，R10 保留旅程见下文。公共活动选择中的「原示意样例（未标定）」保留5,000 人、5,500 席，初始已排 4,982/未排 18、50 席受限保留。新增席与人员后按记录计算统计。
 
 ## 原示意样例的四条演示旅程
 
@@ -66,7 +74,7 @@ Node 22 为本轮验证环境。锁文件已保存；初次依赖安装使用官
 
 ## R10 新活动运营旅程
 
-当前开发服务入口为 http://127.0.0.1:5173/ （默认Vite开发端口；上面的命令仍可指定4173）。公共活动选择贯通各页，旧示意样例独立保留；所有本地活动、模板、名单和发布刷新清空。
+当前开发服务入口为 http://127.0.0.1:5173/prototype （默认Vite开发端口；上面的命令仍可指定4173）。公共活动选择贯通各页，旧示意样例独立保留；所有本地活动、模板、名单和发布刷新清空。
 
 1. 会场：确认合成房间；对象编排在(5,7)、(12,7)分别添加一张圆桌，在(9,2)添加舞台。样板18×12.5×4.5米为工程虚构尺寸，非实测，不检查碰撞/通道。
 2. 模板库：保存场馆模板v1，再从该版本预览创建新活动；原活动保留，新活动开始时没有人员、分配、锁定或发布。
@@ -80,7 +88,7 @@ Node 22 为本轮验证环境。锁文件已保存；初次依赖安装使用官
 
 ## 会场编辑专项（当前入口）
 
-访问 http://127.0.0.1:5173/ ，默认进入会场。确认合成房间后自动进入对象编排：
+访问 http://127.0.0.1:5173/prototype ，默认进入会场。确认合成房间后自动进入对象编排：
 
 1. 选择八类预设→“在画布放置”→移动指针→单击创建；Esc取消。选择对象后“在画布放置副本”或Ctrl/⌘ D，新副本不带分配/锁定。
 2. 滚轮以指针为中心缩放；工具栏有缩放、适应全场、定位选中及选择/平移。空格临时平移；对象拖动/旋转手柄松手校验提交一次，Esc取消，一次操作一次撤销。点击无有效位移不写入。
@@ -135,7 +143,7 @@ npm run test:e2e
 
 六轮大场迭代入口：`test:gate`支持`--backend native|software`和`--tier diagnostic|venue|business`。native开启独立有界面Chromium；实际后端仍写入报告。诊断默认software，venue/business默认native；不取得实际呈现/显存/两类实机等证据不能资格通过。`--evidence <manifest.json>`读取`proofs:[{path,SHA256,compression?}]`；artifact包含需求id、status、profile、buildSHA256、policySHA256、reviewedBy与`evidence:{schemaVersion:1,references:[{role,path,SHA256,compression?,format?}]}`。所有path相对所属manifest/artifact，SHA覆盖文件字节（gzip时覆盖压缩字节），format为bytes可链接原始二进制轨迹。工具重新加载并校验子引用，不信任内联verified标记。各类原始运行、身份快照/轨迹、实际呈现流、冷数据及资源恢复须满足对应内容约束；孤立PASS/审核人标记不计资格，这不是生成实测证据的入口。证据需求与范围唯一见技术路线5.3。
 
-大场实验：空场或场景说明→打开大场实验入口→新标签页空场。`?venueLab=PERF-GMIX-VENUE-500|PERF-G10R|PERF-GMIX|PERF-GMAX-VENUE-200|PERF-GEQUIP-VENUE-200`只选注册容量，不预填物品，不保存会话；无效profile阻断。`npm run test:gate -- --profile PERF-G10R --experimental --backend native --labels adaptive --quick`为短测，不计5次/30分钟资格；去掉quick执行该profile完整流程。普通模式保持200；实验不接真实排座或生产持久化。
+大场实验：空场或场景说明→打开大场实验入口→新标签页空场。`/prototype?venueLab=PERF-GMIX-VENUE-500|PERF-G10R|PERF-GMIX|PERF-GMAX-VENUE-200|PERF-GEQUIP-VENUE-200`只选注册容量，不预填物品，不保存会话；无效profile阻断。`npm run test:gate -- --profile PERF-G10R --experimental --backend native --labels adaptive --quick`为短测，不计5次/30分钟资格；去掉quick执行该profile完整流程。普通模式保持200；实验不接真实排座或生产持久化。
 
 记录schema3冻结实际内容视口、场景/资产/方法/源码/构建指纹，完整entity/anchor/seat/feature身份，以及输入→同一候选token的CPU draw-submit标记。该标记和rAF均不是GPU实际呈现。`--device-id <id>`仅标识实测设备，不授予资格。启动与各阶段写INCOMPLETE检查点，异常结束保留已取得内容。短测超参考值可判FAIL，短测未超标仍INCOMPLETE，不能代替正式矩阵。
 

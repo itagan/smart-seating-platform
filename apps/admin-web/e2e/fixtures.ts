@@ -56,7 +56,7 @@ export async function sceneManifest(page:Page){
 export async function largeFixture(page:Page,profile:string){
   const equipment=profile==='PERF-GEQUIP-VENUE-200',maximum=profile==='PERF-GMAX-VENUE-200',round=profile==='PERF-G10R',fiveHundred=profile==='PERF-GMIX-VENUE-500';
   if(!["PERF-GEQUIP-VENUE-200","PERF-GMAX-VENUE-200","PERF-G10R","PERF-GMIX-VENUE-500","PERF-GMIX"].includes(profile))throw Error('Unsupported large fixture');
-  await createRoom(page,160,160,`/?venueLab=${profile}`);
+  await createRoom(page,160,160,`/prototype?venueLab=${profile}`);
   for(let region=0;region<20;region++){
     const x=6+32*(region%5),z=23+35*Math.floor(region/5),kind=equipment?['舞台','大屏','讲台'][region%3]:round||maximum?'圆桌':['圆桌','长桌','U 型','课桌式','剧院式'][Math.floor(region/4)];
     await addObject(page,kind,x,z+(maximum?2:0));

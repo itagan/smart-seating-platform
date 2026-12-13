@@ -1,6 +1,6 @@
 # 智能会场排座平台
 
-面向高性能、自定义、可配置、智能化的会场与座位安排。当前交付为 Vue/PixiJS/Three.js 本地配置/模板/新活动排座与固定版本查座原型（会话内），以及前后端实施规划；新增 Java/MySQL 单桌组命令与刷新恢复的局部真实服务，启动和验证见 [服务说明](services/api/README.md)。真实求解、生产身份接入及完整 3D 能力仍按阶段实施。
+面向不同办会场景的会场搭建与排座平台。PC 默认首页进入 Vue 管理端，由 Java/MySQL 服务支持活动、会场、规则编排、试排采纳和版本发布。H5 提供现场查座。开发联调见 [服务说明](services/api/README.md)，独立求解与规模验收见 [技术路线](docs/planning/技术迭代路线.md)。
 
 ## 文档入口
 
@@ -13,9 +13,9 @@
 
 需求维护在 `docs/product/`，规划维护在 `docs/planning/`，架构维护在 `docs/architecture/`。不另建平行 `plan/` 目录，也不复制整份版本文档。
 
-## 本地原型
+## 本地管理端
 
-源码与运行方式见 [apps/admin-web](apps/admin-web/README.md)。依赖与生成产物不提交；首次 Git 提交保存现有可追溯基线，后续按任务提交变更。私有仓库：[itagan/smart-seating-platform](https://github.com/itagan/smart-seating-platform)，默认分支为 `main`。
+首页与 `/venue` 进入会场工作台，`/seating-rules` 直达规则。历史 PC 演示与容量实验从 `/prototype` 访问。源码与运行方式见 [apps/admin-web](apps/admin-web/README.md)。依赖与生成产物不提交；首次 Git 提交保存现有可追溯基线，后续按任务提交变更。私有仓库：[itagan/smart-seating-platform](https://github.com/itagan/smart-seating-platform)，默认分支为 `main`。
 
 ## 文档检查
 
@@ -33,7 +33,7 @@ python3 docs/scripts/check_docs.py
 - [根 AGENTS.md](AGENTS.md)：稳定业务约束、验证矩阵、记录和提交规则；文件名使用复数 `AGENTS.md`。
 - [管理端规则](apps/admin-web/AGENTS.md)、[文档规则](docs/AGENTS.md)：只补充各自目录的约束。根目录启动的对话修改子目录前应主动读取，不能假设所有子目录规则已自动加载。
 - [seating-iteration 项目技能](.agents/skills/seating-iteration/SKILL.md)：跨需求/设计/实现的迭代流程，可用 `$seating-iteration` 调用；简单修复无需完整流程。技能不重复存放需求，也不赋予提交/部署权限。
-- [文档 CI](.github/workflows/docs.yml)与[原型 CI](.github/workflows/prototype.yml)：分别按路径触发，权限只读，无自动发布。CI 检查不能替代浏览器、真实求解或现场验收；本轮未配置分支保护，失败检查不会自动禁止直接推送。
+- [文档 CI](.github/workflows/docs.yml)与[管理端 CI](.github/workflows/prototype.yml)：分别按路径触发，权限只读，无自动发布。CI 检查不能替代浏览器、真实求解或现场验收；本轮未配置分支保护，失败检查不会自动禁止直接推送。
 
 在本仓库打开新对话即可使用工程指令；若当前会话未刷新技能列表，重新打开对话，或明确让它读取上述 SKILL.md。本次文件及格式检查不等于已实测每一种客户端的自动发现。
 

@@ -23,7 +23,7 @@ export const objects = (page: Page) => surface(page).locator('g[data-entity-id]'
 export async function revision(page: Page) {
   return Number((await page.locator('.revision-state').innerText()).match(/修订 (\d+)/)![1]);
 }
-export async function createRoom(page: Page, width = 18, depth = 12.5, path = '/') {
+export async function createRoom(page: Page, width = 18, depth = 12.5, path = '/prototype') {
   await page.goto(path);
   await page.getByLabel('房间宽度', { exact: true }).fill(String(width));
   await page.getByLabel('房间进深', { exact: true }).fill(String(depth));

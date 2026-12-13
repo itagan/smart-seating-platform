@@ -134,7 +134,7 @@ for(const [count,dpr,independentRun] of scenarios){
     report.stage='starting';checkpoint();
     try{
       if(gate)report.memory.push(await heap(cdp,report.browserPID));
-      const cold=performance.now();await page.goto('/');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;report.actualViewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport?.scale,outerWidth,outerHeight}));
+      const cold=performance.now();await page.goto('/prototype');await expect(page.getByRole('button',{name:'预览创建房间',exact:true})).toBeVisible();report.coldNavigationMs=performance.now()-cold;report.actualViewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight,dpr:devicePixelRatio,visualScale:visualViewport?.scale,outerWidth,outerHeight}));
       const seed=performance.now();if(experimental)await largeFixture(page,gateProfile);else await budgetFixture(page,count as 1|50|200);report.uiFixtureBuildMs=performance.now()-seed;report.stage='fixture-built';checkpoint();
       if(requestedCanvasLabels==='full') {
         await page.locator('.venue-display-menu summary').click();
