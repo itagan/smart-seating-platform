@@ -1,3 +1,5 @@
+import type { MigrationActions } from './template-migration';
+import type { DraftState } from '../venue/venue-draft-api';
 import type { FieldChange, FieldConfirmation } from './roster-field-change';
 import { useSeatingRuleDraft } from './useSeatingRuleDraft';
 import { computed, ref, watch, type Ref } from 'vue';
@@ -25,6 +27,8 @@ import type {
  */
 export function useSeatingWorkspace(options: {
   getAuth: () => string;
+  canEnterMigration?: () => boolean;
+  enterMigratedDraft?: (draft:DraftState) => void;
   enterCreatedEvent?: (result: CreatedTemplateEvent) => Promise<void>;
   eventId: Readonly<Ref<string | undefined>>;
   canEdit: Readonly<Ref<boolean>>;
@@ -568,7 +572,41 @@ export function useSeatingWorkspace(options: {
     const plan = activePlan.value;
     if (!auth || !event || !plan) throw new Error('请先选择本场活动的排座方案');
     const client = seatingApi(auth);
+    /** 切换方案或提交未完成时不能采纳原对话框。读取成功后才同步换场，避免新会场搭配旧方案。 */
+    function checkMigration() {
+      if (options.getAuth() !== auth || event !== options.eventId.value || activePlan.value !== plan || !options.canEdit.value) {
+        throw new Error('活动、方案或权限已变化，请重新核对。');
+      }
+      if (!options.canEnterMigration?.() || busy.value || pendingCommandId.value || conflictNeedsReload.value) {
+        throw new Error('请先结束会场编辑或处理待确认的排座操作。');
+      }
+      if (!ruleBaselineReady.value || unsavedEventRules.value) throw new Error('请先完成本场规则保存，再应用升级。');
+    }
+    const migration:MigrationActions = {
+      review: selection => client.reviewMigration(event,plan.planId,selection),
+      apply(command) {
+        checkMigration();
+        return client.applyMigration(event,plan.planId,command);
+      },
+      async enter(receipt) {
+        checkMigration();
+        const generation = ++planReadGeneration;
+        const [list,next,draft] = await Promise.all([client.plans(event),client.plan(event,receipt.planId),
+          venueDraftApi(auth).load(event,receipt.draftId)]);
+        checkMigration();
+        if (generation !== planReadGeneration || draft.draftId !== next.draftId || !options.enterMigratedDraft) {
+          throw new Error('当前工作台已变化，请重新打开新方案。');
+        }
+        options.enterMigratedDraft(draft);
+        clearUndoHistory();
+        plans.value = list;
+        activePlan.value = next;
+        error.value = '';
+        message.value = '已创建并打开「' + next.name + '」，原方案和已发布版本保持不变。';
+      },
+    };
     return {
+      migration,
       rooms: () => venueDraftApi(auth).templates(event),
       roomVersion: (templateId: string, version: number) => venueDraftApi(auth).template(event, {templateId, version}),
       combinations: () => client.eventTemplates(event),

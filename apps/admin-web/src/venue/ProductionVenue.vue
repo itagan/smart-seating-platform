@@ -76,7 +76,7 @@ const {
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
-  canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
+  canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
 } = useVenueDraft();
 const {
@@ -109,6 +109,8 @@ function handleGoToVenueFromRules(opts?: { openSpaces?: boolean }) {
 }
 const seatingWorkspace = useSeatingWorkspace({
   getAuth: authHeader,
+  canEnterMigration: () => !lockedNavigation.value,
+  enterMigratedDraft,
   /** 创建回执已由服务端确认。重新走活动切换入口，让规则列表按新方案加载。 */
   async enterCreatedEvent(result) {
     if (lockedNavigation.value) throw new Error('请先结束会场编辑，再进入已创建的活动');

@@ -2,19 +2,30 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import { VenueHttpError } from '../venue/venue-draft-api';
+import MigrationConfirmation from './MigrationConfirmation.vue';
 import { summarizeRulePlain } from './seating-rules';
 import { describeConditions } from './person-fields';
 import type { RuleValidationIssue } from './seating-types';
 import { projectSeatingState } from './seating-projection';
 import { layoutOptions, layoutRequest, mappedRules, migrationRules, ruleOptions,
-  type MigrationInput, type MigrationPreview, type MigrationSource } from './template-migration';
+  type MigrationActions, type MigrationCommand, type MigrationSelection, type MigrationInput, type MigrationPreview, type MigrationSource } from './template-migration';
 
 const props = defineProps<{
-  source:MigrationSource;
+  source:MigrationSource; actions:MigrationActions; canEdit:boolean;
   preview:(input:MigrationInput) => Promise<MigrationPreview>;
 }>();
-const emit = defineEmits<{cancel:[]; refresh:[]}>();
+const emit = defineEmits<{cancel:[]; refresh:[]; writing:[value:boolean]}>();
 const step = ref(0);
+const confirming = ref(false);
+const applyButton = ref<InstanceType<typeof ElButton>>();
+const name = ref((props.source.next!.template.name.slice(0,60) + ' · 升级 v' + props.source.next!.template.version));
+const command = shallowRef<MigrationCommand>();
+
+/** 回到完全相同的核对页，不重复调用服务端或丢失展开的差异。 */
+function backToReview() {
+  confirming.value = false;
+  nextTick(() => applyButton.value?.$el.focus());
+}
 const title = ref<HTMLElement>();
 const feedback = ref<HTMLElement>();
 const busy = ref(false);
@@ -95,6 +106,10 @@ function toggle(set:Set<string>, id:string) {
 }
 
 function show(index:number) {
+  if (index < 2) {
+    command.value = undefined;
+    checked.value = undefined;
+  }
   step.value = index;
   error.value = '';
   nextTick(() => title.value?.focus());
@@ -117,6 +132,7 @@ async function inspect() {
   error.value = '';
   try {
     if (step.value === 1) {
+      if (!name.value.trim()) throw new Error('请填写新会场与方案名称。');
       if (config.value?.conflicts.length) throw new Error('本场与新版规则编号重复，请只保留一条。');
       if (missing.value) {
         movePage.value = Math.floor(layout.value!.displaced.findIndex(id => !moves.value[id]) / pageSize);
@@ -125,10 +141,18 @@ async function inspect() {
       if (!rules.value) throw new Error('请补齐规则映射，检查人员、字段、分区和桌席。');
       request.ruleSet = rules.value;
       request.moves = layout.value!.displaced.map(personId => ({personId,seatId:moves.value[personId]}));
-    }
-    const result = await props.preview(request);
-    if (!active) return;
-    if (step.value === 0) {
+      // 保存请求的 JSON 副本，避免 Vue 响应式对象或新输入改变已核对的命令。
+      const selection:MigrationSelection = JSON.parse(JSON.stringify({
+        candidate:request, baseline:props.source.baseline, name:name.value.trim(), followRules:[...incoming.value],
+      }));
+      const result = await props.actions.review(selection);
+      if (!active) return;
+      command.value = {commandId:crypto.randomUUID(),selection,fingerprint:result.fingerprint};
+      checked.value = result.preview;
+      show(2);
+    } else {
+      const result = await props.preview(request);
+      if (!active) return;
       if (result.issues.some(issue => issue.severity === 'ERROR')) {
         throw new Error(result.issues.map(issue => issue.message + '。' + issue.suggestion).join(' '));
       }
@@ -140,9 +164,6 @@ async function inspect() {
       }
       layout.value = result;
       show(1);
-    } else {
-      checked.value = result;
-      show(2);
     }
   } catch (cause) {
     if (!active) return;
@@ -157,8 +178,11 @@ async function inspect() {
 </script>
 
 <template>
-  <section class="migration" aria-labelledby="migration-title" @keydown.esc.stop.prevent="emit('cancel')">
-    <h3 id="migration-title" ref="title" tabindex="-1">迁移候选 · 建场 v{{ source.fixed.template.version }} → v{{ source.next!.template.version }}</h3>
+  <MigrationConfirmation v-if="confirming && command && checked" :source="source" :command="command"
+    :preview="checked" :actions="actions" @writing="emit('writing',$event)" @back="backToReview"
+    @refresh="confirming=false; emit('refresh')" @exit="emit('cancel')"/>
+  <section v-show="!confirming" class="migration" aria-labelledby="migration-title" @keydown.esc.stop.prevent="emit('cancel')">
+    <h3 id="migration-title" ref="title" tabindex="-1">迁移候选 · 固定来源 v{{ source.fixed.template.version }} → v{{ source.next!.template.version }}</h3>
     <ol><li v-for="(label,i) in ['会场取舍','规则与座次','核对结果']" :key="i" :aria-current="step === i ? 'step' : undefined">
       {{ i+1 }}. {{ label }}</li></ol>
     <div v-if="step === 0" class="toolbar">
@@ -182,6 +206,10 @@ async function inspect() {
         <p v-if="!visible.length">没有匹配的物品</p>
       </template>
       <template v-else-if="step === 1 && layout && config">
+        <div class="mapping">
+          <label for="migration-name">新会场与方案名称</label>
+          <ElInput id="migration-name" v-model="name" maxlength="80" :disabled="busy || stale" @input="error=''"/>
+        </div>
         <p>可用 {{ layout.capacity }} 席 · 保持原席 {{ layout.assignments.length }} 人 · 待选新席 {{ missing }} 人</p>
         <template v-if="layout.displaced.length">
           <div v-for="id in currentMoves" :key="id" class="mapping move">
@@ -223,6 +251,7 @@ async function inspect() {
       </template>
       <template v-else-if="step === 2 && checked">
         <strong :class="{warn:blocking}">{{ blocking ? '存在阻断，请返回修改' : '服务端检查未发现阻断' }}</strong>
+        <p>将另存为「{{ command?.selection.name }}」，保留原方案及发布版本。</p>
         <p>可用 {{ checked.capacity }} 席 · 保持原席 {{ layout?.assignments.length }} 人 · 换座 {{ layout?.displaced.length }} 人 · 规则 {{ rules?.rules.length }} 条</p>
         <p v-for="(issue,i) in checked.issues" :key="i" :class="{warn:issue.severity==='ERROR'}">
           {{ location(issue) }} · {{ issue.message }}。{{ issue.suggestion }}</p>
@@ -250,6 +279,8 @@ async function inspect() {
       <ElButton v-if="stale" type="primary" @click="emit('refresh')">重新读取升级影响</ElButton>
       <template v-else>
         <ElButton v-if="step" :disabled="busy || stale" @click="show(step-1)">返回修改</ElButton>
+        <ElButton v-if="step === 2 && canEdit" ref="applyButton" type="primary" :disabled="blocking || !command"
+          @click="confirming=true">应用为新方案</ElButton>
         <ElButton v-if="step < 2" type="primary" :loading="busy" @click="inspect">{{ step ? '检查迁移候选' : '检查候选会场' }}</ElButton>
       </template>
     </footer>

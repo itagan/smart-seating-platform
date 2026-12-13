@@ -97,3 +97,47 @@ it('模板切换活动期间不组合新活动与旧方案请求规则', async (
     expect.stringContaining('/events/target/plans/B/rules'),
   ]);
 });
+
+it('组合升级加载期间切换方案，迟到的草稿和座次不能接管当前工作台',async () => {
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(1)));
+  vi.stubGlobal('fetch',transport);
+  const accept = vi.fn();
+  const workspace = useSeatingWorkspace({getAuth:()=>'fixture',eventId:ref('event'),canEdit:ref(true),active:ref(false),
+    canEnterMigration:()=>true,enterMigratedDraft:accept});
+  workspace.activePlan.value = plan('A');
+  await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
+  const session = workspace.presetLibrary().migration;
+  let resolve!: (response:Response) => void;
+  transport.mockResolvedValueOnce(reply([])).mockResolvedValueOnce(reply({...plan('B'),draftId:'new'}))
+    .mockImplementationOnce(() => new Promise(done => { resolve = done; }))
+    .mockResolvedValueOnce(reply(revision(2)));
+  const opening = session.enter({commandId:'upgrade',planId:'B',name:'升级方案',version:2,draftId:'new'});
+  workspace.activePlan.value = plan('C');
+  resolve(reply({draftId:'new'}));
+  await expect(opening).rejects.toThrow('已变化');
+  expect(accept).not.toHaveBeenCalled();
+  expect(workspace.activePlan.value.planId).toBe('C');
+});
+
+it('组合升级遇到未结束的会场编辑、规则未保存或权限变化时禁止提交',async () => {
+  vi.useFakeTimers();
+  const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(1)));
+  vi.stubGlobal('fetch',transport);
+  const canEdit = ref(true);
+  const available = ref(false);
+  const workspace = useSeatingWorkspace({getAuth:()=>'fixture',eventId:ref('event'),canEdit,active:ref(false),
+    canEnterMigration:()=>available.value});
+  workspace.activePlan.value = plan('A');
+  await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
+  const session = workspace.presetLibrary().migration;
+  const input = {commandId:'upgrade',fingerprint:'checked',selection:{name:'新场',baseline:'baseline',
+    followRules:[],candidate:{version:2,planRevision:1,ruleRevision:1,followRoom:false,removeIds:[],
+      adoptKeys:[],moves:[],ruleSet:initial}}};
+  expect(() => session.apply(input)).toThrow('结束会场编辑');
+  available.value = true;
+  workspace.updateRuleSetV1(initial);
+  expect(() => session.apply(input)).toThrow('完成本场规则保存');
+  canEdit.value = false;
+  expect(() => session.apply(input)).toThrow('权限已变化');
+  expect(transport).toHaveBeenCalledTimes(1);
+});

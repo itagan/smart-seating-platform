@@ -14,6 +14,17 @@ export type MigrationPreview = {
   capacity:number; issues:RuleValidationIssue[];
 };
 
+/** 终审以输入副本和服务端指纹组成，采纳时不能从仍可编辑的表单重新取值。 */
+export type MigrationSelection = {name:string; baseline:string; candidate:MigrationInput; followRules:string[]};
+export type MigrationReview = {preview:MigrationPreview; fingerprint:string};
+export type MigrationCommand = {commandId:string; selection:MigrationSelection; fingerprint:string};
+export type MigrationReceipt = {commandId:string; name:string; planId:string; draftId:string; version:number};
+export type MigrationActions = {
+  review:(selection:MigrationSelection) => Promise<MigrationReview>;
+  apply:(command:MigrationCommand) => Promise<MigrationReceipt>;
+  enter:(receipt:MigrationReceipt) => Promise<void>;
+};
+
 type ObjectOption = {id:string; local:string; incoming:string; removeId?:string; adoptKey?:string; locked:number; assigned:number};
 
 /**

@@ -28,7 +28,7 @@ export async function checkImpact(page:Page, info:TestInfo, target:string, heade
   await expect(impact.getByRole('alert')).toBeFocused();
   await impact.getByRole('button',{name:'重试读取'}).click();
   await expect(impact.getByRole('heading')).toBeFocused();
-  await expect(impact).toContainText('建场 v2');
+  await expect(impact).toContainText('固定来源 v2');
   await expect(impact).toContainText('v4 · 300 席');
   await expect(impact).toContainText('本场调整 · 1 项');
   await pickOption(page,'对照组合版本','对照 v3');
@@ -61,7 +61,7 @@ export async function checkImpact(page:Page, info:TestInfo, target:string, heade
   const action = (name:string) => candidate.getByRole('button',{name,exact:true});
   const statuses:number[] = [];
   page.on('response',reply => {
-    if (reply.url().endsWith('/template-impact/preview')) statuses.push(reply.status());
+    if (/template-impact\/(preview|review|apply)$/.test(reply.url())) statuses.push(reply.status());
   });
   await page.setViewportSize({width:1280,height:720});
   await start.press('Enter');
@@ -101,6 +101,7 @@ export async function checkImpact(page:Page, info:TestInfo, target:string, heade
   await action('检查迁移候选').click();
   await expect(candidate).toContainText('存在阻断');
   await expect(candidate).toContainText('指定人员已锁定');
+  await expect(action('应用为新方案')).toBeDisabled();
   await action('返回修改').click();
   await pickOption(page,'主持人席 · 固定席','T02 · T02-01');
   await page.setViewportSize({width:1440,height:900});
@@ -111,8 +112,21 @@ export async function checkImpact(page:Page, info:TestInfo, target:string, heade
   await expect(candidate).toContainText('嘉宾1 · 1 → 固定 T02·T02-01');
   await expect(candidate).toContainText('嘉宾1 · 1 → 仅限 本场嘉宾区');
   await page.screenshot({path:info.outputPath('migration-review.jpg'),animations:'disabled'});
+  await action('应用为新方案').click();
+  const confirmation = page.getByRole('region',{name:'确认应用到新方案'});
+  await expect(confirmation.getByRole('heading')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(start).toBeFocused();
+  await expect(action('应用为新方案')).toBeFocused();
+  await action('应用为新方案').press('Enter');
+  await page.route('**/template-impact/apply',route => {
+    const data = route.request().postDataJSON();
+    return route.continue({postData:JSON.stringify({...data,fingerprint:'0'.repeat(64)})});
+  },{times:1});
+  await confirmation.getByRole('button',{name:'确认创建并打开'}).click();
+  await expect(confirmation.getByRole('alert')).toBeFocused();
+  await expect(confirmation.getByRole('alert')).toContainText('已变化');
+  await confirmation.getByRole('button',{name:'重新读取升级影响'}).press('Enter');
+  await expect(impact).toContainText('v4 · 300 席');
   // 模拟旧标签页携带的上一次修订，由真实接口判定过期。重读应留在选定的 v3。
   await pickOption(page,'对照组合版本','对照 v3');
   await expect(impact).toContainText('v3 · 10 席');
@@ -127,7 +141,7 @@ export async function checkImpact(page:Page, info:TestInfo, target:string, heade
   await action('重新读取升级影响').press('Enter');
   await expect(impact).toContainText('v3 · 10 席');
   await expect(impact.getByRole('heading')).toBeFocused();
-  expect(statuses).toEqual([422,200,200,200,200,200,200,409]);
+  expect(statuses).toEqual([422,200,200,200,200,200,200,409,409]);
   await impact.getByRole('button',{name:'返回模板库'}).press('Enter');
   await expect(open).toBeFocused();
   await open.press('Enter');
@@ -169,12 +183,53 @@ export async function checkRelocation(page:Page, info:TestInfo, target:string, h
   await page.screenshot({path:info.outputPath('migration-move.jpg'),animations:'disabled'});
   await assign(1,7);
   await assign(0,8);
+  await panel.getByLabel('新会场与方案名称').fill('分区会议 · 复核方案');
+  const checked = page.waitForResponse(r => r.url().endsWith('/template-impact/review'));
   await button('检查迁移候选').click();
   await expect(panel).toContainText('服务端检查未发现阻断');
   await expect(panel).toContainText('保持原席 290 人 · 换座 10 人');
   await expect(panel.getByText('换座明细')).toBeVisible();
-  await button('退出候选').click();
-  await page.getByRole('button',{name:'返回模板库'}).click();
-  await page.keyboard.press('Escape');
+  const preview = (await (await checked).json()).preview;
+  await page.setViewportSize({width:1280,height:720});
+  await button('应用为新方案').click();
+  const confirmation = page.getByRole('region',{name:'确认应用到新方案'});
+  const submit = confirmation.getByRole('button',{name:'确认创建并打开'});
+  await expect(submit).toBeInViewport({ratio:1});
+  await expect(confirmation).toContainText('保持原席 290 人 · 换座 10 人');
+  await page.screenshot({path:info.outputPath('migration-confirm.jpg'),animations:'disabled'});
+  const attempts:string[] = [];
+  page.on('request',req => {
+    if (req.url().endsWith('/template-impact/apply')) attempts.push(req.postData()!);
+  });
+  // 首次实际落库后丢掉响应。随后模拟重新打开方案失败，第二次恢复只能读取。
+  await page.route('**/template-impact/apply',async route => {
+    const response = await route.fetch();
+    expect(response.status(),await response.text()).toBe(200);
+    await route.abort('failed');
+  },{times:1});
+  await submit.press('Enter');
+  await expect(confirmation.getByRole('alert')).toContainText('尚未收到创建回执');
+  await expect(confirmation.getByRole('alert')).toBeFocused();
+  await page.screenshot({path:info.outputPath('migration-retry.jpg'),animations:'disabled'});
+  await page.route('**/plans',route => route.abort('failed'),{times:1});
+  const returned = page.waitForResponse(r => r.url().endsWith('/template-impact/apply'));
+  await confirmation.getByRole('button',{name:'重试原命令'}).press('Enter');
+  const receipt = await (await returned).json();
+  await expect(confirmation.getByRole('alert')).toContainText('方案已创建，打开失败');
+  await confirmation.getByRole('button',{name:'打开已创建方案'}).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.getByText(/已创建并打开「分区会议 · 复核方案」/)).toBeVisible();
+  await expect(page.getByText('已自动保存 r1',{exact:true})).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toBe(attempts[0]);
+  const plans = target.split('/plans/')[0] + '/plans';
+  const list = await (await page.request.get(plans,{headers})).json();
+  expect(list).toHaveLength(2);
+  const migrated = await (await page.request.get(plans + '/' + receipt.planId,{headers})).json();
+  expect(migrated.document.entities).toEqual(preview.document.entities);
+  expect(migrated.seatStates).toEqual(before.seatStates);
+  const pairs = (items:{seatId:string}[]) => [...items].sort((a,b) => a.seatId.localeCompare(b.seatId));
+  expect(pairs(migrated.assignments)).toEqual(pairs(preview.assignments));
   expect(await read()).toEqual(before);
+  return plans + '/' + receipt.planId;
 }

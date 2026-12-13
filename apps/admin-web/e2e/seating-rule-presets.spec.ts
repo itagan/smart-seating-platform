@@ -338,7 +338,7 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
   page.on('pageerror',e => errors.push(e.message));
   page.on('console',message => {
     // 锁定桌、旧修订与字段并发由旅程逐一断言响应状态及恢复行为。
-    if (conference && message.location().url.endsWith('/template-impact/preview') && /\b(422|409)\b/.test(message.text())) return;
+    if (conference && /template-impact\/(preview|apply)$/.test(message.location().url) && /\b(422|409)\b/.test(message.text())) return;
     if (custom && message.location().url.endsWith('/person-fields') && message.text().includes('409 (Conflict)')) return;
     if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text());
   });
@@ -533,7 +533,26 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
       const copy = await post(draft + '/template-versions',{name:name+'副本',baseRevision:5,kind:'ROOM',entityId:null,
         templateId:null,expectedLatestVersion:null});
       await post('/event-templates',{name,baseVersion:4,presetName:name,presetVersion:2,roomId:copy.templateId,roomVersion:1});
-      await checkRelocation(page,info,target,headers);
+      const migrated = await checkRelocation(page,info,target,headers);
+      await post('/event-templates',{name,baseVersion:5,presetName:name,presetVersion:2,roomId:copy.templateId,roomVersion:1});
+      await button('直接打开我的活动模板').click();
+      await button('查看本场升级影响').click();
+      const impact = page.getByRole('region',{name:'本场升级影响'});
+      await expect(impact).toContainText('固定来源 v5');
+      await expect(impact).toContainText('v6 · 300 席');
+      const report = await (await request.get(migrated + '/template-impact',{headers})).json();
+      expect(Object.keys(report.keys.entities)).toHaveLength(1);
+      expect(Object.keys(report.keys.seats)).toHaveLength(10);
+      await page.screenshot({path:info.outputPath('migration-lineage.jpg'),animations:'disabled'});
+      await button('编排迁移候选').click();
+      await button('会场全部跟随新版').click();
+      await button('检查候选会场').click();
+      const panel = page.getByRole('region',{name:/迁移候选 ·/});
+      await expect(panel.getByRole('alert')).toContainText('桌心重合');
+      await button('全部保留本场').click();
+      await button('检查候选会场').click();
+      await expect(panel).toContainText('保持原席 300 人');
+      await button('退出候选').click();
     }
     const history = target.split('/plans/')[0] + '/releases/' + published.summary.releaseId;
     expect(await (await request.get(history,{headers})).json()).toEqual(published);

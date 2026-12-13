@@ -1,4 +1,4 @@
-import type { MigrationInput, MigrationPreview } from './template-migration';
+import type { MigrationCommand, MigrationInput, MigrationPreview, MigrationReceipt, MigrationReview, MigrationSelection } from './template-migration';
 import type { ImpactReport } from './template-impact';
 import type { FieldChange, FieldConfirmation, FieldPreview, FieldReceipt } from './roster-field-change';
 import { VenueHttpError } from '../venue/venue-draft-api';
@@ -113,6 +113,12 @@ export function seatingApi(authorization: string) {
         'POST',
         ruleRevision,
       ),
+    reviewMigration: (eventId:string, planId:string, selection:MigrationSelection) =>
+      request<MigrationReview>(eventRoot(eventId) + '/plans/' + encodeURIComponent(planId)
+        + '/template-impact/review',selection),
+    applyMigration: (eventId:string, planId:string, command:MigrationCommand) =>
+      request<MigrationReceipt>(eventRoot(eventId) + '/plans/' + encodeURIComponent(planId)
+        + '/template-impact/apply',command,command.commandId),
     previewMigration: (eventId:string, planId:string, input:MigrationInput) =>
       request<MigrationPreview>(eventRoot(eventId) + '/plans/' + encodeURIComponent(planId)
         + '/template-impact/preview',input),

@@ -192,6 +192,7 @@ async function save() {
   <EventTemplateComparison v-if="review" v-bind="review" :name="name.trim()" :version="baseVersion"
     :busy="busy" @cancel="back" @confirm="save"/>
   <TemplateImpact v-if="impactOpen" :read="library.impact" :preview="library.previewMigration"
+    :actions="library.migration" :can-edit="canEdit" @writing="emit('creating',$event)"
     @migrating="emit('previewing',$event)" @back="backToLibrary"/>
   <div v-if="loaded" v-show="!candidate && !review && !impactOpen">
     <ElButton ref="impactButton" size="small" :disabled="busy" @click="impactOpen = true">查看本场升级影响</ElButton>

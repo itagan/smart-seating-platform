@@ -2,12 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import TemplateMigration from './TemplateMigration.vue';
-import type { MigrationInput, MigrationPreview } from './template-migration';
+import type { MigrationActions, MigrationInput, MigrationPreview } from './template-migration';
 import { compareImpact, type ImpactReport } from './template-impact';
 
 const props = defineProps<{read:(version?:number) => Promise<ImpactReport>;
+  actions:MigrationActions; canEdit:boolean;
   preview:(input:MigrationInput) => Promise<MigrationPreview>}>();
-const emit = defineEmits<{back:[]; migrating:[value:boolean]}>();
+const emit = defineEmits<{back:[]; writing:[value:boolean]; migrating:[value:boolean]}>();
 const choosing = ref(false);
 const opener = ref<InstanceType<typeof ElButton>>();
 
@@ -90,6 +91,7 @@ onBeforeUnmount(() => { generation++; });
 
 <template>
   <TemplateMigration v-if="choosing && snapshot?.next" :source="snapshot" :preview="preview"
+    :actions="actions" :can-edit="canEdit" @writing="emit('writing',$event)"
     @cancel="choose(false)" @refresh="choose(false,true)"/>
   <section v-show="!choosing" class="impact" aria-labelledby="impact-title" @keydown.esc.stop.prevent="$emit('back')">
     <header>
@@ -106,14 +108,14 @@ onBeforeUnmount(() => { generation++; });
     <p v-else-if="!snapshot">当前方案没有可读取的个人组合来源。请核对建场账号、来源权限和所选方案。</p>
     <template v-else>
       <div class="identity">
-        <strong>{{ snapshot.fixed.template.name }} · 建场 v{{ snapshot.fixed.template.version }}</strong>
+        <strong>{{ snapshot.fixed.template.name }} · 固定来源 v{{ snapshot.fixed.template.version }}</strong>
         <ElSelect v-if="snapshot.next" size="small" aria-label="对照组合版本" :model-value="snapshot.next.template.version"
           @change="read">
           <ElOption v-for="v in versions" :key="v" :value="v" :label="'对照 v' + v + (v === snapshot.latest ? '（最新）' : '')"/>
         </ElSelect>
       </div>
       <p>{{ snapshot.plan.name }} r{{ snapshot.plan.planRevision }} · 已保存规则 r{{ snapshot.ruleRevision }} · 仅预览，不改变座次和发布记录。</p>
-      <p v-if="!result || !snapshot.next">建场时已使用当前最新组合，暂无新版。</p>
+      <p v-if="!result || !snapshot.next">当前方案已使用最新组合，暂无新版。</p>
       <template v-else>
         <div class="sources">
           <div v-for="item in [snapshot.fixed,snapshot.next]" :key="item.template.version">

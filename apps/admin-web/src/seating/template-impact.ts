@@ -20,7 +20,7 @@ type Source = {
 };
 type Keys = Readonly<Record<string,string>>;
 export type ImpactReport = {available:false} | {
-  available:true; fixed:Source; next?:Source; latest:number; plan: PlanState;
+  available:true; baseline:string; fixed:Source; next?:Source; latest:number; plan: PlanState;
   keys:{entities:Keys; seats:Keys; features:Keys};
   initialRules: RuleSetV1; ruleRevision:number; currentRules:RuleSetV1;
 };
@@ -165,7 +165,7 @@ export function compareImpact(report:Snapshot) {
     const key = keys.entities[table.entityId];
     const old = previous.get(key);
     const target = old && sameRoom ? incoming.get(key) : undefined;
-    const fields = old ? objectChanges(old,table) : ['本场新增物品'];
+    const fields = old ? objectChanges(old,table) : ['本场独立物品'];
     if (old) existing.add(key);
     if (target) linkedTables.add(key);
     if (old && !target) removedTables.add(table.entityId);
@@ -185,7 +185,7 @@ export function compareImpact(report:Snapshot) {
       if (!person && !locked) continue;
       const reasons = [];
       if (removed) reasons.push(target ? '新版移除席位' : '新版移除桌台');
-      else if (!base) reasons.push('本场新增，需保留');
+      else if (!base) reasons.push('本场独立席位，保留');
       else {
         if (tableChange) reasons.push('桌台' + tableChange);
         if (updated && slotChange(base,updated)) reasons.push(slotChange(base,updated));
@@ -200,7 +200,7 @@ export function compareImpact(report:Snapshot) {
     if (fields.length) overrides.push({name:table.name,detail:fields.join('、')});
   }
   for (const old of previous.values()) {
-    if (!existing.has(old.key)) overrides.push({name:old.name,detail:'本场已移除'});
+    if (!existing.has(old.key)) overrides.push({name:old.name,detail:'本场未采用此来源物品'});
   }
   // 本场规则引用被移除的席位必须单列，不能用同号席位代换。
   const choices = presetReferenceChoices(plan);

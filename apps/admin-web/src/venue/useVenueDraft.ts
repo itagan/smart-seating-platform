@@ -278,6 +278,14 @@ export function useVenueDraft() {
     });
   }
 
+  /** 迁移返回独立草稿。新旧桌席可能同号或同身份，禁止沿用原场选择及连续放置模式。 */
+  function enterMigratedDraft(next: DraftState) {
+    if (lockedNavigation.value) throw new Error('请先结束当前会场编辑。');
+    continuousPlacement.value = false;
+    selectedIds.value = [];
+    accept(next);
+  }
+
   /**
    * 修改房间复制当前确认事实；新建房间使用空表单并重置旧会话偏好。
    */
@@ -1032,7 +1040,7 @@ export function useVenueDraft() {
     historyApi: () => client,
     authHeader: () => activeAuth,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
-    canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, start, preview, cancelPreview,
+    canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
   };
 }
