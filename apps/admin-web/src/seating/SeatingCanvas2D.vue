@@ -213,6 +213,7 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
       :features="document.features"
       :custom-selected-bounds="customSelectedBounds"
       :seat-captions="seatCaptions"
+      show-seat-focus
       hide-seats
       hide-help
       reviewable
@@ -301,6 +302,11 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 6px; height:28px; min-height:28px; }
 /* 笔记本优先完整展示两个常用分区，更多分区沿用横向滚动和 Tab 聚焦。 */
 @container (max-width:660px) {
+  /* 保留完整的读屏名称和按钮提示，为聚焦桌席及分区入口留出空间。 */
+  .seating-canvas-host :deep(.pan-text),
+  .seating-canvas-host :deep(.measure-prefix) { display:none; }
+}
+@container (max-width:720px) {
   .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 4px; }
   .seating-canvas-host :deep(.zone-jump-bar button) { padding:0 4px; }
   .seating-canvas-host :deep(.viewport-tools [aria-label="定位所选"] span span) { display:none; }

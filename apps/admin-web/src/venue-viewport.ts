@@ -55,16 +55,26 @@ export function focusViewport(
   o: { minX: number; maxX: number; minZ: number; maxZ: number },
   bottomFraction = 0,
   maxZoom = 8,
+  size?: {width:number; height:number},
 ): Viewport {
   const covered = Math.min(0.8, Math.max(0, bottomFraction));
+  // 适配整片桌席时利用 SVG 等比绘制的两侧留白。返回值仍沿用全场宽深比，
+  // 后续滚轮缩放才能沿用同一锚点，避免聚焦后第一次滚动跳位。
+  const available = size ? visibleSvgViewport(fit, size) : fit;
+  // 最外侧姓名在座位旁边横排，额外保留左右各 64 像素、上下各 28 像素。
+  // 狭小画布最多留出四分之一，避免为文字反而缩到全场比例以下。
+  const captionLimit = size && size.width && size.height ? Math.min(
+    available.width * Math.max(.75, 1 - 128 / size.width) / Math.max(.01, o.maxX - o.minX),
+    available.depth * Math.max(.75, 1 - 56 / size.height) / Math.max(.01, o.maxZ - o.minZ),
+  ) : Infinity;
   const upper = Math.max(8, maxZoom);
   const zoom = Math.max(
-    0.25,
+    size ? 1 : 0.25,
     Math.min(
-      upper,
+      upper, captionLimit,
       Math.min(
-        fit.width / (o.maxX - o.minX + 1.6),
-        fit.depth * (1 - covered) / (o.maxZ - o.minZ + 1.6),
+        available.width / (o.maxX - o.minX + 1.6),
+        available.depth * (1 - covered) / (o.maxZ - o.minZ + 1.6),
       ),
     ),
   );

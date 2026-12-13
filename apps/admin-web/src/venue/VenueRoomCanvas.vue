@@ -62,6 +62,8 @@ const props = defineProps<{
   reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
   /** 排座模式由外层叠加四态席位圆点时，隐藏家具自带默认椅位圆点，避免双层重影。 */
   hideSeats?: boolean;
+  /** 规则和排座工作台可按全部带席物品取景，普通布场保持原工具栏。 */
+  showSeatFocus?: boolean;
   /** 排座观察模式只读文字。会场编辑器不提供此表，仍按原有编号策略显示。 */
   seatCaptions?: ReadonlyMap<string,string>;
   /** 外部业务选中范围（如排座选中单个席位），供视口「定位所选」复用。 */
@@ -195,6 +197,28 @@ const selectedBounds = computed(() => {
   return bounds.length ? { minX: Math.min(...bounds.map(b => b.minX)), maxX: Math.max(...bounds.map(b => b.maxX)),
     minZ: Math.min(...bounds.map(b => b.minZ)), maxZ: Math.max(...bounds.map(b => b.maxZ)) } : undefined;
 });
+/**
+ * 每次取景读取整份确认布局，不能使用当前视口裁剪后的物品，否则放大后会遗漏场外桌席。
+ * 不带席的舞台和屏幕仍留在会场内，但不参与范围计算。只在用户触发时遍历席位。
+ */
+function focusSeats() {
+  let area: ReturnType<typeof footprintBounds> | undefined;
+  for (const entity of props.entities ?? []) {
+    if (!entity.anchors.length) continue;
+    const box = footprintBounds(entity, entity.anchors, entity.x, entity.z, entity.rotationY);
+    if (!area) {
+      area = box;
+      continue;
+    }
+    area.minX = Math.min(area.minX, box.minX);
+    area.minZ = Math.min(area.minZ, box.minZ);
+    area.maxX = Math.max(area.maxX, box.maxX);
+    area.maxZ = Math.max(area.maxZ, box.maxZ);
+  }
+  activeZoneJumpId.value = undefined;
+  viewport.locateBounds(area, svgSize.value);
+}
+
 const viewport = useVenueViewport(svg, stage, {
   fit: () => fit.value,
   context: () => `${props.draftId ?? ''}:${shown.value?.width}:${shown.value?.depth}`,
@@ -1150,12 +1174,12 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <div class="canvas-observation" :class="{ hosted: !!toolbarTarget }">
       <div v-if="confirmed && !hideReviewTools && !toolbarTarget" class="review-tools" aria-label="画布查看工具">
         <ElButton size="small" :aria-pressed="display ? display.scale : rulers" @click="toggleRulers">标尺</ElButton>
-        <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">两点测量</ElButton>
+        <ElButton size="small" aria-label="两点测量" title="两点测量" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()"><span class="measure-prefix">两点</span>测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
       <div class="viewport-tools">
         <VenueViewportToolbar :compact="!!toolbarTarget" :selecting="!panTool && !measure.active.value" :zoom="zoom" :max-zoom-percent="maxZoomPercent" :disabled="!!drag || !!frame" :can-locate="!!selectedBounds" :pan="panTool"
-          @zoom="factor => { viewport.zoomBy(factor); viewport.focus(); }" @fit="viewport.fit" @locate="viewport.locate"
+          @zoom="factor => { viewport.zoomBy(factor); viewport.focus(); }" @fit="jumpToZone()" @locate="viewport.locate"
           @pan="() => { measure.cancel(); viewport.togglePan(); }"
           @select="() => { measure.cancel(); if (panTool) viewport.togglePan(); viewport.focus(); }">
           <template v-if="toolbarTarget && confirmed && !hideReviewTools" #tools>
@@ -1164,6 +1188,10 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
               @click="snapEnabled = !snapEnabled"><IconMagnet :size="16" aria-hidden="true" />吸附</ElButton>
             <ElButton size="small" :aria-pressed="measure.active.value" :disabled="!reviewable"
               aria-label="两点测量" title="两点测量" @click="() => { if (panTool) viewport.togglePan(); measure.toggle(); stage?.focus(); }"><IconRulerMeasure :size="16" aria-hidden="true" />测量</ElButton>
+          </template>
+          <template v-else-if="showSeatFocus" #tools>
+            <ElButton size="small" :disabled="!!drag || !!frame || !entities?.some(item => item.anchors.length)"
+              title="放大查看所有桌席，点击适应全场可返回" @click="focusSeats">聚焦桌席</ElButton>
           </template>
         </VenueViewportToolbar>
       </div>
@@ -1198,7 +1226,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
       <!-- 存在分区要素时，左上角悬浮分区快跳胶囊，方便千人/万人大场按区一键聚焦。 -->
       <div v-if="(toolbarTarget || reviewable) && zoneFeatures.length && !panMode && !measure.hint.value && !measure.result.value"
            class="zone-jump-bar" :class="{ 'below-review-tools': !toolbarTarget }" role="group" aria-label="画布分区快速定位">
-        <button type="button" :aria-pressed="!activeZoneJumpId" @click="jumpToZone()">全场</button>
+        <button v-if="!showSeatFocus" type="button" :aria-pressed="!activeZoneJumpId" @click="jumpToZone()">全场</button>
         <button v-for="zone in zoneFeatures" :key="zone.featureId" type="button"
                 :aria-pressed="activeZoneJumpId === zone.featureId"
                 :aria-label="`定位分区：${zone.name}`"

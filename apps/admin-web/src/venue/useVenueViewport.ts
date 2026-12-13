@@ -56,10 +56,10 @@ export function useVenueViewport(svg: Ref<SVGSVGElement | undefined>, stage: Ref
   /**
    * 按给定确认范围定位，允许分区筛选在保留对象选择的情况下共享视口定位。
    */
-  function locateBounds(bounds?: RoomBounds) {
+  function locateBounds(bounds?: RoomBounds, size?: {width:number; height:number}) {
     if (!bounds || !options.enabled() || options.blocked()) return;
     cancel();
-    change(focusViewport(options.fit(), bounds, 0, zoomLimit.value));
+    change(focusViewport(options.fit(), bounds, 0, zoomLimit.value, size));
     focus();
   }
   /**

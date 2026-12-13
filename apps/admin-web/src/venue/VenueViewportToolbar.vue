@@ -70,7 +70,7 @@ const emit = defineEmits<{
               :aria-pressed="pan" :disabled="disabled"
               aria-label="平移画布" title="平移画布（再次单击退出平移）"
               @click="emit('pan')">
-      <IconHandStop :size="16" aria-hidden="true" />平移
+      <IconHandStop :size="16" aria-hidden="true" /><span class="pan-text">平移</span>
     </ElButton>
     <slot name="tools" />
     <!-- 到达下界 25% 即禁用缩小：不可达的意图不必发出，父层钳制仍是最后防线。 -->

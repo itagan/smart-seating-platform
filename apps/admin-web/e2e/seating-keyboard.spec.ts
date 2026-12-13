@@ -66,6 +66,9 @@ for (const width of [1200,1280,1440]) {
     await expect(review).toContainText('新排 8 人');
     await checkCanvas(page);
     await page.screenshot({path:info.outputPath('trial.jpg'),animations:'disabled'});
+    await page.getByRole('button',{name:'聚焦桌席'}).press('Enter');
+    await expect(review).toContainText('新排 8 人');
+    await page.getByRole('button',{name:'适应全场'}).press('Enter');
     await search.focus();
     await type(first.code);
     await press('Escape');
@@ -154,6 +157,9 @@ for (const width of [1200,1280,1440]) {
 
 test('只读工作台可按姓名和席号查找、翻页，无写入口',async ({page},info) => {
   await enter(page,/百人圆桌宴会厅 · 初始排座/,'viewer');
+  await page.getByRole('button',{name:'聚焦桌席'}).press('Enter');
+  await expect(page.locator('.seating-canvas-host:visible .room-canvas')).toBeFocused();
+  await page.getByRole('button',{name:'适应全场'}).press('Enter');
   const finder = page.getByRole('button',{name:'活动模板',exact:true});
   await finder.press('Enter');
   await expect(page.getByText('只读权限下仅可预览。')).toBeVisible();
@@ -214,6 +220,10 @@ test('从规则页和排座页的 3D 视图查找，回到 2D 仍指向同一席
     await button('所选对象').press('Enter');
     await page.screenshot({path:info.outputPath(code + '-3d.jpg'),animations:'disabled'});
     await button('2D').press('Enter');
+    await expect(page.locator('.seat-node.selected')).toHaveAttribute('data-seat-id',id!);
+    await button('聚焦桌席').press('Enter');
+    await expect(page.locator('.seat-node.selected')).toHaveAttribute('data-seat-id',id!);
+    await button('适应全场').press('Enter');
     await expect(page.locator('.seat-node.selected')).toHaveAttribute('data-seat-id',id!);
   }
 });

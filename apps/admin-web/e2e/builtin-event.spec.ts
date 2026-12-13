@@ -235,6 +235,17 @@ for (const [scenario,count,kind,manual] of [
       await button('重新读取规则版本').click();
     }
     await expect(page.locator('.rule-card')).toHaveCount(scene.rules.rules.length);
+    const focus = button('聚焦桌席');
+    const canvas = page.locator('.seating-canvas-host:visible .room-canvas');
+    const dots = canvas.locator('.seat-node .seat-dot');
+    if (manual && kind === 'LONG_TABLE') {
+      await focus.press('Enter');
+      await expect(canvas).toBeFocused();
+      await expect(dots).toHaveCount(count);
+      await page.screenshot({path:info.outputPath('focus-rules.jpg'),animations:'disabled'});
+      await button('适应全场').click();
+      await expect(canvas.locator('.zoom-value')).toHaveText('100%');
+    }
     await button('试排预览').click();
     await button('确认应用').click();
     await page.getByRole('button',{name:new RegExp('3. 排座与发布 ' + count + '/' + count)}).click();
@@ -249,6 +260,20 @@ for (const [scenario,count,kind,manual] of [
     expect(published.assignments.map((a:{personId:string})=>a.personId).sort())
       .toEqual(initial.people.map((person:{personId:string})=>person.personId).sort());
     await page.screenshot({path:info.outputPath('release-'+kind+'.jpg'),animations:'disabled'});
+    if (manual) {
+      const before = await dots.first().boundingBox();
+      await focus.click();
+      await expect(dots).toHaveCount(count);
+      await expect.poll(async () => (await dots.first().boundingBox())!.width).toBeGreaterThan(before!.width);
+      expect(await dots.evaluateAll(nodes => nodes.every(node => {
+        const b = node.getBoundingClientRect();
+        return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('.seat-node') === node.closest('.seat-node');
+      }))).toBe(true);
+      await page.screenshot({path:info.outputPath('focus-'+kind+'.jpg'),animations:'disabled'});
+      await button('适应全场').press('Enter');
+      await expect(canvas.locator('.zoom-value')).toHaveText('100%');
+      expect(await read(planPath)).toEqual(plan);
+    }
   });
 }
 

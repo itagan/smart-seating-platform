@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { fitCandidateViewport, visibleSvgViewport } from "../src/venue-viewport";
+import { focusViewport as focusArea, fitCandidateViewport, visibleSvgViewport } from "../src/venue-viewport";
 import {
   beginGesture,
   updateGesture,
@@ -596,4 +596,19 @@ it('等比居中时，宽屏左右与窄屏上下的可见范围也参与席位�
   expect(visibleSvgViewport(camera,{width:400,height:800})).toEqual({x:4,z:1,width:10,depth:20});
   expect(visibleSvgViewport(camera,{width:0,height:0})).toBe(camera);
   expect(camera).toEqual({x:4,z:6,width:10,depth:10});
+});
+
+it('桌席取景利用宽屏与竖屏可见区域并保留原视口比例和缩放上限', () => {
+  const fit = {x:0,z:0,width:48,depth:42};
+  const area = {minX:16,maxX:32,minZ:18,maxZ:22};
+  for (const size of [{width:700,height:360},{width:360,height:700}]) {
+    const view = focusArea(fit,area,0,8,size);
+    const visible = visibleSvgViewport(view,size);
+    expect(view.width / view.depth).toBeCloseTo(48/42);
+    expect(view.x + view.width/2).toBeCloseTo(24);
+    expect(view.z + view.depth/2).toBeCloseTo(20);
+    expect(visible.width).toBeCloseTo(16 / Math.max(.75,1 - 128 / size.width));
+    expect(visible.depth).toBeGreaterThanOrEqual(5.6);
+  }
+  expect(focusArea(fit,{...area,maxX:16.1,maxZ:18.1},0,8,{width:700,height:360}).width).toBe(6);
 });

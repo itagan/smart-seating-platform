@@ -213,7 +213,7 @@ async function checkZoneLabel(page:Page, info:TestInfo, scenario:string, count:n
   const canvas = page.locator('.seating-canvas-host');
   const label = canvas.locator('text.zone-label').filter({hasText:'本场嘉宾区'});
   const jump = canvas.getByRole('button',{name:'定位分区：本场嘉宾区'});
-  const whole = canvas.getByRole('button',{name:'全场',exact:true});
+  const whole = canvas.getByRole('button',{name:'适应全场',exact:true});
   const ids = () => canvas.locator('.seat-node').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-seat-id')));
   const initial = await ids();
   expect(initial).toHaveLength(count);
@@ -274,6 +274,7 @@ async function checkZoneLabel(page:Page, info:TestInfo, scenario:string, count:n
   await check('zone');
   await page.screenshot({path:info.outputPath(scenario + '-focused.jpg'),animations:'disabled'});
   await whole.press('Enter');
+  await expect(jump).toHaveAttribute('aria-pressed','false');
   await expect(canvas.locator('.zoom-value')).toHaveText('100%');
   await check('whole');
   await expect.poll(() => label.boundingBox()).toEqual(original);
