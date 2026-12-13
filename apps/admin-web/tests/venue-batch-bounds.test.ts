@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import { batchIssue, newBatchForm } from '../src/venue/venue-batch';
+import { batchBoundary } from '../src/venue/venue-batch-bounds';
+import type { VenueEntity, VenueRoom } from '../src/venue/venue-draft-api';
+
+const room:VenueRoom = {name:'厅',roomId:'1',width:12,depth:10,height:5,source:{kind:'SYNTHETIC',detail:''}};
+const table:VenueEntity = {
+  name:'桌',entityId:'t',templateVersionId:'v',assetVersionId:null,locked:false,kind:'LONG_TABLE',
+  x:4,z:5,width:2,depth:1,height:1,rotationY:0,
+  anchors:[{x:2,z:0,slot:'a',code:'A',anchorId:'1',seatId:'1',locked:false}],
+};
+
+it('混选按所有物品占地交集修正两轴，旋转时保留中心，复制忽略旋转量', () => {
+  const other = {...table,entityId:'t2',name:'第二桌',x:8,z:2};
+  const move = {...newBatchForm('move'),dx:3,dz:-5,yawDegrees:90};
+  const repair = batchBoundary(room,[table,other],move)?.repair;
+  expect(repair?.changes).toEqual({dz:.25});
+  expect(batchBoundary(room,[table,other],{...move,...repair?.changes})).toBeUndefined();
+  const copy = {...move,mode:'copy' as const};
+  expect(batchBoundary(room,[table,other],copy)?.repair?.changes).toEqual({dx:1.75,dz:-1.5});
+});
+
+it('矩形按来源首格和完整椅圈减列，不能生成新物品时不推荐空操作', () => {
+  const grid = {...newBatchForm('array'),columns:8,rows:8};
+  expect(batchBoundary(room,[table],grid)?.repair?.changes).toEqual({columns:2,rows:2});
+  expect(batchBoundary(room,[table],{...grid,spacingX:10,spacingZ:10})?.repair).toBeUndefined();
+  expect(batchIssue({...grid,rows:1,columns:1},1)).toContain('首格');
+});
+
+it('整圆与反向扇形修正圆心后满足边界，半径过大不给出错误建议', () => {
+  for (const yawDegrees of [360,-360,135,-150]) {
+    const arc = {...newBatchForm('arc_array'),dx:100,dz:-2,spacingX:2,rows:8,yawDegrees};
+    const suggestion = batchBoundary(room,[table],arc)?.repair;
+    expect(suggestion).toBeDefined();
+    expect(batchBoundary(room,[table],{...arc,...suggestion?.changes})).toBeUndefined();
+    expect(batchBoundary(room,[table],{...arc,spacingX:30})?.repair).toBeUndefined();
+  }
+});

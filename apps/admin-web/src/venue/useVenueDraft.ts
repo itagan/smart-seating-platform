@@ -9,6 +9,7 @@ import {
 } from "./venue-draft-api";
 import { fitsVenueRoom, samePose, stepYaw, suggestInsideRoom } from "./venue-footprint";
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
+import { batchBoundary } from "./venue-batch-bounds";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
 import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
 import { templateRoomInput, type TemplateInstance, type TemplateInstancePreview, type TemplateReconciliation } from "./venue-templates";
@@ -179,13 +180,41 @@ export function useVenueDraft() {
   }
   const transformInputProblem = computed(() => editMode.value === "transform" && transformForm.value
     ? transformProblem(transformForm.value) : undefined);
+  /**
+   * 剪贴板可能指向历史修订，当前房间内的同名物品不能代表当时的几何。
+   * 仅对输入合法且目标仍齐全的当前批次提供即时边界反馈。
+   */
+  const batchSources = computed(() => {
+    if (batchSourceRevision.value !== undefined || editMode.value !== "batch") return;
+    const targets = new Set(batchTargets.value);
+    return state.value?.document.entities.filter(entity => targets.has(entity.entityId)) ?? [];
+  });
+  const batchBounds = computed(() => {
+    const form = batchForm.value, doc = state.value?.document, sources = batchSources.value;
+    if (!doc || !form || !sources || sources.length !== batchTargets.value.length ||
+        phase.value !== "ready" || batchIssue(form,sources.length)) return;
+    return batchBoundary(doc.room,sources,form);
+  });
+  /**
+   * 未预览时只估算新生成的副本。矩形阵列首格是来源，扇形的全部格子都是副本。
+   * 不以本地数量替代服务端候选或确认统计。
+   */
+  const batchEstimate = computed(() => {
+    const form = batchForm.value, sources = batchSources.value;
+    if (!form || !sources?.length || previewIssue.value || phase.value !== "ready") return;
+    const copies = form.mode === "array" ? form.rows * form.columns - 1 :
+      form.mode === "arc_array" ? form.rows : form.mode === "copy" ? 1 : 0;
+    if (!copies) return;
+    const seats = sources.reduce((sum,source) => sum + source.anchors.length,0);
+    return `预计新增 ${sources.length * copies} 件 · ${seats * copies} 席`;
+  });
   const previewIssue = computed(() => {
     if (editMode.value === "feature") return features.issue.value;
     if (editMode.value === "batch" && batchForm.value) {
-      if (batchSourceRevision.value === undefined && batchTargets.value.some(id => !state.value?.document.entities.some(entity => entity.entityId === id))) {
+      if (batchSources.value && batchSources.value.length !== batchTargets.value.length) {
         return "有物品已不在最新草稿中，请退出后重新选择。";
       }
-      return batchIssue(batchForm.value, batchTargets.value.length);
+      return batchIssue(batchForm.value, batchTargets.value.length) || batchBounds.value?.message || "";
     }
     if (editMode.value === "table" && tableForm.value) {
       if (!selectedEntity.value || selectedEntity.value.locked || !canConfigureTable(selectedEntity.value)) {
@@ -1051,7 +1080,7 @@ export function useVenueDraft() {
     historyApi: () => client,
     authHeader: () => activeAuth, refreshEmptyAccount,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
-    canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
+    canPreview, previewIssue, batchBounds, batchEstimate, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
   };
 }

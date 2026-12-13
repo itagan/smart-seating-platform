@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, nextTick, ref, useId } from "vue";
 import { ElButton, ElInput } from "../ep";
+import type { BatchBoundary } from "./venue-batch-bounds";
 import type { BatchForm } from "./venue-batch";
 
 /**
  * 批量操作检查器的模型契约。字段名与取值域由父级命令语义固定,不可改名;
- * 本组件是纯呈现表单:不做几何/数量校验、不发请求、无异步状态,
+ * 本组件是纯呈现表单:不做几何/数量校验、不发请求,
  * 是否允许预览(disabled/canPreview)及命令解释全部归父级。
  */
 const model = defineModel<BatchForm>({ required: true });
 const props = defineProps<{
+  repair?: BatchBoundary["repair"];
+  issue?: string;
+  estimate?: string;
   copyOnly?: boolean;
   snapshotCopy?: boolean;
   pristine?: boolean;
@@ -72,7 +76,7 @@ function modeAllowed(value: BatchForm["mode"]) {
   return value === "copy" || value === "lock" || value === "unlock";
 }
 
-// 枚举字段整体替换模型并保留其余字段值,来回切换模式不丢已输入内容。
+// 父级会话按模式恢复输入，不让圆心与偏移等复用字段互相污染。
 const mode = computed({
   get: () => model.value.mode,
   set: (value: BatchForm["mode"]) => { if (!modeAllowed(value)) return; model.value = { ...model.value, mode: value }; },
@@ -112,6 +116,20 @@ const start = numeric("start");
  * 多选移动省略重复的数量和模式提示。字段在进入编辑会话后继续使用相同的排列。
  */
 const inlineMove = computed(() => model.value.mode === "move" && props.selectedCount > 1);
+/**
+ * 修正仅填入建议字段，焦点跟随第一个变化的数值。用户仍需明确预览。
+ */
+async function repairBatch() {
+  if (props.disabled || !props.repair) return;
+  const changes = props.repair.changes;
+  const key = (Object.keys(changes) as (keyof BatchForm)[]).find(key => changes[key] !== model.value[key]);
+  const field = model.value.mode === 'arc_array' ? (key === 'dx' ? 'arc-cx' : 'arc-cz') : key;
+  model.value = {...model.value,...changes};
+  await nextTick();
+  if (field) formElement.value?.querySelector<HTMLInputElement>(`[id="${fieldId(field)}"]`)?.focus();
+}
+
+const formElement = ref<HTMLFormElement>();
 
 /** 数值输入只更新模型，表单提交后才请求参数预览。 */
 function submitForm() {
@@ -121,7 +139,7 @@ function submitForm() {
 </script>
 
 <template>
-  <form class="batch-form" :class="{ pristine }" novalidate @submit.prevent="submitForm">
+  <form ref="formElement" class="batch-form" :class="{ pristine }" novalidate @submit.prevent="submitForm">
     <p v-if="!pristine && !inlineMove" class="summary">已选 {{ selectedCount }} 个对象</p>
     <p v-if="copyOnly" class="summary">{{ snapshotCopy ? '批量模式 · 复制剪贴板快照' : '布局锁定 · 按偏移复制' }}</p>
     <p v-if="!pristine && !inlineMove" class="hint">{{ modeHints[model.mode] ?? "" }}</p>
@@ -209,6 +227,11 @@ function submitForm() {
       </div>
     </div>
 
+    <p v-if="issue" role="status" class="boundary">{{ issue }}</p>
+    <p v-else-if="estimate" role="status" class="summary">{{ estimate }}</p>
+    <ElButton v-if="repair" class="repair" size="small" type="primary" plain native-type="button"
+              :disabled="disabled" @click="repairBatch">{{ repair.label }}</ElButton>
+
     <div v-if="pristine || model.mode === 'align'" class="field">
       <span v-if="pristine" class="summary">对齐物品</span>
       <div class="batch-modes direction-options" role="group" aria-label="对齐目标">
@@ -242,6 +265,8 @@ function submitForm() {
 
 <style scoped>
 /* 与 VenueTableForm 相同的紧凑两栏结构与配色,适配 272px 检查栏。 */
+.boundary { margin:0; color:#923c15; font-size:12px; overflow-wrap:anywhere; line-height:1.5; }
+.repair { white-space:normal; height:auto; min-height:28px; line-height:1.4; }
 .batch-form { display: grid; gap: 8px; min-width: 0; }
 /* 默认移动参数和预览入口相邻，额外排列操作列在其后。 */
 .pristine .actions { grid-row:2; margin:0; }

@@ -74,7 +74,7 @@ const {
   selectedId, selectedIds, selectedEntity, transformForm, transformCandidate, selectObject, selectMany, startTransform, commitGesture, rotateSelected,
   tableForm, tableCandidate, startTable, previewTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi, authHeader, refreshEmptyAccount,
-  batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
+  batchForm, batchCandidate, batchBounds, batchEstimate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
   meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
@@ -1279,6 +1279,12 @@ async function finishPausedPlacement() {
  * 参数区只在显式进入复制时出现，复制沿用服务端候选与修订检查。
  */
 const initialBatchInput = newBatchForm();
+/**
+ * 不同模式复用命令字段但业务含义不同。按本轮选择隔离表单，
+ * 取消预览后保留各自输入，重新开始批量操作时清空。
+ */
+const modeInputs = new Map<BatchForm["mode"], BatchForm>();
+watch(batchTargets, () => modeInputs.clear(), {flush:'sync'});
 const batchInspectorInput = computed<BatchForm | undefined>({
   get() {
     if (editMode.value === 'batch') return batchForm.value;
@@ -1292,7 +1298,12 @@ const batchInspectorInput = computed<BatchForm | undefined>({
           && input.yawDegrees === initialBatchInput.yawDegrees) return;
       startBatch(input.mode);
     }
-    if (editMode.value === 'batch') batchForm.value = input;
+    if (editMode.value !== 'batch') return;
+    const previous = batchForm.value;
+    if (previous && input.mode !== previous.mode) {
+      modeInputs.set(previous.mode,previous);
+      batchForm.value = modeInputs.get(input.mode) ?? newBatchForm(input.mode);
+    } else batchForm.value = input;
   },
 });
 /**
@@ -2110,8 +2121,8 @@ watch(featureForm, () => {
           <p v-if="showBatchSelection" class="object-edit-state">{{ editMode === 'batch' ? '批量参数待预览' : '属性已确认' }}</p>
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
-          <p v-if="editMode === 'batch' && previewIssue" class="hint" role="status">{{ previewIssue }}</p>
-          <VenueBatchForm v-model="batchInspectorInput" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"
+          <VenueBatchForm v-model="batchInspectorInput" :repair="batchBounds?.repair"
+                          :issue="editMode === 'batch' ? previewIssue : undefined" :estimate="batchEstimate" :selected-count="editMode === 'batch' ? batchTargets.length : selectedObjects.length"
                           :disabled="busy || phase === 'conflict'" :pristine="editMode !== 'batch'"
                           :copy-only="batchSourceRevision !== undefined || selectedHasLocks" :snapshot-copy="batchSourceRevision !== undefined"
                           :can-preview="editMode === 'batch' && canPreview"

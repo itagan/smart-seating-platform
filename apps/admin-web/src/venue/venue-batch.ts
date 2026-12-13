@@ -65,6 +65,7 @@ export function batchIssue(form: BatchForm, count: number) {
   if (form.mode === "array") {
     const countOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= 10;
     if (count !== 1 || !countOk(form.rows) || !countOk(form.columns)) return "阵列需选一个物品，行列各 1–10。";
+    if (form.rows * form.columns === 1) return "首格为来源，请增加行数或列数。";
     if (![form.spacingX, form.spacingZ].every(n => Number.isFinite(n) && n >= .2)) return "阵列间距不能小于 0.2 米。";
   }
   if (form.mode === "arc_array") {
