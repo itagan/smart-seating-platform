@@ -74,21 +74,32 @@ const initialField = ref('');
 /**
  * 菜单收起后内部按钮已不可见，改为返回摘要。条件编辑区的快捷入口则返回原按钮。
  */
-let fieldsTrigger: HTMLElement | null = null;
-function showFields(event: MouseEvent) {
+const fieldsShortcut = ref<InstanceType<typeof ElButton>>();
+let fieldsTrigger: 'menu' | 'condition' | null = null;
+function showFields(source: 'menu' | 'condition') {
   const rule = selectedRule.value;
   const selector = rule && 'selector' in rule ? rule.selector : undefined;
-  initialField.value = !moreMenuRef.value?.open && selector?.kind === 'MATCH'
+  initialField.value = source === 'condition' && selector?.kind === 'MATCH'
     ? selector.conditions.find(item => item.field.startsWith('custom:'))?.field.slice('custom:'.length) ?? ''
     : '';
-  fieldsTrigger = moreMenuRef.value?.open ? moreMenuRef.value.querySelector('summary') : event.currentTarget as HTMLElement;
+  fieldsTrigger = source;
   closeMoreMenu();
   fieldsOpen.value = true;
 }
 function closeFields() {
   fieldsOpen.value = false;
-  fieldsTrigger?.focus();
+  /*
+   * 名单重载期间规则基线暂未就绪，菜单和条件编辑区会卸载。
+   * 等弹窗退出后再聚焦，按入口查找当前节点，条件不再可见时返回菜单摘要。
+   */
+  const trigger = fieldsTrigger;
   fieldsTrigger = null;
+  if (trigger) nextTick(() => {
+    if (fieldsOpen.value) return;
+    const shortcut = trigger === 'condition' ? fieldsShortcut.value?.$el : undefined;
+    const target = shortcut ?? moreMenuRef.value?.querySelector('summary');
+    target?.focus();
+  });
 }
 watch(() => props.workspace.activePlan.value?.planId, closeFields);
 
@@ -824,7 +835,7 @@ async function onImportFileChange(event: Event) {
         <details v-if="!awaitingRules" ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
           <summary>更多 ▾</summary>
           <div class="more-menu-panel">
-            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="showFields">
+            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="showFields('menu')">
               本场名单字段
             </ElButton>
             <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleExportJson()">
@@ -1175,7 +1186,7 @@ async function onImportFileChange(event: Event) {
                   role="alert" class="conflict-msg">请填写自定义字段的比较值后保存。</small>
                 <div class="field-tools">
                   <ElButton size="small" :disabled="!canEdit" @click="addMatchCondition">+ 添加条件</ElButton>
-                  <ElButton size="small" link type="primary" :disabled="workspace.busy.value" @click="showFields">
+                  <ElButton size="small" link type="primary" :disabled="workspace.busy.value" ref="fieldsShortcut" @click="showFields('condition')">
                     {{ canEdit ? '管理名单字段' : '查看名单字段' }}
                   </ElButton>
                 </div>
