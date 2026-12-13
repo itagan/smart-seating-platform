@@ -11,7 +11,7 @@ import { describeConditions } from './person-fields';
 import { inspectPreview, previewRoster, previewZone } from './event-template-preview';
 
 const props = defineProps<{preview: EventTemplatePreview; source: RuleSetV1; canEdit:boolean;
-  library:ReturnType<ReturnType<typeof useSeatingWorkspace>['presetLibrary']>}>();
+  library:ReturnType<ReturnType<typeof useSeatingWorkspace>['templateSource']>}>();
 const emit = defineEmits<{cancel:[]; creating:[value:boolean]}>();
 const eventName = ref('');
 const submitting = ref(false);

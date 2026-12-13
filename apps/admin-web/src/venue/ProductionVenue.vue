@@ -56,6 +56,7 @@ import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from 
 import VenueDisplayMenu from './VenueDisplayMenu.vue';
 import SeatingWorkspace from '../seating/SeatingWorkspace.vue';
 import SeatingRulesWorkspace from '../seating/SeatingRulesWorkspace.vue';
+import EventTemplateFinder from '../seating/EventTemplateFinder.vue';
 import { useSeatingWorkspace } from '../seating/useSeatingWorkspace';
 import { DEFAULT_CANVAS_DISPLAY, type CanvasDisplay } from '../venue-display';
 import { DEFAULT_VENUE_LAYERS, type VenueLayer, type VenueLayers } from '../venue-layers';
@@ -120,6 +121,7 @@ const seatingWorkspace = useSeatingWorkspace({
     await chooseEvent(result.eventId);
     if (event.value?.eventId !== result.eventId) throw new Error('活动已创建，请重试进入');
     await openDraft(result.draftId);
+    workspaceTab.value = 'rules';
   },
   eventId: computed(() => event.value?.eventId),
   canEdit: computed(() => !!event.value?.canEdit),
@@ -1525,6 +1527,8 @@ watch(featureForm, () => {
       </nav>
       <span v-else class="header-current" aria-current="page">会场搭建</span>
       <div class="header-actions">
+        <EventTemplateFinder v-if="signedIn && events.length" :workspace="seatingWorkspace" :events="events"
+          :current="event" :locked="lockedNavigation || seatingWorkspace.busy.value || !!seatingWorkspace.pendingCommandId.value || seatingWorkspace.conflictNeedsReload.value" />
         <span class="local-badge">本地联调</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation" @click="signOut">退出</ElButton>

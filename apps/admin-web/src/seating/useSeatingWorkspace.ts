@@ -565,6 +565,24 @@ export function useSeatingWorkspace(options: {
     };
   }
 
+  /**
+   * 查找个人活动模板只依赖来源活动，不应触发目标活动的方案初始化。
+   * 预览和创建绑定同一来源，服务端按登录身份复核版本及权限。
+   */
+  function templateSource(event: string) {
+    const auth = options.getAuth();
+    if (!auth || !event) throw new Error('请选择模板来源活动');
+    const client = seatingApi(auth);
+    return {
+      combinations: () => client.eventTemplates(event),
+      presets: () => client.rulePresets(event),
+      createCombination: (input: Parameters<typeof client.createTemplateEvent>[1]) =>
+        client.createTemplateEvent(event, input),
+      enterCreatedEvent: options.enterCreatedEvent,
+      previewCombination: (name: string, version: number) => client.previewEventTemplate(event, name, version),
+    };
+  }
+
   /** 读取和保存均捕获当前活动及方案，服务端据认证身份隔离个人版本。 */
   function presetLibrary() {
     const auth = options.getAuth();
@@ -609,13 +627,9 @@ export function useSeatingWorkspace(options: {
       migration,
       rooms: () => venueDraftApi(auth).templates(event),
       roomVersion: (templateId: string, version: number) => venueDraftApi(auth).template(event, {templateId, version}),
-      combinations: () => client.eventTemplates(event),
+      ...templateSource(event),
       previewMigration: (input:Parameters<typeof client.previewMigration>[2]) => client.previewMigration(event,plan.planId,input),
       impact: (version?:number) => client.templateImpact(event,plan.planId,version),
-      createCombination: (input: Parameters<typeof client.createTemplateEvent>[1]) =>
-        client.createTemplateEvent(event, input),
-      enterCreatedEvent: options.enterCreatedEvent,
-      previewCombination: (name: string, version: number) => client.previewEventTemplate(event, name, version),
       saveCombination: (input: Parameters<typeof client.saveEventTemplate>[1]) => client.saveEventTemplate(event, input),
       list: (sourceEvent = event) => client.rulePresets(sourceEvent),
       validate: (rules: Parameters<typeof client.validatePlanRules>[2]) => client.validatePlanRules(event, plan.planId, rules),
@@ -799,6 +813,8 @@ export function useSeatingWorkspace(options: {
     saveRuleSetToServer,
     validateRuleSetOnServer,
     fieldSession,
+    templateSource,
+    unsavedEventRules,
     presetLibrary,
     eventId: options.eventId,
     applyRuleCandidate,

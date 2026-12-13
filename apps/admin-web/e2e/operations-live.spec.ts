@@ -343,3 +343,30 @@ test('短屏规则清单添加、复制、移动和删除后焦点跟随规则',
   }).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('活动模板切换来源时忽略迟到列表，失败可原地重试', async ({page}) => {
+  const open = page.getByRole('button',{name:'活动模板',exact:true});
+  const previous = '**/events/showcase-100/event-templates';
+  const next = '**/events/showcase-1000/event-templates';
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route(previous,async route => {
+    const response = await route.fetch();
+    await delayed;
+    await route.fulfill({response});
+  });
+  await page.route(next,route => route.abort('failed'),{times:1});
+  const request = page.waitForRequest(previous);
+  await open.click();
+  await request;
+  await pickOption(page,'模板来源活动','千人案例 · 国际会议中心 (1,008席)');
+  await expect(page.getByRole('alert').filter({hasText:'无法读取模板'})).toBeVisible();
+  const response = page.waitForResponse(previous);
+  release();
+  await response;
+  await page.getByRole('button',{name:'重新读取',exact:true}).click();
+  await expect(page.getByText(/此来源暂无个人活动模板/)).toBeVisible();
+  await expect(page.getByText(/调整本场 · 百人案例/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+});

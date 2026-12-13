@@ -154,6 +154,12 @@ for (const width of [1200,1280,1440]) {
 
 test('只读工作台可按姓名和席号查找、翻页，无写入口',async ({page},info) => {
   await enter(page,/百人圆桌宴会厅 · 初始排座/,'viewer');
+  const finder = page.getByRole('button',{name:'活动模板',exact:true});
+  await finder.press('Enter');
+  await expect(page.getByText('只读权限下仅可预览。')).toBeVisible();
+  await expect(page.getByRole('button',{name:'创建活动并应用'})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(finder).toBeFocused();
   const menu = page.locator('.rules-more-menu summary');
   await menu.press('Enter');
   await page.getByRole('button',{name:'本场名单字段'}).press('Enter');

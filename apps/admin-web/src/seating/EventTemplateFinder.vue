@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, shallowRef, watch } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
+import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import type { EventSummary } from '../venue/venue-draft-api';
+import EventTemplatePreview from './EventTemplatePreview.vue';
+import TemplateImpact from './TemplateImpact.vue';
+import type { EventTemplatePreview as Preview, EventTemplateVersion, RuleSetV1 } from './seating-types';
+import type { useSeatingWorkspace } from './useSeatingWorkspace';
+
+const props = defineProps<{
+  workspace: ReturnType<typeof useSeatingWorkspace>;
+  current?: EventSummary;
+  events: readonly EventSummary[];
+  locked: boolean;
+}>();
+const open = ref(false);
+const writing = ref(false);
+const loading = ref(false);
+const error = ref('');
+const sourceId = ref('');
+const query = ref('');
+const history = ref(false);
+const items = shallowRef<EventTemplateVersion[]>([]);
+const candidate = shallowRef<{preview: Preview; rules: RuleSetV1}>();
+const impact = shallowRef<ReturnType<typeof props.workspace.presetLibrary>>();
+const source = computed(() => props.events.find(item => item.eventId === sourceId.value));
+const library = computed(() => props.workspace.templateSource(sourceId.value));
+const plan = computed(() => props.workspace.activePlan.value);
+let opener: HTMLElement | null = null;
+let generation = 0;
+
+/**
+ * 版本号只在同名模板内可比。先确定最新版再搜索，旧场馆名称不能把历史版冒充成最新版。
+ */
+const results = computed(() => {
+  const latest = new Map<string, number>();
+  for (const item of items.value) latest.set(item.name, Math.max(item.version, latest.get(item.name) ?? 0));
+  const needle = query.value.trim().toLowerCase();
+  return items.value.filter(item => (history.value || latest.get(item.name) === item.version)
+    && [item.name, item.roomName, item.presetName].some(name => name.toLowerCase().includes(needle)));
+});
+
+/**
+ * 来源选择仅控制弹窗。切换或关闭后废弃旧请求，包括同一来源关闭后再打开的响应。
+ */
+watch([() => props.current?.eventId, () => props.current?.canEdit, plan], () => { open.value = false; });
+watch(open, visible => {
+  generation++;
+  if (!visible) {
+    candidate.value = impact.value = undefined;
+    writing.value = loading.value = false;
+    opener = null;
+  }
+}, {flush:'sync'});
+
+async function load() {
+  const request = ++generation;
+  items.value = [];
+  error.value = '';
+  loading.value = true;
+  try {
+    const list = await library.value.combinations();
+    if (request === generation) items.value = list;
+  } catch {
+    if (request === generation) error.value = '无法读取模板，请重试或更换来源活动。';
+  } finally {
+    if (request === generation) loading.value = false;
+  }
+}
+
+function start() {
+  sourceId.value = props.current?.eventId ?? '';
+  history.value = false;
+  query.value = '';
+  open.value = true;
+  error.value = '';
+  items.value = [];
+  if (sourceId.value) void load();
+}
+
+/**
+ * 只为选中的版本实例化桌席。规则必须取自同一活动、同名且同版本的预设。
+ */
+async function preview(item: EventTemplateVersion, event: MouseEvent) {
+  const request = ++generation;
+  opener = event.currentTarget as HTMLElement;
+  error.value = '';
+  loading.value = true;
+  try {
+    const [scene, presets] = await Promise.all([
+      library.value.previewCombination(item.name, item.version), library.value.presets(),
+    ]);
+    if (request !== generation) return;
+    const preset = presets.find(p => p.name === item.presetName && p.version === item.presetVersion);
+    if (!preset) throw new Error();
+    candidate.value = {preview: scene, rules: preset.ruleSet};
+    await nextTick();
+    document.getElementById('event-preview-heading')?.focus();
+  } catch {
+    if (request === generation) error.value = '无法读取对应的场馆和规则版本，请刷新后再试。';
+  } finally {
+    if (request === generation) loading.value = false;
+  }
+}
+
+/** 本场升级始终读取工作台方案，不接受查找框选中的来源活动。 */
+function checkImpact(event: MouseEvent) {
+  opener = event.currentTarget as HTMLElement;
+  impact.value = props.workspace.presetLibrary();
+}
+
+async function back() {
+  impact.value = candidate.value = undefined;
+  await nextTick();
+  opener?.focus();
+}
+</script>
+
+<template>
+  <ElButton type="primary" plain aria-haspopup="dialog" :disabled="locked" @click="start">活动模板</ElButton>
+  <ElDialog v-model="open" append-to-body destroy-on-close top="4vh" width="min(780px,92vw)"
+    :title="impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
+    :close-on-click-modal="false" :close-on-press-escape="!writing && !impact" :show-close="!writing">
+    <TemplateImpact v-if="impact" :read="impact.impact" :preview="impact.previewMigration" :actions="impact.migration"
+      :can-edit="!!current?.canEdit" @writing="writing = $event" @back="back" />
+    <EventTemplatePreview v-if="candidate" :library="library" :preview="candidate.preview" :source="candidate.rules"
+      :can-edit="!!source?.canEdit && current?.canEdit !== false && !workspace.unsavedEventRules.value"
+      @creating="writing = $event" @cancel="back" />
+    <div v-show="!impact && !candidate" class="finder">
+      <h3>用模板新建活动</h3>
+      <p>复用场馆和规则，重新填写名单。选择来源不会切换当前活动。</p>
+      <div class="filters">
+        <label>模板来源活动
+          <ElSelect v-model="sourceId" filterable placeholder="选择保存模板的活动" aria-label="模板来源活动" @change="query = ''; history = false; load()">
+            <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name"/>
+          </ElSelect>
+        </label>
+        <label>查找模板<ElInput v-model="query" :disabled="!source" clearable aria-label="查找模板" placeholder="模板、场馆或规则预设名称"/></label>
+        <label class="history"><input v-model="history" :disabled="!source" type="checkbox">含历史版本</label>
+      </div>
+      <p v-if="workspace.unsavedEventRules.value">本场规则尚未保存，暂时只能预览。请保存后再新建活动。</p>
+      <p v-else-if="source && (!source.canEdit || current?.canEdit === false)">只读权限下仅可预览。</p>
+      <p v-if="loading" role="status">正在读取模板…</p>
+      <p v-else-if="error" role="alert">{{ error }} <ElButton size="small" @click="load">重新读取</ElButton></p>
+      <p v-if="!source" class="empty">请先选择保存模板的活动，可输入活动名称查找。首次办会可关闭此窗口，从「会场搭建」开始。</p>
+      <ul v-else-if="results.length" aria-label="可复用活动模板">
+        <li v-for="item in results" :key="JSON.stringify([item.name,item.version])">
+          <div><strong>{{ item.name }} · v{{ item.version }}</strong>
+            <p>场馆 {{ item.roomName }} v{{ item.roomVersion }} · 规则 {{ item.presetName }} v{{ item.presetVersion }}</p>
+          </div>
+          <ElButton type="primary" plain :disabled="loading" @click="preview(item,$event)">预览新活动</ElButton>
+        </li>
+      </ul>
+      <p v-else-if="!loading && !error" class="empty" role="status">
+        {{ !items.length ? '此来源暂无个人活动模板。可更换来源，或在「规则编排 → 我的活动模板」组合已保存的场馆与规则。'
+          : '未找到匹配模板，请修改关键词或勾选「含历史版本」。' }}
+      </p>
+      <div v-if="plan && current" class="current">
+        <div><strong>调整本场 · {{ current.name }}</strong><p>按「{{ plan.name }}」的固定来源检查变化，确认后另存为新方案。</p></div>
+        <ElButton :disabled="loading" @click="checkImpact">查看本场升级影响</ElButton>
+      </div>
+    </div>
+  </ElDialog>
+</template>
+
+<style scoped>
+.finder { display:grid; gap:10px; overflow-wrap:anywhere; color:#1e293b; }
+h3, p, ul { margin:0; }
+p { color:#52617b; font-size:13px; line-height:1.6; }
+.filters { display:grid; grid-template-columns:1fr 1fr auto; align-items:end; gap:12px; }
+.filters label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; display:grid; min-width:0; gap:5px; font-size:13px; }
+.filters .history { grid-auto-flow:column; align-items:center; min-height:38px; }
+.filters :deep(.el-select__wrapper) { min-height:38px; }
+.filters :deep(.el-select__input), .filters :deep(.el-input__inner) { min-height:0; }
+.filters :deep(.el-input__wrapper) { min-height:36px; }
+ul { padding:0; max-height:35vh; overflow:auto; list-style:none; }
+li, .current { display:flex; align-items:center; gap:16px; justify-content:space-between; padding:12px; }
+li { border-top:1px solid #e2e8f0; }
+.current { background:#eff6ff; border-radius:8px; }
+.empty { padding:24px 12px; background:#f8fafc; }
+</style>

@@ -342,15 +342,24 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     if (custom && message.location().url.endsWith('/person-fields') && message.text().includes('409 (Conflict)')) return;
     if (message.type() === 'error' && !message.text().includes('net::ERR_FAILED')) errors.push(message.text());
   });
-  await page.goto('/seating-rules');
+  const fromLogin = !conference && !custom && create;
+  await page.goto(fromLogin ? '/venue' : '/seating-rules');
   await page.getByLabel('服务账户',{exact:true}).fill('editor');
   await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
   const button = (text:string) => page.getByRole('button',{name:text,exact:true});
   await button('连接会场服务').click();
-  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
-  await pickOption(page,'选择排座方案',new RegExp(name));
-  await button('我的规则预设').click();
-  await button('我的活动模板').click();
+  if (fromLogin) {
+    await button('活动模板').press('Enter');
+    await expect(page.getByText(/请先选择保存模板的活动/)).toBeVisible();
+    await page.screenshot({path:info.outputPath('finder-start.jpg'),animations:'disabled'});
+    await pickOption(page,'模板来源活动','百人案例 · 圆桌宴会厅 (120席)');
+    await page.getByLabel('查找模板').fill(name);
+  } else {
+    await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+    await pickOption(page,'选择排座方案',new RegExp(name));
+    await button('我的规则预设').click();
+    await button('我的活动模板').click();
+  }
   const entry = (version:number) => page.getByRole('listitem').filter({hasText:name + ' · v' + version});
   if (conference) {
     await entry(1).getByRole('button',{name:'升级模板'}).click();
@@ -368,6 +377,19 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     await button('确认升级为 v2').click();
     await expect(entry(1)).toContainText('场馆：' + name + ' v1');
     await expect(entry(2)).toContainText('规则：' + name + ' v2');
+    await button('关闭').click();
+    await page.getByRole('button',{name:/1. 会场搭建/}).click();
+    await page.setViewportSize({width:1200,height:650});
+    await button('活动模板').click();
+    await page.getByLabel('查找模板').fill('不存在-' + name);
+    await expect(page.getByText(/未找到匹配模板/)).toBeVisible();
+    await page.getByLabel('查找模板').fill(name);
+    await expect(entry(2)).toBeVisible();
+    await expect(entry(1)).toHaveCount(0);
+    await page.getByLabel('含历史版本').check();
+    await expect(entry(1)).toBeVisible();
+    await page.screenshot({path:info.outputPath('finder-history.jpg'),animations:'disabled'});
+    await page.setViewportSize({width:1280,height:720});
   }
   const opener = entry(conference ? 2 : 1).getByRole('button',{name:'预览新活动'});
   const eventsBefore = await (await request.get('/api/v2/events',{headers})).json();
@@ -529,6 +551,18 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     await post('/event-templates',{name,baseVersion:conference ? 2 : 1,presetName:name,presetVersion:conference ? 3 : 2,roomId:room.templateId,roomVersion:1});
     if (conference) {
       await post('/event-templates',{name,baseVersion:3,presetName:name,presetVersion:2,roomId:room.templateId,roomVersion:2});
+      await button('活动模板').click();
+      await expect(page.getByText(/此来源暂无个人活动模板/)).toBeVisible();
+      await pickOption(page,'模板来源活动','百人案例 · 圆桌宴会厅 (120席)');
+      await page.getByLabel('查找模板').fill(name);
+      await expect(entry(4)).toBeVisible();
+      await page.screenshot({path:info.outputPath('finder-source.jpg'),animations:'disabled'});
+      await button('查看本场升级影响').click();
+      await expect(page.getByRole('region',{name:'本场升级影响'})).toContainText('固定来源 v2');
+      await button('返回模板库').click();
+      await expect(button('查看本场升级影响')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(button('活动模板')).toBeFocused();
       await checkImpact(page,info,target,headers,seat.seatId);
       const copy = await post(draft + '/template-versions',{name:name+'副本',baseRevision:5,kind:'ROOM',entityId:null,
         templateId:null,expectedLatestVersion:null});
