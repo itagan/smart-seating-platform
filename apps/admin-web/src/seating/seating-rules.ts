@@ -1,5 +1,6 @@
 import { conditionFields, describeConditions } from './person-fields';
 import { enabledTrialRules, isVip, matchesSelector, orderedTablesFromProjection, resolveZoneEntityIds, tableCenterZ } from './rule-matching';
+import { countsTowardCapacity } from './rule-capacity';
 import { planRuleTrial } from './rule-candidate';
 export { matchesSelector } from './rule-matching';
 import type { DraftState } from '../venue/venue-draft-api';
@@ -808,8 +809,7 @@ export function evaluateRuleSetConflicts(
       ]);
       // 与服务端容量检查一致。锁定空席、锁定给域外人员的席位不能贡献可用容量。
       const matchedIds = new Set(matchedPeople.map(p => p.personId));
-      const usableSeats = projection.seats.filter(s => !s.disabled && allowedEntities.has(s.entityId)
-        && (!s.locked || (s.person && matchedIds.has(s.person.personId))));
+      const usableSeats = projection.seats.filter(s => allowedEntities.has(s.entityId) && countsTowardCapacity(s,matchedIds));
       if (matchedPeople.length > 0 && usableSeats.length < matchedPeople.length) {
         issues.push({
           ruleId: rule.id,
@@ -817,7 +817,7 @@ export function evaluateRuleSetConflicts(
           severity: rule.strength === 'HARD' ? 'ERROR' : 'WARN',
           entityId: Array.from(allowedEntities)[0],
           message: `规则「${rule.name}」命中 ${matchedPeople.length} 人，但允许域内仅 ${usableSeats.length} 个可用席位（缺口 ${matchedPeople.length - usableSeats.length}）`,
-          suggestion: '请扩大允许的分区/桌台范围，或将该规则由硬约束调整为软约束。',
+          suggestion: '请在规则参数中查看可补充桌台，或核对锁定和禁用席位。',
         });
       }
       // 检查当前已落座人员是否违反限定域

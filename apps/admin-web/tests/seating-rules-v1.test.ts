@@ -1,3 +1,4 @@
+import { domainCapacity } from "../src/seating/rule-capacity";
 import { planRuleTrial } from '../src/seating/rule-candidate';
 import { describe, expect, it } from 'vitest';
 import { projectSeatingState } from '../src/seating/seating-projection';
@@ -522,5 +523,30 @@ describe('可用席位竞争与试排说明', () => {
     expect(trial(assigned,[],{clearUnlocked:true}).pairs).toMatchObject([{personId:'p-1',seatId:'s-4'}]);
     expect(trial(assigned,[],{clearUnlocked:true,timeoutMs:0})).toEqual({timedOut:true,pairs:[],unseated:[],relaxed:[]});
     expect(assigned.assignments[0].seatId).toBe('s-4');
+  });
+});
+
+describe('限定范围核对', () => {
+  it('分区和单独指定的同一桌只计一次，容量与空席区分，范围外按实际可用席位列出', () => {
+    const plan = makePlanState();
+    const projection = projectSeatingState({...plan,assignments:[
+      {personId:'p-1',seatId:'s-1',locked:true},{personId:'p-2',seatId:'s-2',locked:false},
+    ],seatStates:[{seatId:'s-3',disabled:true,locked:false}]});
+    const rules:RuleSetV1 = {schemaVersion:1,rules:[{id:'vip',name:'前排',type:'RESTRICT_DOMAIN',
+      enabled:true,priorityTier:1,weight:100,strength:'HARD',selector:{kind:'VIP'},
+      params:{allowedEntityIds:['table-1'],allowedZoneIds:['zone-vip']}}]};
+    const hit = evaluateRuleHits(projection,rules,plan.document).vip;
+    const result = domainCapacity(projection.seats,hit.matchedPersonIds,hit.matchedEntityIds);
+    expect(result).toMatchObject({total:1,usable:2,free:0,seated:1,shortfall:0});
+    expect(result.options).toEqual([{entityId:'table-2',name:'T2',usable:1,free:1,matched:0}]);
+  });
+
+  it('扣除其他人员锁定席和锁定空席，不推荐没有容量的桌台', () => {
+    const projection = projectSeatingState({...makePlanState(),assignments:[
+      {personId:'p-1',seatId:'s-1',locked:true},{personId:'p-2',seatId:'s-3',locked:true},
+    ],seatStates:[{seatId:'s-2',disabled:false,locked:true},{seatId:'s-4',disabled:true,locked:false}]});
+    expect(domainCapacity(projection.seats,['p-3'],['table-1'])).toMatchObject({
+      total:1,usable:0,excluded:2,shortfall:1,options:[],
+    });
   });
 });

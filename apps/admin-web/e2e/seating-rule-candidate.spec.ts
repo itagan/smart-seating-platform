@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { PlanState } from '../src/seating/seating-types';
 import { pickOption } from './helpers';
 
 test.skip(process.env.SEATING_RULE_LIVE_E2E !== '1', '仅在隔离 MySQL 百人合成活动上运行');
@@ -90,3 +91,82 @@ for (const width of [1440, 1280]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('限定范围容量与服务诊断一致，按桌扩容后重新校验并试排', async ({page,request},info) => {
+  const plans = '/api/v2/events/showcase-100/plans';
+  const id = crypto.randomUUID(), name = '容量复核-' + id.slice(0,8);
+  const authorization = 'Basic ' + Buffer.from('editor:editor-local').toString('base64');
+  const create = await request.post(plans + '?carryOverAssignments=false',{
+    headers:{authorization,'Idempotency-Key':id},data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(create.status()).toBe(201);
+  const plan = (await create.json()).state;
+  const table = plan.document.entities.find((e:{name:string}) => e.name === '03号圆桌');
+  const rule = {id:'domain',name:'嘉宾优先区',type:'RESTRICT_DOMAIN',strength:'HARD',enabled:true,priorityTier:1,weight:100,
+    selector:{kind:'DEPARTMENT',department:'特邀嘉宾'},params:{allowedZoneIds:[],allowedEntityIds:[table.entityId]}};
+  const key = crypto.randomUUID();
+  const path = plans + '/' + id;
+  const save = await request.put(path + '/rules',{headers:{authorization,'Idempotency-Key':key},
+    data:{commandId:key,baseRevision:0,ruleSet:{schemaVersion:1,rules:[rule]}}});
+  expect(save.ok()).toBe(true);
+  const read = async (suffix='') => (await request.get(path+suffix,{headers:{authorization}})).json();
+  const btn = (name:string) => page.getByRole('button',{name,exact:true});
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto('/seating-rules');
+  await page.getByLabel('服务账户',{exact:true}).fill('editor');
+  await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
+  await btn('连接会场服务').click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(name));
+  const panel = page.getByRole('region',{name:'限定范围容量'});
+  await expect(panel).toContainText('缺 8 席');
+  await btn('服务端校验').click();
+  await expect(page.getByText(/限定域命中 18 人，只有 10 个可用席位/)).toBeVisible();
+  await btn('核对范围').press('Enter');
+  await expect(panel.locator('summary')).toBeFocused();
+  await expect(panel.getByRole('button',{name:/加入桌台 03号圆桌/})).toHaveCount(0);
+  expect((await read('/rules')).ruleRevision).toBe(1);
+  const add = panel.getByRole('button',{name:/加入桌台/}).first();
+  await add.scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('capacity-before.jpg'),animations:'disabled'});
+  await add.press('Enter');
+  await expect(panel).toContainText('容量够用');
+  await expect(panel.locator('header')).toBeFocused();
+  await expect(panel.locator('details')).not.toHaveAttribute('open','');
+  await expect.poll(async () => (await read('/rules')).ruleRevision).toBe(2);
+  await btn('服务端校验').click();
+  await expect(page.getByText(/已完成服务端规则校验，共发现 0 项/)).toBeVisible();
+  await panel.scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('capacity-fixed.jpg'),animations:'disabled'});
+  const updated = (await read('/rules')).ruleSet.rules[0];
+  expect(updated.strength).toBe('HARD');
+  expect(updated.params.allowedEntityIds).toHaveLength(2);
+  await btn('试排预览').click();
+  await expect(btn('确认应用')).toBeEnabled();
+  await page.screenshot({path:info.outputPath('capacity-after.jpg'),animations:'disabled'});
+  await btn('取消预览').click();
+  expect((await read()).assignments).toEqual(plan.assignments);
+  await btn('试排预览').click();
+  const response = page.waitForResponse(res => res.url().endsWith(path + '/commands') && res.ok());
+  await btn('确认应用').click();
+  await response;
+  const result:PlanState = await read();
+  const allowed = new Set(result.document.entities.filter(entity => updated.params.allowedEntityIds.includes(entity.entityId))
+    .flatMap(entity => entity.anchors.map(seat => seat.seatId)));
+  const guests = result.people.filter(person => person.department === '特邀嘉宾');
+  expect(guests).toHaveLength(18);
+  for (const guest of guests) {
+    const assigned = result.assignments.find(pair => pair.personId === guest.personId);
+    expect(assigned && allowed.has(assigned.seatId)).toBe(true);
+  }
+  await btn('退出').click();
+  await page.getByLabel('服务账户',{exact:true}).fill('viewer');
+  await page.getByLabel('服务密码',{exact:true}).fill('viewer-local');
+  await btn('连接会场服务').click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(name));
+  await expect(panel).toContainText('命中 18 人 · 可用 20 席');
+  await panel.locator('summary').click();
+  await expect(panel.locator('.option').first()).toBeVisible();
+  await expect(panel.getByRole('button',{name:/加入桌台/})).toHaveCount(0);
+});

@@ -9,6 +9,8 @@ import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import RosterFieldDialog from './RosterFieldDialog.vue';
+import RuleDomainCapacity from './RuleDomainCapacity.vue';
+import { resolveZoneEntityIds } from './rule-matching';
 import RuleMatchReview from './RuleMatchReview.vue';
 import RuleTrialReview from './RuleTrialReview.vue';
 import { planRuleTrial, type RuleTrial } from './rule-candidate';
@@ -65,6 +67,16 @@ const ruleList = ref<HTMLElement>();
 const templateHelp = ref(false);
 const templateGrid = ref<HTMLElement>();
 const parameterRail = ref<HTMLElement>();
+const domainPanel = ref<InstanceType<typeof RuleDomainCapacity>>();
+const domainIds = computed(() => new Set(ruleSet.value.rules.filter(rule => rule.type === 'RESTRICT_DOMAIN').map(rule => rule.id)));
+
+/** 等待对应规则表单挂载，不能把旧诊断的操作转发给其他规则。 */
+async function reviewDomain(id:string) {
+  if (!domainIds.value.has(id)) return;
+  selectedRuleId.value = id;
+  await nextTick();
+  if (selectedRule.value?.id === id) domainPanel.value?.review();
+}
 const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | null>(null);
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
@@ -454,12 +466,15 @@ async function createPlanFromVenueDraft() {
 
 const canvasGuidance = computed(() => {
   const rule = selectedRule.value;
+  if (!props.canEdit) return rule ? '只读查看 · 绿框为命中范围，红框为规则冲突。' : '当前方案没有可查看的规则。';
   if (!rule) return '请在左侧选择或添加一条规则，即可在画布预览命中范围';
   if (rule.type === 'FIXED_SEAT') {
     return `正在配置「${rule.name}」：直接点击 2D 画布任意席位即可绑定目标座位（绿框=命中，红框=冲突）`;
   }
   if (rule.type === 'RESTRICT_DOMAIN' || rule.type === 'RESERVED_SEAT_POLICY') {
-    return `正在配置「${rule.name}」：直接点击 2D 画布桌台可快速加入或移出允许范围（绿框=命中，红框=冲突）`;
+    return rule.type === 'RESTRICT_DOMAIN'
+      ? '点击桌台增减单独指定的范围。已选分区内的桌台由分区统一控制。'
+      : '点击桌台增减保留范围（绿框为命中，红框为冲突）。';
   }
   return `当前预览「${rule.name}」：绿框=命中分区/桌台，红框=规则冲突`;
 });
@@ -568,6 +583,12 @@ function toggleEntityInSelectedRule(entityId: string) {
   const tableName = tables.value.find(t => t.entityId === entityId)?.entityName ?? entityId;
   if (selectedRule.value.type === 'RESTRICT_DOMAIN') {
     const exists = selectedRule.value.params.allowedEntityIds.includes(entityId);
+    // 分区与单独指定的桌台是并集。分区内桌台无法通过点击从并集中单独排除。
+    const covered = resolveZoneEntityIds(selectedRule.value.params.allowedZoneIds,activePlan.value?.document).has(entityId);
+    if (covered && !exists) {
+      props.workspace.message.value = `「${tableName}」已由允许分区包含。要移除此桌，请调整允许分区。`;
+      return;
+    }
     const nextIds = exists
       ? selectedRule.value.params.allowedEntityIds.filter(id => id !== entityId)
       : [...selectedRule.value.params.allowedEntityIds, entityId];
@@ -576,7 +597,9 @@ function toggleEntityInSelectedRule(entityId: string) {
         ? { ...rule, params: { ...rule.params, allowedEntityIds: nextIds } }
         : rule,
     );
-    props.workspace.message.value = exists
+    props.workspace.message.value = covered
+      ? `已取消单独指定「${tableName}」，允许分区仍包含此桌。`
+      : exists
       ? `已将「${tableName}」移出「${selectedRule.value.name}」允许范围。`
       : `已将「${tableName}」加入「${selectedRule.value.name}」允许范围。`;
   } else if (selectedRule.value.type === 'RESERVED_SEAT_POLICY') {
@@ -1078,6 +1101,10 @@ async function onImportFileChange(event: Event) {
               </label>
             </div>
 
+            <RuleDomainCapacity ref="domainPanel" v-if="selectedRule.type === 'RESTRICT_DOMAIN' && selectedHit && projection"
+              :key="selectedRule.id" :hit="selectedHit" :projection="projection" :enabled="selectedRule.enabled"
+              :editable="canEdit && !workspace.busy.value" @add="toggleEntityInSelectedRule" />
+
             <!-- 按规则类型渲染差异化参数 -->
             <template v-if="selectedRule.type === 'FIXED_SEAT'">
               <label>
@@ -1235,7 +1262,7 @@ async function onImportFileChange(event: Event) {
                   <button type="button" class="link-btn" @click="emit('goToVenue', { openSpaces: true })">前往会场搭建划分区 →</button>
                 </div>
                 <label>
-                  <span>允许桌台（可点击 2D 画布桌台增减）</span>
+                  <span>{{ canEdit ? '允许桌台（可点击 2D 画布桌台增减）' : '允许桌台' }}</span>
                   <ElSelect
                     placeholder="选择允许的桌台" :model-value="[...selectedRule.params.allowedEntityIds]"
                     size="small"
@@ -1346,6 +1373,7 @@ async function onImportFileChange(event: Event) {
               <p class="conflict-msg">{{ issue.message }}</p>
               <p class="conflict-sug">{{ issue.suggestion }}</p>
               <div v-if="issue.entityId || issue.seatId || issue.ruleId" class="conflict-actions">
+                <ElButton v-if="domainIds.has(issue.ruleId)" size="small" @click="reviewDomain(issue.ruleId)">核对范围</ElButton>
                 <ElButton
                   size="small"
                   @click="locateConflict(issue.entityId, issue.seatId, issue.ruleId)"
