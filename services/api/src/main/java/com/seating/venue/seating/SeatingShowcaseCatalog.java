@@ -324,7 +324,7 @@ public final class SeatingShowcaseCatalog {
                     double yaw = wrapAngle(-(angle + Math.PI / 2.0));
                     String rowTag = standCode[s] + pad2(t + 1) + (sub == 0 ? "L" : "R");
                     seq = addStadiumRow(sceneId, entities, bankSlots, seq, px, pz, yaw,
-                            standName[s] + (t + 1) + "排", rowTag, false);
+                            standName[s] + (t + 1) + "排" + (sub == 0 ? "左段" : "右段"), rowTag, false);
                 }
             }
         }
