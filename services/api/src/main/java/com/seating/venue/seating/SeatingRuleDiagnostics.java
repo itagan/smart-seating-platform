@@ -192,19 +192,33 @@ final class SeatingRuleDiagnostics {
     }
 
     /**
-     * 检查 VIP 当前座位。以席位平均场景 Z 坐标排列有席实体，使用稳定身份处理坐标并列。
+     * 检查 VIP 当前座位。以席位平均场景 Z 坐标排列有席实体，使用稳定身份处理坐标并列，
+     * 并按桌台聚合超出前排范围的 VIP 提醒，避免万人场景产生数百条重复诊断卡片。
      */
     private void vipFront(JsonNode rule, int count) {
         Set<String> front = definition.entities.values().stream().filter(entity -> !entity.anchors().isEmpty())
                 .sorted(Comparator.comparingDouble(SeatingRuleDiagnostics::tableCenterZ)
                         .thenComparing(Entity::name).thenComparing(Entity::entityId))
                 .limit(count).map(Entity::entityId).collect(Collectors.toSet());
+        Map<String, List<Assignment>> byEntity = new LinkedHashMap<>();
         for (Assignment assignment : assignments) {
             Person person = definition.people.get(assignment.personId());
-            if (person != null && SeatingRuleDefinition.isVip(person) && !front.contains(entityOf(assignment.seatId()))) {
-                issueForAssignment(rule, assignment, "VIP 当前席位位于前排桌范围之外", "请调整前排桌数或将 VIP 调入前排。");
+            String entityId = entityOf(assignment.seatId());
+            if (person != null && entityId != null && SeatingRuleDefinition.isVip(person) && !front.contains(entityId)) {
+                byEntity.computeIfAbsent(entityId, ignored -> new ArrayList<>()).add(assignment);
             }
         }
+        byEntity.forEach((entityId, list) -> {
+            Assignment sample = list.get(0);
+            Person samplePerson = definition.people.get(sample.personId());
+            Entity entity = definition.entities.get(entityId);
+            String entityName = entity != null ? entity.name() : entityId;
+            String sampleName = samplePerson != null ? samplePerson.name() : sample.personId();
+            String msg = list.size() == 1
+                    ? entityName + "：VIP「" + sampleName + "」位于前排桌范围之外"
+                    : entityName + "：" + list.size() + " 位 VIP 位于前排桌范围之外（如 " + sampleName + "）";
+            issue(rule, entityId, sample.seatId(), sample.personId(), msg, "请调整前排桌数或将 VIP 调入前排。");
+        });
     }
 
     /**

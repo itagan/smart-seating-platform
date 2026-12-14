@@ -315,6 +315,7 @@ async function focusOutcome() {
 async function replayByKeyboard(redo:boolean) {
   const workspace = props.workspace;
   if (!(redo ? workspace.canRedo.value : workspace.canUndo.value)) return;
+  workspace.swapSourceSeatId.value = undefined;
   if (redo) await workspace.redoLastAction();
   else await workspace.undoLastAction();
   await focusOutcome();
@@ -589,13 +590,13 @@ async function handleDragSwap(seatA: string, seatB: string) {
           <ElButton v-if="canEdit && activePlan" size="small"
                     :disabled="!workspace.canUndo.value"
                     :title="workspace.lastUndoLabel.value ? `撤销：${workspace.lastUndoLabel.value}（Ctrl/Cmd+Z）` : '暂无可撤销操作'"
-                    @click="workspace.undoLastAction()">
+                    @click="workspace.swapSourceSeatId.value = undefined; workspace.undoLastAction()">
             撤销
           </ElButton>
           <ElButton v-if="canEdit && activePlan" size="small"
                     :disabled="!workspace.canRedo.value"
                     :title="workspace.lastRedoLabel.value ? `重做：${workspace.lastRedoLabel.value}（Ctrl/Cmd+Shift+Z）` : '暂无可重做操作'"
-                    @click="workspace.redoLastAction()">
+                    @click="workspace.swapSourceSeatId.value = undefined; workspace.redoLastAction()">
             重做
           </ElButton>
           <ElSelect v-if="canEdit && activePlan" v-model="autoStrategy" size="small" class="strategy-select" aria-label="智能补排策略">
@@ -983,6 +984,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .people-list.compact .person-row {
   grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
+  min-height: 0;
+  height: auto;
   gap: 6px;
   padding: 4px 8px;
 }
@@ -993,7 +996,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.people-list.compact .vip-tag { flex-shrink: 0; }
+.people-list.compact .vip-tag { flex-shrink: 0; white-space: nowrap; }
 .people-list.compact .person-meta { display: none; }
 .people-list.compact .person-seat {
   max-width: 110px;
