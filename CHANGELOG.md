@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-14 · 双角色实操体验问题系统优化（P0/P1/P2）
+
+- **P0 修复**：`SeatingWorkspace.vue` 为弹窗增加不透明背景与层级保护、为「临时补人」自动生成默认编号（`TEMP-xxxx`）；`useSeatingWorkspace.ts` / `useSeatingRuleDraft.ts` 发布成功后同步清除 `validationStale` 过期状态；`ProductionVenue.vue` 修正本地预览端口（`4173` → `4174`、`5173` → `5174`）及 `VITE_H5_URL` H5 查座端跳转地址。
+- **P1 效率与 `1280×720` 优化**：`RuleTrialReview.vue` 为「人席变更」增加搜索与「仅看新增/跨桌」筛选，并在未勾重排求解 `INFEASIBLE` 时提示勾选「清空未锁定重排」；`SeatingWorkspace.vue` 支持互换模式下通过「查找席位」直接配对目标席位、为 3D 视图更新只读提示，并修复 `1280×720` 下人员计数折行与部门进度胶囊换行展示。
+- **P2 新手引导优化**：`BuiltinEventPanel.vue` 在已有可编辑当前活动时默认预选「创建权限所在活动」；`EventTemplatePreview.vue` 将「填入示例名单」调整为标准次级按钮；`RulePresetPanel.vue` 用虚线边框视觉区分个人预设/模板与系统场景预设。
+- 实测：`admin-web` `check` / `test`（48 文件 284 项）/ `build` / `test:sites`（4/4）以及隔离 MySQL/Java 端到端回归（`seating-rule-candidate.spec.ts` `9/9`、`builtin-event.spec.ts` `9/9`、`operations-live.spec.ts` `13/13`）全部通过。
+
 ### 2026-12-14 · 第 7.3 节架构拆分与交互细节打磨
 
 - 抽出 `useRuleTrialLifecycle.ts` 统一管理前端规则试排与服务端独立求解的候选生命周期、失效守卫及未排对照，消除 `SeatingRulesWorkspace.vue` 中重复的快照/冲突估计逻辑。

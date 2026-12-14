@@ -155,8 +155,8 @@ function apply() {
     <button v-for="preset in RULE_SCENARIO_PRESETS" :key="preset.id" class="pill" type="button"
       :title="preset.description" :disabled="!canEdit" @click="review(preset.label, preset.build(departments,
         plan?.document.features.filter(f => f.kind === 'ZONE').map(f => f.featureId) ?? []))">{{ preset.label }}</button>
-    <ElButton size="small" @click="showLibrary()">我的规则预设</ElButton>
-    <ElButton size="small" aria-label="直接打开我的活动模板" @click="showLibrary('combination')">我的活动模板</ElButton>
+    <ElButton class="personal-btn" size="small" @click="showLibrary()">我的规则预设</ElButton>
+    <ElButton class="personal-btn" size="small" aria-label="直接打开我的活动模板" @click="showLibrary('combination')">我的活动模板</ElButton>
   </div>
   <ElDialog v-model="open" :title="mode === 'combination' ? '我的活动模板' : mode === 'mapping' ? '映射到当前活动' : mode === 'review' ? '核对规则差异' : mode === 'save' ? '保存规则预设' : '我的规则预设'"
     :show-close="!creatingEvent" :close-on-press-escape="!creatingEvent"
@@ -228,6 +228,7 @@ function apply() {
 </template>
 <style scoped>
 .presets { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.personal-btn { border-style:dashed; background:#f8fafc; }
 .pill { border:1px solid var(--el-border-color); border-radius:14px; padding:4px 8px; background:white; cursor:pointer; }
 @media (max-height:800px) {
   .presets .pill, .presets .el-button { min-height:28px; font-size:12px; margin:0; }

@@ -207,8 +207,11 @@ async function createEvent() {
 
       </svg>
     </details>
-    <label>本场名单
-      <ElButton v-if="!rosterText.trim()" link type="primary" size="small" @click="fillSampleRoster">填入示例名单</ElButton>
+    <label>
+      <span class="roster-label-row">
+        <span>本场名单</span>
+        <ElButton v-if="!rosterText.trim()" plain size="small" @click="fillSampleRoster">填入示例名单</ElButton>
+      </span>
       <ElInput ref="rosterInput" v-model="rosterText" aria-label="本场名单" type="textarea" :rows="3" placeholder="从表格粘贴，每行一人，列用制表符分隔"/>
     </label>
     <small v-if="builtin">返回调整参数会保留名称和名单，分区需要按新布局重画。</small>
@@ -299,6 +302,7 @@ svg rect.room-boundary { fill:white; fill-opacity:1; stroke:#94a3b8; stroke-widt
 svg rect.zone {fill:var(--el-color-success); fill-opacity:0.3}
 h3, p { margin: 6px 0; overflow-wrap: anywhere; }
 .content label:not(.el-checkbox):not(.el-radio):not(.el-switch) { display:grid; gap:4px; margin:0; min-width:0; }
+.roster-label-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .content :deep(.el-input__inner) { min-height:0; }
 .content details[open] > summary { margin-bottom:6px; }
 summary { cursor:pointer; color:var(--el-color-primary-dark-2); }
