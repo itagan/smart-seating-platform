@@ -71,7 +71,7 @@ function restoreSuggestion() {
   error.value = '';
   nextTick(() => widthInput.value?.focus());
 }
-const sourceId = ref(props.current?.eventId ?? '');
+const sourceId = ref(props.current?.canEdit ? props.current.eventId : '');
 const source = computed(() => props.events.find(item => item.eventId === sourceId.value));
 const library = computed(() => props.first ? props.workspace.firstEvent() : props.workspace.templateSource(sourceId.value));
 const busy = ref(false);
