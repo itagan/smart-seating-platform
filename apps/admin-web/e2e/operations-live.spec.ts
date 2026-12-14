@@ -483,7 +483,7 @@ test('5B 变更追溯、座次变化标记旧校验过期、撤销归零与 2D/3
   await expect(page.getByText(/已完成服务端规则校验/)).toBeVisible();
 
   await page.getByRole('button',{name:/3. 排座与发布/}).click();
-  await expect(page.getByText('旧校验已过期')).toHaveCount(0);
+  await expect(page.getByText('旧校验已过期', { exact: true })).toHaveCount(0);
 
   // 为未排人员安排空席 -> 立即标记旧校验已过期，且变更追溯记录新增 1
   await page.getByLabel('查找人员',{exact:true}).fill(person.externalId);
@@ -491,7 +491,7 @@ test('5B 变更追溯、座次变化标记旧校验过期、撤销归零与 2D/3
   await page.getByLabel('查找席位',{exact:true}).fill(emptySeat.code);
   await page.getByLabel('查找席位',{exact:true}).press('Enter');
   await page.getByRole('button',{name:new RegExp('^安排「' + person.name)}).click();
-  await expect(page.getByText('旧校验已过期')).toBeVisible();
+  await expect(page.getByText('旧校验已过期', { exact: true })).toBeVisible();
 
   await page.getByRole('button',{name:/变更 \+1/}).click();
   const dialog = page.getByRole('dialog',{name:'本次调整变更与原因追溯'});
@@ -509,4 +509,49 @@ test('5B 变更追溯、座次变化标记旧校验过期、撤销归零与 2D/3
   // 撤销后变更归零
   await page.getByRole('button',{name:'撤销',exact:true}).click();
   await expect(page.getByRole('button',{name:'变更追溯',exact:true})).toBeVisible();
+});
+
+test('6A 发布前核对、依赖变更取消确认、跨方案发布与查座版本一致', async ({page,request},info) => {
+  const id = crypto.randomUUID();
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const name = '发布核对6A-' + id.slice(0,8);
+  const created = await request.post(root + '?carryOverAssignments=true',{
+    headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(created.status()).toBe(201);
+
+  await page.setViewportSize({width:1280,height:720});
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  const refreshBtn = page.getByRole('button',{name:'刷新',exact:true});
+  await expect(refreshBtn).toBeEnabled();
+  await refreshBtn.click();
+  await expect(refreshBtn).toBeEnabled();
+
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await page.getByRole('combobox',{name:'选择排座方案',exact:true}).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+  await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:new RegExp(name)}).click();
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+
+  const preflight = page.getByRole('region',{name:'发布前核对'});
+  await expect(preflight).toContainText(name);
+  await expect(preflight).toContainText('座次 r1');
+  await expect(preflight).toContainText('查座生效：');
+  await expect(preflight).toContainText('未排人数：12 人（不阻断发布）');
+
+  // 跨方案发布：打开核对后修改版本名称，必须取消确认要求重新核对
+  await page.getByRole('button',{name:'核对并切换发布方案',exact:true}).click();
+  await expect(page.getByRole('button',{name:'确认切换并发布',exact:true})).toBeVisible();
+  await page.getByPlaceholder('发布版本名称（如：会前终版）').fill('6A终版-' + id.slice(0,6));
+  await expect(page.getByRole('button',{name:'确认切换并发布',exact:true})).toHaveCount(0);
+
+  await page.getByRole('button',{name:'核对并切换发布方案',exact:true}).click();
+  await page.screenshot({path:info.outputPath('preflight-6a.jpg'),animations:'disabled'});
+  await page.getByRole('button',{name:'确认切换并发布',exact:true}).click();
+  await expect(page.getByText(/已发布不可变排座版本/)).toBeVisible();
+
+  const activeRelease = await (await request.get('/api/v2/events/showcase-100/releases/active',{headers})).json();
+  expect(activeRelease.summary.planId).toBe(id);
+  expect(activeRelease.summary.name).toBe('6A终版-' + id.slice(0,6));
 });
