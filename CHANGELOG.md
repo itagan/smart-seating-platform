@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-14 · 第 7.3 节架构拆分与交互细节打磨
+
+- 抽出 `useRuleTrialLifecycle.ts` 统一管理前端规则试排与服务端独立求解的候选生命周期、失效守卫及未排对照，消除 `SeatingRulesWorkspace.vue` 中重复的快照/冲突估计逻辑。
+- 抽出 `VenueObjectPanel.vue` 承载 `ProductionVenue.vue` 左栏「场景对象」分区筛选、席号检索与多选列表，保持全部 DOM/ARIA 契约与既有选区语义不变。
+- 修复中英文 VIP 等级识别一致性（前后端 `isVip` 均排除 `普通`/`一般`/`无`）、试排差异抽屉显示完整 `桌名 · 席号`、采纳后同步刷新服务端规则校验、切回「1. 会场搭建」自动打开当前草稿及内置场景「填入示例名单」。
+- 实测：`admin-web` `check` / `test`（48 文件 284 项）/ `build` / `test:sites`（4/4）、`verify-mysql.sh`（131 项）以及隔离 MySQL/Java 端到端回归（`seating-rule-candidate.spec.ts`、`builtin-event.spec.ts` 18/18 与 `venue-object-search-production.spec.ts` 1/1）均通过。
+
 ### 2026-12-14 · 独立求解器任务状态机、独立校验与万人基准（Stage 7 / 8.6）
 
 - 后端新增 Flyway `V24__seating_solver_tasks.sql`、`SeatingSolverEngine`、`SeatingSolverService` 与 `SeatingController` 接口（`POST /api/v2/events/{eventId}/plans/{planId}/solver-tasks`、`GET .../solver-tasks/{taskId}`），基于纯 Java 17 求解引擎在有界时间内支持 `FEASIBLE`、`PARTIAL`、`INFEASIBLE` 与 `TIMEOUT`（超时丢弃部分结果）四态输出。
