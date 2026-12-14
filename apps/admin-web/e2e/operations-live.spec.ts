@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { PlanState } from '../src/seating/seating-types';
 import { pickOption } from './helpers';
 
 test.skip(process.env.SEATING_RULE_LIVE_E2E !== '1','仅在隔离 MySQL 合成活动上运行');
@@ -369,4 +370,84 @@ test('活动模板切换来源时忽略迟到列表，失败可原地重试', as
   await expect(page.getByText(/调整本场 · 百人案例/)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(open).toBeFocused();
+});
+
+test('5A 换座影响核对、跨区硬限制阻断与确认撤销重做', async ({page,request},info) => {
+  const id = crypto.randomUUID();
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const name = '换座核对5A-' + id.slice(0,8);
+  const created = await request.post(root + '?carryOverAssignments=true',{
+    headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(created.status()).toBe(201);
+  const plan:PlanState = (await created.json()).state;
+  const lockedSeats = new Set([
+    ...plan.seatStates.filter(s => s.locked || s.disabled).map(s => s.seatId),
+    ...plan.document.entities.flatMap(e => e.anchors.filter(a => a.locked).map(a => a.seatId)),
+  ]);
+  const unlocked = plan.assignments.filter(a => !a.locked && !lockedSeats.has(a.seatId));
+  const seatToEntity = new Map(plan.document.entities.flatMap(e => e.anchors.map(a => [a.seatId, e.entityId])));
+  const first = unlocked[0];
+  const sameTableSecond = unlocked.find(a => a.seatId !== first.seatId && seatToEntity.get(a.seatId) === seatToEntity.get(first.seatId))!;
+  const otherTable = unlocked.find(a => seatToEntity.get(a.seatId) !== seatToEntity.get(first.seatId))!;
+  expect(sameTableSecond).toBeTruthy();
+  expect(otherTable).toBeTruthy();
+
+  // 为 first 所在人员配置硬限定：仅限其当前所在桌，换到 otherTable 必须被阻断
+  const cmd = crypto.randomUUID();
+  const rule = {
+    id:'r-5a', name:'限定原桌5A', enabled:true, strength:'HARD', priorityTier:1, weight:100,
+    type:'RESTRICT_DOMAIN', selector:{kind:'PERSON',personId:first.personId},
+    params:{allowedZoneIds:[], allowedEntityIds:[seatToEntity.get(first.seatId)!]},
+  };
+  const saved = await request.put(root + '/' + id + '/rules',{
+    headers:{...headers,'Idempotency-Key':cmd},
+    data:{commandId:cmd, baseRevision:0, ruleSet:{schemaVersion:1, rules:[rule]}},
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.setViewportSize({width:1280,height:720});
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  const refreshBtn = page.getByRole('button',{name:'刷新',exact:true});
+  await expect(refreshBtn).toBeEnabled();
+  await refreshBtn.click();
+  await expect(refreshBtn).toBeEnabled();
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await page.getByRole('combobox',{name:'选择排座方案',exact:true}).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+  await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:new RegExp(name)}).click();
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+
+  // 1. 先点 first 席位，发起“与其他席位互换”，再点跨桌席位 otherTable -> 弹窗阻断确认互换
+  await page.locator('.seat-node[data-seat-id="' + first.seatId + '"]').click();
+  await page.getByRole('button',{name:'与其他席位互换'}).click();
+  await page.locator('.seat-node[data-seat-id="' + otherTable.seatId + '"]').click();
+  const dialog = page.getByRole('dialog',{name:'换座影响核对'});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert')).toContainText('限定原桌5A');
+  await expect(dialog.getByRole('button',{name:'确认互换'})).toBeDisabled();
+  await page.screenshot({path:info.outputPath('swap-blocked-5a.jpg'),animations:'disabled'});
+  await dialog.getByRole('button',{name:'取消'}).click();
+  await expect(dialog).toHaveCount(0);
+
+  // 2. 再次发起与同桌合法席位 sameTableSecond 互换 -> 允许确认，读回修订 +1，支持撤销/重做
+  await page.locator('.seat-node[data-seat-id="' + first.seatId + '"]').click();
+  await page.getByRole('button',{name:'与其他席位互换'}).click();
+  await page.locator('.seat-node[data-seat-id="' + sameTableSecond.seatId + '"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'确认互换'})).toBeEnabled();
+  await dialog.getByRole('button',{name:'确认互换'}).click();
+  await expect(dialog).toHaveCount(0);
+
+  const read = async ():Promise<PlanState> => (await request.get(root + '/' + id,{headers})).json();
+  await expect.poll(async () => (await read()).planRevision).toBe(plan.planRevision + 1);
+  const afterSwap = await read();
+  expect(afterSwap.assignments.find(a => a.seatId === first.seatId)?.personId).toBe(sameTableSecond.personId);
+  expect(afterSwap.assignments.find(a => a.seatId === sameTableSecond.seatId)?.personId).toBe(first.personId);
+
+  await page.getByRole('button',{name:'撤销',exact:true}).click();
+  await expect.poll(async () => (await read()).assignments.find(a => a.seatId === first.seatId)?.personId).toBe(first.personId);
+  await page.getByRole('button',{name:'重做',exact:true}).click();
+  await expect.poll(async () => (await read()).assignments.find(a => a.seatId === first.seatId)?.personId).toBe(sameTableSecond.personId);
 });
