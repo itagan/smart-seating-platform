@@ -187,7 +187,12 @@ function locateSeat(id:string) {
             </p>
           </section>
           <template v-if="review.changes.length">
-            <h4>人席变更</h4>
+            <h4>
+              人席变更
+              <small v-if="changeQuery.trim() || changeMode !== 'ALL'" class="hint">
+                （显示 {{ filteredChanges.length }} / {{ review.changes.length }} 条）
+              </small>
+            </h4>
             <div class="filters" role="group" aria-label="筛选人席变更">
               <ElButton size="small" :type="changeMode === 'ALL' ? 'primary' : 'default'" @click="changeMode = 'ALL'">
                 全部 {{ review.changes.length }}

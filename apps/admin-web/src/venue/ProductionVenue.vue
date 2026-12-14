@@ -787,7 +787,17 @@ async function locateObjectZone() {
   toggleFeatureLayer('ZONE', true);
   if (inspectorMode.value === '3d') sceneViewport.value?.show2d();
   await nextTick();
-  if (canSelectObject.value && objectZone.value === zone) roomCanvas.value?.locateBounds(featureBounds(zone));
+  if (canSelectObject.value && objectZone.value === zone) {
+    const zb = featureBounds(zone);
+    const padX = Math.max(1.2, (zb.maxX - zb.minX) * 0.12);
+    const padZ = Math.max(1.2, (zb.maxZ - zb.minZ) * 0.12);
+    roomCanvas.value?.locateBounds({
+      minX: zb.minX - padX,
+      maxX: zb.maxX + padX,
+      minZ: zb.minZ - padZ,
+      maxZ: zb.maxZ + padZ,
+    });
+  }
 }
 /**
  * 统计从完整确认文档派生；候选、检索及图层隐藏不改变这些业务事实。

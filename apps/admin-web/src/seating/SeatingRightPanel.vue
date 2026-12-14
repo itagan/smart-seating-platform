@@ -76,6 +76,7 @@ defineExpose({focusSelection});
 const tableDialog = ref<InstanceType<typeof TableBatchDialog>>();
 const tableDeptFilter = ref('');
 const releaseName = ref('');
+const seatOpsOpen = ref(true);
 const rulesPending = computed(() => !props.workspace.ruleBaselineReady.value || !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
 
 /** 历史版本只展示冻结快照与规则依据；迟到的请求不能写入另一活动或版本，绝不读取当前草稿补齐。 */
@@ -189,7 +190,11 @@ async function handlePublish(confirmed = false) {
 <template>
   <aside class="seating-right" aria-label="人席操作与版本发布">
     <section class="seating-card">
-      <h2>席位与人员操作</h2>
+      <div class="card-head">
+        <h2>席位与人员操作</h2>
+        <ElButton link size="small" @click="seatOpsOpen = !seatOpsOpen">{{ seatOpsOpen ? '收起' : '展开' }}</ElButton>
+      </div>
+      <template v-if="seatOpsOpen">
       <div v-if="selectedSeat" class="detail-box">
         <div ref="seatInfo" class="seat-info" tabindex="-1" role="group" aria-label="当前席位"
              @keydown.esc.stop="emit('backToLookup')">
@@ -271,6 +276,7 @@ async function handlePublish(confirmed = false) {
           选中其所在席位
         </ElButton>
       </div>
+      </template>
     </section>
 
     <section class="seating-card releases-card">

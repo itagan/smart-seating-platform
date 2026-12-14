@@ -42,6 +42,7 @@ const emit = defineEmits<{
 
 const peopleQuery = ref('');
 const peopleFilter = ref<'all' | 'unassigned' | 'assigned'>('all');
+const compactPeople = ref(false);
 const deptFilter = ref('');
 const newPlanName = ref('');
 const carryOver = ref(true);
@@ -526,6 +527,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
             <ElButton size="small" :aria-pressed="peopleFilter === 'all'" @click="peopleFilter = 'all'">全部</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'unassigned'" @click="peopleFilter = 'unassigned'">未排</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'assigned'" @click="peopleFilter = 'assigned'">已排</ElButton>
+            <ElButton size="small" :aria-pressed="compactPeople" @click="compactPeople = !compactPeople">紧凑</ElButton>
           </div>
         </div>
         <ElInput ref="peopleSearch" v-model="peopleQuery" size="small" aria-label="查找人员"
@@ -539,7 +541,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
             <small>{{ dept.assigned }}/{{ dept.total }}</small>
           </button>
         </div>
-        <ul ref="peopleList" class="people-list" @keydown.esc.stop="peopleSearch?.focus()">
+        <ul ref="peopleList" class="people-list" :class="{ compact: compactPeople }" @keydown.esc.stop="peopleSearch?.focus()">
           <li v-for="person in visiblePeople" :key="person.personId">
             <button type="button" class="person-row"
                     :class="{ selected: workspace.selectedPersonId.value === person.personId }"
@@ -978,6 +980,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
 }
 .person-row:hover { border-color: #93c5fd; background: #f8fbff; }
 .person-row.selected { border-color: #2563eb; background: #eff6ff; }
+.people-list.compact .person-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.people-list.compact .person-meta { display: none; }
+.people-list.compact .person-seat { white-space: nowrap; }
 .person-main { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: #0f172a; }
 .vip-tag { padding: 1px 5px; border-radius: 4px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 600; }
 .person-meta { font-size: 11px; color: #64748b; }

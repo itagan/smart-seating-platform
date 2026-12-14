@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-14 · 千人会场高密度缩放、紧凑名单与右栏折叠优化
+
+- `SeatingCanvas2D.vue` 在局部放大（可视跨度 `< 14m`）时渲染全部可见席位的 `席号 · 姓名`（或空席号），解决千人会场放大后仍缺少席号及人名重叠的问题。
+- `ProductionVenue.vue` 为「定位所选分区」增加 12% 边界留白，避免 `前排特邀区` 等大跨度分区聚焦时边缘桌台被视口裁切。
+- `SeatingWorkspace.vue` 在人员清单新增「紧凑」密度切换按钮（单行显示人员与当前席位），`SeatingRightPanel.vue` 为「席位与人员操作」增加「收起/展开」切换以快速直达「正式发布与版本」，`RuleTrialReview.vue` 在筛选变更时显示 `显示 X / Y 条`，并优化 `max-height: 700px` 短屏规则工作台留白。
+- 实测：`admin-web` `check` / `test`（48 文件 284 项）/ `build` / `test:sites`（4/4）与隔离 MySQL/Java `operations-live.spec.ts`（`13/13`）全部通过。
+
 ### 2026-12-14 · 双角色实操体验问题系统优化（P0/P1/P2）
 
 - **P0 修复**：`SeatingWorkspace.vue` 为弹窗增加不透明背景与层级保护、为「临时补人」自动生成默认编号（`TEMP-xxxx`）；`useSeatingWorkspace.ts` / `useSeatingRuleDraft.ts` 发布成功后同步清除 `validationStale` 过期状态；`ProductionVenue.vue` 修正本地预览端口（`4173` → `4174`、`5173` → `5174`）及 `VITE_H5_URL` H5 查座端跳转地址。
