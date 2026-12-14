@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { conditionFields } from './person-fields';
-import { computed, nextTick, shallowRef, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElCheckbox, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
@@ -15,14 +15,12 @@ import RuleDomainCapacity from './RuleDomainCapacity.vue';
 import { resolveZoneEntityIds } from './rule-matching';
 import RuleSelectorEditor from './RuleSelectorEditor.vue';
 import RuleTrialReview from './RuleTrialReview.vue';
-import { planRuleTrial, type RuleTrial, type TrialIssue } from './rule-candidate';
-import { compareUnseated, type UnseatedComparison } from './rule-trial-recovery';
+import { useRuleTrialLifecycle } from './useRuleTrialLifecycle';
 import RulePresetPanel from './RulePresetPanel.vue';
 import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import { groupSeatsByTable } from './seating-projection';
 import {
-  estimateTrialConflictDelta,
   evaluateRuleHits,
   evaluateRuleSetConflicts,
   findRuleStaleReferences,
@@ -58,15 +56,6 @@ const emit = defineEmits<{
 
 const viewMode = ref<'2d' | '3d'>('2d');
 const selectedRuleId = ref<string>();
-const clearUnlockedOnTrial = ref(false);
-const trialPreview = shallowRef<RuleTrial | null>(null);
-const solverMeta = ref<{ status: string; elapsedMs: number; validated: boolean } | null>(null);
-/**
- * 上一次完成的试排未排结果，仅用于对照。它只记录人员 ID 快照，不能确认也不写座次；
- * 切换活动或方案后必须清除，否则会把另一方案的人员显示成“已解决”。
- */
-let previousUnseated: {planId:string; issues:readonly TrialIssue[]} | null = null;
-const trialComparison = ref<UnseatedComparison | null>(null);
 const previewTrigger = ref<InstanceType<typeof ElButton>>();
 const ruleList = ref<HTMLElement>();
 /** 短屏仅折叠说明，六种添加入口始终可用，不参与规则草稿或试排基线。 */
@@ -83,7 +72,6 @@ async function reviewDomain(id:string) {
   await nextTick();
   if (selectedRule.value?.id === id) domainPanel.value?.review();
 }
-const trialDelta = ref<{ beforeConflicts: number; afterConflicts: number } | null>(null);
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
 const moreMenuRef = ref<HTMLDetailsElement>();
@@ -146,27 +134,31 @@ const awaitingRules = computed(() => activePlan.value && !props.workspace.ruleBa
   && ['loading','local-only'].includes(ruleSyncStatus.value));
 const ruleRevision = computed(() => props.workspace.ruleSetRevision.value);
 
-/** 确认期间只使用当前候选的命令身份，输入变化即撤销确认资格。 */
-let candidateCommandId = '';
-let candidateRuleRevision: number | undefined;
-watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevision, () => props.canEdit], () => {
-  if (!trialPreview.value) return;
-  candidateCommandId = '';
-  trialPreview.value = null;
-  trialDelta.value = null;
-  props.workspace.message.value = '输入已变化，请重新试排。';
-}, { flush: 'sync' });
-
-watch(() => activePlan.value?.planId, () => {
-  previousUnseated = null;
-  trialComparison.value = null;
-}, { flush: 'sync' });
-
-function cancelTrial() {
-  trialPreview.value = null;
-  trialDelta.value = null;
-  nextTick(() => previewTrigger.value?.$el.focus());
-}
+const {
+  clearUnlockedOnTrial,
+  trialPreview,
+  solverMeta,
+  trialComparison,
+  trialDelta,
+  clearPreview,
+  cancelTrial,
+  handlePreviewAssign,
+  handleServerSolve,
+  handleConfirmTrial,
+} = useRuleTrialLifecycle({
+  workspace: props.workspace,
+  activePlan,
+  projection,
+  ruleSet,
+  ruleSyncStatus,
+  ruleRevision,
+  awaitingRules,
+  currentDraftRevision: () => props.currentDraftRevision,
+  canEdit: () => props.canEdit,
+  previewTrigger,
+  beforeRun: closeMoreMenu,
+  onAppliedAndGoSeating: () => emit('backToSeating'),
+});
 
 /** 按稳定规则 ID 定位，不能依赖规则顺序或把用户导入的 ID 拼成选择器。 */
 /** 核对桌台只选中并定位席位，优先空席；不经过画布点击，因此不会绑定或改写规则。 */
@@ -647,7 +639,7 @@ onMounted(() => {
   window.addEventListener('pointerdown', onDocumentPointerDown);
 });
 onBeforeUnmount(() => {
-  trialPreview.value = null;
+  clearPreview();
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('pointerdown', onDocumentPointerDown);
 });
@@ -667,108 +659,6 @@ async function handleValidate() {
   }
 }
 
-async function handlePreviewAssign() {
-  closeMoreMenu();
-  if (awaitingRules.value || !projection.value || !activePlan.value) return;
-  const plan = activePlan.value;
-  const clear = clearUnlockedOnTrial.value;
-  if (clear && plan.people.length > 5000) {
-    props.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
-    return;
-  }
-  candidateCommandId = crypto.randomUUID();
-  candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
-  const trial = planRuleTrial(projection.value,ruleSet.value,plan.document,{clearUnlocked:clear});
-  trialPreview.value = trial;
-  solverMeta.value = null;
-  // 超时结果不含未排明细，不能覆盖上一次可信的对照基线。
-  if (trial.timedOut) {
-    trialComparison.value = null;
-  } else {
-    trialComparison.value = previousUnseated?.planId === plan.planId
-      ? compareUnseated(previousUnseated.issues,trial.unseated) : null;
-    previousUnseated = {planId:plan.planId,issues:trial.unseated};
-  }
-  trialDelta.value = trial.pairs.length
-    ? estimateTrialConflictDelta(projection.value,ruleSet.value,plan.document,trial.pairs,clear)
-    : null;
-  // 预览仅属于本页。切换排座工作台时不能留下仍可确认的过期提示。
-  props.workspace.message.value = '';
-}
-
-/**
- * 调用后端独立求解器执行有界时间求解与独立校验，并将候选结果送入同一差异审阅面板。
- */
-async function handleServerSolve() {
-  closeMoreMenu();
-  if (awaitingRules.value || !projection.value || !activePlan.value || !props.canEdit || props.workspace.busy.value) return;
-  const plan = activePlan.value;
-  const clear = clearUnlockedOnTrial.value;
-  if (clear && plan.people.length > 5000) {
-    props.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
-    return;
-  }
-  const result = await props.workspace.solvePlanOnServer(plan, clear, ruleSet.value.rules);
-  if (!result) return;
-  candidateCommandId = crypto.randomUUID();
-  candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
-  const toIssue = (item: (typeof result.unseated)[number]): TrialIssue => ({
-    person: item.person,
-    reason: item.reason,
-    ...(item.ruleId ? { ruleId: item.ruleId } : {}),
-    category: (item.category as TrialIssue['category']) || 'NO_VACANCY',
-    ruleIds: [...item.ruleIds],
-    tableIds: [],
-    seatIds: [],
-    competitorIds: [],
-  });
-  const trial: RuleTrial = {
-    pairs: result.pairs.map((p) => ({ personId: p.personId, seatId: p.seatId, reason: p.reason })),
-    unseated: result.unseated.map(toIssue),
-    relaxed: result.relaxed.map(toIssue),
-    timedOut: result.timedOut,
-  };
-  solverMeta.value = { status: result.status, elapsedMs: result.elapsedMs, validated: result.validated };
-  trialPreview.value = trial;
-  if (trial.timedOut) {
-    trialComparison.value = null;
-  } else {
-    trialComparison.value = previousUnseated?.planId === plan.planId
-      ? compareUnseated(previousUnseated.issues, trial.unseated) : null;
-    previousUnseated = { planId: plan.planId, issues: trial.unseated };
-  }
-  trialDelta.value = trial.pairs.length
-    ? estimateTrialConflictDelta(projection.value, ruleSet.value, plan.document, trial.pairs, clear)
-    : null;
-  props.workspace.message.value = '';
-}
-
-async function handleConfirmTrial(goSeating = false) {
-  const pairs = trialPreview.value?.pairs;
-  const plan = activePlan.value;
-  if (!pairs?.length || trialPreview.value?.timedOut || !plan || !props.canEdit || props.workspace.busy.value) return;
-  const rules = ruleSet.value;
-  const mode = clearUnlockedOnTrial.value;
-  const commandId = candidateCommandId;
-  if (ruleSyncStatus.value !== 'synced') {
-    if (!await props.workspace.saveRuleSetToServer()) return;
-    // 保存只推进当前规则修订。输入在等待期间变化时须重新查看差异。
-    if (pairs !== trialPreview.value?.pairs || rules !== ruleSet.value || plan !== activePlan.value || mode !== clearUnlockedOnTrial.value
-        || commandId !== candidateCommandId || !props.canEdit) return;
-  }
-  candidateRuleRevision ??= ruleRevision.value;
-  const applied = await props.workspace.applyRuleCandidate(plan, candidateRuleRevision, pairs,
-    clearUnlockedOnTrial.value, candidateCommandId);
-  if (applied && ruleSyncStatus.value === 'synced') {
-    await props.workspace.validateRuleSetOnServer();
-  }
-  if (!applied && props.workspace.conflictNeedsReload.value) {
-    trialPreview.value = null;
-    trialDelta.value = null;
-  }
-  if (applied && goSeating) emit('backToSeating');
-}
-
 async function syncPlanFromVenueDraft() {
   if (!props.currentDraftId || !props.canEdit) return;
   const created = await props.workspace.createPlanFromDraft(
@@ -776,7 +666,7 @@ async function syncPlanFromVenueDraft() {
     `${props.currentDraftName || '会场'} · 同步方案`,
     true,
   );
-  if (created) trialPreview.value = null;
+  if (created) clearPreview();
 }
 
 function handleExportJson() {
