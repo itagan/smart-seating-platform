@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-14 · 万人看台唯一命名与服务端避让诊断桌名精确化
+
+- `SeatingShowcaseCatalog.java` 为万人体育馆 8 大看台左右分段增加 `左段` / `右段` 后缀，消除 `东主看台1排` 等跨段重名实体。
+- `SeatingRuleDiagnostics.java` 为 `AVOID_PAIRS` 同桌避让诊断消息补充具体冲突桌台名称（如 `02号圆桌：同桌出现避让部门…`），使点击「服务端校验」后保留精确桌席定位语义。
+- 实测：`bash services/api/scripts/verify-mysql.sh`（131 项运行、0 失败、2 项既有跳过；5k=`249ms`、10k=`659ms`）与 `python3 docs/scripts/check_docs.py` 通过。
+
 ### 2026-12-14 · 万人会场变更分页、真单行紧凑名单与只读角色体验优化
 
 - `SeatingWorkspace.vue` 修复 `.people-list.compact` 在长编号（如 `K1000-00001`、`W10000-00001`）与长桌名下的折行问题，实现真正单行省略显示。

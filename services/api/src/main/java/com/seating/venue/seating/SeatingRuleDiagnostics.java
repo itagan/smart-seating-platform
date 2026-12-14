@@ -182,7 +182,10 @@ final class SeatingRuleDiagnostics {
         }
         departments.forEach((entity, counts) -> {
             if (counts.containsKey(first) && counts.getOrDefault(second, 0) >= (first.equals(second) ? 2 : 1)) {
-                issue(rule, entity, null, null, "同桌出现避让部门「" + first + "」与「" + second + "」",
+                String entityName = definition.entities.containsKey(entity)
+                        ? definition.entities.get(entity).name()
+                        : entity;
+                issue(rule, entity, null, null, entityName + "：同桌出现避让部门「" + first + "」与「" + second + "」",
                         "请将其中一方人员调至其他桌台。");
             }
         });
