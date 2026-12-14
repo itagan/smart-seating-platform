@@ -130,6 +130,9 @@ function locateSeat(id:string) {
         <summary>核对全部变更（{{ review.changes.length }}）与原因</summary>
         <div class="breakdown" tabindex="0" role="region" aria-label="人席变更与试排原因">
           <strong>新增 {{ review.added }} · 换座 {{ review.moved }} · 退回未排 {{ review.returned }} · 保持锁定 {{ review.locked }}</strong>
+          <p v-if="delta && delta.afterConflicts > 0" class="compare" role="status">
+            试排后规则冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }} 项，可在右栏「冲突诊断」逐条核对或调整偏好。
+          </p>
           <section v-if="trial.unseated.length || comparison?.resolved.length" aria-label="仍未排">
             <h4>仍未排 {{ trial.unseated.length }} 人</h4>
             <p v-if="comparison" class="compare" role="status">

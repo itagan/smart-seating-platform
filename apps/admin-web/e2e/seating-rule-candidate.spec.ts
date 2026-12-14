@@ -75,9 +75,11 @@ for (const width of [1440, 1280]) {
     for (const pair of payload.assignments) {
       expect(state.assignments).toContainEqual({...pair, locked:false});
       const person = state.people.find((p: {personId:string}) => p.personId === pair.personId);
-      const seat = state.document.entities.flatMap((e:{anchors:unknown[]}) => e.anchors)
-        .find((s:{seatId:string}) => s.seatId === pair.seatId);
-      expect(changes).toContain(person.name + '：未排 → ' + seat.code);
+      const entity = state.document.entities.find((e:{name?:string; anchors:{seatId:string}[]}) =>
+        e.anchors.some(s => s.seatId === pair.seatId));
+      const seat = entity.anchors.find((s:{seatId:string}) => s.seatId === pair.seatId);
+      const seatLabel = entity.name ? `${entity.name} · ${seat.code}` : seat.code;
+      expect(changes).toContain(`${person.name}：未排 → ${seatLabel}`);
     }
     await expect(preview).toHaveCount(0);
     await page.screenshot({path:info.outputPath('applied.jpg')});
