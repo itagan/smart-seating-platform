@@ -116,6 +116,19 @@ function focusRosterError() {
   if (columnPanel.value) columnPanel.value.open = true;
   columnInput.value?.focus();
 }
+
+function fillSampleRoster() {
+  rosterText.value = [
+    'E001\t林明\t总经办\t总经理\tVIP\tCONFIRMED',
+    'E002\t苏晴\t总经办\t副总经理\tVIP\tCONFIRMED',
+    'E003\t陈默\t研发中心\t技术总监\tVIP\tCONFIRMED',
+    'E004\t周洁\t研发中心\t高级工程师\t普通\tCONFIRMED',
+    'E005\t张伟\t产品设计部\t产品总监\t普通\tCONFIRMED',
+    'E006\t王芳\t产品设计部\tUI设计师\t普通\tCONFIRMED',
+    'E007\t赵磊\t市场商务部\t商务总监\t普通\tCONFIRMED',
+    'E008\t李娜\t运营支持部\t行政主管\t普通\tCONFIRMED',
+  ].join('\n');
+}
 const needsZone = computed(() => missingFields.value[0]?.path.includes('allowedZoneIds') && !zones.value.length);
 function focusMissing() {
   if (needsZone.value) {
@@ -195,6 +208,7 @@ async function createEvent() {
       </svg>
     </details>
     <label>本场名单
+      <ElButton v-if="!rosterText.trim()" link type="primary" size="small" @click="fillSampleRoster">填入示例名单</ElButton>
       <ElInput ref="rosterInput" v-model="rosterText" aria-label="本场名单" type="textarea" :rows="3" placeholder="从表格粘贴，每行一人，列用制表符分隔"/>
     </label>
     <small v-if="builtin">返回调整参数会保留名称和名单，分区需要按新布局重画。</small>

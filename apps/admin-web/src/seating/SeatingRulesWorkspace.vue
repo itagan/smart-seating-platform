@@ -1423,6 +1423,10 @@ async function onImportFileChange(event: Event) {
   gap: 8px;
   flex-wrap: wrap;
 }
+.rules-topbar-left :deep(.el-tag) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .rules-brand {
   font-size: 14px;
   color: #111827;

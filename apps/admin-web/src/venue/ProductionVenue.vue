@@ -138,7 +138,13 @@ const seatingWorkspace = useSeatingWorkspace({
   canEdit: computed(() => !!event.value?.canEdit),
   active: computed(() => signedIn.value),
 });
-watch(workspaceTab, tab => {
+watch(workspaceTab, (tab, prev) => {
+  closeSceneManagement(false);
+  if (tab === 'venue' && (prev === 'rules' || prev === 'seating') && !state.value?.draftId && !creatingRoom.value && drafts.value.length > 0 && !lockedNavigation.value) {
+    const preferred = seatingWorkspace.activePlan.value?.draftId;
+    const target = drafts.value.find(item => item.draftId === preferred)?.draftId ?? drafts.value[0]?.draftId;
+    if (target) void openDraft(target);
+  }
   const nextPath = tab === 'rules' ? '/seating-rules' : '/venue';
   const nextSearch = tab === 'seating' ? '?tab=seating' : '';
   const targetUrl = `${nextPath}${nextSearch}`;
@@ -2630,7 +2636,7 @@ watch(featureForm, () => {
 .scene-management summary:hover { border-color:#9ebff0; color:var(--blue); }
 .scene-management summary::-webkit-details-marker { display:none; }
 .scene-management summary svg { margin-left:4px; }
-.management-menu { position:absolute; z-index:25; top:calc(100% + 4px); right:0; display:grid; gap:4px; width:174px; max-width:100%; box-sizing:border-box; padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
+.management-menu { position:absolute; z-index:40; top:calc(100% + 4px); right:0; display:grid; gap:4px; width:174px; max-width:100%; box-sizing:border-box; padding:7px; border:1px solid #dce5f2; border-radius:12px; background:rgba(255,255,255,0.96); backdrop-filter:blur(10px); box-shadow:0 10px 28px rgba(15, 23, 42, 0.14); }
 /*
  * 提示、连续放置与数值输入同属放置入口；保留传送目标，但空目标不占侧栏行高。
  * 宿主维持左栏滚动，卡片和画布的尺寸无需随输入区出现重新计算。
