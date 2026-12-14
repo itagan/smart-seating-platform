@@ -290,6 +290,10 @@ function focusFirstPerson(event:Event) {
  */
 async function locateSeat(id:string) {
   if (!projection.value?.seatsById.has(id)) return;
+  if (swapSourceSeatId.value && props.canEdit && swapSourceSeatId.value !== id) {
+    openSwapPreview(swapSourceSeatId.value, id);
+    return;
+  }
   props.workspace.swapSourceSeatId.value = undefined;
   props.workspace.selectedSeatId.value = id;
   await nextTick();
@@ -646,7 +650,9 @@ async function handleDragSwap(seatA: string, seatB: string) {
       </p>
       <p v-else-if="quickAssignMode && canEdit && selectedPerson && !projection?.seatByPersonId.has(selectedPerson.personId)"
          class="seating-banner info" role="status">
-        正在为「{{ selectedPerson.name }}」选座：点击空席直接安排，或查找席位后确认。
+        {{ viewMode === '3d'
+          ? `3D 视图为只读观察模式：请切回 2D 后为「${selectedPerson.name}」点击空席安排。`
+          : `正在为「${selectedPerson.name}」选座：点击空席直接安排，或查找席位后确认。` }}
       </p>
       <p v-else-if="draftOutdated" class="seating-banner info draft-sync-banner" role="status">
         <span>会场草稿「{{ currentDraftName }}」已更新至修订 {{ currentDraftRevision }}（当前方案基于修订 {{ activePlan?.draftRevision }}）。</span>
@@ -909,21 +915,23 @@ async function handleDragSwap(seatA: string, seatB: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .card-head h2, .seating-card h2 {
   margin: 0;
   font-size: 14px;
   color: #1e293b;
+  white-space: nowrap;
 }
-.filter-pills { display: flex; gap: 2px; }
+.filter-pills { display: flex; flex-wrap: wrap; gap: 2px; }
 .filter-pills :deep(.el-button) { margin: 0; padding: 0 7px; height: 24px; min-height: 24px; }
 .filter-pills :deep(.el-button[aria-pressed="true"]) { background: #eef5ff; color: #1d4ed8; border-color: #93c5fd; }
 .dept-progress-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-height: 76px;
+  max-height: 112px;
   overflow-y: auto;
 }
 .dept-pill {
@@ -1089,7 +1097,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .release-list li.active { border-color: #16a34a; background: #f0fdf4; }
 .detail-box, .person-focus-box, .table-batch-box { display: grid; gap: 6px; }
 .table-batch-box { margin-top: 6px; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
-.table-batch-box :deep(.el-button) { margin-left: 0; justify-content: flex-start; }
+.table-batch-box :deep(.el-button) { margin-left: 0; justify-content: center; }
 .table-lock-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .table-lock-row :deep(.el-button) { justify-content: center; }
 .h5-link { font-size: 11.5px; color: #1d4ed8; text-decoration: none; font-weight: 500; }

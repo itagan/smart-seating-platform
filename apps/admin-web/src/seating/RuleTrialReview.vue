@@ -30,6 +30,8 @@ const emit = defineEmits<{
 }>();
 const category = ref<TrialIssueCategory | 'ALL'>('ALL');
 const query = ref('');
+const changeQuery = ref('');
+const changeMode = ref<'ALL' | 'KEY'>('ALL');
 const categories = computed(() => countByCategory(props.trial.unseated));
 const visible = computed(() => filterIssues(props.trial.unseated,category.value,query.value));
 const ruleNames = computed(() => new Map((props.rules ?? []).map(rule => [rule.id,rule.name])));
@@ -59,7 +61,7 @@ const details = ref<HTMLDetailsElement>();
  */
 const review = computed(() => {
   const targets = new Map(props.trial.pairs.map(pair => [pair.personId,pair.seatId]));
-  const changes:string[] = [];
+  const changes: { text: string; keyChange: boolean }[] = [];
   let added = 0;
   let moved = 0;
   let returned = 0;
@@ -76,9 +78,17 @@ const review = computed(() => {
     const seat = next ? props.projection.seatsById.get(next) : undefined;
     const formatSeat = (item?: { entityName?: string; code: string }) =>
       item ? (item.entityName ? `${item.entityName} · ${item.code}` : item.code) : '未排';
-    changes.push(`${person.name}：${formatSeat(previous)} → ${formatSeat(seat)}`);
+    const keyChange = !previous || !seat || previous.entityId !== seat.entityId;
+    changes.push({ text: `${person.name}：${formatSeat(previous)} → ${formatSeat(seat)}`, keyChange });
   }
   return {added,moved,returned,locked,changes};
+});
+const filteredChanges = computed(() => {
+  const q = changeQuery.value.trim().toLowerCase();
+  return review.value.changes
+    .filter(item => changeMode.value === 'ALL' || item.keyChange)
+    .filter(item => !q || item.text.toLowerCase().includes(q))
+    .map(item => item.text);
 });
 
 /** 展开时优先收起明细，将焦点还给核对入口，第二次 Esc 才取消候选。 */
@@ -122,6 +132,9 @@ function locateSeat(id:string) {
         <span v-else-if="delta">冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }}</span>
         <span v-else-if="!trial.unseated.length">已有座次，无需补排</span>
         <span :class="{attention:trial.unseated.length}">仍未排 {{ trial.unseated.length }} 人</span>
+        <span v-if="solverMeta?.status === 'INFEASIBLE' && !clear && trial.unseated.length" class="attention">
+          （当前方案已有已排席位，可勾选「清空未锁定重排」后重试）
+        </span>
         <span v-if="trial.relaxed.length" class="attention">偏好未满足 {{ trial.relaxed.length }} 项</span>
       </template>
     </div>
@@ -173,8 +186,19 @@ function locateSeat(id:string) {
               <ElButton v-if="issue.ruleId" link type="primary" size="small" @click="locate(issue.ruleId)">定位规则</ElButton>
             </p>
           </section>
-          <h4 v-if="review.changes.length">人席变更</h4>
-          <ul><li v-for="(change,index) in review.changes" :key="index">{{ change }}</li></ul>
+          <template v-if="review.changes.length">
+            <h4>人席变更</h4>
+            <div class="filters" role="group" aria-label="筛选人席变更">
+              <ElButton size="small" :type="changeMode === 'ALL' ? 'primary' : 'default'" @click="changeMode = 'ALL'">
+                全部 {{ review.changes.length }}
+              </ElButton>
+              <ElButton size="small" :type="changeMode === 'KEY' ? 'primary' : 'default'" @click="changeMode = 'KEY'">
+                仅看新增/跨桌
+              </ElButton>
+              <ElInput v-model="changeQuery" size="small" clearable class="search" aria-label="搜索变更人员或桌席" placeholder="姓名或桌席" />
+            </div>
+            <ul><li v-for="(change,index) in filteredChanges" :key="index">{{ change }}</li></ul>
+          </template>
         </div>
       </details>
       <div>
@@ -195,7 +219,7 @@ function locateSeat(id:string) {
 .actions .el-button + .el-button { margin-left:6px; }
 .attention { color:#92400e; font-weight:600; }
 summary { color:#1e40af; cursor:pointer; padding:5px 0; }
-.breakdown { position:absolute; inset:100% 0 auto; max-height:min(40vh,360px); overflow:auto; padding:12px; background:white;
+.breakdown { position:absolute; inset:100% 0 auto; max-height:min(34vh,300px); overflow:auto; padding:12px; background:white;
   color:#334155; box-shadow:0 8px 16px #0f172a24; line-height:1.6; overflow-wrap:anywhere; }
 h4 { margin:8px 0 2px; }
 .filters { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin:4px 0; }
