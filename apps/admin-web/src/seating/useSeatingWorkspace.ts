@@ -75,6 +75,17 @@ export function useSeatingWorkspace(options: {
 
   /** 命令回包丢失时，查回成功才能确认撤销或重做，避免重复消费同一条历史。 */
   let pendingReplay: (() => void) | undefined;
+  /** 响应未知的待核对发布命令，查回或重试始终沿用原 releaseId 与 commandId。 */
+  const pendingPublish = ref<{
+    eventId: string;
+    releaseId: string;
+    commandId: string;
+    planId: string;
+    baseRevision: number;
+    name: string;
+    ruleRevision?: number;
+  } | null>(null);
+
   function clearUndoHistory() {
     pendingReplay = undefined;
     pendingCommandId.value = undefined;
@@ -717,7 +728,25 @@ export function useSeatingWorkspace(options: {
     const eventId = options.eventId.value;
     const current = activePlan.value;
     if (!client || !eventId || !current || !options.canEdit.value || busy.value || pendingCommandId.value
-        || conflictNeedsReload.value || !ruleBaselineReady.value || !['synced','local-only'].includes(ruleSyncStatus.value)) return null;
+        || pendingPublish.value || conflictNeedsReload.value || !ruleBaselineReady.value
+        || !['synced','local-only'].includes(ruleSyncStatus.value)) return null;
+    const payload = {
+      releaseId: nextId('rel'),
+      commandId: nextId('pub'),
+      planId: current.planId,
+      baseRevision: current.planRevision,
+      name: releaseName.trim() || `${current.name} · 正式发布版`,
+    };
+    return executePublish(eventId, payload, ruleSetRevision.value);
+  }
+
+  async function executePublish(
+    eventId: string,
+    payload: { releaseId: string; commandId: string; planId: string; baseRevision: number; name: string },
+    ruleRevision?: number,
+  ) {
+    const client = api();
+    if (!client) return null;
     /**
      * 发布可能跨越活动或方案切换。新读取接管后，旧回执不能更新其正式版、提示或忙碌状态。
      */
@@ -727,14 +756,9 @@ export function useSeatingWorkspace(options: {
     error.value = '';
     conflictNeedsReload.value = false;
     try {
-      const reply = await client.publishRelease(eventId, {
-        releaseId: nextId('rel'),
-        commandId: nextId('pub'),
-        planId: current.planId,
-        baseRevision: current.planRevision,
-        name: releaseName.trim() || `${current.name} · 正式发布版`,
-      }, ruleSetRevision.value);
+      const reply = await client.publishRelease(eventId, payload, ruleRevision);
       if (!ownsView()) return null;
+      pendingPublish.value = null;
       /**
        * 写入已获成功回执。列表读取失败时保留这次发布，避免把读失败提示成写失败，引导重复发布。
        */
@@ -753,11 +777,64 @@ export function useSeatingWorkspace(options: {
       message.value = `已发布不可变排座版本 v${reply.summary.versionNumber}（${reply.summary.assignedCount}/${reply.summary.seatCount} 席）。`;
       return reply.summary;
     } catch (err) {
+      if (!ownsView()) return null;
+      if (err instanceof VenueHttpError && err.status === 409) {
+        pendingPublish.value = null;
+        conflictNeedsReload.value = true;
+        error.value = describeError(err);
+      } else if (err instanceof VenueHttpError && err.status >= 400 && err.status < 500) {
+        pendingPublish.value = null;
+        error.value = describeError(err);
+      } else {
+        // 丢响应或 5xx 网关异常：保留原 releaseId 与 commandId，提示先查回再决定是否重发。
+        pendingPublish.value = { eventId, ...payload, ruleRevision };
+        error.value = '发布响应未知，请先查回发布结果或沿用原命令重试。';
+      }
+      return null;
+    } finally {
+      if (ownsView()) busy.value = false;
+    }
+  }
+
+  async function lookupPendingPublish() {
+    const client = api();
+    const pending = pendingPublish.value;
+    if (!client || !pending || pending.eventId !== options.eventId.value || busy.value) return null;
+    const generation = planReadGeneration;
+    const ownsView = () => generation === planReadGeneration && pending.eventId === options.eventId.value;
+    busy.value = true;
+    error.value = '';
+    try {
+      const releaseReply = await client.releases(pending.eventId);
+      if (!ownsView()) return null;
+      const found = releaseReply.items.find(item => item.releaseId === pending.releaseId);
+      if (found) {
+        releases.value = releaseReply.items;
+        activeReleaseId.value = releaseReply.activeReleaseId;
+        pendingPublish.value = null;
+        message.value = `已查回发布结果：v${found.versionNumber}（${found.assignedCount}/${found.seatCount} 席），无需重复发布。`;
+        return found;
+      }
+      message.value = '服务端尚未记录该发布，可点击「沿用原命令重试发布」或取消。';
+      return null;
+    } catch (err) {
       if (ownsView()) error.value = describeError(err);
       return null;
     } finally {
       if (ownsView()) busy.value = false;
     }
+  }
+
+  async function retryPendingPublish() {
+    const pending = pendingPublish.value;
+    if (!pending || pending.eventId !== options.eventId.value || busy.value) return null;
+    const { eventId, ruleRevision, ...payload } = pending;
+    return executePublish(eventId, payload, ruleRevision);
+  }
+
+  function discardPendingPublish() {
+    pendingPublish.value = null;
+    error.value = '';
   }
 
   watch(
@@ -780,6 +857,7 @@ export function useSeatingWorkspace(options: {
         selectedSeatId.value = undefined;
         selectedPersonId.value = undefined;
         swapSourceSeatId.value = undefined;
+        pendingPublish.value = null;
       }
       if (eventId && active) void refreshOverview();
     },
@@ -836,13 +914,23 @@ export function useSeatingWorkspace(options: {
     presetLibrary,
     eventId: options.eventId,
     applyRuleCandidate,
+    async releaseSnapshot(releaseId: string) {
+      const client = api();
+      const eventId = options.eventId.value;
+      if (!client || !eventId) throw new Error('请先选择活动');
+      return client.releaseSnapshot(eventId, releaseId);
+    },
     async releaseBasis(releaseId: string) {
       const client = api();
       const eventId = options.eventId.value;
       if (!client || !eventId) throw new Error('请先选择活动');
       return client.releaseBasis(eventId, releaseId);
     },
+    pendingPublish,
     publishCurrentPlan,
+    lookupPendingPublish,
+    retryPendingPublish,
+    discardPendingPublish,
     lookupPendingCommand,
   };
 }
