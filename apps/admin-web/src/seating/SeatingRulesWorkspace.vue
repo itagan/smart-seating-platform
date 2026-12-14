@@ -13,7 +13,7 @@ import { ruleOverlaps } from './rule-overlap';
 import RuleOverlapReview from './RuleOverlapReview.vue';
 import RuleDomainCapacity from './RuleDomainCapacity.vue';
 import { resolveZoneEntityIds } from './rule-matching';
-import RuleMatchReview from './RuleMatchReview.vue';
+import RuleSelectorEditor from './RuleSelectorEditor.vue';
 import RuleTrialReview from './RuleTrialReview.vue';
 import { planRuleTrial, type RuleTrial, type TrialIssue } from './rule-candidate';
 import { compareUnseated, type UnseatedComparison } from './rule-trial-recovery';
@@ -22,19 +22,15 @@ import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import { groupSeatsByTable } from './seating-projection';
 import {
-  countSelectorMatches,
   estimateTrialConflictDelta,
   evaluateRuleHits,
   evaluateRuleSetConflicts,
   findRuleStaleReferences,
   parseRuleSetV1Json,
   summarizeRulePlain,
+  summarizeRuleStructured,
 } from './seating-rules';
 import type {
-  RuleCondition,
-  RuleConditionField,
-  RuleConditionOp,
-  RulePersonSelector,
   RuleStrength,
   SeatingRule,
   SeatingRuleType,
@@ -95,7 +91,7 @@ const initialField = ref('');
 /**
  * 菜单收起后内部按钮已不可见，改为返回摘要。条件编辑区的快捷入口则返回原按钮。
  */
-const fieldsShortcut = ref<InstanceType<typeof ElButton>>();
+const selectorEditorRef = ref<InstanceType<typeof RuleSelectorEditor>>();
 let fieldsTrigger: 'menu' | 'condition' | null = null;
 function showFields(source: 'menu' | 'condition') {
   const rule = selectedRule.value;
@@ -117,9 +113,11 @@ function closeFields() {
   fieldsTrigger = null;
   if (trigger) nextTick(() => {
     if (fieldsOpen.value) return;
-    const shortcut = trigger === 'condition' ? fieldsShortcut.value?.$el : undefined;
-    const target = shortcut ?? moreMenuRef.value?.querySelector('summary');
-    target?.focus();
+    if (trigger === 'condition' && selectorEditorRef.value) {
+      selectorEditorRef.value.focusFieldsShortcut();
+      return;
+    }
+    moreMenuRef.value?.querySelector('summary')?.focus();
   });
 }
 watch(() => props.workspace.activePlan.value?.planId, closeFields);
@@ -519,82 +517,11 @@ const canvasGuidance = computed(() => {
   return `当前预览「${rule.name}」：绿框=命中分区/桌台，红框=规则冲突`;
 });
 
-function setSelectorKind(kind: RulePersonSelector['kind']) {
-  patchSelectedRule(rule => {
-    if (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') return rule;
-    const nextSelector: RulePersonSelector =
-      kind === 'ALL'
-        ? { kind: 'ALL' }
-        : kind === 'VIP'
-          ? { kind: 'VIP' }
-          : kind === 'DEPARTMENT'
-            ? { kind: 'DEPARTMENT', department: departments.value[0] ?? '' }
-            : kind === 'PERSON'
-              ? { kind: 'PERSON', personId: props.workspace.peopleList.value[0]?.personId ?? '' }
-              : {
-                  kind: 'MATCH',
-                  matchMode: 'ALL',
-                  conditions: [
-                    { field: 'department', op: 'EQUALS', value: departments.value[0] ?? '' },
-                  ],
-                };
-    return { ...rule, selector: nextSelector };
-  });
-}
-
-function updateMatchMode(matchMode: 'ALL' | 'ANY') {
-  patchSelectedRule(rule => {
-    if (
-      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
-      rule.selector.kind !== 'MATCH'
-    ) {
-      return rule;
-    }
-    return { ...rule, selector: { ...rule.selector, matchMode } };
-  });
-}
-
-function addMatchCondition() {
-  patchSelectedRule(rule => {
-    if (
-      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
-      rule.selector.kind !== 'MATCH'
-    ) {
-      return rule;
-    }
-    const nextCond: RuleCondition = { field: 'vipLevel', op: 'NOT_EQUALS', value: 'NONE' };
-    return {
-      ...rule,
-      selector: { ...rule.selector, conditions: [...rule.selector.conditions, nextCond] },
-    };
-  });
-}
-
-function updateMatchCondition(index: number, patch: Partial<RuleCondition>) {
-  patchSelectedRule(rule => {
-    if (
-      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
-      rule.selector.kind !== 'MATCH'
-    ) {
-      return rule;
-    }
-    const next = rule.selector.conditions.map((c, idx) => (idx === index ? { ...c, ...patch } : c));
-    return { ...rule, selector: { ...rule.selector, conditions: next } };
-  });
-}
-
-function removeMatchCondition(index: number) {
-  patchSelectedRule(rule => {
-    if (
-      (rule.type !== 'RESTRICT_DOMAIN' && rule.type !== 'RESERVED_SEAT_POLICY') ||
-      rule.selector.kind !== 'MATCH'
-    ) {
-      return rule;
-    }
-    const next = rule.selector.conditions.filter((_, idx) => idx !== index);
-    return { ...rule, selector: { ...rule.selector, conditions: next } };
-  });
-}
+const structuredSummary = computed(() =>
+  selectedRule.value && projection.value
+    ? summarizeRuleStructured(selectedRule.value, projection.value, activePlan.value?.document)
+    : null,
+);
 
 function setAllRulesEnabled(enabled: boolean) {
   if (!props.canEdit || !ruleSet.value.rules.length) return;
@@ -1153,6 +1080,30 @@ async function onImportFileChange(event: Event) {
               </label>
             </div>
 
+            <label v-if="selectedRule.strength === 'SOFT'">
+              <span>偏好权重（同顺位内按权重合计比较）</span>
+              <ElInputNumber
+                :model-value="selectedRule.weight ?? 100"
+                size="small"
+                style="width: 100%"
+                :min="1"
+                :max="1000"
+                :step="10"
+                :disabled="!canEdit"
+                @update:model-value="v => patchSelectedRule(r => ({ ...r, weight: Math.max(1, Number(v ?? 100)) }))"
+              />
+            </label>
+
+            <section v-if="structuredSummary" class="rule-summary-box" aria-label="规则语义摘要">
+              <div><b>哪些人：</b>{{ structuredSummary.who }}</div>
+              <div><b>坐哪里：</b>{{ structuredSummary.where }}</div>
+              <div><b>必须还是尽量：</b>{{ structuredSummary.strength }}</div>
+              <div><b>未满足怎么办：</b>{{ structuredSummary.fallback }}</div>
+              <p v-if="structuredSummary.capabilityNote" class="capability-note" role="note">
+                {{ structuredSummary.capabilityNote }}
+              </p>
+            </section>
+
             <RuleDomainCapacity ref="domainPanel" v-if="selectedRule.type === 'RESTRICT_DOMAIN' && selectedHit && projection"
               :key="selectedRule.id" :overlap-shortfall="selectedShortfall" :hit="selectedHit" :projection="projection" :enabled="selectedRule.enabled"
               :editable="canEdit && !workspace.busy.value" @add="toggleEntityInSelectedRule" />
@@ -1196,104 +1147,18 @@ async function onImportFileChange(event: Event) {
             </template>
 
             <template v-else-if="selectedRule.type === 'RESTRICT_DOMAIN' || selectedRule.type === 'RESERVED_SEAT_POLICY'">
-              <label>
-                <span>适用人员范围（当前命中 {{ countSelectorMatches(workspace.peopleList.value, selectedRule.selector) }} 人）</span>
-                <ElSelect
-                  aria-label="适用人员范围"
-                  :model-value="selectedRule.selector.kind"
-                  size="small"
-                  :disabled="!canEdit"
-                  @update:model-value="v => setSelectorKind(v as RulePersonSelector['kind'])"
-                >
-                  <ElOption value="DEPARTMENT" label="按部门筛选" />
-                  <ElOption value="VIP" label="全部 VIP 嘉宾" />
-                  <ElOption value="PERSON" label="指定单人" />
-                  <ElOption value="MATCH" label="按字段组合筛选" />
-                  <ElOption value="ALL" label="全部应排人员" />
-                </ElSelect>
-              </label>
-              <div v-if="selectedRule.selector.kind === 'MATCH'" class="match-builder">
-                <div class="match-head">
-                  <span>条件关系</span>
-                  <ElSelect
-                    aria-label="条件关系"
-                    :model-value="selectedRule.selector.matchMode"
-                    size="small"
-                    style="width: 136px"
-                    :disabled="!canEdit"
-                    @update:model-value="v => updateMatchMode(v as 'ALL' | 'ANY')"
-                  >
-                    <ElOption value="ALL" label="同时满足所有条件" />
-                    <ElOption value="ANY" label="满足任意一条" />
-                  </ElSelect>
-                </div>
-                <div v-for="(cond, cIdx) in selectedRule.selector.conditions" :key="cIdx" class="match-row">
-                  <ElSelect
-                    :model-value="cond.field"
-                    :aria-label="'条件字段 ' + (cIdx + 1)"
-                    size="small"
-                    :disabled="!canEdit"
-                    @update:model-value="v => updateMatchCondition(cIdx, { field: v as RuleConditionField })"
-                  >
-                    <ElOption v-for="item in columns" :key="item.id" :value="item.id" :label="item.name" />
-                  </ElSelect>
-                  <ElSelect
-                    :model-value="cond.op"
-                    :aria-label="'比较方式 ' + (cIdx + 1)"
-                    size="small"
-                    :disabled="!canEdit"
-                    @update:model-value="v => updateMatchCondition(cIdx, { op: v as RuleConditionOp })"
-                  >
-                    <ElOption value="EQUALS" label="等于" />
-                    <ElOption value="CONTAINS" label="包含" />
-                    <ElOption value="NOT_EQUALS" label="不等于" />
-                  </ElSelect>
-                  <ElInput
-                    :model-value="cond.value"
-                    :aria-label="'条件值 ' + (cIdx + 1)"
-                    size="small"
-                    placeholder="值"
-                    :disabled="!canEdit"
-                    @update:model-value="v => updateMatchCondition(cIdx, { value: String(v) })"
-                  />
-                  <button type="button" class="match-del" :aria-label="'删除条件 ' + (cIdx + 1)" :disabled="!canEdit || selectedRule.selector.conditions.length <= 1" @click="removeMatchCondition(cIdx)">×</button>
-                </div>
-                <small v-if="selectedRule.selector.conditions.some(c => c.field.startsWith('custom:'))">
-                  自定义字段为空时，该条件不命中。
-                </small>
-                <small v-if="selectedRule.selector.conditions.some(c => c.field.startsWith('custom:') && !c.value.trim())"
-                  role="alert" class="conflict-msg">请填写自定义字段的比较值后保存。</small>
-                <div class="field-tools">
-                  <ElButton size="small" :disabled="!canEdit" @click="addMatchCondition">+ 添加条件</ElButton>
-                  <ElButton size="small" link type="primary" :disabled="workspace.busy.value" ref="fieldsShortcut" @click="showFields('condition')">
-                    {{ canEdit ? '管理名单字段' : '查看名单字段' }}
-                  </ElButton>
-                </div>
-                <RuleMatchReview :key="selectedRule.id" :selector="selectedRule.selector" :people="workspace.peopleList.value" />
-              </div>
-              <label v-if="selectedRule.selector.kind === 'DEPARTMENT'">
-                <span>目标部门</span>
-                <ElSelect
-                  :model-value="selectedRule.selector.department"
-                  size="small"
-                  :disabled="!canEdit"
-                  @update:model-value="v => patchSelectedRule(r => (r.type === 'RESTRICT_DOMAIN' || r.type === 'RESERVED_SEAT_POLICY') ? { ...r, selector: { kind: 'DEPARTMENT', department: String(v) } } : r)"
-                >
-                  <ElOption v-for="d in departments" :key="d" :value="d" :label="d" />
-                </ElSelect>
-              </label>
-              <label v-if="selectedRule.selector.kind === 'PERSON'">
-                <span>指定人员</span>
-                <ElSelect
-                  :model-value="selectedRule.selector.personId"
-                  size="small"
-                  filterable
-                  :disabled="!canEdit"
-                  @update:model-value="v => patchSelectedRule(r => (r.type === 'RESTRICT_DOMAIN' || r.type === 'RESERVED_SEAT_POLICY') ? { ...r, selector: { kind: 'PERSON', personId: String(v) } } : r)"
-                >
-                  <ElOption v-for="p in workspace.peopleList.value" :key="p.personId" :value="p.personId" :label="p.name" />
-                </ElSelect>
-              </label>
+              <RuleSelectorEditor
+                ref="selectorEditorRef"
+                :rule-id="selectedRule.id"
+                :selector="selectedRule.selector"
+                :people="workspace.peopleList.value"
+                :columns="columns"
+                :departments="departments"
+                :can-edit="canEdit"
+                :busy="workspace.busy.value"
+                @update:selector="next => patchSelectedRule(r => (r.type === 'RESTRICT_DOMAIN' || r.type === 'RESERVED_SEAT_POLICY') ? { ...r, selector: next } : r)"
+                @manage-fields="showFields('condition')"
+              />
 
               <template v-if="selectedRule.type === 'RESTRICT_DOMAIN'">
                 <label v-if="zones.length">
@@ -1362,6 +1227,30 @@ async function onImportFileChange(event: Event) {
                   @update:model-value="v => patchSelectedRule(r => r.type === 'VIP_FRONT_TABLES' ? { ...r, params: { frontTableCount: Math.max(0, Number(v ?? 0)) } } : r)"
                 />
               </label>
+            </template>
+
+            <template v-else-if="selectedRule.type === 'CLUSTER_BY_DEPARTMENT'">
+              <label>
+                <span>聚拢部门（不选则按各自部门聚拢）</span>
+                <ElSelect
+                  aria-label="聚拢部门"
+                  :model-value="selectedRule.params.department ?? ''"
+                  size="small"
+                  clearable
+                  placeholder="全部部门"
+                  :disabled="!canEdit"
+                  @update:model-value="v => patchSelectedRule(r => r.type === 'CLUSTER_BY_DEPARTMENT' ? { ...r, params: { strictSameTable: r.params.strictSameTable, ...(v ? { department: String(v) } : {}) } } : r)"
+                >
+                  <ElOption v-for="d in departments" :key="d" :value="d" :label="d" />
+                </ElSelect>
+              </label>
+              <ElCheckbox
+                :model-value="selectedRule.params.strictSameTable"
+                :disabled="!canEdit"
+                @update:model-value="v => patchSelectedRule(r => r.type === 'CLUSTER_BY_DEPARTMENT' ? { ...r, params: { ...r.params, strictSameTable: Boolean(v) } } : r)"
+              >
+                严格同桌（同一部门分散到多桌即阻断）
+              </ElCheckbox>
             </template>
 
             <template v-else-if="selectedRule.type === 'AVOID_PAIRS'">
@@ -1920,6 +1809,19 @@ async function onImportFileChange(event: Event) {
   font-size: 12px;
   color: #334155;
 }
+.rule-summary-box {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid #dbeafe;
+  background: #f8fafc;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.5;
+}
+.rule-summary-box b { color: #1e293b; font-weight: 600; }
+.capability-note { margin: 4px 0 0; color: #b45309; font-weight: 500; }
 .prop-row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;

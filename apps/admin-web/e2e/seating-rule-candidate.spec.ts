@@ -355,3 +355,64 @@ for (const viewport of [{width:1440,height:900},{width:1280,height:720},{width:1
     expect(errors).toEqual([]);
   });
 }
+
+test('4B 规则条件组件、四段语义摘要、不支持提示与保存试排闭环', async ({page,request},info) => {
+  const plans = '/api/v2/events/showcase-100/plans';
+  const id = crypto.randomUUID(), name = '规则配置4B-' + id.slice(0,8);
+  const authorization = 'Basic ' + Buffer.from('editor:editor-local').toString('base64');
+  const create = await request.post(plans + '?carryOverAssignments=false',{
+    headers:{authorization,'Idempotency-Key':id},data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(create.status()).toBe(201);
+  const path = plans + '/' + id;
+  const read = async (suffix='') => (await request.get(path + suffix,{headers:{authorization}})).json();
+  const errors:string[] = [];
+  page.on('pageerror',error => errors.push(error.message));
+  page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
+
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto('/seating-rules');
+  await page.getByLabel('服务账户',{exact:true}).fill('editor');
+  await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
+  await page.getByRole('button',{name:'连接会场服务'}).click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(name));
+
+  // 清空建议规则或直接添加同组聚拢规则，检查四段语义摘要与能力支持提示
+  await page.getByRole('button',{name:/添加同组聚拢/}).click();
+  const summaryBox = page.getByRole('region',{name:'规则语义摘要'});
+  await expect(summaryBox).toContainText('哪些人：');
+  await expect(summaryBox).toContainText('坐哪里：');
+  await expect(summaryBox).toContainText('必须还是尽量：');
+  await expect(summaryBox).toContainText('未满足怎么办：');
+  await expect(page.getByText('偏好权重（同顺位内按权重合计比较）')).toBeVisible();
+
+  // 切换为必须满足但未勾选严格同桌时，显式提示能力边界
+  await page.locator('label',{hasText:'约束强度'}).locator('.el-select__wrapper').click();
+  await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:'必须满足（红线）'}).click();
+  await expect(summaryBox.getByRole('note')).toContainText('严格同桌');
+  await expect(page.getByText('偏好权重（同顺位内按权重合计比较）')).toHaveCount(0);
+
+  // 勾选严格同桌并限定部门，能力提示消失
+  await page.getByText('严格同桌（同一部门分散到多桌即阻断）').click();
+  await expect(summaryBox.getByRole('note')).toHaveCount(0);
+  await expect(summaryBox).toContainText('同一部门必须安排在同一桌台');
+
+  // 添加分区/桌台限定规则，验证独立人员条件表单（MATCH 任意条件 + 添加条件 + 核对人员）
+  await page.getByRole('button',{name:/添加分区\/桌台限定/}).click();
+  await pickOption(page,'适用人员范围','按字段组合筛选');
+  await pickOption(page,'条件关系','满足任意一条');
+  await page.getByRole('button',{name:'+ 添加条件'}).click();
+  await expect(page.getByText(/适用人员范围（当前命中 \d+ 人）/)).toBeVisible();
+  await page.getByText('核对人员').click();
+  const domainSummary = page.getByRole('region',{name:'规则语义摘要'});
+  await expect(domainSummary).toContainText('或');
+  await domainSummary.scrollIntoViewIfNeeded();
+  await page.screenshot({path:info.outputPath('rule-summary-1280.jpg'),animations:'disabled'});
+
+  // 等待自动保存或显式保存后，服务端校验与试排均正常
+  await expect.poll(async () => (await read('/rules')).ruleSet.rules.length,{timeout:10000}).toBeGreaterThanOrEqual(2);
+  await page.getByRole('button',{name:'服务端校验',exact:true}).click();
+  await expect(page.getByText(/已完成服务端规则校验/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
