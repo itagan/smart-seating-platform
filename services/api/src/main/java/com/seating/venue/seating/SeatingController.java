@@ -54,6 +54,13 @@ class SeatingController extends SeatingHttpErrors {
         return service.people(eventId, actorName(actor), q, limit);
     }
 
+    @PostMapping("/people")
+    ResponseEntity<JsonNode> addPerson(@PathVariable String eventId, Principal actor,
+                                       @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                       @RequestBody(required = false) String body) throws JsonProcessingException {
+        return ResponseEntity.status(201).body(service.addPerson(eventId, actorName(actor), key, body));
+    }
+
     @PostMapping("/person-fields/preview")
     RosterFieldChange.Preview previewField(@PathVariable String eventId, Principal actor,
             @RequestBody(required = false) String body) throws JsonProcessingException {

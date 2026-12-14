@@ -9,6 +9,7 @@ import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import { previewManualAssign, previewManualSwap, type ManualChangeImpact } from './manual-seating-preview';
 import { diffPlanChanges } from './seating-change-trace';
+import { conditionFields } from './person-fields';
 import type { PlanState } from './seating-types';
 import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
@@ -91,6 +92,48 @@ const ruleConflicts = computed(() =>
     ? evaluateRuleSetConflicts(projection.value, props.workspace.ruleSetV1.value, activePlan.value?.document)
     : [],
 );
+const addPersonOpen = ref(false);
+const tempPerson = ref({
+  name: '',
+  externalId: '',
+  department: '',
+  title: '',
+  vipLevel: 'STANDARD',
+  status: 'CONFIRMED',
+  customFields: {} as Record<string, string>,
+});
+const registeredCustomCols = computed(() =>
+  conditionFields(props.workspace.peopleList.value)
+    .filter(f => f.id.startsWith('custom:'))
+    .map(f => f.name),
+);
+function openAddPerson() {
+  tempPerson.value = {
+    name: '',
+    externalId: '',
+    department: departments.value[0] ?? '',
+    title: '',
+    vipLevel: 'STANDARD',
+    status: 'CONFIRMED',
+    customFields: {},
+  };
+  addPersonOpen.value = true;
+}
+async function submitTempPerson() {
+  const form = tempPerson.value;
+  if (!form.name.trim() || !form.externalId.trim() || props.workspace.busy.value) return;
+  const created = await props.workspace.addTemporaryPerson({
+    externalId: form.externalId.trim(),
+    name: form.name.trim(),
+    department: form.department.trim(),
+    title: form.title.trim(),
+    vipLevel: form.vipLevel,
+    status: form.status,
+    customFields: form.customFields,
+  });
+  if (created) addPersonOpen.value = false;
+}
+
 const traceOpen = ref(false);
 const sessionBaseline = shallowRef<{ planId: string; assignments: PlanState['assignments'] } | null>(null);
 watch(
@@ -475,6 +518,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
         <div class="card-head">
           <h2>人员 · {{ filteredPeople.length }}</h2>
           <div class="filter-pills" role="group" aria-label="人员状态筛选">
+            <ElButton v-if="canEdit && activePlan" size="small" :disabled="workspace.busy.value" @click="openAddPerson">临时补人</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'all'" @click="peopleFilter = 'all'">全部</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'unassigned'" @click="peopleFilter = 'unassigned'">未排</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'assigned'" @click="peopleFilter = 'assigned'">已排</ElButton>
@@ -761,6 +805,68 @@ async function handleDragSwap(seatA: string, seatB: string) {
         </div>
       </template>
     </ElDialog>
+    <ElDialog
+      title="临时补人"
+      :model-value="addPersonOpen"
+      width="min(460px, 92vw)"
+      append-to-body
+      :show-close="!workspace.busy.value"
+      :close-on-click-modal="false"
+      @update:model-value="v => { if (!workspace.busy.value) addPersonOpen = Boolean(v); }"
+    >
+      <div class="temp-person-form">
+        <label>
+          <span>姓名（必填）</span>
+          <ElInput v-model="tempPerson.name" size="small" placeholder="输入参会人姓名" :disabled="workspace.busy.value" />
+        </label>
+        <label>
+          <span>人员编号（必填，同活动内唯一）</span>
+          <ElInput v-model="tempPerson.externalId" size="small" placeholder="如：TEMP-001" :disabled="workspace.busy.value" />
+        </label>
+        <label>
+          <span>部门</span>
+          <ElInput v-model="tempPerson.department" size="small" placeholder="输入或沿用部门" :disabled="workspace.busy.value" />
+        </label>
+        <label>
+          <span>职务</span>
+          <ElInput v-model="tempPerson.title" size="small" placeholder="可选" :disabled="workspace.busy.value" />
+        </label>
+        <div class="prop-row-2">
+          <label>
+            <span>嘉宾等级</span>
+            <ElSelect v-model="tempPerson.vipLevel" size="small" :disabled="workspace.busy.value">
+              <ElOption value="STANDARD" label="普通（STANDARD）" />
+              <ElOption value="VIP" label="VIP 嘉宾" />
+              <ElOption value="NONE" label="无等级（NONE）" />
+            </ElSelect>
+          </label>
+          <label>
+            <span>参会状态</span>
+            <ElSelect v-model="tempPerson.status" size="small" :disabled="workspace.busy.value">
+              <ElOption value="CONFIRMED" label="确认参会" />
+              <ElOption value="ABSENT" label="缺席（不可自动/手工入座）" />
+              <ElOption value="CANCELLED" label="已取消（不可自动/手工入座）" />
+            </ElSelect>
+          </label>
+        </div>
+        <label v-for="col in registeredCustomCols" :key="col">
+          <span>{{ col }}</span>
+          <ElInput v-model="tempPerson.customFields[col]" size="small" placeholder="可选" :disabled="workspace.busy.value" />
+        </label>
+        <p v-if="workspace.error.value" class="swap-block" role="alert">{{ workspace.error.value }}</p>
+      </div>
+      <template #footer>
+        <ElButton :disabled="workspace.busy.value" @click="addPersonOpen = false">取消</ElButton>
+        <ElButton
+          type="primary"
+          :loading="workspace.busy.value"
+          :disabled="workspace.busy.value || !tempPerson.name.trim() || !tempPerson.externalId.trim()"
+          @click="submitTempPerson"
+        >
+          确认添加
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
@@ -997,5 +1103,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .trace-body { max-height: 46vh; overflow: auto; display: grid; gap: 10px; font-size: 12px; }
 .trace-body h4 { margin: 0 0 4px; color: #0f172a; }
 .trace-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 4px 0; border-top: 1px solid #e2e8f0; }
+.temp-person-form { display: grid; gap: 8px; }
+.temp-person-form label { display: grid; gap: 3px; font-size: 12px; color: #334155; }
+.prop-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>

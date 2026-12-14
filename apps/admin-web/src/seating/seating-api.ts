@@ -10,6 +10,7 @@ import type {
   CreatedTemplateEvent,
   SaveEventTemplate,
   PeoplePage,
+  PersonSummary,
   RulePresetVersion,
   PlanRuleSetState,
   PlanState,
@@ -165,6 +166,23 @@ export function seatingApi(authorization: string) {
       request<FieldPreview>(eventRoot(event) + '/person-fields/preview', change),
     confirmField: (event: string, command: FieldConfirmation) =>
       request<FieldReceipt>(eventRoot(event) + '/person-fields', command, command.commandId),
+    addPerson: (
+      eventId: string,
+      input: {
+        commandId: string;
+        externalId: string;
+        name: string;
+        department: string;
+        title: string;
+        vipLevel: string;
+        status: string;
+        customFields: Readonly<Record<string, string>>;
+      },
+    ) => request<{ commandId: string; person: PersonSummary }>(
+      eventRoot(eventId) + '/people',
+      input,
+      input.commandId,
+    ),
     getPlanRules: (eventId: string, planId: string) =>
       request<PlanRuleSetState>(`${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/rules`),
     savePlanRules: (eventId: string, planId: string, input: SavePlanRuleSetInput) =>

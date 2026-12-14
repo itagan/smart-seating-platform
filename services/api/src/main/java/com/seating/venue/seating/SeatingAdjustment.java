@@ -28,6 +28,7 @@ final class SeatingAdjustment {
     private final String plan;
     private final Set<String> seats;
     private final Set<String> people;
+    private final Map<String, Person> peopleById;
     private final Map<String, Assignment> occupied = new HashMap<>();
     private final Map<String, Assignment> assigned = new HashMap<>();
     private final Map<String, SeatState> states = new HashMap<>();
@@ -38,6 +39,7 @@ final class SeatingAdjustment {
         this.plan = state.planId();
         this.seats = anchors.stream().map(SeatAnchor::seatId).collect(Collectors.toSet());
         this.people = state.people().stream().map(Person::personId).collect(Collectors.toSet());
+        this.peopleById = state.people().stream().collect(Collectors.toMap(Person::personId, p -> p));
         state.assignments().forEach(assignment -> {
             occupied.put(assignment.seatId(), assignment);
             assigned.put(assignment.personId(), assignment);
@@ -142,6 +144,7 @@ final class SeatingAdjustment {
         if (person == null || !people.contains(person)) {
             throw invalid("PERSON_NOT_FOUND", "活动内没有此人员");
         }
+        requireEligible(person);
         Assignment previous = assigned.get(person);
         if (previous != null) {
             requireMovable(previous.seatId());
@@ -174,6 +177,12 @@ final class SeatingAdjustment {
         if (first == null && second == null) {
             throw invalid("SEATS_EMPTY", "至少一个席位需要有人员");
         }
+        if (first != null) {
+            requireEligible(first.personId());
+        }
+        if (second != null) {
+            requireEligible(second.personId());
+        }
         repository.removeAssignment(event, plan, seatA);
         repository.removeAssignment(event, plan, seatB);
         if (first != null) {
@@ -181,6 +190,20 @@ final class SeatingAdjustment {
         }
         if (second != null) {
             repository.addAssignment(event, plan, seatA, second.personId());
+        }
+    }
+
+    /**
+     * 手工入座与互换遵循与自动排座一致的参会资格边界，不自行放开缺席或已取消人员。
+     */
+    private void requireEligible(String personId) {
+        Person person = peopleById.get(personId);
+        if (person == null) {
+            return;
+        }
+        String status = person.status() == null ? "" : person.status().strip().toUpperCase();
+        if ("ABSENT".equals(status) || "CANCELLED".equals(status)) {
+            throw invalid("PERSON_NOT_ELIGIBLE", "缺席或已取消参会的人员不能安排座位");
         }
     }
 

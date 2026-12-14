@@ -832,6 +832,37 @@ export function useSeatingWorkspace(options: {
     return executePublish(eventId, payload, ruleRevision);
   }
 
+  async function addTemporaryPerson(input: {
+    externalId: string;
+    name: string;
+    department: string;
+    title: string;
+    vipLevel: string;
+    status: string;
+    customFields: Readonly<Record<string, string>>;
+  }) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !options.canEdit.value || busy.value) return null;
+    busy.value = true;
+    error.value = '';
+    try {
+      const reply = await client.addPerson(eventId, {
+        commandId: nextId('addp'),
+        ...input,
+      });
+      await refreshOverview();
+      selectedPersonId.value = reply.person.personId;
+      message.value = `已临时补录「${reply.person.name}」（${reply.person.externalId}），可直接安排座位。`;
+      return reply.person;
+    } catch (err) {
+      error.value = describeError(err);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   function discardPendingPublish() {
     pendingPublish.value = null;
     error.value = '';
@@ -931,6 +962,7 @@ export function useSeatingWorkspace(options: {
     lookupPendingPublish,
     retryPendingPublish,
     discardPendingPublish,
+    addTemporaryPerson,
     lookupPendingCommand,
   };
 }
