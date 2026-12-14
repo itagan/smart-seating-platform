@@ -538,7 +538,7 @@ export function useSeatingWorkspace(options: {
   function redoLastAction() { return replayHistory(true); }
 
   const { unsavedEventRules, ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
-    validationStale, updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
+    validationStale, updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, markServerValidated, invalidateSavedRules } =
     useSeatingRuleDraft(options, activePlan, api, error, describeError, nextId);
 
   /**
@@ -791,6 +791,7 @@ export function useSeatingWorkspace(options: {
       const reply = await client.publishRelease(eventId, payload, ruleRevision);
       if (!ownsView()) return null;
       pendingPublish.value = null;
+      markServerValidated();
       /**
        * 写入已获成功回执。列表读取失败时保留这次发布，避免把读失败提示成写失败，引导重复发布。
        */

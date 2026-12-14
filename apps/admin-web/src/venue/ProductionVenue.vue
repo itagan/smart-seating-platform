@@ -225,9 +225,15 @@ const toolbarModalOpen = computed(() =>
  * 携带当前活动 hash 方便参会人直达该会场快照。
  */
 const h5PreviewUrl = computed(() => {
-  const base = typeof window !== "undefined" && window.location.port === "5173"
-    ? `${window.location.protocol}//${window.location.hostname}:5174/`
-    : "/h5/";
+  const configured = import.meta.env.VITE_H5_URL?.trim();
+  let base = configured || "/h5/";
+  if (!configured && typeof window !== "undefined") {
+    if (window.location.port === "5173") {
+      base = `${window.location.protocol}//${window.location.hostname}:5174/`;
+    } else if (window.location.port === "4173") {
+      base = `${window.location.protocol}//${window.location.hostname}:4174/`;
+    }
+  }
   const targetEventId = h5PublishedResult.value?.eventId ?? event.value?.eventId;
   return targetEventId ? `${base}#event=${encodeURIComponent(targetEventId)}` : base;
 });
