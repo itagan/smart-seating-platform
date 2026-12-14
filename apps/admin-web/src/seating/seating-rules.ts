@@ -1055,9 +1055,10 @@ export function summarizeRulePlain(
     return `VIP 嘉宾 → 优先最前排 ${rule.params.frontTableCount} 桌`;
   }
   if (rule.type === 'CLUSTER_BY_DEPARTMENT') {
+    const mode = rule.params.strictSameTable ? '严格同桌聚拢' : '尽量同桌聚拢';
     return rule.params.department
-      ? `「${rule.params.department}」尽量同桌聚拢`
-      : '各部门成员尽量同桌聚拢';
+      ? `「${rule.params.department}」${mode}`
+      : `各部门成员${mode}`;
   }
   if (rule.type === 'AVOID_PAIRS') {
     return `「${rule.params.deptA || '未选'}」×「${rule.params.deptB || '未选'}」禁止同桌`;
@@ -1065,6 +1066,89 @@ export function summarizeRulePlain(
   const tableNames = rule.params.tableEntityIds
     .map(id => document?.entities.find(e => e.entityId === id)?.name ?? id);
   return `${describeSelector(rule.selector)} → 保留桌 ${tableNames.length ? tableNames.join('、') : '未选'}`;
+}
+
+export type RuleStructuredSummary = Readonly<{
+  /** 哪些人受本规则约束。 */
+  who: string;
+  /** 坐哪里或同桌关系目标。 */
+  where: string;
+  /** 必须还是尽量（含顺位与权重）。 */
+  strength: string;
+  /** 未满足时试排与校验的处理方式。 */
+  fallback: string;
+  /** 当规则参数与强度组合超出当前引擎或服务端支持范围时给出明确提示。 */
+  capabilityNote?: string;
+}>;
+
+/**
+ * 按「哪些人、坐哪里、必须还是尽量、未满足怎么办」生成结构化规则摘要，
+ * 同时对当前前后端尚未支持的强度/参数组合给出显式标记。
+ */
+export function summarizeRuleStructured(
+  rule: SeatingRule,
+  projection: SeatingProjection,
+  document?: DraftState['document'] | null,
+): RuleStructuredSummary {
+  const findPersonName = (personId: string) => {
+    const person =
+      projection.unassignedPeople.find(item => item.personId === personId) ??
+      projection.seats.find(s => s.person?.personId === personId)?.person;
+    return person?.name ?? '未选人员';
+  };
+  const describeSelector = (selector: RulePersonSelector): string => {
+    if (selector.kind === 'ALL') return '全部应排人员';
+    if (selector.kind === 'VIP') return '全部 VIP 嘉宾';
+    if (selector.kind === 'DEPARTMENT') return selector.department ? `「${selector.department}」成员` : '未选部门';
+    if (selector.kind === 'PERSON') return findPersonName(selector.personId);
+    return describeConditions(selector) || '未配置字段条件';
+  };
+
+  let who = '';
+  let where = '';
+  let capabilityNote: string | undefined;
+
+  if (rule.type === 'FIXED_SEAT') {
+    who = findPersonName(rule.params.personId);
+    const seat = projection.seatsById.get(rule.params.seatId);
+    where = seat ? `固定在 ${seat.entityName} · ${seat.code}` : '未选固定席位';
+  } else if (rule.type === 'RESTRICT_DOMAIN') {
+    who = describeSelector(rule.selector);
+    const zoneNames = rule.params.allowedZoneIds
+      .map(id => document?.features.find(f => f.featureId === id)?.name ?? id);
+    const tableNames = rule.params.allowedEntityIds
+      .map(id => document?.entities.find(e => e.entityId === id)?.name ?? id);
+    const targets = [...zoneNames, ...tableNames];
+    where = targets.length ? `仅限 ${targets.join('、')}` : '尚未选择允许分区或桌台';
+  } else if (rule.type === 'VIP_FRONT_TABLES') {
+    who = '全部 VIP 嘉宾';
+    where = `最前排 ${rule.params.frontTableCount} 桌（按 Z 轴由近及远）`;
+  } else if (rule.type === 'CLUSTER_BY_DEPARTMENT') {
+    who = rule.params.department ? `「${rule.params.department}」成员` : '各部门成员（按所属部门分组）';
+    where = rule.params.strictSameTable ? '同一部门必须安排在同一桌台' : '同一部门尽量集中至同一桌台';
+    if (rule.strength === 'HARD' && !rule.params.strictSameTable) {
+      capabilityNote = '当前引擎与服务端仅对「严格同桌」执行必须满足检查；未勾选严格同桌时按偏好处理。';
+    }
+  } else if (rule.type === 'AVOID_PAIRS') {
+    const a = rule.params.deptA || '未选部门';
+    const b = rule.params.deptB || '未选部门';
+    who = a === b ? `「${a}」内部人员` : `「${a}」与「${b}」`;
+    where = a === b ? '同一桌台至多 1 人（同组避让）' : '禁止安排在同一桌台';
+  } else {
+    const tableNames = rule.params.tableEntityIds
+      .map(id => document?.entities.find(e => e.entityId === id)?.name ?? id);
+    who = `保留桌台内的入座人员（要求：${describeSelector(rule.selector)}${rule.params.requireVip ? ' 且为 VIP' : ''}）`;
+    where = tableNames.length ? `保留桌台：${tableNames.join('、')}` : '尚未选择保留桌台';
+  }
+
+  const strength = rule.strength === 'HARD'
+    ? '必须满足（红线）'
+    : `尽量满足（偏好 · 顺位 ${rule.priorityTier ?? 1} · 权重 ${rule.weight ?? 100}）`;
+  const fallback = rule.strength === 'HARD'
+    ? '试排时不会违规落座；若无可用席位将保留未排并给出原因，提交前触发冲突诊断。'
+    : '试排时优先保证所有人有座；若无法同时满足将让步，并记录在“未满足的偏好”。';
+
+  return { who, where, strength, fallback, ...(capabilityNote ? { capabilityNote } : {}) };
 }
 
 /**
