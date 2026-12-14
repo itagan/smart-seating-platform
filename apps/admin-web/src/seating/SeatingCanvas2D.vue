@@ -260,6 +260,11 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
             <circle :cx="seat.x" :cy="seat.z" :r="seatRadius" class="seat-dot" vector-effect="non-scaling-stroke" />
             <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId || seat.seatId === dragOverSeatId"
                     :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.32" class="seat-ring" vector-effect="non-scaling-stroke" />
+            <text v-if="(bounds.maxX - bounds.minX) < 14"
+                  :x="seat.x" :y="seat.z + seatRadius * 1.9"
+                  text-anchor="middle" class="seat-zoom-label">
+              {{ seat.person ? `${seat.code} · ${seat.person.name}` : seat.code }}
+            </text>
             <title v-if="seats.length <= 300">{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
           </g>
         </g>
@@ -333,6 +338,16 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 .seat-node.selected .seat-ring { stroke: #0f172a; }
 .seat-node.swapping .seat-ring { stroke: #7c3aed; stroke-dasharray: 4 2; }
 .seat-node.drag-target .seat-ring { stroke: #059669; stroke-width: 2.8; }
+.seat-zoom-label {
+  font-size: 0.24px;
+  fill: #1e293b;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 0.08px;
+  pointer-events: none;
+  user-select: none;
+}
 .seat-node:focus-visible .seat-ring { stroke: #1d4ed8; stroke-width: 2.5; }
 .seat-hover-tip {
   position: absolute;

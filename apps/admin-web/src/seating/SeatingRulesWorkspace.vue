@@ -1526,6 +1526,13 @@ async function onImportFileChange(event: Event) {
   .rules-left-rail .rule-card { padding:6px 9px; gap:4px; }
   .rule-card-top :deep(.el-checkbox) { height:24px; }
 }
+@media (max-height: 700px) {
+  .rules-topbar { padding:5px 12px; gap:5px 10px; }
+  .rules-left-rail > .rail-section { padding:5px 9px; }
+  .rules-left-rail .rule-list { gap:4px; }
+  .rules-left-rail .rail-title-row { margin-bottom:4px; }
+  .rules-left-rail .rail-title { margin-bottom:4px; }
+}
 .template-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
