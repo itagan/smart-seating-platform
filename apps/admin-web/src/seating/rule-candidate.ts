@@ -4,11 +4,45 @@ import { enabledTrialRules, isVip, matchesSelector, orderedTablesFromProjection,
 import type { RuleAssignmentPlan } from './seating-rules';
 import type { PersonSummary, RuleSetV1, SeatingRule } from './seating-types';
 
+/**
+ * 未排或偏好未满足的结构化原因。界面按类别筛选并据 ID 定位，
+ * 禁止从中文提示反推原因；类别只记录本次候选能够证明的事实。
+ *
+ * - ELIGIBILITY：名单状态（缺席、取消）不参与自动分座。
+ * - FIXED_SEAT_UNAVAILABLE：固定席已禁用、锁定、被占用或已不存在。
+ * - SCOPE_DISJOINT：该人命中的硬规则范围没有交集。
+ * - SCOPE_FULL：范围存在，但其中所有席位都被禁用、锁定、占用或保留。
+ * - NO_VACANCY：没有规则约束，但全场已无可分配空席。
+ * - CONTENTION：范围内尚有席位，但已被本次候选中的其他人占用，且本轮搜索无法腾挪。
+ * - SAME_TABLE：同桌避让或严格同桌条件阻断了范围内全部桌台。
+ * - BATCH_LIMIT / CAPACITY_FULL：批量上限或候选已用尽空席。
+ * - PREFERENCE：已入座，但软偏好未满足。
+ */
+export type TrialIssueCategory = 'ELIGIBILITY' | 'FIXED_SEAT_UNAVAILABLE' | 'SCOPE_DISJOINT' | 'SCOPE_FULL'
+  | 'NO_VACANCY' | 'CONTENTION' | 'SAME_TABLE' | 'BATCH_LIMIT' | 'CAPACITY_FULL' | 'PREFERENCE';
+
 export type TrialIssue = Readonly<{
   person: PersonSummary;
   reason: string;
+  /** 兼容既有“单规则定位”：取最直接相关的一条。 */
   ruleId?: string;
+  category: TrialIssueCategory;
+  /** 与原因相关的全部规则，含争用对手人员所属的规则。 */
+  ruleIds: readonly string[];
+  /** 可核对的桌台实体 ID，不是显示名。 */
+  tableIds: readonly string[];
+  seatIds: readonly string[];
+  /** 本轮候选里占着其可选席位的人员，仅 CONTENTION 提供。 */
+  competitorIds: readonly string[];
+  /** 范围内各类不可用席位数量，仅 SCOPE_FULL 提供。 */
+  seatBlocks?: Readonly<{disabled:number; locked:number; occupied:number; reserved:number}>;
 }>;
+
+/** 构造结构化原因，缺省字段统一为空数组，避免界面反复判空。 */
+function issue(person:PersonSummary, category:TrialIssueCategory, reason:string,
+    extra:Partial<Omit<TrialIssue,'person'|'reason'|'category'>> = {}):TrialIssue {
+  return {ruleIds:[],tableIds:[],seatIds:[],competitorIds:[],...extra,person,category,reason};
+}
 
 export type RuleTrial = Readonly<{
   pairs: readonly RuleAssignmentPlan[];
@@ -113,7 +147,7 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     if (expired()) return timeout;
     const reason = eligibilityIssue(person);
     if (reason) {
-      unseated.push({person,reason});
+      unseated.push(issue(person,'ELIGIBILITY',reason));
       continue;
     }
     let pool = tables;
@@ -139,9 +173,35 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     if (!capacity) {
       const rule = constraints.at(-1);
       const names = constraints.map(item => '「' + item.name + '」').join('、');
-      unseated.push({person,ruleId:rule?.id,reason: names
-        ? names + ' 范围内没有可用席位，请检查锁定、占用或扩大允许范围。'
-        : '没有可用空席，请核对停用、固定席和锁定状态，或增加席位。'});
+      const ruleIds = constraints.map(item => item.id);
+      if (!pool.length && fixedSeat) {
+        // 固定席仍空闲却被范围排除，属于规则互相矛盾；席位本身不可用则是锁定或占用问题。
+        const free = tables.some(t => t.seats.some(s => s.seatId === fixedSeat));
+        unseated.push(issue(person,free ? 'SCOPE_DISJOINT' : 'FIXED_SEAT_UNAVAILABLE',free
+          ? names + ' 的范围与固定席互相排斥，请调整其中一条。'
+          : names + ' 指定的固定席已被禁用、锁定、占用或不存在，请核对该席位。',
+        {ruleId:rule?.id,ruleIds,seatIds:[fixedSeat],tableIds:projection.seatsById.get(fixedSeat)
+          ? [projection.seatsById.get(fixedSeat)!.entityId] : []}));
+      } else if (!pool.length) {
+        const scoped = new Set<string>();
+        for (const item of constraints) areas.get(item)?.forEach(id => scoped.add(id));
+        unseated.push(issue(person,'SCOPE_DISJOINT',names + ' 的允许范围没有共同桌台，请调整其中一条的范围。',
+          {ruleId:rule?.id,ruleIds,tableIds:[...scoped]}));
+      } else if (constraints.length) {
+        const poolIds = new Set(pool.map(t => t.id));
+        const seatBlocks = {disabled:0,locked:0,occupied:0,reserved:0};
+        for (const seat of projection.seats) {
+          if (!poolIds.has(seat.entityId)) continue;
+          if (seat.disabled) seatBlocks.disabled++;
+          else if (seat.locked) seatBlocks.locked++;
+          else if (seat.person && !clearUnlocked) seatBlocks.occupied++;
+          else if (reserved.has(seat.seatId)) seatBlocks.reserved++;
+        }
+        unseated.push(issue(person,'SCOPE_FULL',names + ' 范围内没有可用席位，请检查锁定、占用或扩大允许范围。',
+          {ruleId:rule?.id,ruleIds,tableIds:[...poolIds],seatBlocks}));
+      } else {
+        unseated.push(issue(person,'NO_VACANCY','没有可用空席，请核对停用、固定席和锁定状态，或增加席位。'));
+      }
       continue;
     }
     domains.push({person,tables:pool,fixed:fixedSeat,capacity,rules:constraints});
@@ -247,8 +307,9 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     if (expired()) return timeout;
     const {person} = domain;
     if (selected.size >= limit || selected.size >= freeCount) {
-      unseated.push({person,reason:selected.size >= limit
-        ? '本次已达到批量上限，请分批补排。' : '可用席位已满，请增加席位或检查原分配。'});
+      const byLimit = selected.size >= limit;
+      unseated.push(issue(person,byLimit ? 'BATCH_LIMIT' : 'CAPACITY_FULL',byLimit
+        ? '本次已达到批量上限，请分批补排。' : '可用席位已满，请增加席位或检查原分配。'));
       continue;
     }
     const original = projection.seatByPersonId.get(person.personId);
@@ -292,9 +353,24 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     if (best) place(domain,best);
     else if (dynamic.length || !augment(domain)) {
       const rule = blocker ?? domain.rules.at(-1);
-      unseated.push({person,ruleId:rule?.id,reason:blocker
-        ? '受「' + blocker.name + '」等同桌条件影响，本轮未找到可用席位。请调整同桌条件或扩大范围。'
-        : '可选席位被其他人员占用，请扩大允许范围、增加席位或重新试排。'});
+      const tableIds = domain.tables.map(t => t.id);
+      if (blocker) {
+        unseated.push(issue(person,'SAME_TABLE','受「' + blocker.name + '」等同桌条件影响，本轮未找到可用席位。请调整同桌条件或扩大范围。',
+          {ruleId:rule?.id,ruleIds:[blocker.id,...domain.rules.map(r => r.id)],tableIds}));
+      } else {
+        // 对手是此刻直接占着本人可选席位的候选人；其规则一并给出，便于判断应放宽哪一方。
+        const rivals = new Set<Domain>();
+        for (const table of domain.tables) {
+          for (const seat of table.seats) {
+            const holder = occupied.get(seat.seatId);
+            if (holder && holder !== domain) rivals.add(holder);
+          }
+        }
+        const ruleIds = new Set(domain.rules.map(r => r.id));
+        for (const rival of rivals) rival.rules.forEach(r => ruleIds.add(r.id));
+        unseated.push(issue(person,'CONTENTION','可选席位被其他人员占用，请扩大允许范围、增加席位或重新试排。',
+          {ruleId:rule?.id,ruleIds:[...ruleIds],tableIds,competitorIds:[...rivals].map(d => d.person.personId)}));
+      }
     }
   }
   const pairs:RuleAssignmentPlan[] = [];
@@ -306,7 +382,8 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     const unsatisfied = preferences.filter(rule => missed(rule,domain.person,choice.table,choice.seat));
     count(domain.person,choice.table,1);
     for (const rule of unsatisfied) {
-      relaxed.push({person:domain.person,ruleId:rule.id,reason:'未满足偏好「' + rule.name + '」，可调整优先级或扩大范围。'});
+      relaxed.push(issue(domain.person,'PREFERENCE','未满足偏好「' + rule.name + '」，可调整优先级或扩大范围。',
+        {ruleId:rule.id,ruleIds:[rule.id]}));
     }
     pairs.push({personId:id,seatId:choice.seat.seatId,reason:unsatisfied.length ? '优先保证有座' : domain.rules[0]?.name ?? '规则补排'});
   }

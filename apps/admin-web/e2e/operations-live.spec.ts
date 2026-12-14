@@ -287,7 +287,7 @@ test('限定满桌时逐人解释、定位规则，零配对不能提交',async 
     return true;
   })).toBe(true);
   await page.screenshot({path:info.outputPath('blocked.jpg'),animations:'disabled'});
-  await preview.getByRole('button',{name:'定位规则'}).first().press('Enter');
+  await preview.getByRole('button',{name:/核对规则/}).first().press('Enter');
   await expect(page.locator('.rule-card.active .rule-card-name')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button',{name:'试排预览',exact:true})).toBeFocused();

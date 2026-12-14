@@ -17,7 +17,7 @@ type Scope = {strategy:AutoAssignStrategy} | {strategy:'table'; entityId:string;
  * 不从展示顺序反查人员，也不在确认时重跑策略。网络失败保留原命令编号。
  */
 const candidate = shallowRef<{
-  plan:PlanState; revision:number; commandId:string; title:string; remaining:readonly TrialIssue[];
+  plan:PlanState; revision:number; commandId:string; title:string; remaining:readonly Pick<TrialIssue,'person'|'reason'>[];
   rows:readonly {personId:string; seatId:string; reason:string; person:string; seat:string}[];
 }>();
 
