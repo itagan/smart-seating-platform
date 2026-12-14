@@ -35,10 +35,11 @@ class SeatingController extends SeatingHttpErrors {
     private final RosterFieldService fields;
     private final EventTemplateImpact impact;
     private final EventMigrationService migrations;
+    private final SeatingSolverService solverService;
 
     SeatingController(SeatingService service, SeatingRuleService ruleService, EventTemplateLibrary eventTemplates,
                       EventTemplateCreation creation, RosterFieldService fields, EventTemplateImpact impact,
-                      EventMigrationService migrations) {
+                      EventMigrationService migrations, SeatingSolverService solverService) {
         this.migrations = migrations;
         this.impact = impact;
         this.fields = fields;
@@ -46,6 +47,7 @@ class SeatingController extends SeatingHttpErrors {
         this.eventTemplates = eventTemplates;
         this.service = service;
         this.ruleService = ruleService;
+        this.solverService = solverService;
     }
 
     @GetMapping("/people")
@@ -207,6 +209,19 @@ class SeatingController extends SeatingHttpErrors {
                         @RequestHeader(value = "Idempotency-Key", required = false) String key,
                         @RequestBody(required = false) String body) throws JsonProcessingException {
         return ruleService.savePreset(eventId, planId, actorName(actor), key, body);
+    }
+
+    @PostMapping("/plans/{planId}/solver-tasks")
+    ResponseEntity<JsonNode> createSolverTask(@PathVariable String eventId, @PathVariable String planId,
+                                              Principal actor, @RequestBody(required = false) String body)
+            throws JsonProcessingException {
+        return ResponseEntity.status(201).body(solverService.createTask(eventId, planId, actorName(actor), body));
+    }
+
+    @GetMapping("/plans/{planId}/solver-tasks/{taskId}")
+    JsonNode getSolverTask(@PathVariable String eventId, @PathVariable String planId,
+                           @PathVariable String taskId, Principal actor) {
+        return solverService.getTask(eventId, planId, taskId, actorName(actor));
     }
 
     @GetMapping("/releases")

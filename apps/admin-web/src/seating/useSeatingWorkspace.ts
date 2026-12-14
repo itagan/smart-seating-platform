@@ -669,6 +669,38 @@ export function useSeatingWorkspace(options: {
    * 仅发送候选生成时冻结的分配和基线。未知响应可用同一命令重放；
    * 旧服务拒绝新命令时保留候选，避免部分分配。
    */
+  async function solvePlanOnServer(
+    current: PlanState,
+    clearUnlocked: boolean,
+    rules?: readonly unknown[],
+  ) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || activePlan.value !== current || !options.canEdit.value || busy.value) return null;
+    busy.value = true;
+    error.value = '';
+    try {
+      return await client.createSolverTask(eventId, current.planId, {
+        baseRevision: current.planRevision,
+        ruleRevision: ruleSetRevision.value,
+        clearUnlocked,
+        rules,
+      });
+    } catch (caught) {
+      if (caught instanceof VenueHttpError && (caught.code === 'REVISION_CONFLICT' || caught.code === 'RULE_REVISION_CONFLICT')) {
+        conflictNeedsReload.value = true;
+      }
+      error.value = caught instanceof Error ? caught.message : '服务端独立求解失败';
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /**
+   * 仅发送候选生成时冻结的分配和基线。未知响应可用同一命令重放；
+   * 旧服务拒绝新命令时保留候选，避免部分分配。
+   */
   async function applyRuleCandidate(current: PlanState, ruleRevision: number, pairs: readonly RuleAssignmentPlan[],
       clearUnlocked: boolean, commandId: string) {
     return applyBatch(current, {
@@ -944,6 +976,7 @@ export function useSeatingWorkspace(options: {
     unsavedEventRules,
     presetLibrary,
     eventId: options.eventId,
+    solvePlanOnServer,
     applyRuleCandidate,
     async releaseSnapshot(releaseId: string) {
       const client = api();

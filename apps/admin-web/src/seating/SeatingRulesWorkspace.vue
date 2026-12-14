@@ -60,6 +60,7 @@ const viewMode = ref<'2d' | '3d'>('2d');
 const selectedRuleId = ref<string>();
 const clearUnlockedOnTrial = ref(false);
 const trialPreview = shallowRef<RuleTrial | null>(null);
+const solverMeta = ref<{ status: string; elapsedMs: number; validated: boolean } | null>(null);
 /**
  * 上一次完成的试排未排结果，仅用于对照。它只记录人员 ID 快照，不能确认也不写座次；
  * 切换活动或方案后必须清除，否则会把另一方案的人员显示成“已解决”。
@@ -668,6 +669,7 @@ async function handlePreviewAssign() {
   candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
   const trial = planRuleTrial(projection.value,ruleSet.value,plan.document,{clearUnlocked:clear});
   trialPreview.value = trial;
+  solverMeta.value = null;
   // 超时结果不含未排明细，不能覆盖上一次可信的对照基线。
   if (trial.timedOut) {
     trialComparison.value = null;
@@ -680,6 +682,52 @@ async function handlePreviewAssign() {
     ? estimateTrialConflictDelta(projection.value,ruleSet.value,plan.document,trial.pairs,clear)
     : null;
   // 预览仅属于本页。切换排座工作台时不能留下仍可确认的过期提示。
+  props.workspace.message.value = '';
+}
+
+/**
+ * 调用后端独立求解器执行有界时间求解与独立校验，并将候选结果送入同一差异审阅面板。
+ */
+async function handleServerSolve() {
+  if (awaitingRules.value || !projection.value || !activePlan.value || !props.canEdit || props.workspace.busy.value) return;
+  const plan = activePlan.value;
+  const clear = clearUnlockedOnTrial.value;
+  if (clear && plan.people.length > 5000) {
+    props.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
+    return;
+  }
+  const result = await props.workspace.solvePlanOnServer(plan, clear, ruleSet.value.rules);
+  if (!result) return;
+  candidateCommandId = crypto.randomUUID();
+  candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
+  const toIssue = (item: (typeof result.unseated)[number]): TrialIssue => ({
+    person: item.person,
+    reason: item.reason,
+    ...(item.ruleId ? { ruleId: item.ruleId } : {}),
+    category: (item.category as TrialIssue['category']) || 'NO_VACANCY',
+    ruleIds: [...item.ruleIds],
+    tableIds: [],
+    seatIds: [],
+    competitorIds: [],
+  });
+  const trial: RuleTrial = {
+    pairs: result.pairs.map((p) => ({ personId: p.personId, seatId: p.seatId, reason: p.reason })),
+    unseated: result.unseated.map(toIssue),
+    relaxed: result.relaxed.map(toIssue),
+    timedOut: result.timedOut,
+  };
+  solverMeta.value = { status: result.status, elapsedMs: result.elapsedMs, validated: result.validated };
+  trialPreview.value = trial;
+  if (trial.timedOut) {
+    trialComparison.value = null;
+  } else {
+    trialComparison.value = previousUnseated?.planId === plan.planId
+      ? compareUnseated(previousUnseated.issues, trial.unseated) : null;
+    previousUnseated = { planId: plan.planId, issues: trial.unseated };
+  }
+  trialDelta.value = trial.pairs.length
+    ? estimateTrialConflictDelta(projection.value, ruleSet.value, plan.document, trial.pairs, clear)
+    : null;
   props.workspace.message.value = '';
 }
 
@@ -831,6 +879,9 @@ async function onImportFileChange(event: Event) {
         <ElButton ref="previewTrigger" size="small" type="primary" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
           试排预览
         </ElButton>
+        <ElButton size="small" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handleServerSolve">
+          服务端独立求解
+        </ElButton>
         <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
         <details v-if="!awaitingRules" ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
           <summary>更多 ▾</summary>
@@ -981,7 +1032,7 @@ async function onImportFileChange(event: Event) {
       <main class="rules-canvas-stage">
         <RuleTrialReview v-if="trialPreview && projection && activePlan"
           :trial="trialPreview" :overlap-count="overlaps.length" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
-          :busy="workspace.busy.value || !canEdit" :delta="trialDelta"
+          :busy="workspace.busy.value || !canEdit" :delta="trialDelta" :solver-meta="solverMeta"
           :rules="ruleSet.rules" :comparison="trialComparison"
           @confirm="handleConfirmTrial" @cancel="cancelTrial" @locate="locateTrialRule"
           @locate-table="locateTrialTable" @locate-seat="locateSeat" />

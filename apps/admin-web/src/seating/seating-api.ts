@@ -24,6 +24,29 @@ import type {
   SeatingCommandResult,
 } from './seating-types';
 
+export type SolverTaskStatus = 'FEASIBLE' | 'PARTIAL' | 'INFEASIBLE' | 'TIMEOUT';
+
+export interface SolverTaskIssue {
+  readonly person: PersonSummary;
+  readonly category: string;
+  readonly reason: string;
+  readonly ruleId: string | null;
+  readonly ruleIds: readonly string[];
+}
+
+export interface SolverTaskResult {
+  readonly taskId: string;
+  readonly status: SolverTaskStatus;
+  readonly planRevision: number;
+  readonly ruleRevision: number;
+  readonly validated: boolean;
+  readonly elapsedMs: number;
+  readonly timedOut: boolean;
+  readonly pairs: readonly { readonly personId: string; readonly seatId: string; readonly reason: string }[];
+  readonly unseated: readonly SolverTaskIssue[];
+  readonly relaxed: readonly SolverTaskIssue[];
+}
+
 /**
  * 新版桌面端排座 API 客户端，直接对接 `/api/v2/events/{eventId}`（SeatingController）。
  * 所有写操作均携带 `Idempotency-Key` 与 `baseRevision`，不自动重试模糊结果，由工作台显式查回。
@@ -198,6 +221,28 @@ export function seatingApi(authorization: string) {
         { ruleSet },
         undefined,
         'POST',
+      ),
+    createSolverTask: (
+      eventId: string,
+      planId: string,
+      input: {
+        baseRevision?: number;
+        ruleRevision?: number;
+        clearUnlocked?: boolean;
+        limit?: number;
+        timeoutMs?: number;
+        rules?: readonly unknown[];
+      },
+    ) =>
+      request<SolverTaskResult>(
+        `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/solver-tasks`,
+        input,
+        undefined,
+        'POST',
+      ),
+    getSolverTask: (eventId: string, planId: string, taskId: string) =>
+      request<SolverTaskResult>(
+        `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/solver-tasks/${encodeURIComponent(taskId)}`,
       ),
   };
 }

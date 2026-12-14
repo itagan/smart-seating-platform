@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-14 · 独立求解器任务状态机、独立校验与万人基准（Stage 7 / 8.6）
+
+- 后端新增 Flyway `V24__seating_solver_tasks.sql`、`SeatingSolverEngine`、`SeatingSolverService` 与 `SeatingController` 接口（`POST /api/v2/events/{eventId}/plans/{planId}/solver-tasks`、`GET .../solver-tasks/{taskId}`），基于纯 Java 17 求解引擎在有界时间内支持 `FEASIBLE`、`PARTIAL`、`INFEASIBLE` 与 `TIMEOUT`（超时丢弃部分结果）四态输出。
+- 独立校验器复用 `SeatingRuleDiagnostics`、重复人席与锁定/禁用校验返回 `validated`，求解任务绝不直接写入 `seating_assignment`，只产出冻结候选差交由 `ApplyRuleCandidate` 原子入库。
+- 管理端 `seating-api.ts`、`useSeatingWorkspace.ts`、`SeatingRulesWorkspace.vue` 与 `RuleTrialReview.vue` 新增「服务端独立求解」入口与任务状态/耗时/复核摘要展示，复用同一差异审阅与确认应用链路。
+- 实测：`verify-mysql.sh`（131 项运行、0 失败，2 项既有跳过；`SeatingSolverUnitTest` 合成基准 5,000 人 `245ms`、10,000 人 `671ms`）、管理端 48 文件 284 项单测、Sites 4/4 与隔离 MySQL/Java 浏览器回归 `e2e/seating-rule-candidate.spec.ts` 9/9 通过。真实会场万人数据与 OR-Tools 独立进程仍待后续专项接入。
+
 ### 2026-12-14 · 临时补人写接口与单席规则/资格服务端强校验
 
 - 后端补齐 `POST /api/v2/events/{eventId}/people`（`V23__event_person_add_receipt.sql`、`SeatingController`/`SeatingService`/`SeatingRepository`），支持幂等键、活动写权限、编号唯一性与已登记自定义字段校验，写入后推进方案修订。

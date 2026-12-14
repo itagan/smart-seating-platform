@@ -416,3 +416,53 @@ test('4B 规则条件组件、四段语义摘要、不支持提示与保存试�
   await expect(page.getByText(/已完成服务端规则校验/)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('服务端独立求解：返回已复核候选解并可经差异审阅确认应用', async ({page,request}) => {
+  const root = '/api/v2/events/showcase-100/plans';
+  const id = crypto.randomUUID(), name = '独立求解-' + id.slice(0,8);
+  const authorization = 'Basic ' + Buffer.from('editor:editor-local').toString('base64');
+  const create = await request.post(root + '?carryOverAssignments=false',{
+    headers:{authorization,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(create.status()).toBe(201);
+  const path = root + '/' + id;
+  const ruleKey = crypto.randomUUID();
+  const save = await request.put(path + '/rules',{
+    headers:{authorization,'Idempotency-Key':ruleKey},
+    data:{
+      commandId:ruleKey,
+      baseRevision:0,
+      ruleSet:{
+        schemaVersion:1,
+        rules:[{
+          id:'vip-front',name:'VIP 前排',type:'VIP_FRONT_TABLES',strength:'HARD',enabled:true,priorityTier:1,weight:100,
+          params:{frontTableCount:2},
+        }],
+      },
+    },
+  });
+  expect(save.ok()).toBe(true);
+  const read = async () => (await request.get(path,{headers:{authorization}})).json() as Promise<PlanState>;
+  const errors:string[] = [];
+  page.on('pageerror', err => errors.push(String(err)));
+  const btn = (label:string) => page.getByRole('button',{name:label,exact:true});
+  await page.setViewportSize({width:1280,height:720});
+  await page.goto('/seating-rules');
+  await page.getByLabel('服务账户',{exact:true}).fill('editor');
+  await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
+  await btn('连接会场服务').click();
+  await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+  await pickOption(page,'选择排座方案',new RegExp(name));
+
+  await btn('服务端独立求解').click();
+  const review = page.getByRole('region',{name:'规则试排差异预览'});
+  await expect(review).toContainText(/独立求解 (FEASIBLE|PARTIAL)/);
+  await expect(review).toContainText('已复核');
+  expect((await read()).assignments).toHaveLength(0);
+
+  await btn('确认应用').click();
+  await expect.poll(async () => (await read()).assignments.length).toBeGreaterThan(0);
+  expect((await read()).planRevision).toBe(2);
+  expect(errors).toEqual([]);
+});
