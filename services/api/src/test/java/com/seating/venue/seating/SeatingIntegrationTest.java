@@ -9,6 +9,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -447,6 +449,118 @@ class SeatingIntegrationTest {
                                              List<Map<String, String>> assignments) {
         return Map.of("type", "BatchAssignSeats", "commandId", key, "baseRevision", revision,
                 "clearUnlocked", clearUnlocked, "assignments", assignments);
+    }
+
+    @Test
+    void temporaryAddPersonAndManualEligibilityAndHardRuleChecks() {
+        String event = "/api/v2/events/venue-event-a";
+        String key = UUID.randomUUID().toString();
+        String extId = "TEMP-" + key.substring(0, 8);
+        Map<String, Object> body = Map.of(
+                "commandId", key,
+                "externalId", extId,
+                "name", "临时参会人",
+                "department", "嘉宾组",
+                "title", "顾问",
+                "vipLevel", "VIP",
+                "status", "CONFIRMED",
+                "customFields", Map.of());
+
+        assertThat(post("viewer", event + "/people", key, body).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        ResponseEntity<JsonNode> created = post("editor", event + "/people", key, body);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String personId = created.getBody().at("/person/personId").asText();
+        assertThat(personId).startsWith("p-");
+        assertThat(created.getBody().at("/person/externalId").asText()).isEqualTo(extId);
+
+        // 幂等重放返回同一人员，不重复插入
+        ResponseEntity<JsonNode> replayed = post("editor", event + "/people", key, body);
+        assertThat(replayed.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(replayed.getBody()).isEqualTo(created.getBody());
+
+        // 重复编号返回 409
+        ResponseEntity<JsonNode> dup = post("editor", event + "/people", UUID.randomUUID().toString(),
+                Map.of("commandId", "dup", "externalId", extId, "name", "重复编号", "department", "", "title", "",
+                        "vipLevel", "STANDARD", "status", "CONFIRMED", "customFields", Map.of()));
+        // commandId 与 key 不一致时先校验键，使用一致键测 409
+        String dupKey = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> dup2 = post("editor", event + "/people", dupKey,
+                Map.of("commandId", dupKey, "externalId", extId, "name", "重复编号", "department", "", "title", "",
+                        "vipLevel", "STANDARD", "status", "CONFIRMED", "customFields", Map.of()));
+        assertThat(dup2.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(dup2.getBody().path("code").asText()).isEqualTo("DUPLICATE_EXTERNAL_ID");
+
+        // 新增缺席人员，手工 AssignSeat 必须被拒绝
+        String absentKey = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> absentRes = post("editor", event + "/people", absentKey,
+                Map.of("commandId", absentKey, "externalId", "ABS-" + absentKey.substring(0, 6),
+                        "name", "缺席人员", "department", "嘉宾组", "title", "", "vipLevel", "STANDARD",
+                        "status", "ABSENT", "customFields", Map.of()));
+        assertThat(absentRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String absentPersonId = absentRes.getBody().at("/person/personId").asText();
+
+        String planId = UUID.randomUUID().toString();
+        String createPlanKey = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> planRes = post("editor", event + "/plans", createPlanKey,
+                Map.of("commandId", createPlanKey, "planId", planId, "draftId", "draft-h5-demo", "name", "5A服务端校验"));
+        assertThat(planRes.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        JsonNode plan = planRes.getBody().path("state");
+        List<JsonNode> tableEntities = new java.util.ArrayList<>();
+        for (JsonNode entity : plan.path("document").path("entities")) {
+            if (entity.path("anchors").size() > 0 && !entity.path("anchors").get(0).path("locked").asBoolean()) {
+                tableEntities.add(entity);
+            }
+        }
+        String seatA = tableEntities.get(0).path("anchors").get(0).path("seatId").asText();
+        String entityA = tableEntities.get(0).path("entityId").asText();
+        String seatB = tableEntities.get(1).path("anchors").get(0).path("seatId").asText();
+
+        ResponseEntity<JsonNode> absentAssign = post("editor", event + "/plans/" + planId + "/commands",
+                UUID.randomUUID().toString(), assign(UUID.randomUUID().toString(), 1, absentPersonId, seatA));
+        // 使用一致键
+        String aKey = UUID.randomUUID().toString();
+        absentAssign = post("editor", event + "/plans/" + planId + "/commands", aKey, assign(aKey, 1, absentPersonId, seatA));
+        assertThat(absentAssign.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(absentAssign.getBody().path("code").asText()).isEqualTo("PERSON_NOT_ELIGIBLE");
+
+        // 为 personId 保存硬限定（仅限 entityA），再手工 AssignSeat 到 seatB 必须被拒绝且不写入
+        String ruleKey = UUID.randomUUID().toString();
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(MediaType.APPLICATION_JSON);
+        h.set("Idempotency-Key", ruleKey);
+        Map<String, Object> rule = Map.of(
+                "id", "r-server-5a", "name", "仅限第一桌", "type", "RESTRICT_DOMAIN", "strength", "HARD",
+                "enabled", true, "priorityTier", 1, "weight", 100,
+                "selector", Map.of("kind", "PERSON", "personId", personId),
+                "params", Map.of("allowedZoneIds", List.of(), "allowedEntityIds", List.of(entityA)));
+        ResponseEntity<JsonNode> putRule = http.withBasicAuth("editor", "editor-local").exchange(
+                event + "/plans/" + planId + "/rules", HttpMethod.PUT,
+                new HttpEntity<>(Map.of("commandId", ruleKey, "baseRevision", 0,
+                        "ruleSet", Map.of("schemaVersion", 1, "rules", List.of(rule))), h),
+                JsonNode.class);
+        assertThat(putRule.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        String badKey = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> badAssign = post("editor", event + "/plans/" + planId + "/commands",
+                badKey, assign(badKey, 1, personId, seatB));
+        assertThat(badAssign.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(badAssign.getBody().path("code").asText()).isEqualTo("HARD_RULE_CONFLICT");
+        assertThat(get("editor", event + "/plans/" + planId).getBody().path("assignments")).isEmpty();
+
+        // 安排到合法席位 seatA 成功
+        String okKey = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> okAssign = post("editor", event + "/plans/" + planId + "/commands",
+                okKey, assign(okKey, 1, personId, seatA));
+        assertThat(okAssign.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        // 再尝试 SwapSeats 换到 seatB 同样被 HARD_RULE_CONFLICT 拒绝且保留原座 seatA
+        String badSwapKey = UUID.randomUUID().toString();
+        ResponseEntity<JsonNode> badSwap = post("editor", event + "/plans/" + planId + "/commands",
+                badSwapKey, swap(badSwapKey, 2, seatA, seatB));
+        assertThat(badSwap.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(badSwap.getBody().path("code").asText()).isEqualTo("HARD_RULE_CONFLICT");
+        assertThat(get("editor", event + "/plans/" + planId).getBody().at("/assignments/0/seatId").asText()).isEqualTo(seatA);
     }
 
     /**

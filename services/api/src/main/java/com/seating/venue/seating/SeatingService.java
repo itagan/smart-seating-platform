@@ -62,6 +62,71 @@ class SeatingService {
         return repository.peoplePage(event, query == null ? "" : query.strip(), limit);
     }
 
+    /**
+     * 临时新增单名参会人员：校验活动写权限、幂等键、编号唯一性与已登记自定义列，
+     * 写入后推进活动内全部方案修订以使旧预览或发布基准失效。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode addPerson(String event, String actor, String key, String body) throws JsonProcessingException {
+        lockEventForWrite(event, actor);
+        AddPersonRequest input = SeatingJson.request(body, AddPersonRequest.class);
+        requireKey(key, input.commandId());
+        String hash = SeatingJson.hash(input);
+        Receipt receipt = repository.personReceipt(event, key).orElse(null);
+        if (receipt != null) {
+            return replay(receipt, actor, hash, null);
+        }
+        String externalId = input.externalId() == null ? "" : input.externalId().strip();
+        if (externalId.isEmpty() || externalId.codePointCount(0, externalId.length()) > 64) {
+            throw invalid("INVALID_EXTERNAL_ID", "人员编号须包含 1 到 64 个字符");
+        }
+        String name = input.name() == null ? "" : input.name().strip();
+        requireName(name);
+        String department = input.department() == null ? "" : input.department().strip();
+        String title = input.title() == null ? "" : input.title().strip();
+        if (department.codePointCount(0, department.length()) > 120 || title.codePointCount(0, title.length()) > 120) {
+            throw invalid("INVALID_PERSON", "部门或职务不能超过 120 个字符");
+        }
+        String vipLevel = input.vipLevel() == null || input.vipLevel().isBlank() ? "STANDARD" : input.vipLevel().strip().toUpperCase();
+        if (!Set.of("NONE", "STANDARD", "VIP").contains(vipLevel)) {
+            throw invalid("INVALID_PERSON", "嘉宾等级仅支持 NONE、STANDARD 或 VIP");
+        }
+        String status = input.status() == null || input.status().isBlank() ? "CONFIRMED" : input.status().strip().toUpperCase();
+        if (!Set.of("CONFIRMED", "ABSENT", "CANCELLED").contains(status)) {
+            throw invalid("INVALID_PERSON", "参会状态仅支持 CONFIRMED、ABSENT 或 CANCELLED");
+        }
+        Map<String, String> customFields = new LinkedHashMap<>();
+        if (input.customFields() != null && !input.customFields().isEmpty()) {
+            Set<String> registered = repository.people(event).stream()
+                    .flatMap(p -> p.customFields().keySet().stream())
+                    .collect(Collectors.toSet());
+            for (var entry : input.customFields().entrySet()) {
+                if (!registered.contains(entry.getKey())) {
+                    throw invalid("UNKNOWN_CUSTOM_FIELD", "引用了未登记的名单字段：" + entry.getKey());
+                }
+                String value = entry.getValue() == null ? "" : entry.getValue().strip();
+                if (!value.isEmpty()) {
+                    customFields.put(entry.getKey(), value);
+                }
+            }
+            if (!customFields.isEmpty()) {
+                PersonFields.validateRow(customFields, registered, 1);
+            }
+        }
+        if (repository.existsExternalId(event, externalId)) {
+            throw new SeatingFailure(409, "DUPLICATE_EXTERNAL_ID", "该人员编号已存在：" + externalId, null);
+        }
+        Person person = new Person("p-" + UUID.randomUUID(), externalId, name, department, title, vipLevel, status, customFields);
+        repository.insertPerson(event, person);
+        Instant updated = now();
+        for (RosterFieldChange.Plan plan : repository.fieldPlans(event, true)) {
+            repository.touchPlan(event, plan.id(), plan.revision() + 1, updated);
+        }
+        AddPersonResult result = new AddPersonResult(key, person);
+        repository.recordPersonReceipt(event, actor, hash, result);
+        return SeatingJson.tree(SeatingJson.write(result));
+    }
+
     List<PlanSummary> plans(String event, String actor) {
         authorize(event, actor, false);
         return repository.plans(event);
@@ -213,6 +278,20 @@ class SeatingService {
         SeatingAdjustment adjustment = new SeatingAdjustment(repository, event, before, anchors(plan.document()));
         // 仅原始批次登记可撤销标记。回放动作仍写独立回执，避免重复撤销形成历史链。
         Long batchRevision = null;
+        boolean manualSeatChange = input instanceof AssignSeat || input instanceof SwapSeats;
+        Set<String> beforeManualErrors = Set.of();
+        if (manualSeatChange) {
+            var beforeRules = rules.find(event, planId, true).orElse(null);
+            if (beforeRules != null) {
+                var beforeDef = new SeatingRuleDefinition(plan.document(), before.people());
+                beforeDef.validate(beforeRules.ruleSet());
+                beforeManualErrors = new SeatingRuleDiagnostics(beforeDef, before.assignments(), before.seatStates())
+                        .inspect(beforeRules.ruleSet()).issues().stream()
+                        .filter(issue -> "ERROR".equals(issue.severity()))
+                        .map(SeatingService::errorSignature)
+                        .collect(Collectors.toSet());
+            }
+        }
         if (input instanceof ApplyRuleCandidate candidate) {
             batchRevision = candidate.ruleRevision();
             requireBatchBaseline(event, before, batchRevision, candidate.people());
@@ -234,15 +313,19 @@ class SeatingService {
         // 必须同时读取变更后的分配与锁定，整桌锁定也可能使空的固定席不可用。
         List<Assignment> assignments = repository.assignments(event, planId);
         List<SeatState> seatStates = repository.seatStates(event, planId);
-        if (batchRevision != null || input instanceof ReplaySeatBatch || input instanceof BatchAssignSeats) {
-            rules.find(event, planId, true).ifPresent(saved -> {
+        if (manualSeatChange || batchRevision != null || input instanceof ReplaySeatBatch || input instanceof BatchAssignSeats) {
+            var savedRuleState = rules.find(event, planId, true).orElse(null);
+            if (savedRuleState != null) {
                 var definition = new SeatingRuleDefinition(plan.document(), before.people());
-                definition.validate(saved.ruleSet());
+                definition.validate(savedRuleState.ruleSet());
                 var diagnostics = new SeatingRuleDiagnostics(definition, assignments, seatStates);
-                diagnostics.inspect(saved.ruleSet()).issues().stream()
-                        .filter(issue -> "ERROR".equals(issue.severity())).findFirst()
-                        .ifPresent(issue -> { throw invalid("HARD_RULE_CONFLICT", issue.message()); });
-            });
+                Set<String> ignoredErrors = manualSeatChange ? beforeManualErrors : Set.of();
+                diagnostics.inspect(savedRuleState.ruleSet()).issues().stream()
+                        .filter(issue -> "ERROR".equals(issue.severity()))
+                        .filter(issue -> !ignoredErrors.contains(errorSignature(issue)))
+                        .findFirst()
+                        .ifPresent(issue -> { throw invalid("HARD_RULE_CONFLICT", issue.ruleName() + "：" + issue.message()); });
+            }
         }
         Instant updated = now();
         long revision = plan.revision() + 1;
@@ -419,6 +502,15 @@ class SeatingService {
         if (value == null || !SAFE_ID.matcher(value).matches()) {
             throw invalid("INVALID_ID", field + " 必须为合法身份");
         }
+    }
+
+    private static String errorSignature(SeatingRuleContracts.RuleValidationIssue issue) {
+        return String.join("|",
+                String.valueOf(issue.ruleId()),
+                String.valueOf(issue.personId()),
+                String.valueOf(issue.entityId()),
+                String.valueOf(issue.seatId()),
+                String.valueOf(issue.message()));
     }
 
     private static void requireName(String name) {

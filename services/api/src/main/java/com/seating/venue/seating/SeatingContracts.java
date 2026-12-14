@@ -93,6 +93,11 @@ final class SeatingContracts {
 
     record PeoplePage(long totalCount, List<Person> items) { }
 
+    record AddPersonRequest(String commandId, String externalId, String name, String department, String title,
+                            String vipLevel, String status, Map<String, String> customFields) { }
+
+    record AddPersonResult(String commandId, Person person) { }
+
     record Assignment(String seatId, String personId, boolean locked) { }
 
     record SeatState(String seatId, boolean locked, boolean disabled) { }

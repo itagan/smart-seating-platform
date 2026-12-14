@@ -634,3 +634,48 @@ test('6B 发布丢响应查回不重发、并发抢先发布恢复与两版快�
   await list.filter({hasText:v2Name}).getByRole('button',{name:'查看规则依据'}).click();
   await expect(list.filter({hasText:v2Name})).toContainText('已排 109 席');
 });
+
+test('5A 临时补人并入座，服务端校验资格与硬规则', async ({page,request}) => {
+  const id = crypto.randomUUID();
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const name = '临时补人-' + id.slice(0,8);
+  const created = await request.post(root + '?carryOverAssignments=true',{
+    headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(created.status()).toBe(201);
+  const plan:PlanState = (await created.json()).state;
+  const assigned = new Set(plan.assignments.map(a => a.seatId));
+  const disabled = new Set(plan.seatStates.filter(s => s.disabled || s.locked).map(s => s.seatId));
+  const emptySeat = plan.document.entities.flatMap(e => e.anchors)
+    .find(a => !a.locked && !assigned.has(a.seatId) && !disabled.has(a.seatId))!;
+
+  await page.setViewportSize({width:1280,height:720});
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  const refreshBtn = page.getByRole('button',{name:'刷新',exact:true});
+  await expect(refreshBtn).toBeEnabled();
+  await refreshBtn.click();
+  await expect(refreshBtn).toBeEnabled();
+  await page.getByRole('combobox',{name:'选择排座方案',exact:true}).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+  await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:new RegExp(name)}).click();
+
+  const extId = 'TEMP-' + id.slice(0,6);
+  await page.getByRole('button',{name:'临时补人',exact:true}).click();
+  const dialog = page.getByRole('dialog',{name:'临时补人'});
+  await expect(dialog).toBeVisible();
+  await dialog.getByPlaceholder('输入参会人姓名').fill('临场嘉宾甲');
+  await dialog.getByPlaceholder('如：TEMP-001').fill(extId);
+  await dialog.getByRole('button',{name:'确认添加'}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.person-focus-box')).toContainText('临场嘉宾甲');
+  await expect(page.getByRole('heading',{name:/^人员 · \d+$/})).toBeVisible();
+
+  await page.getByLabel('查找席位',{exact:true}).fill(emptySeat.code);
+  await page.getByLabel('查找席位',{exact:true}).press('Enter');
+  await page.getByRole('button',{name:/^安排「临场嘉宾甲」/}).click();
+  await expect.poll(async () => {
+    const latest:PlanState = await (await request.get(root + '/' + id,{headers})).json();
+    return latest.assignments.find(a => a.seatId === emptySeat.seatId)?.personId;
+  }).toBeTruthy();
+});

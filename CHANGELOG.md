@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-14 · 临时补人写接口与单席规则/资格服务端强校验
+
+- 后端补齐 `POST /api/v2/events/{eventId}/people`（`V23__event_person_add_receipt.sql`、`SeatingController`/`SeatingService`/`SeatingRepository`），支持幂等键、活动写权限、编号唯一性与已登记自定义字段校验，写入后推进方案修订。
+- 后端 `SeatingAdjustment` 与 `SeatingService` 为单席 `AssignSeat` / `SwapSeats` 补齐与自动排座一致的 `ABSENT`/`CANCELLED` 资格拒绝（`PERSON_NOT_ELIGIBLE`）及新增硬规则冲突拦截（`HARD_RULE_CONFLICT`）。
+- 管理端排座工作台新增「临时补人」弹窗并直连 `POST /people`，补录后自动选中新人员并可立即入座。
+- 实测：`verify-mysql.sh`（125 项）、管理端 48 文件 284 项单测与隔离 Java/MySQL 端到端回归通过。
+
 ### 2026-12-14 · 阶段场景回归与同名单三起点基线（7A）
 
 - 新增 `e2e/stage-regression-7a.spec.ts`，以同一 120 席活动名单对照「空白」「内置场景」「个人模板」三种起点走完规则配置、试排、采纳与发布。

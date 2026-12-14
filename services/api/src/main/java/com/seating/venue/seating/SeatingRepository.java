@@ -109,6 +109,42 @@ class SeatingRepository {
                 """, event, result.commandId(), actor, hash, SeatingJson.write(result));
     }
 
+    boolean existsExternalId(String event, String externalId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM event_person WHERE event_id = ? AND external_id = ?",
+                Integer.class, event, externalId);
+        return count != null && count > 0;
+    }
+
+    void insertPerson(String event, Person person) {
+        jdbc.update("""
+                INSERT INTO event_person(event_id, person_id, external_id, name, department, title, vip_level, status, custom_fields)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                event,
+                person.personId(),
+                person.externalId(),
+                person.name(),
+                person.department(),
+                person.title(),
+                person.vipLevel(),
+                person.status(),
+                person.customFields().isEmpty() ? null : SeatingJson.write(person.customFields()));
+    }
+
+    Optional<Receipt> personReceipt(String event, String command) {
+        return jdbc.query("SELECT actor, request_hash, result FROM event_person_receipt WHERE event_id = ? AND command_id = ?",
+                (row, index) -> new Receipt(row.getString(1), row.getString(2), row.getString(3)),
+                event, command).stream().findFirst();
+    }
+
+    void recordPersonReceipt(String event, String actor, String hash, AddPersonResult result) {
+        jdbc.update("""
+                INSERT INTO event_person_receipt(event_id, command_id, actor, request_hash, result)
+                VALUES (?, ?, ?, ?, ?)
+                """, event, result.commandId(), actor, hash, SeatingJson.write(result));
+    }
+
     List<PlanSummary> plans(String event) {
         return jdbc.query("""
                 SELECT p.plan_id, p.name, p.source_draft_id, p.source_draft_revision, p.plan_revision, p.updated_at,
