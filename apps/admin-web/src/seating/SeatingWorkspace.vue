@@ -110,7 +110,7 @@ const registeredCustomCols = computed(() =>
 function openAddPerson() {
   tempPerson.value = {
     name: '',
-    externalId: '',
+    externalId: `TEMP-${String(Date.now()).slice(-4)}`,
     department: departments.value[0] ?? '',
     title: '',
     vipLevel: 'STANDARD',
@@ -716,6 +716,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
                              :plan-name="activePlan.name" :revision="activePlan.planRevision"
                              :groups="tableCardGroups" @close="tableCardsOpen = false" />
     <ElDialog
+      class="seating-solid-dialog"
       title="换座影响核对"
       :model-value="!!pendingSwap"
       width="min(500px, 92vw)"
@@ -755,6 +756,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
       </template>
     </ElDialog>
     <ElDialog
+      class="seating-solid-dialog"
       title="本次调整变更与原因追溯"
       :model-value="traceOpen"
       width="min(560px, 92vw)"
@@ -806,6 +808,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
       </template>
     </ElDialog>
     <ElDialog
+      class="seating-solid-dialog"
       title="临时补人"
       :model-value="addPersonOpen"
       width="min(460px, 92vw)"
@@ -1107,4 +1110,10 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .temp-person-form label { display: grid; gap: 3px; font-size: 12px; color: #334155; }
 .prop-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
+:global(.el-dialog.seating-solid-dialog) {
+  background: #ffffff;
+}
+:global(.el-overlay) {
+  z-index: 3000;
+}
 </style>

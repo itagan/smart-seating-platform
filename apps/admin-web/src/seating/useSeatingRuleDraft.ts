@@ -189,6 +189,14 @@ export function useSeatingRuleDraft(options: {
     }
   }
 
+  function markServerValidated() {
+    const eventId = options.eventId.value;
+    const planId = activePlan.value?.planId;
+    if (!eventId || !planId) return;
+    validatedKey = JSON.stringify([eventId, planId]);
+    validationStale.value = false;
+  }
+
   /** 旧候选收到 409 或规则未读到时，重新读取已确认的修订，保留本地编辑。 */
   function invalidateSavedRules() {
     if (!currentDraft.value.edited) drafts.delete(currentDraft.value.key);
@@ -200,5 +208,5 @@ export function useSeatingRuleDraft(options: {
     draft.eventId === options.eventId.value && ['saving','dirty','error','conflict'].includes(draft.status.value)));
   onScopeDispose(cancelPendingRuleAutoSave);
   return { unsavedEventRules, ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
-    validationStale, updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules };
+    validationStale, updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, markServerValidated, invalidateSavedRules };
 }
