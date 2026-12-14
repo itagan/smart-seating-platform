@@ -296,11 +296,16 @@ async function handlePublish(confirmed = false) {
         <div><b>查座生效：</b>{{ preflight.liveVersionLabel }}</div>
         <div><b>规则与校验：</b>r{{ preflight.ruleRevision }} · {{ preflight.validationSourceLabel }}</div>
         <div><b>未排人数：</b>{{ preflight.unassignedCount }} 人（不阻断发布）</div>
-        <div v-for="(item, idx) in preflight.blockers" :key="'b-' + idx" class="preflight-block" role="alert">
-          <span>阻断：{{ item.message }}</span>
-          <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
-          <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
+        <div v-if="!workspace.ruleBaselineReady.value && workspace.ruleSyncStatus.value === 'loading'" class="hint" role="status">
+          正在读取规则基线…
         </div>
+        <template v-else>
+          <div v-for="(item, idx) in preflight.blockers" :key="'b-' + idx" class="preflight-block" role="alert">
+            <span>阻断：{{ item.message }}</span>
+            <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
+            <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
+          </div>
+        </template>
         <div v-for="(item, idx) in preflight.warnings" :key="'w-' + idx" class="preflight-warn">
           <span>提醒：{{ item.message }}</span>
           <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>

@@ -1603,6 +1603,7 @@ watch(featureForm, () => {
       <div class="header-actions">
         <EventTemplateFinder v-if="signedIn && !onboarding" :workspace="seatingWorkspace" :events="events"
           :current="event" :locked="lockedNavigation || seatingWorkspace.busy.value || !!seatingWorkspace.pendingCommandId.value || seatingWorkspace.conflictNeedsReload.value" />
+        <span v-if="signedIn && event && !event.canEdit" class="readonly-badge">只读</span>
         <span class="local-badge">本地联调</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation || firstWriting" @click="signOut">退出</ElButton>
@@ -2413,6 +2414,7 @@ watch(featureForm, () => {
 .header-actions :deep(.el-button) { border-radius:8px; }
 .workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
 .local-badge,.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
+.readonly-badge { color:#92400e; background:#fef3c7; border-radius:6px; padding:4px 8px; font-size:12px; font-weight:600; }
 /*
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
  * 底栏固定占一行，输入、选择和候选变化不会挤压绘图区或覆盖操作反馈。

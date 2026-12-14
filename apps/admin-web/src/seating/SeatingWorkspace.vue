@@ -981,13 +981,26 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .person-row:hover { border-color: #93c5fd; background: #f8fbff; }
 .person-row.selected { border-color: #2563eb; background: #eff6ff; }
 .people-list.compact .person-row {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
 }
+.people-list.compact .person-main { min-width: 0; font-size: 12px; }
+.people-list.compact .person-main strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-list.compact .vip-tag { flex-shrink: 0; }
 .people-list.compact .person-meta { display: none; }
-.people-list.compact .person-seat { white-space: nowrap; }
+.people-list.compact .person-seat {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .person-main { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: #0f172a; }
 .vip-tag { padding: 1px 5px; border-radius: 4px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 600; }
 .person-meta { font-size: 11px; color: #64748b; }

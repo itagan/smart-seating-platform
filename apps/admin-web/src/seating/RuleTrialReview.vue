@@ -32,6 +32,8 @@ const category = ref<TrialIssueCategory | 'ALL'>('ALL');
 const query = ref('');
 const changeQuery = ref('');
 const changeMode = ref<'ALL' | 'KEY'>('ALL');
+const CHANGE_PAGE = 100;
+const changeLimit = ref(CHANGE_PAGE);
 const categories = computed(() => countByCategory(props.trial.unseated));
 const visible = computed(() => filterIssues(props.trial.unseated,category.value,query.value));
 const ruleNames = computed(() => new Map((props.rules ?? []).map(rule => [rule.id,rule.name])));
@@ -39,7 +41,11 @@ const tableNames = computed(() => new Map(props.projection.seats.map(seat => [se
 const SHOWN = 3;
 /** 新候选里已无该类别时回到全部，避免筛选停在空类别而误以为没有未排人员；搜索词保留。 */
 watch(() => props.trial,() => {
+  changeLimit.value = CHANGE_PAGE;
   if (category.value !== 'ALL' && !categories.value.some(item => item.category === category.value)) category.value = 'ALL';
+});
+watch([changeQuery, changeMode], () => {
+  changeLimit.value = CHANGE_PAGE;
 });
 
 /** 当前座次来自投影，未排人员在重排模式下可能仍有尚未收回的原座。 */
@@ -202,7 +208,11 @@ function locateSeat(id:string) {
               </ElButton>
               <ElInput v-model="changeQuery" size="small" clearable class="search" aria-label="搜索变更人员或桌席" placeholder="姓名或桌席" />
             </div>
-            <ul><li v-for="(change,index) in filteredChanges" :key="index">{{ change }}</li></ul>
+            <ul><li v-for="(change,index) in filteredChanges.slice(0, changeLimit)" :key="index">{{ change }}</li></ul>
+            <ElButton v-if="filteredChanges.length > changeLimit" size="small" plain
+              @click="changeLimit += CHANGE_PAGE">
+              显示更多变更（还有 {{ filteredChanges.length - changeLimit }} 条）
+            </ElButton>
           </template>
         </div>
       </details>
