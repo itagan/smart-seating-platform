@@ -636,10 +636,20 @@ function onKeyDown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeyDown));
+function onDocumentPointerDown(event: PointerEvent) {
+  if (moreMenuRef.value?.open && !(event.target instanceof Node && moreMenuRef.value.contains(event.target))) {
+    closeMoreMenu();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('pointerdown', onDocumentPointerDown);
+});
 onBeforeUnmount(() => {
   trialPreview.value = null;
   window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('pointerdown', onDocumentPointerDown);
 });
 
 async function handleSave() {
@@ -658,6 +668,7 @@ async function handleValidate() {
 }
 
 async function handlePreviewAssign() {
+  closeMoreMenu();
   if (awaitingRules.value || !projection.value || !activePlan.value) return;
   const plan = activePlan.value;
   const clear = clearUnlockedOnTrial.value;
@@ -689,6 +700,7 @@ async function handlePreviewAssign() {
  * 调用后端独立求解器执行有界时间求解与独立校验，并将候选结果送入同一差异审阅面板。
  */
 async function handleServerSolve() {
+  closeMoreMenu();
   if (awaitingRules.value || !projection.value || !activePlan.value || !props.canEdit || props.workspace.busy.value) return;
   const plan = activePlan.value;
   const clear = clearUnlockedOnTrial.value;
@@ -747,6 +759,9 @@ async function handleConfirmTrial(goSeating = false) {
   candidateRuleRevision ??= ruleRevision.value;
   const applied = await props.workspace.applyRuleCandidate(plan, candidateRuleRevision, pairs,
     clearUnlockedOnTrial.value, candidateCommandId);
+  if (applied && ruleSyncStatus.value === 'synced') {
+    await props.workspace.validateRuleSetOnServer();
+  }
   if (!applied && props.workspace.conflictNeedsReload.value) {
     trialPreview.value = null;
     trialDelta.value = null;

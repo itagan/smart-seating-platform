@@ -19,8 +19,9 @@ export function enabledTrialRules(ruleSet:RuleSetV1):SeatingRule[] {
 
 /** 选择器命中、区域和前排顺序由诊断与试排共用，保持与服务端语义一致。 */
 export function isVip(person: PersonSummary): boolean {
-  const level = (person.vipLevel || '').toUpperCase();
-  return level !== '' && level !== 'NONE' && level !== 'NORMAL' && level !== 'STANDARD';
+  const level = (person.vipLevel || '').trim().toUpperCase();
+  return level !== '' && level !== 'NONE' && level !== 'NORMAL' && level !== 'STANDARD'
+    && level !== '普通' && level !== '一般' && level !== '无';
 }
 
 export function tableCenterZ(seats: readonly ProjectedSeat[]): number {

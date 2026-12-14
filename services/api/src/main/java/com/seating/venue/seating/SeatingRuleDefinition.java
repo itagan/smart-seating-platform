@@ -263,8 +263,9 @@ final class SeatingRuleDefinition {
      * 与排座工作台使用相同的 VIP 等级识别口径。
      */
     static boolean isVip(Person person) {
-        String level = person.vipLevel() == null ? "" : person.vipLevel().toUpperCase(Locale.ROOT);
-        return !level.isEmpty() && !"NONE".equals(level) && !"NORMAL".equals(level) && !"STANDARD".equals(level);
+        String level = person.vipLevel() == null ? "" : person.vipLevel().strip().toUpperCase(Locale.ROOT);
+        return !level.isEmpty() && !"NONE".equals(level) && !"NORMAL".equals(level) && !"STANDARD".equals(level)
+                && !"普通".equals(level) && !"一般".equals(level) && !"无".equals(level);
     }
 
     /**

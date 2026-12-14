@@ -32,8 +32,8 @@ class SeatingSolverUnitTest {
         VenueSceneDocument doc = syntheticVenue(4, 4);
         List<Person> people = List.of(
                 new Person("p1", "E1", "张一", "研发部", "总监", "VIP", "CONFIRMED"),
-                new Person("p2", "E2", "李二", "研发部", "工程师", "NONE", "CONFIRMED"),
-                new Person("p3", "E3", "王三", "市场部", "经理", "NONE", "CONFIRMED"),
+                new Person("p2", "E2", "李二", "研发部", "工程师", "普通", "CONFIRMED"),
+                new Person("p3", "E3", "王三", "市场部", "经理", "一般", "CONFIRMED"),
                 new Person("p4", "E4", "赵四", "市场部", "专员", "NONE", "CONFIRMED")
         );
         PlanState plan = new PlanState("plan-1", "测试", "draft-1", 1, 1, "2026-01-01T00:00:00Z",

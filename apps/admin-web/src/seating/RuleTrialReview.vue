@@ -74,7 +74,9 @@ const review = computed(() => {
     else if (next) moved++;
     else returned++;
     const seat = next ? props.projection.seatsById.get(next) : undefined;
-    changes.push(person.name + '：' + (previous?.code ?? '未排') + ' → ' + (seat?.code ?? '未排'));
+    const formatSeat = (item?: { entityName?: string; code: string }) =>
+      item ? (item.entityName ? `${item.entityName} · ${item.code}` : item.code) : '未排';
+    changes.push(`${person.name}：${formatSeat(previous)} → ${formatSeat(seat)}`);
   }
   return {added,moved,returned,locked,changes};
 });
