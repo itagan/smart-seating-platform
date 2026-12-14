@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2026-12-14 · 万人会场变更分页、真单行紧凑名单与只读角色体验优化
+
+- `SeatingWorkspace.vue` 修复 `.people-list.compact` 在长编号（如 `K1000-00001`、`W10000-00001`）与长桌名下的折行问题，实现真正单行省略显示。
+- `SeatingCanvas2D.vue` 将局部放大席位标签字号收敛至 `0.13px`，`< 14m` 时仅显示席号、`< 8m` 时显示 `席号·姓名`，消除高倍缩放下的横向重叠。
+- `RuleTrialReview.vue` 为「人席变更」增加每页 `100` 条的分页上限与「显示更多变更」入口，解决万人会场展开 `800+` 条变更时的 DOM 渲染卡顿。
+- `SeatingRightPanel.vue` 在规则基线加载中时显示中性提示「正在读取规则基线…」，避免切换大型活动时瞬时闪现红色阻断；`ProductionVenue.vue` 顶栏新增「只读」角色徽章，`SeatingRulesWorkspace.vue` 为只读用户显示「规则模板库（只读）」。
+- 实测：`admin-web` `check` / `test`（48 文件 284 项）/ `build` / `test:sites`（4/4）与隔离 MySQL/Java `seating-rule-candidate.spec.ts`（`9/9`）、`operations-live.spec.ts`（`13/13`）全部通过。
+
 ### 2026-12-14 · 千人会场高密度缩放、紧凑名单与右栏折叠优化
 
 - `SeatingCanvas2D.vue` 在局部放大（可视跨度 `< 14m`）时渲染全部可见席位的 `席号 · 姓名`（或空席号），解决千人会场放大后仍缺少席号及人名重叠的问题。

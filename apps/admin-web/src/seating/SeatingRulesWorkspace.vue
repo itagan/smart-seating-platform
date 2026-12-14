@@ -856,7 +856,7 @@ async function onImportFileChange(event: Event) {
 
         <div class="rail-section">
           <div class="rail-title template-title">
-            <span>规则模板库（点击添加）</span>
+            <span>{{ canEdit ? '规则模板库（点击添加）' : '规则模板库（只读）' }}</span>
             <button type="button" :aria-expanded="templateHelp" aria-controls="rule-templates" @click="templateHelp = !templateHelp">
               {{ templateHelp ? '收起说明' : '展开说明' }}
             </button>
