@@ -20,6 +20,8 @@ const props = defineProps<{
   /** 与上一次试排的未排对照，切换活动或方案后为空。 */
   comparison?:UnseatedComparison | null;
   delta:{beforeConflicts:number; afterConflicts:number} | null;
+  /** 服务端独立求解器返回的任务状态与复核摘要，仅在触发服务端求解时展示。 */
+  solverMeta?:{ status:string; elapsedMs:number; validated:boolean } | null;
 }>();
 const emit = defineEmits<{
   confirm:[goSeating:boolean]; cancel:[]; locate:[ruleId:string];
@@ -111,6 +113,9 @@ function locateSeat(id:string) {
       <strong v-if="trial.timedOut">试排超时，未保留部分结果。请缩小范围或保留原分配后重试。</strong>
       <template v-else>
         <strong>{{ clear ? '重排' : '新排' }} {{ trial.pairs.length }} 人 · 未写入</strong>
+        <span v-if="solverMeta" class="solver-badge">
+          独立求解 {{ solverMeta.status }} · {{ solverMeta.elapsedMs }}ms · {{ solverMeta.validated ? '已复核' : '待复核' }}
+        </span>
         <span v-if="overlapCount" class="attention">范围冲突 {{ overlapCount }} 组未解决</span>
         <span v-else-if="delta">冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }}</span>
         <span v-else-if="!trial.unseated.length">已有座次，无需补排</span>

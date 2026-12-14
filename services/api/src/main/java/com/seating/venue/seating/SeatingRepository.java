@@ -398,6 +398,32 @@ class SeatingRepository {
                 """, event, release, actor, query, matches);
     }
 
+    /**
+     * 持久化独立求解器任务结果，供轮询或复核读取；不修改正式排座分配表。
+     */
+    void saveSolverTask(String event, String plan, String taskId, String actor, long planRevision,
+                        long ruleRevision, String status, boolean clearUnlocked, long timeoutMs,
+                        String resultJson, Instant timestamp) {
+        Timestamp ts = Timestamp.from(timestamp);
+        jdbc.update("""
+                INSERT INTO seating_solver_task
+                    (event_id, plan_id, task_id, actor, plan_revision, rule_revision, status,
+                     clear_unlocked, timeout_ms, result_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, event, plan, taskId, actor, planRevision, ruleRevision, status,
+                clearUnlocked, timeoutMs, resultJson, ts, ts);
+    }
+
+    /**
+     * 按活动、方案和任务编号查询独立求解器任务结果。
+     */
+    Optional<String> findSolverTask(String event, String plan, String taskId) {
+        return jdbc.query("""
+                SELECT result_json FROM seating_solver_task
+                WHERE event_id = ? AND plan_id = ? AND task_id = ?
+                """, (row, index) -> row.getString("result_json"), event, plan, taskId).stream().findFirst();
+    }
+
     record Draft(long revision, String document) { }
 
     record Plan(String id, String name, String draftId, long draftRevision, long revision,
