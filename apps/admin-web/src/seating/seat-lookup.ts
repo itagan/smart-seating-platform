@@ -20,7 +20,7 @@ export function findSeatingTargets(seats:readonly ProjectedSeat[], query:string)
     if (code === text) exact.push(seat);
     else if (code.startsWith(text)) prefix.push(seat);
     else if (code.includes(text) || normalize(seat.entityName).includes(text)
-      || (seat.person && normalize(seat.person.name).includes(text))) related.push(seat);
+      || (seat.person && (normalize(seat.person.name).includes(text) || normalize(seat.person.externalId).includes(text)))) related.push(seat);
   }
   return [...exact,...prefix,...related];
 }

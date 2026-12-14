@@ -527,7 +527,7 @@ export function useSeatingWorkspace(options: {
   function redoLastAction() { return replayHistory(true); }
 
   const { unsavedEventRules, ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
-    updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
+    validationStale, updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules } =
     useSeatingRuleDraft(options, activePlan, api, error, describeError, nextId);
 
   /**
@@ -826,6 +826,7 @@ export function useSeatingWorkspace(options: {
     ruleBaselineReady,
     ruleSyncStatus,
     serverValidationIssues,
+    validationStale,
     updateRuleSetV1,
     saveRuleSetToServer,
     validateRuleSetOnServer,
