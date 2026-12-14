@@ -8,6 +8,8 @@ import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
 import { previewManualAssign, previewManualSwap, type ManualChangeImpact } from './manual-seating-preview';
+import { diffPlanChanges } from './seating-change-trace';
+import type { PlanState } from './seating-types';
 import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import QuickAssignDialog from './QuickAssignDialog.vue';
@@ -88,6 +90,27 @@ const ruleConflicts = computed(() =>
   projection.value
     ? evaluateRuleSetConflicts(projection.value, props.workspace.ruleSetV1.value, activePlan.value?.document)
     : [],
+);
+const traceOpen = ref(false);
+const sessionBaseline = shallowRef<{ planId: string; assignments: PlanState['assignments'] } | null>(null);
+watch(
+  () => activePlan.value?.planId,
+  planId => {
+    traceOpen.value = false;
+    sessionBaseline.value = planId && activePlan.value
+      ? { planId, assignments: [...activePlan.value.assignments] }
+      : null;
+  },
+  { immediate: true, flush: 'sync' },
+);
+function resetTraceBaseline() {
+  if (!activePlan.value) return;
+  sessionBaseline.value = { planId: activePlan.value.planId, assignments: [...activePlan.value.assignments] };
+}
+const changeTrace = computed(() =>
+  projection.value && activePlan.value && sessionBaseline.value?.planId === activePlan.value.planId
+    ? diffPlanChanges(sessionBaseline.value.assignments, projection.value, activePlan.value.people, ruleConflicts.value)
+    : null,
 );
 
 /**
@@ -477,7 +500,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
                     :aria-pressed="workspace.selectedPersonId.value === person.personId"
                     @click="selectPerson(person.personId,$event)">
               <span class="person-main">
-                <strong>{{ person.name }}</strong>
+                <strong>{{ person.name }}<small v-if="person.externalId" class="person-ext"> · {{ person.externalId }}</small></strong>
                 <small v-if="person.vipLevel && person.vipLevel !== 'NONE'" class="vip-tag">{{ person.vipLevel }}</small>
               </span>
               <small class="person-meta">{{ person.department || '未分部门' }} · {{ person.title || '参会人' }}</small>
@@ -541,6 +564,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
                     @click="emit('openRulesPlatform')">
             {{ ruleConflicts.length ? `规则编排 · 冲突 ${ruleConflicts.length}` : '规则编排' }}
           </ElButton>
+          <ElButton v-if="activePlan && projection" size="small"
+                    :type="changeTrace?.hasSeatChanges ? 'primary' : 'default'" plain
+                    @click="traceOpen = true">
+            {{ changeTrace?.hasSeatChanges
+              ? `变更 +${changeTrace.added.length}/换${changeTrace.moved.length}/退${changeTrace.returned.length}`
+              : '变更追溯' }}
+          </ElButton>
+          <span v-if="workspace.validationStale.value" class="stale-validation-tag" role="status">旧校验已过期</span>
           <details v-if="activePlan && projection" ref="moreMenuRef" class="seating-more-menu"
                    @keydown.esc.stop.prevent="closeMoreMenu">
             <summary>更多 ▾</summary>
@@ -675,6 +706,57 @@ async function handleDragSwap(seatA: string, seatB: string) {
         >
           确认互换
         </ElButton>
+      </template>
+    </ElDialog>
+    <ElDialog
+      title="本次调整变更与原因追溯"
+      :model-value="traceOpen"
+      width="min(560px, 92vw)"
+      append-to-body
+      @update:model-value="v => { traceOpen = Boolean(v); }"
+    >
+      <template v-if="changeTrace">
+        <div class="trace-summary">
+          <span>新增 <b>{{ changeTrace.added.length }}</b> · 换座 <b>{{ changeTrace.moved.length }}</b> · 退回未排 <b>{{ changeTrace.returned.length }}</b> · 未解决冲突 <b>{{ changeTrace.unresolvedConflicts.length }}</b> · 仍未排 <b>{{ changeTrace.unassignedCount }}</b></span>
+          <ElButton size="small" @click="resetTraceBaseline">以此为新基线</ElButton>
+        </div>
+        <p v-if="workspace.validationStale.value" class="swap-warn" role="status">
+          座次或规则已变化，先前服务端校验已过期，请前往规则编排重新校验。
+        </p>
+        <div class="trace-body">
+          <section v-if="changeTrace.added.length">
+            <h4>新增入座（{{ changeTrace.added.length }}）</h4>
+            <p v-for="item in changeTrace.added" :key="'a-' + item.person.personId" class="trace-row">
+              <span>{{ item.person.name }}<small v-if="item.person.externalId"> · {{ item.person.externalId }}</small> → {{ item.toSeat.entityName }}·{{ item.toSeat.code }}</span>
+              <ElButton link type="primary" size="small" @click="traceOpen = false; locateSeat(item.toSeat.seatId)">定位席位</ElButton>
+            </p>
+          </section>
+          <section v-if="changeTrace.moved.length">
+            <h4>换座调整（{{ changeTrace.moved.length }}）</h4>
+            <p v-for="item in changeTrace.moved" :key="'m-' + item.person.personId" class="trace-row">
+              <span>{{ item.person.name }}<small v-if="item.person.externalId"> · {{ item.person.externalId }}</small>：{{ item.fromSeat ? `${item.fromSeat.entityName}·${item.fromSeat.code}` : item.fromSeatId }} → {{ item.toSeat.entityName }}·{{ item.toSeat.code }}</span>
+              <ElButton link type="primary" size="small" @click="traceOpen = false; locateSeat(item.toSeat.seatId)">定位席位</ElButton>
+            </p>
+          </section>
+          <section v-if="changeTrace.returned.length">
+            <h4>退回未排（{{ changeTrace.returned.length }}）</h4>
+            <p v-for="item in changeTrace.returned" :key="'r-' + item.person.personId" class="trace-row">
+              <span>{{ item.person.name }}<small v-if="item.person.externalId"> · {{ item.person.externalId }}</small>（原 {{ item.fromSeat ? `${item.fromSeat.entityName}·${item.fromSeat.code}` : item.fromSeatId }}）</span>
+              <ElButton link type="primary" size="small" @click="traceOpen = false; workspace.selectedPersonId.value = item.person.personId">选中人员</ElButton>
+            </p>
+          </section>
+          <section v-if="changeTrace.unresolvedConflicts.length">
+            <h4>未解决规则冲突（{{ changeTrace.unresolvedConflicts.length }}）</h4>
+            <p v-for="(issue, idx) in changeTrace.unresolvedConflicts" :key="'c-' + issue.ruleId + '-' + idx" class="trace-row">
+              <span><b>{{ issue.ruleName }}</b>：{{ issue.message }}</span>
+              <ElButton v-if="issue.seatId" link type="primary" size="small" @click="traceOpen = false; locateSeat(issue.seatId)">定位席位</ElButton>
+              <ElButton v-else link type="primary" size="small" @click="traceOpen = false; emit('openRulesPlatform')">前往规则</ElButton>
+            </p>
+          </section>
+          <p v-if="!changeTrace.hasSeatChanges && !changeTrace.unresolvedConflicts.length" class="hint">
+            相对本轮基线暂无座次变更，当前已排座次无规则冲突。
+          </p>
+        </div>
       </template>
     </ElDialog>
   </div>
@@ -907,5 +989,11 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .swap-moves { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: #334155; display: grid; gap: 3px; }
 .swap-block { margin: 4px 0 0; font-size: 12px; color: #b91c1c; font-weight: 500; }
 .swap-warn { margin: 4px 0 0; font-size: 12px; color: #92400e; }
+.person-ext { color: #64748b; font-weight: 400; }
+.stale-validation-tag { font-size: 11px; color: #92400e; background: #fef3c7; border: 1px solid #fde68a; border-radius: 6px; padding: 2px 6px; }
+.trace-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #334155; margin-bottom: 8px; }
+.trace-body { max-height: 46vh; overflow: auto; display: grid; gap: 10px; font-size: 12px; }
+.trace-body h4 { margin: 0 0 4px; color: #0f172a; }
+.trace-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 4px 0; border-top: 1px solid #e2e8f0; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>

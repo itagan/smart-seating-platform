@@ -50,10 +50,18 @@ export function useSeatingRuleDraft(options: {
    * 换座、重读同一方案或修改草稿均会淘汰原诊断，包括还在路上的响应。
    */
   const serverValidationIssues = ref<readonly RuleValidationIssue[]>();
+  const validationStale = ref(false);
+  let validatedKey = '';
   let validationGeneration = 0;
   watch([activePlan, ruleSetV1, options.eventId], () => {
     validationGeneration++;
     serverValidationIssues.value = undefined;
+    const key = JSON.stringify([options.eventId.value ?? '', activePlan.value?.planId ?? '']);
+    validationStale.value = !!validatedKey && validatedKey === key;
+  }, {flush:'sync'});
+  watch([() => options.eventId.value, () => activePlan.value?.planId], () => {
+    validatedKey = '';
+    validationStale.value = false;
   }, {flush:'sync'});
   let ruleAutoSaveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -173,6 +181,8 @@ export function useSeatingRuleDraft(options: {
       const reply = await client.validatePlanRules(eventId, planId, rules);
       if (generation !== validationGeneration) return undefined;
       serverValidationIssues.value = reply.issues;
+      validatedKey = JSON.stringify([eventId, planId]);
+      validationStale.value = false;
       return reply.issues;
     } catch {
       return generation === validationGeneration ? null : undefined;
@@ -190,5 +200,5 @@ export function useSeatingRuleDraft(options: {
     draft.eventId === options.eventId.value && ['saving','dirty','error','conflict'].includes(draft.status.value)));
   onScopeDispose(cancelPendingRuleAutoSave);
   return { unsavedEventRules, ruleSetV1, ruleSetRevision, ruleBaselineReady, ruleSyncStatus, serverValidationIssues,
-    updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules };
+    validationStale, updateRuleSetV1, saveRuleSetToServer, validateRuleSetOnServer, invalidateSavedRules };
 }

@@ -451,3 +451,62 @@ test('5A 换座影响核对、跨区硬限制阻断与确认撤销重做', async
   await page.getByRole('button',{name:'重做',exact:true}).click();
   await expect.poll(async () => (await read()).assignments.find(a => a.seatId === first.seatId)?.personId).toBe(sameTableSecond.personId);
 });
+
+test('5B 变更追溯、座次变化标记旧校验过期、撤销归零与 2D/3D 往返同席', async ({page,request},info) => {
+  const id = crypto.randomUUID();
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const name = '变更追溯5B-' + id.slice(0,8);
+  const created = await request.post(root + '?carryOverAssignments=true',{
+    headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(created.status()).toBe(201);
+  const plan:PlanState = (await created.json()).state;
+  const assigned = new Set(plan.assignments.map(a => a.seatId));
+  const disabled = new Set(plan.seatStates.filter(s => s.disabled || s.locked).map(s => s.seatId));
+  const emptySeat = plan.document.entities.flatMap(e => e.anchors)
+    .find(a => !a.locked && !assigned.has(a.seatId) && !disabled.has(a.seatId))!;
+  const person = plan.people.find(p => !plan.assignments.some(a => a.personId === p.personId))!;
+
+  await page.setViewportSize({width:1280,height:720});
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  const refreshBtn = page.getByRole('button',{name:'刷新',exact:true});
+  await expect(refreshBtn).toBeEnabled();
+  await refreshBtn.click();
+  await expect(refreshBtn).toBeEnabled();
+
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await page.getByRole('combobox',{name:'选择排座方案',exact:true}).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+  await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:new RegExp(name)}).click();
+  await page.getByRole('button',{name:'服务端校验',exact:true}).click();
+  await expect(page.getByText(/已完成服务端规则校验/)).toBeVisible();
+
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  await expect(page.getByText('旧校验已过期')).toHaveCount(0);
+
+  // 为未排人员安排空席 -> 立即标记旧校验已过期，且变更追溯记录新增 1
+  await page.getByLabel('查找人员',{exact:true}).fill(person.externalId);
+  await page.locator('.person-row').first().click();
+  await page.getByLabel('查找席位',{exact:true}).fill(emptySeat.code);
+  await page.getByLabel('查找席位',{exact:true}).press('Enter');
+  await page.getByRole('button',{name:new RegExp('^安排「' + person.name)}).click();
+  await expect(page.getByText('旧校验已过期')).toBeVisible();
+
+  await page.getByRole('button',{name:/变更 \+1/}).click();
+  const dialog = page.getByRole('dialog',{name:'本次调整变更与原因追溯'});
+  await expect(dialog).toContainText(person.name);
+  await expect(dialog).toContainText('新增 1');
+  await page.screenshot({path:info.outputPath('trace-5b.jpg'),animations:'disabled'});
+  await dialog.getByRole('button',{name:'定位席位'}).click();
+  await expect(dialog).toHaveCount(0);
+
+  // 2D -> 3D -> 2D 往返保持同一个选中席位
+  await page.getByRole('button',{name:'3D'}).click();
+  await page.getByRole('button',{name:'2D'}).click();
+  await expect(page.locator('.seat-node.selected')).toHaveAttribute('data-seat-id', emptySeat.seatId);
+
+  // 撤销后变更归零
+  await page.getByRole('button',{name:'撤销',exact:true}).click();
+  await expect(page.getByRole('button',{name:'变更追溯',exact:true})).toBeVisible();
+});

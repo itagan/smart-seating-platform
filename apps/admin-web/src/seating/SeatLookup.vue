@@ -86,7 +86,7 @@ defineExpose({focus:() => input.value?.focus()});
         <li v-for="(seat,i) in visible" :id="listId + '-' + (start + i)" :key="seat.seatId"
           role="option" :aria-selected="start + i === index" :aria-posinset="start + i + 1" :aria-setsize="results.length"
           @click="locate(seat)">
-          <strong>{{ seat.code }}</strong><span>{{ seat.entityName }}</span><span>{{ seatStatusLabel(seat) }}</span>
+          <strong>{{ seat.code }}</strong><span>{{ seat.entityName }}</span><span>{{ seatStatusLabel(seat) }}<template v-if="seat.person?.externalId"> · {{ seat.person.externalId }}</template></span>
         </li>
       </ul>
     </div>
