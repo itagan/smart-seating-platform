@@ -261,9 +261,9 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
             <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId || seat.seatId === dragOverSeatId"
                     :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.32" class="seat-ring" vector-effect="non-scaling-stroke" />
             <text v-if="(bounds.maxX - bounds.minX) < 14"
-                  :x="seat.x" :y="seat.z + seatRadius * 1.65"
+                  :x="seat.x" :y="seat.z + seatRadius * 1.55"
                   text-anchor="middle" class="seat-zoom-label">
-              {{ (bounds.maxX - bounds.minX) < 8 && seat.person ? `${seat.code}·${seat.person.name}` : seat.code }}
+              {{ seat.code }}
             </text>
             <title v-if="seats.length <= 300">{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
           </g>
@@ -339,12 +339,12 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 .seat-node.swapping .seat-ring { stroke: #7c3aed; stroke-dasharray: 4 2; }
 .seat-node.drag-target .seat-ring { stroke: #059669; stroke-width: 2.8; }
 .seat-zoom-label {
-  font-size: 0.13px;
+  font-size: 0.11px;
   fill: #1e293b;
   font-weight: 600;
   paint-order: stroke;
   stroke: rgba(255, 255, 255, 0.94);
-  stroke-width: 0.04px;
+  stroke-width: 0.035px;
   pointer-events: none;
   user-select: none;
 }

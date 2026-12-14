@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-15 · 排座分层巡检 P0/P1 修复与诊断聚合
+- **服务端 VIP 前排诊断按桌聚合**（[SeatingRuleDiagnostics.java](services/api/src/main/java/com/seating/venue/seating/SeatingRuleDiagnostics.java)）：`VIP_FRONT_TABLES` 超出前排的提醒不再按人员逐条刷屏，改为按 `entityId` 聚合为桌级卡片（展示桌名、超限 VIP 人数及示例人员）。
+- **发布前核对提醒列表折叠**（[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：`preflight.warnings` 默认仅展示前 5 条，超过时提供“展开全部提醒（共 N 项）/收起”切换，防止大规模会场下警告淹没操作按钮。
+- **2D 缩放座位标签与紧凑名单行修复**（[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)）：2D 放大时仅渲染 `0.11px` 的简洁 `seat.code` 标签以消除双名重叠；`.people-list.compact .person-row` 取消固定高度挤压并固定 `.vip-tag` 不换行。
+- **换座态与规则提示生命周期清理**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：键盘或工具栏执行撤销/重做时同步清理 `swapSourceSeatId`；切离 `2. 排座规则` 卸载时清空 `workspace.message` 防止提示串台。
+- **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 个文件 / 284 条用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；`bash services/api/scripts/verify-mysql.sh`（131 条测试，0 失败，2 条跳过）通过；隔离 MySQL + Java 实测 `seating-rule-candidate.spec.ts`（9/9）与 `operations-live.spec.ts`（13/13）全部通过。
+
 ### 2026-12-14 · 万人看台唯一命名与服务端避让诊断桌名精确化
 
 - `SeatingShowcaseCatalog.java` 为万人体育馆 8 大看台左右分段增加 `左段` / `右段` 后缀，消除 `东主看台1排` 等跨段重名实体。

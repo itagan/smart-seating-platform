@@ -640,6 +640,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   clearPreview();
+  props.workspace.message.value = '';
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('pointerdown', onDocumentPointerDown);
 });

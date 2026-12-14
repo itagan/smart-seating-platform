@@ -77,6 +77,7 @@ const tableDialog = ref<InstanceType<typeof TableBatchDialog>>();
 const tableDeptFilter = ref('');
 const releaseName = ref('');
 const seatOpsOpen = ref(true);
+const showAllWarnings = ref(false);
 const rulesPending = computed(() => !props.workspace.ruleBaselineReady.value || !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
 
 /** 历史版本只展示冻结快照与规则依据；迟到的请求不能写入另一活动或版本，绝不读取当前草稿补齐。 */
@@ -306,11 +307,14 @@ async function handlePublish(confirmed = false) {
             <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
           </div>
         </template>
-        <div v-for="(item, idx) in preflight.warnings" :key="'w-' + idx" class="preflight-warn">
+        <div v-for="(item, idx) in (showAllWarnings ? preflight.warnings : preflight.warnings.slice(0, 5))" :key="'w-' + idx" class="preflight-warn">
           <span>提醒：{{ item.message }}</span>
           <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
           <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
         </div>
+        <ElButton v-if="preflight.warnings.length > 5" link type="primary" size="small" @click="showAllWarnings = !showAllWarnings">
+          {{ showAllWarnings ? '收起提醒' : `展开全部提醒（共 ${preflight.warnings.length} 项）` }}
+        </ElButton>
       </section>
       <div v-if="canEdit && activePlan" class="publish-box">
         <div v-if="workspace.pendingPublish.value" class="publish-review" role="alert" aria-label="待查回发布结果">
