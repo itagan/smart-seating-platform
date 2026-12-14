@@ -100,6 +100,17 @@ export function seatingApi(authorization: string) {
       request<SeatingCommandResult>(
         `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/commands/${encodeURIComponent(commandId)}`,
       ),
+    releaseSnapshot: async (eventId: string, releaseId: string) =>
+      request<{
+        summary: ReleaseSummary;
+        document: PlanState['document'];
+        people: PlanState['people'];
+        assignments: PlanState['assignments'];
+        seatStates: PlanState['seatStates'];
+        ruleBasis?: {
+          ruleRevision: number; ruleSet: RuleSetV1; issues: readonly RuleValidationIssue[];
+        } | null;
+      }>(eventRoot(eventId) + '/releases/' + encodeURIComponent(releaseId)),
     releaseBasis: async (eventId: string, releaseId: string) => {
       const snapshot = await request<{ruleBasis?: {
         ruleRevision: number; ruleSet: RuleSetV1; issues: readonly RuleValidationIssue[];

@@ -555,3 +555,82 @@ test('6A 发布前核对、依赖变更取消确认、跨方案发布与查座�
   expect(activeRelease.summary.planId).toBe(id);
   expect(activeRelease.summary.name).toBe('6A终版-' + id.slice(0,6));
 });
+
+test('6B 发布丢响应查回不重发、并发抢先发布恢复与两版快照独立回读', async ({page,request},info) => {
+  const id = crypto.randomUUID();
+  const headers = {Authorization:'Basic ' + Buffer.from('editor:editor-local').toString('base64')};
+  const root = '/api/v2/events/showcase-100/plans';
+  const name = '发布恢复6B-' + id.slice(0,8);
+  const created = await request.post(root + '?carryOverAssignments=true',{
+    headers:{...headers,'Idempotency-Key':id},
+    data:{commandId:id,planId:id,draftId:'draft-case-100',name},
+  });
+  expect(created.status()).toBe(201);
+
+  await page.setViewportSize({width:1280,height:720});
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+  const refreshBtn = page.getByRole('button',{name:'刷新',exact:true});
+  await expect(refreshBtn).toBeEnabled();
+  await refreshBtn.click();
+  await expect(refreshBtn).toBeEnabled();
+
+  await page.getByRole('button',{name:/2. 规则编排/}).click();
+  await page.getByRole('combobox',{name:'选择排座方案',exact:true}).locator('xpath=ancestor::div[contains(@class,"el-select__wrapper")]').click();
+  await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:new RegExp(name)}).click();
+  await page.getByRole('button',{name:/3. 排座与发布/}).click();
+
+  // 1. 模拟提交成功后丢响应（服务端已写入，但浏览器收到 502）：先查回，不产生重复版本
+  const v1Name = '6B版本一-' + id.slice(0,6);
+  await page.getByPlaceholder('发布版本名称（如：会前终版）').fill(v1Name);
+  await page.route('**/api/v2/events/showcase-100/releases', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await route.fetch();
+    await route.fulfill({status:502, contentType:'application/json', body:'{"message":"gateway lost"}'});
+  }, {times:1});
+
+  await page.getByRole('button',{name:'核对并切换发布方案',exact:true}).click();
+  await page.getByRole('button',{name:'确认切换并发布',exact:true}).click();
+  const recovery = page.getByRole('alert',{name:'待查回发布结果'});
+  await expect(recovery).toBeVisible();
+  await page.screenshot({path:info.outputPath('publish-recovery-6b.jpg'),animations:'disabled'});
+  await recovery.getByRole('button',{name:'查回发布结果'}).click();
+  await expect(page.getByText(/已查回发布结果/)).toBeVisible();
+  await expect(recovery).toHaveCount(0);
+
+  const releasesAfterV1 = await (await request.get('/api/v2/events/showcase-100/releases',{headers})).json();
+  const v1Matches = releasesAfterV1.items.filter((item:{name:string}) => item.name === v1Name);
+  expect(v1Matches).toHaveLength(1);
+
+  // 2. 另一操作者在后台抢先推进方案修订 -> 再发布必须命中 409 并提供刷新恢复
+  const planNow:PlanState = await (await request.get(root + '/' + id,{headers})).json();
+  const emptySeat = planNow.document.entities.flatMap(e => e.anchors)
+    .find(a => !a.locked && !planNow.assignments.some(x => x.seatId === a.seatId)
+      && !planNow.seatStates.some(s => s.seatId === a.seatId && (s.locked || s.disabled)))!;
+  const extraPerson = planNow.people.find(p => !planNow.assignments.some(x => x.personId === p.personId))!;
+  const cmd = crypto.randomUUID();
+  const bumped = await request.post(root + '/' + id + '/commands',{
+    headers:{...headers,'Idempotency-Key':cmd},
+    data:{type:'AssignSeat',commandId:cmd,baseRevision:planNow.planRevision,personId:extraPerson.personId,seatId:emptySeat.seatId},
+  });
+  expect(bumped.ok()).toBe(true);
+
+  const v2Name = '6B版本二-' + id.slice(0,6);
+  await page.getByPlaceholder('发布版本名称（如：会前终版）').fill(v2Name);
+  await page.getByRole('button',{name:'发布不可变排座版本',exact:true}).click();
+  await expect(page.getByRole('button',{name:'重新加载最新方案'})).toBeVisible();
+  await page.getByRole('button',{name:'重新加载最新方案'}).click();
+
+  // 重新加载后发布 v2
+  await page.getByPlaceholder('发布版本名称（如：会前终版）').fill(v2Name);
+  await page.getByRole('button',{name:'发布不可变排座版本',exact:true}).click();
+  await expect(page.getByText(/已发布不可变排座版本/)).toBeVisible();
+
+  // 3. 分别回读 v1 与 v2 的独立快照：v1 保持 108 席，v2 为 109 席，互不污染
+  const list = page.locator('.release-list li');
+  await list.filter({hasText:v1Name}).getByRole('button',{name:'查看规则依据'}).click();
+  await expect(list.filter({hasText:v1Name})).toContainText('已排 108 席');
+  await expect(list.filter({hasText:v1Name})).toContainText('此版本未记录规则依据');
+
+  await list.filter({hasText:v2Name}).getByRole('button',{name:'查看规则依据'}).click();
+  await expect(list.filter({hasText:v2Name})).toContainText('已排 109 席');
+});

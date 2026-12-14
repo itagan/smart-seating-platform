@@ -78,25 +78,43 @@ const tableDeptFilter = ref('');
 const releaseName = ref('');
 const rulesPending = computed(() => !props.workspace.ruleBaselineReady.value || !['synced','local-only'].includes(props.workspace.ruleSyncStatus.value));
 
-/** 历史版本只展示冻结依据；迟到的请求不能写入另一活动或版本。 */
+/** 历史版本只展示冻结快照与规则依据；迟到的请求不能写入另一活动或版本，绝不读取当前草稿补齐。 */
 const selectedRelease = ref('');
-const basis = shallowRef<Awaited<ReturnType<typeof props.workspace.releaseBasis>>>();
+const snapshot = shallowRef<Awaited<ReturnType<typeof props.workspace.releaseSnapshot>>>();
+const basis = computed(() => (snapshot.value === undefined ? undefined : snapshot.value?.ruleBasis ?? null));
+const snapshotRows = computed(() => {
+  const s = snapshot.value;
+  if (!s) return [];
+  const peopleById = new Map(s.people.map(p => [p.personId, p]));
+  const seatsById = new Map(
+    s.document.entities.flatMap(e => e.anchors.map(a => [a.seatId, { code: a.code, entityName: e.name }])),
+  );
+  return s.assignments.map(a => {
+    const person = peopleById.get(a.personId);
+    const seat = seatsById.get(a.seatId);
+    return {
+      personId: a.personId,
+      personLabel: person ? `${person.name}${person.externalId ? ` · ${person.externalId}` : ''}` : a.personId,
+      seatLabel: seat ? `${seat.entityName}·${seat.code}` : a.seatId,
+    };
+  });
+});
 const basisError = ref('');
 let readGeneration = 0;
 watch(props.workspace.eventId, () => {
   readGeneration++;
   selectedRelease.value = '';
-  basis.value = undefined;
+  snapshot.value = undefined;
 });
 
 async function showBasis(id: string) {
   const generation = ++readGeneration;
   selectedRelease.value = id;
-  basis.value = undefined;
+  snapshot.value = undefined;
   basisError.value = '';
   try {
-    const result = await props.workspace.releaseBasis(id);
-    if (generation === readGeneration) basis.value = result;
+    const result = await props.workspace.releaseSnapshot(id);
+    if (generation === readGeneration) snapshot.value = result;
   } catch {
     if (generation === readGeneration) basisError.value = '读取失败，请点击查看规则依据重试。';
   }
@@ -284,12 +302,27 @@ async function handlePublish(confirmed = false) {
         </div>
       </section>
       <div v-if="canEdit && activePlan" class="publish-box">
+        <div v-if="workspace.pendingPublish.value" class="publish-review" role="alert" aria-label="待查回发布结果">
+          <strong>发布响应未知（{{ workspace.pendingPublish.value.name }}）</strong>
+          <span>请先查回服务端是否已生成版本；若未生成，可沿用原命令重试，不会产生重复版本。</span>
+          <div>
+            <ElButton size="small" type="primary" :disabled="workspace.busy.value" @click="workspace.lookupPendingPublish()">
+              查回发布结果
+            </ElButton>
+            <ElButton size="small" :disabled="workspace.busy.value" @click="workspace.retryPendingPublish()">
+              沿用原命令重试发布
+            </ElButton>
+            <ElButton size="small" :disabled="workspace.busy.value" @click="workspace.discardPendingPublish()">
+              取消
+            </ElButton>
+          </div>
+        </div>
         <ElButton v-if="!workspace.ruleBaselineReady.value && workspace.ruleSyncStatus.value === 'local-only'"
           size="small" @click="workspace.retryRuleLoad()">重新读取规则版本</ElButton>
         <small v-else-if="rulesPending">规则尚未保存，请先完成保存。</small>
         <small v-else-if="workspace.ruleSetRevision.value">发布前复核规则 r{{ workspace.ruleSetRevision.value }}</small>
         <small v-else>本地建议规则未保存，发布时不包含这些建议。</small>
-        <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value" />
+        <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value || !!workspace.pendingPublish.value" />
         <div v-if="reviewing && live && plan" ref="reviewBox" tabindex="-1" role="group"
           aria-label="确认切换查座方案" class="publish-review" @keydown.esc.stop.prevent="cancelReview">
           <strong>将切换至另一方案</strong>
@@ -299,7 +332,7 @@ async function handlePublish(confirmed = false) {
             <ElButton type="primary" size="small" @click="handlePublish(true)">确认切换并发布</ElButton>
           </div>
         </div>
-        <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || !preflight?.canPublish"
+        <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || !!workspace.pendingPublish.value || !preflight?.canPublish"
                   @click="handlePublish()">
           {{ switching ? '核对并切换发布方案' : '发布不可变排座版本' }}
         </ElButton>
@@ -310,17 +343,24 @@ async function handlePublish(confirmed = false) {
           <strong>{{ rel.releaseId === workspace.activeReleaseId.value ? '当前' : '历史' }} v{{ rel.versionNumber }} · {{ rel.name }}</strong>
           <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
           <ElButton size="small" @click="showBasis(rel.releaseId)">查看规则依据</ElButton>
-          <div v-if="selectedRelease === rel.releaseId" aria-live="polite">
+          <div v-if="selectedRelease === rel.releaseId" aria-live="polite" class="snapshot-detail">
             <p v-if="basisError" role="alert">{{ basisError }}</p>
-            <p v-else-if="basis === undefined">正在读取发布记录…</p>
-            <p v-else-if="basis === null">此版本未记录规则依据。</p>
+            <p v-else-if="snapshot === undefined">正在读取发布记录…</p>
             <template v-else>
-              <b>发布规则 r{{ basis.ruleRevision }} · {{ basis.ruleSet.rules.length }} 条</b>
-              <p v-for="rule in basis.ruleSet.rules" :key="rule.id">{{ rule.name }} · {{ !rule.enabled ? '已暂停' : rule.strength === 'HARD' ? '必须满足' : '尽量满足' }}
-                <small v-if="'selector' in rule && rule.selector.kind === 'MATCH'">{{ describeConditions(rule.selector) }}</small>
-              </p>
-              <p v-if="!basis.issues.length">发布时校验通过</p>
-              <p v-for="(issue,index) in basis.issues" :key="index">{{ issue.ruleName }} · {{ issue.message }}</p>
+              <small>冻结快照：名单 {{ snapshot.people.length }} 人 · 已排 {{ snapshotRows.length }} 席</small>
+              <ul v-if="snapshotRows.length" class="snapshot-rows" aria-label="冻结人席快照">
+                <li v-for="row in snapshotRows.slice(0, 12)" :key="row.personId">{{ row.personLabel }} → {{ row.seatLabel }}</li>
+                <li v-if="snapshotRows.length > 12">… 共 {{ snapshotRows.length }} 席</li>
+              </ul>
+              <p v-if="basis === null">此版本未记录规则依据（不从当前草稿补齐）。</p>
+              <template v-else-if="basis">
+                <b>发布规则 r{{ basis.ruleRevision }} · {{ basis.ruleSet.rules.length }} 条</b>
+                <p v-for="rule in basis.ruleSet.rules" :key="rule.id">{{ rule.name }} · {{ !rule.enabled ? '已暂停' : rule.strength === 'HARD' ? '必须满足' : '尽量满足' }}
+                  <small v-if="'selector' in rule && rule.selector.kind === 'MATCH'">{{ describeConditions(rule.selector) }}</small>
+                </p>
+                <p v-if="!basis.issues.length">发布时校验通过</p>
+                <p v-for="(issue,index) in basis.issues" :key="index">{{ issue.ruleName }} · {{ issue.message }}</p>
+              </template>
             </template>
           </div>
         </li>
@@ -423,5 +463,7 @@ async function handlePublish(confirmed = false) {
 .preflight-box b { color: #0f172a; }
 .preflight-block { color: #b91c1c; font-weight: 500; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .preflight-warn { color: #92400e; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.snapshot-detail { display: grid; gap: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1; }
+.snapshot-rows { margin: 0; padding-left: 16px; max-height: 110px; overflow: auto; font-size: 11px; color: #475569; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>
