@@ -2,6 +2,7 @@
 import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
 import { previewManualAssign } from './manual-seating-preview';
+import { buildPublishPreflight } from './publish-preflight';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
@@ -29,7 +30,13 @@ const props = defineProps<{
   h5Url?: string;
 }>();
 
-const emit = defineEmits<{previewTable:[entityId:string, department?:string]; assigned:[]; backToLookup:[]}>();
+const emit = defineEmits<{
+  previewTable:[entityId:string, department?:string];
+  assigned:[];
+  backToLookup:[];
+  locateSeat:[seatId:string];
+  openRules:[];
+}>();
 const seatInfo = ref<HTMLElement>();
 const assignButton = ref<InstanceType<typeof ElButton>>();
 
@@ -111,12 +118,30 @@ const reviewing = ref(false);
 const publishButton = ref<InstanceType<typeof ElButton>>();
 const reviewBox = ref<HTMLElement>();
 
+const preflight = computed(() =>
+  plan.value && props.projection
+    ? buildPublishPreflight({
+        plan: plan.value,
+        projection: props.projection,
+        liveRelease: live.value,
+        livePlanName: sourceName.value,
+        ruleSet: props.workspace.ruleSetV1.value,
+        ruleRevision: props.workspace.ruleSetRevision.value,
+        ruleBaselineReady: props.workspace.ruleBaselineReady.value,
+        ruleSyncStatus: props.workspace.ruleSyncStatus.value,
+        serverValidationIssues: props.workspace.serverValidationIssues.value,
+        validationStale: props.workspace.validationStale.value,
+      })
+    : null,
+);
+
 /**
  * 名称随方案隔离。确认期间任何基线变化都要重新核对，避免第二次点击采用新输入。
  */
 watch([props.workspace.eventId, () => plan.value?.planId], () => { releaseName.value = ''; });
-watch([plan, live, releaseName, props.workspace.ruleSetRevision, rulesPending, blocked,
-  () => props.canEdit], () => { reviewing.value = false; }, { flush: 'sync' });
+watch([plan, live, releaseName, props.workspace.ruleSetRevision, props.workspace.ruleSetV1,
+  props.workspace.validationStale, rulesPending, blocked, () => props.canEdit],
+  () => { reviewing.value = false; }, { flush: 'sync' });
 
 async function cancelReview() {
   reviewing.value = false;
@@ -242,6 +267,22 @@ async function handlePublish(confirmed = false) {
         <span v-if="switching">编辑 r{{ plan?.planRevision }} · {{ plan?.name }}</span>
         <span v-else-if="plan && plan.planRevision !== live.planRevision">正在编辑同一方案 r{{ plan.planRevision }}</span>
       </div>
+      <section v-if="preflight" class="preflight-box" aria-label="发布前核对">
+        <div><b>编辑方案：</b>{{ preflight.planName }}（座次 r{{ preflight.planRevision }} · 已排 {{ preflight.assignedCount }}/{{ preflight.totalSeats }}）</div>
+        <div><b>查座生效：</b>{{ preflight.liveVersionLabel }}</div>
+        <div><b>规则与校验：</b>r{{ preflight.ruleRevision }} · {{ preflight.validationSourceLabel }}</div>
+        <div><b>未排人数：</b>{{ preflight.unassignedCount }} 人（不阻断发布）</div>
+        <div v-for="(item, idx) in preflight.blockers" :key="'b-' + idx" class="preflight-block" role="alert">
+          <span>阻断：{{ item.message }}</span>
+          <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
+          <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
+        </div>
+        <div v-for="(item, idx) in preflight.warnings" :key="'w-' + idx" class="preflight-warn">
+          <span>提醒：{{ item.message }}</span>
+          <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
+          <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
+        </div>
+      </section>
       <div v-if="canEdit && activePlan" class="publish-box">
         <ElButton v-if="!workspace.ruleBaselineReady.value && workspace.ruleSyncStatus.value === 'local-only'"
           size="small" @click="workspace.retryRuleLoad()">重新读取规则版本</ElButton>
@@ -252,13 +293,13 @@ async function handlePublish(confirmed = false) {
         <div v-if="reviewing && live && plan" ref="reviewBox" tabindex="-1" role="group"
           aria-label="确认切换查座方案" class="publish-review" @keydown.esc.stop.prevent="cancelReview">
           <strong>将切换至另一方案</strong>
-          <span>发布后，查座端将使用「{{ plan.name }}」的 {{ plan.assignments.length }} 人座次。v{{ live.versionNumber }} 保留在历史版本中。</span>
+          <span>发布后，查座端将使用「{{ plan.name }}」的 {{ plan.assignments.length }} 人座次（r{{ plan.planRevision }} · 规则 r{{ workspace.ruleSetRevision.value }}）。v{{ live.versionNumber }} 保留在历史版本中。</span>
           <div>
             <ElButton size="small" @click="cancelReview">取消</ElButton>
             <ElButton type="primary" size="small" @click="handlePublish(true)">确认切换并发布</ElButton>
           </div>
         </div>
-        <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || rulesPending"
+        <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || !preflight?.canPublish"
                   @click="handlePublish()">
           {{ switching ? '核对并切换发布方案' : '发布不可变排座版本' }}
         </ElButton>
@@ -378,5 +419,9 @@ async function handlePublish(confirmed = false) {
 .impact-preview { display: grid; gap: 3px; padding: 6px 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; }
 .impact-block { margin: 0; font-size: 12px; color: #b91c1c; font-weight: 500; }
 .impact-warn { margin: 0; font-size: 12px; color: #92400e; }
+.preflight-box { display: grid; gap: 3px; padding: 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 12px; color: #334155; line-height: 1.45; overflow-wrap: anywhere; }
+.preflight-box b { color: #0f172a; }
+.preflight-block { color: #b91c1c; font-weight: 500; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.preflight-warn { color: #92400e; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>

@@ -653,6 +653,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
 
     <QuickAssignDialog ref="quickDialog" :workspace="workspace" :can-edit="canEdit"/>
     <SeatingRightPanel ref="seatPanel" @assigned="focusOutcome" @back-to-lookup="seatLookup?.focus()"
+      @locate-seat="locateSeat"
+      @open-rules="emit('openRulesPlatform')"
       @preview-table="(entityId,department) => quickDialog?.preview({strategy:'table', entityId, department})"
       :workspace="workspace"
       :can-edit="canEdit"
