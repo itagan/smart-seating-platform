@@ -15,7 +15,8 @@ import RuleDomainCapacity from './RuleDomainCapacity.vue';
 import { resolveZoneEntityIds } from './rule-matching';
 import RuleMatchReview from './RuleMatchReview.vue';
 import RuleTrialReview from './RuleTrialReview.vue';
-import { planRuleTrial, type RuleTrial } from './rule-candidate';
+import { planRuleTrial, type RuleTrial, type TrialIssue } from './rule-candidate';
+import { compareUnseated, type UnseatedComparison } from './rule-trial-recovery';
 import RulePresetPanel from './RulePresetPanel.vue';
 import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
@@ -63,6 +64,12 @@ const viewMode = ref<'2d' | '3d'>('2d');
 const selectedRuleId = ref<string>();
 const clearUnlockedOnTrial = ref(false);
 const trialPreview = shallowRef<RuleTrial | null>(null);
+/**
+ * 上一次完成的试排未排结果，仅用于对照。它只记录人员 ID 快照，不能确认也不写座次；
+ * 切换活动或方案后必须清除，否则会把另一方案的人员显示成“已解决”。
+ */
+let previousUnseated: {planId:string; issues:readonly TrialIssue[]} | null = null;
+const trialComparison = ref<UnseatedComparison | null>(null);
 const previewTrigger = ref<InstanceType<typeof ElButton>>();
 const ruleList = ref<HTMLElement>();
 /** 短屏仅折叠说明，六种添加入口始终可用，不参与规则草稿或试排基线。 */
@@ -151,6 +158,11 @@ watch([activePlan, ruleSet, clearUnlockedOnTrial, () => props.currentDraftRevisi
   props.workspace.message.value = '输入已变化，请重新试排。';
 }, { flush: 'sync' });
 
+watch(() => activePlan.value?.planId, () => {
+  previousUnseated = null;
+  trialComparison.value = null;
+}, { flush: 'sync' });
+
 function cancelTrial() {
   trialPreview.value = null;
   trialDelta.value = null;
@@ -158,6 +170,13 @@ function cancelTrial() {
 }
 
 /** 按稳定规则 ID 定位，不能依赖规则顺序或把用户导入的 ID 拼成选择器。 */
+/** 核对桌台只选中并定位席位，优先空席；不经过画布点击，因此不会绑定或改写规则。 */
+function locateTrialTable(entityId:string) {
+  const seats = projection.value?.seats.filter(seat => seat.entityId === entityId) ?? [];
+  const seat = seats.find(item => item.status === 'available') ?? seats[0];
+  if (seat) void locateSeat(seat.seatId);
+}
+
 function locateTrialRule(id:string) {
   locateConflict(undefined,undefined,id);
   focusRule(id);
@@ -722,6 +741,14 @@ async function handlePreviewAssign() {
   candidateRuleRevision = ruleSyncStatus.value === 'synced' ? ruleRevision.value : undefined;
   const trial = planRuleTrial(projection.value,ruleSet.value,plan.document,{clearUnlocked:clear});
   trialPreview.value = trial;
+  // 超时结果不含未排明细，不能覆盖上一次可信的对照基线。
+  if (trial.timedOut) {
+    trialComparison.value = null;
+  } else {
+    trialComparison.value = previousUnseated?.planId === plan.planId
+      ? compareUnseated(previousUnseated.issues,trial.unseated) : null;
+    previousUnseated = {planId:plan.planId,issues:trial.unseated};
+  }
   trialDelta.value = trial.pairs.length
     ? estimateTrialConflictDelta(projection.value,ruleSet.value,plan.document,trial.pairs,clear)
     : null;
@@ -1028,7 +1055,9 @@ async function onImportFileChange(event: Event) {
         <RuleTrialReview v-if="trialPreview && projection && activePlan"
           :trial="trialPreview" :overlap-count="overlaps.length" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
           :busy="workspace.busy.value || !canEdit" :delta="trialDelta"
-          @confirm="handleConfirmTrial" @cancel="cancelTrial" @locate="locateTrialRule" />
+          :rules="ruleSet.rules" :comparison="trialComparison"
+          @confirm="handleConfirmTrial" @cancel="cancelTrial" @locate="locateTrialRule"
+          @locate-table="locateTrialTable" @locate-seat="locateSeat" />
         <div v-else class="canvas-stage-bar">
           <span class="stage-tip">{{ canvasGuidance }}</span>
         </div>

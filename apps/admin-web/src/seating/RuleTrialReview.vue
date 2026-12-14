@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import { ElButton } from '../ep';
-import type { RuleTrial } from './rule-candidate';
+import { computed, ref, watch } from 'vue';
+import { ElButton, ElInput } from '../ep';
+import type { RuleTrial, TrialIssue, TrialIssueCategory } from './rule-candidate';
+import {
+  countByCategory, filterIssues, ISSUE_CATEGORY_LABELS, ISSUE_NEXT_STEPS, type UnseatedComparison,
+} from './rule-trial-recovery';
 import type { SeatingProjection } from './seating-projection';
-import type { PersonSummary } from './seating-types';
+import type { PersonSummary, SeatingRule } from './seating-types';
 
 const props = defineProps<{
   trial:RuleTrial;
@@ -12,9 +15,40 @@ const props = defineProps<{
   clear:boolean;
   busy:boolean;
   overlapCount?:number;
+  /** 当前规则集，仅用于按稳定 ID 显示规则名称。 */
+  rules?:readonly SeatingRule[];
+  /** 与上一次试排的未排对照，切换活动或方案后为空。 */
+  comparison?:UnseatedComparison | null;
   delta:{beforeConflicts:number; afterConflicts:number} | null;
 }>();
-const emit = defineEmits<{confirm:[goSeating:boolean]; cancel:[]; locate:[ruleId:string]}>();
+const emit = defineEmits<{
+  confirm:[goSeating:boolean]; cancel:[]; locate:[ruleId:string];
+  /** 只读核对：定位到席位或桌台，不绑定规则也不写座次。 */
+  locateSeat:[seatId:string]; locateTable:[entityId:string];
+}>();
+const category = ref<TrialIssueCategory | 'ALL'>('ALL');
+const query = ref('');
+const categories = computed(() => countByCategory(props.trial.unseated));
+const visible = computed(() => filterIssues(props.trial.unseated,category.value,query.value));
+const ruleNames = computed(() => new Map((props.rules ?? []).map(rule => [rule.id,rule.name])));
+const tableNames = computed(() => new Map(props.projection.seats.map(seat => [seat.entityId,seat.entityName])));
+const SHOWN = 3;
+/** 新候选里已无该类别时回到全部，避免筛选停在空类别而误以为没有未排人员；搜索词保留。 */
+watch(() => props.trial,() => {
+  if (category.value !== 'ALL' && !categories.value.some(item => item.category === category.value)) category.value = 'ALL';
+});
+
+/** 当前座次来自投影，未排人员在重排模式下可能仍有尚未收回的原座。 */
+function currentSeat(issue:TrialIssue) {
+  const seat = props.projection.seatByPersonId.get(issue.person.personId);
+  return seat ? seat.entityName + ' · ' + seat.code + (seat.locked ? '（已锁定）' : '') : '未排';
+}
+
+function badge(issue:TrialIssue) {
+  if (props.comparison?.still.has(issue.person.personId)) return '仍未排';
+  if (props.comparison?.added.has(issue.person.personId)) return '新增未排';
+  return '';
+}
 const details = ref<HTMLDetailsElement>();
 
 /**
@@ -51,9 +85,23 @@ function collapse(event:KeyboardEvent) {
   details.value.querySelector('summary')?.focus();
 }
 
-function locate(id:string) {
+function close() {
   if (details.value) details.value.open = false;
+}
+
+function locate(id:string) {
+  close();
   emit('locate',id);
+}
+
+function locateTable(id:string) {
+  close();
+  emit('locateTable',id);
+}
+
+function locateSeat(id:string) {
+  close();
+  emit('locateSeat',id);
 }
 </script>
 
@@ -75,9 +123,42 @@ function locate(id:string) {
         <summary>核对全部变更（{{ review.changes.length }}）与原因</summary>
         <div class="breakdown" tabindex="0" role="region" aria-label="人席变更与试排原因">
           <strong>新增 {{ review.added }} · 换座 {{ review.moved }} · 退回未排 {{ review.returned }} · 保持锁定 {{ review.locked }}</strong>
-          <section v-for="group in [{title:'仍未排',items:trial.unseated},{title:'未满足的偏好',items:trial.relaxed}]" :key="group.title" :aria-label="group.title">
-            <h4 v-if="group.items.length">{{ group.title }}</h4>
-            <p v-for="issue in group.items" :key="JSON.stringify([issue.person.personId,issue.ruleId])">
+          <section v-if="trial.unseated.length || comparison?.resolved.length" aria-label="仍未排">
+            <h4>仍未排 {{ trial.unseated.length }} 人</h4>
+            <p v-if="comparison" class="compare" role="status">
+              对照上次试排：已解决 {{ comparison.resolved.length }} 人
+              <template v-if="comparison.resolved.length">（{{ comparison.resolved.map(p => p.name + ' · ' + (p.externalId || p.personId)).join('、') }}）</template>
+              · 仍未排 {{ comparison.still.size }} 人 · 新增未排 {{ comparison.added.size }} 人
+            </p>
+            <div v-if="trial.unseated.length" class="filters" role="group" aria-label="按原因筛选未排人员">
+              <ElButton size="small" :type="category === 'ALL' ? 'primary' : 'default'" :aria-pressed="category === 'ALL'" @click="category = 'ALL'">全部 {{ trial.unseated.length }}</ElButton>
+              <ElButton v-for="item in categories" :key="item.category" size="small" :type="category === item.category ? 'primary' : 'default'"
+                :aria-pressed="category === item.category" @click="category = item.category">{{ ISSUE_CATEGORY_LABELS[item.category] }} {{ item.count }}</ElButton>
+              <ElInput v-model="query" size="small" clearable class="search" aria-label="按姓名或编号搜索未排人员" placeholder="姓名或编号" />
+            </div>
+            <p v-if="trial.unseated.length && !visible.length" class="empty">没有符合筛选条件的未排人员。</p>
+            <p v-for="issue in visible" :key="issue.person.personId" class="issue" :data-person-id="issue.person.personId" :data-category="issue.category">
+              <span class="head">
+                <b>{{ issue.person.name }} · {{ issue.person.externalId || issue.person.personId }}</b>
+                <em class="tag">{{ ISSUE_CATEGORY_LABELS[issue.category] }}</em>
+                <em v-if="badge(issue)" class="tag compare-tag">{{ badge(issue) }}</em>
+              </span>
+              <span class="seat">当前座次：{{ currentSeat(issue) }}</span>
+              <span class="reason">{{ issue.reason }}</span>
+              <span v-if="issue.seatBlocks" class="hint">范围内席位：禁用 {{ issue.seatBlocks.disabled }}、锁定 {{ issue.seatBlocks.locked }}、已占用 {{ issue.seatBlocks.occupied }}、保留 {{ issue.seatBlocks.reserved }}</span>
+              <span v-if="issue.competitorIds.length" class="hint">占用其可选席位的人员 {{ issue.competitorIds.length }} 人，涉及 {{ issue.ruleIds.length }} 条规则</span>
+              <span class="hint">下一步：{{ ISSUE_NEXT_STEPS[issue.category] }}</span>
+              <span class="links">
+                <ElButton v-for="id in issue.ruleIds.slice(0,SHOWN)" :key="'r' + id" link type="primary" size="small" @click="locate(id)">核对规则「{{ ruleNames.get(id) ?? id }}」</ElButton>
+                <ElButton v-for="id in issue.tableIds.slice(0,SHOWN)" :key="'t' + id" link type="primary" size="small" @click="locateTable(id)">查看桌席「{{ tableNames.get(id) ?? id }}」</ElButton>
+                <ElButton v-for="id in issue.seatIds.slice(0,SHOWN)" :key="'s' + id" link type="primary" size="small" @click="locateSeat(id)">查看席位「{{ projection.seatsById.get(id)?.code ?? id }}」</ElButton>
+                <span v-if="issue.ruleIds.length > SHOWN || issue.tableIds.length > SHOWN" class="hint">另有相关对象未逐一列出</span>
+              </span>
+            </p>
+          </section>
+          <section v-if="trial.relaxed.length" aria-label="未满足的偏好">
+            <h4>未满足的偏好</h4>
+            <p v-for="issue in trial.relaxed" :key="JSON.stringify([issue.person.personId,issue.ruleId])">
               <b>{{ issue.person.name }} · {{ issue.person.externalId || issue.person.personId }}</b>　{{ issue.reason }}
               <ElButton v-if="issue.ruleId" link type="primary" size="small" @click="locate(issue.ruleId)">定位规则</ElButton>
             </p>
@@ -107,6 +188,17 @@ summary { color:#1e40af; cursor:pointer; padding:5px 0; }
 .breakdown { position:absolute; inset:100% 0 auto; max-height:min(40vh,360px); overflow:auto; padding:12px; background:white;
   color:#334155; box-shadow:0 8px 16px #0f172a24; line-height:1.6; overflow-wrap:anywhere; }
 h4 { margin:8px 0 2px; }
+.filters { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin:4px 0; }
+.filters .el-button + .el-button { margin-left:0; }
+.search { width:160px; }
+.issue { display:flex; flex-direction:column; gap:2px; }
+.head { display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; }
+.tag { font-style:normal; font-size:11px; padding:0 6px; border-radius:8px; background:#e0f2fe; color:#075985; }
+.compare-tag { background:#fef3c7; color:#92400e; }
+.hint,.seat { color:#64748b; }
+.links { display:flex; flex-wrap:wrap; gap:0 10px; }
+.links .el-button + .el-button { margin-left:0; }
+.compare { color:#0f766e; }
 p { margin:0; padding:4px 0; border-top:1px solid #e2e8f0; }
 ul { margin:0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:3px 10px; }
 </style>

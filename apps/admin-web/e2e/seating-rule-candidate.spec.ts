@@ -241,3 +241,117 @@ test('两条硬限定各自有余席时仍提示共同缺口并支持逐桌修�
     expect(seat && common.has(seat.seatId)).toBe(true);
   }
 });
+
+/**
+ * 4A：两组人员争用 A 桌。A 桌仅余 2 席、B 桌仅余 1 席；甲组（产品设计·特邀嘉宾，2 人）与
+ * 乙组（特邀嘉宾部门·特邀嘉宾，1 人）分别由不同硬规则限定在 A。其余人员无限定，
+ * 仅作为背景，所以只对三位目标人员的席位和原因做断言。
+ */
+for (const viewport of [{width:1440,height:900},{width:1280,height:720},{width:1200,height:650}]) {
+  test(`未排人员逐项纠错：争用原因、只读核对、改范围后候选失效并重试 ${viewport.width}`, async ({page,request},info) => {
+    const root = '/api/v2/events/showcase-100/plans';
+    const id = crypto.randomUUID(), name = '争用纠错-' + id.slice(0,8);
+    const authorization = 'Basic ' + Buffer.from('editor:editor-local').toString('base64');
+    const create = await request.post(root + '?carryOverAssignments=false',{
+      headers:{authorization,'Idempotency-Key':id},data:{commandId:id,planId:id,draftId:'draft-case-100',name}});
+    expect(create.status()).toBe(201);
+    let plan:PlanState = (await create.json()).state;
+    const path = root + '/' + id;
+    const table = (title:string) => plan.document.entities.find(entity => entity.name === title)!;
+    const [tableA,tableB] = [table('03号圆桌'),table('04号圆桌')];
+    // A 仅留前 2 席，B 仅留前 1 席；停用经过服务端命令，保持修订链完整。
+    const leave = new Map([[tableA.entityId,2],[tableB.entityId,1]]);
+    for (const entity of [tableA,tableB]) {
+      for (const anchor of entity.anchors.slice(leave.get(entity.entityId)!)) {
+        const commandId = crypto.randomUUID();
+        const response = await request.post(path + '/commands',{headers:{authorization,'Idempotency-Key':commandId},
+          data:{type:'SetSeatDisabled',commandId,baseRevision:plan.planRevision,seatId:anchor.seatId,disabled:true}});
+        expect(response.ok(),await response.text()).toBe(true);
+        plan = (await response.json()).state;
+      }
+    }
+    const group = (department:string) => plan.people.filter(person => person.department === department && person.title === '特邀嘉宾');
+    const jia = group('产品设计'), yi = group('特邀嘉宾');
+    expect([jia.length,yi.length]).toEqual([2,1]);
+    const rule = (ruleId:string,title:string,department:string,tableIds:string[]) => ({id:ruleId,name:title,type:'RESTRICT_DOMAIN',
+      strength:'HARD',enabled:true,priorityTier:1,weight:100,
+      selector:{kind:'MATCH',matchMode:'ALL',conditions:[{field:'department',op:'EQUALS',value:department},
+        {field:'title',op:'EQUALS',value:'特邀嘉宾'}]},params:{allowedZoneIds:[],allowedEntityIds:tableIds}});
+    const key = crypto.randomUUID();
+    const saved = await request.put(path + '/rules',{headers:{authorization,'Idempotency-Key':key},data:{commandId:key,baseRevision:0,
+      ruleSet:{schemaVersion:1,rules:[rule('jia','甲组限 A 桌','产品设计',[tableA.entityId]),
+        rule('yi','乙组限 A 桌','特邀嘉宾',[tableA.entityId])]}}});
+    expect(saved.ok(),await saved.text()).toBe(true);
+    const read = async (suffix='') => (await request.get(path + suffix,{headers:{authorization}})).json();
+    const before:PlanState = await read();
+    const errors:string[] = [];
+    page.on('pageerror',error => errors.push(error.message));
+    page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
+    await page.setViewportSize(viewport);
+    await page.goto('/seating-rules');
+    await page.getByLabel('服务账户',{exact:true}).fill('editor');
+    await page.getByLabel('服务密码',{exact:true}).fill('editor-local');
+    await page.getByRole('button',{name:'连接会场服务'}).click();
+    await pickOption(page,'当前活动','百人案例 · 圆桌宴会厅 (120席)');
+    await pickOption(page,'选择排座方案',new RegExp(name));
+    const btn = (title:string) => page.getByRole('button',{name:title,exact:true});
+    await expect(page.getByText(/已自动保存|已同步|r1/).first()).toBeVisible();
+    await btn('试排预览').click();
+    const preview = page.getByRole('region',{name:'规则试排差异预览'});
+    await expect(preview).toBeVisible();
+    await preview.locator('summary').press('Enter');
+    const unseated = preview.getByRole('region',{name:'仍未排'});
+    // 乙组唯一成员应被归为席位争用，且给出两条规则与 A 桌入口；背景人员的容量原因不与之混淆。
+    await preview.getByRole('button',{name:/^席位争用/}).click();
+    const row = unseated.locator('[data-person-id="' + yi[0].personId + '"]');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('席位争用');
+    await expect(row).toContainText('当前座次：未排');
+    await expect(row.getByRole('button',{name:'核对规则「甲组限 A 桌」'})).toBeVisible();
+    await expect(row.getByRole('button',{name:'核对规则「乙组限 A 桌」'})).toBeVisible();
+    await expect(row.getByRole('button',{name:'查看桌席「03号圆桌」'})).toBeVisible();
+    for (const person of jia) await expect(unseated.locator('[data-person-id="' + person.personId + '"]')).toHaveCount(0);
+    // 搜索按编号命中同一人，且不会改变筛选状态之外的内容。
+    await preview.getByRole('textbox',{name:'按姓名或编号搜索未排人员'}).fill(yi[0].externalId);
+    await expect(unseated.locator('p.issue')).toHaveCount(1);
+    await page.screenshot({path:info.outputPath('contention.jpg'),animations:'disabled'});
+    // 只读核对：查看桌席与核对规则均不改变座次、规则修订，候选仍可见。
+    await row.getByRole('button',{name:'查看桌席「03号圆桌」'}).click();
+    await expect(preview).toBeVisible();
+    await preview.locator('summary').press('Enter');
+    await row.getByRole('button',{name:'核对规则「乙组限 A 桌」'}).click();
+    await expect(page.locator('.rule-card.active .rule-card-name')).toBeFocused();
+    await expect(preview).toBeVisible();
+    const afterLocate:PlanState = await read();
+    expect(afterLocate.assignments).toEqual(before.assignments);
+    expect(afterLocate.planRevision).toBe(before.planRevision);
+    expect((await read('/rules')).ruleRevision).toBe(1);
+    // 明确扩大乙组范围后，旧候选立即失效，不能再确认。
+    await page.locator('label',{hasText:'允许桌台'}).locator('.el-select__wrapper').click();
+    await page.locator('.el-select__popper[aria-hidden="false"]').getByRole('option',{name:/04号圆桌/}).click();
+    await page.keyboard.press('Escape');
+    await expect(preview).toHaveCount(0);
+    await expect(page.getByText('输入已变化，请重新试排。')).toBeVisible();
+    await btn('试排预览').click();
+    await expect(preview).toBeVisible();
+    await preview.locator('summary').press('Enter');
+    await expect(unseated.locator('[data-person-id="' + yi[0].personId + '"]')).toHaveCount(0);
+    await expect(unseated).toContainText('对照上次试排：已解决 1 人');
+    await expect(unseated).toContainText(yi[0].name);
+    await page.screenshot({path:info.outputPath('retry.jpg'),animations:'disabled'});
+    await preview.locator('summary').press('Escape');
+    const commands = path + '/commands';
+    const result = page.waitForResponse(response => response.url().endsWith(commands) && response.status() === 200);
+    await btn('确认应用').click();
+    const response = await result;
+    const payload = response.request().postDataJSON();
+    const seatOf = (personId:string) => payload.assignments.find((pair:{personId:string}) => pair.personId === personId)?.seatId;
+    const aSeats = new Set(tableA.anchors.slice(0,2).map(anchor => anchor.seatId));
+    // 确认请求逐项等于最后一次候选：甲组仍在 A 桌，乙组被安排到 B 桌的唯一空席。
+    for (const person of jia) expect(aSeats.has(seatOf(person.personId))).toBe(true);
+    expect(seatOf(yi[0].personId)).toBe(tableB.anchors[0].seatId);
+    const {state} = await response.json();
+    for (const pair of payload.assignments) expect(state.assignments).toContainEqual({...pair,locked:false});
+    expect(errors).toEqual([]);
+  });
+}
