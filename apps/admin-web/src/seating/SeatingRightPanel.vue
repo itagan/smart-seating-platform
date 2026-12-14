@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
+import { previewManualAssign } from './manual-seating-preview';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
@@ -40,6 +41,17 @@ const canAssign = computed(() => props.canEdit && props.selectedPerson && props.
   && !previousSeat.value?.locked && !props.workspace.swapSourceSeatId.value);
 const blocked = computed(() => props.workspace.busy.value || props.workspace.conflictNeedsReload.value
   || !!props.workspace.pendingCommandId.value);
+const assignImpact = computed(() =>
+  canAssign.value && plan.value && props.projection && props.selectedPerson && props.selectedSeat
+    ? previewManualAssign(
+        plan.value,
+        props.projection,
+        props.workspace.ruleSetV1.value,
+        props.selectedPerson.personId,
+        props.selectedSeat.seatId,
+      )
+    : null,
+);
 
 function focusSelection() {
   const button = assignButton.value?.$el as HTMLButtonElement | undefined;
@@ -48,7 +60,7 @@ function focusSelection() {
 }
 
 async function confirmSeat() {
-  if (!canAssign.value || blocked.value || !props.selectedPerson || !props.selectedSeat) return;
+  if (!canAssign.value || blocked.value || assignImpact.value?.blockedReason || !props.selectedPerson || !props.selectedSeat) return;
   await props.workspace.assignPersonToSeat(props.selectedPerson.personId, props.selectedSeat.seatId);
   emit('assigned');
 }
@@ -147,8 +159,15 @@ async function handlePublish(confirmed = false) {
           </p>
         </div>
         <div v-if="canEdit" class="action-stack">
+          <div v-if="assignImpact" class="impact-preview" role="region" aria-label="调整影响预览">
+            <small class="hint">{{ assignImpact.summary }}</small>
+            <p v-if="assignImpact.blockedReason" class="impact-block" role="alert">{{ assignImpact.blockedReason }}</p>
+            <p v-for="warn in assignImpact.softWarnings" :key="warn.ruleId + warn.message" class="impact-warn">
+              偏好提醒：{{ warn.ruleName }}（{{ warn.message }}）
+            </p>
+          </div>
           <ElButton v-if="canAssign && selectedPerson" ref="assignButton"
-                    type="primary" size="small" :disabled="blocked"
+                    type="primary" size="small" :disabled="blocked || !!assignImpact?.blockedReason"
                     @keydown.esc.stop="emit('backToLookup')" @keydown.enter="(event:KeyboardEvent) => { if (event.repeat) event.preventDefault() }"
                     @click="confirmSeat">
             {{ previousSeat ? '从 ' + previousSeat.code + ' 移动' : '安排' }}「{{ selectedPerson.name }}」到 {{ selectedSeat.code }}
@@ -356,5 +375,8 @@ async function handlePublish(confirmed = false) {
 }
 .release-list li.active { border-color: #2563eb; background: #eff6ff; }
 .release-list small { display: block; overflow-wrap: anywhere; color: #64748b; }
+.impact-preview { display: grid; gap: 3px; padding: 6px 8px; border-radius: 6px; background: #f8fafc; border: 1px solid #e2e8f0; }
+.impact-block { margin: 0; font-size: 12px; color: #b91c1c; font-weight: 500; }
+.impact-warn { margin: 0; font-size: 12px; color: #92400e; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>

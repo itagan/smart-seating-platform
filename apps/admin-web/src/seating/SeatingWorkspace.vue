@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
 import type { ThreeSelection } from '../venue/venue-three-engine';
+import { previewManualAssign, previewManualSwap, type ManualChangeImpact } from './manual-seating-preview';
 import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import QuickAssignDialog from './QuickAssignDialog.vue';
@@ -266,13 +269,46 @@ function selectPerson(personId: string, event:MouseEvent) {
   }
 }
 
+const pendingSwap = shallowRef<{ seatA: string; seatB: string; impact: ManualChangeImpact } | null>(null);
+watch(
+  [activePlan, () => props.workspace.ruleSetV1.value, () => props.canEdit],
+  () => { pendingSwap.value = null; },
+  { flush: 'sync' },
+);
+
+function openSwapPreview(seatA: string, seatB: string) {
+  if (!activePlan.value || !projection.value || !props.canEdit || props.workspace.busy.value) return;
+  const impact = previewManualSwap(
+    activePlan.value,
+    projection.value,
+    props.workspace.ruleSetV1.value,
+    seatA,
+    seatB,
+  );
+  pendingSwap.value = { seatA, seatB, impact };
+}
+
+async function confirmSwapPreview() {
+  const current = pendingSwap.value;
+  if (!current || current.impact.blockedReason || !props.canEdit || props.workspace.busy.value) return;
+  const ok = await props.workspace.swapSeats(current.seatA, current.seatB);
+  if (ok || props.workspace.conflictNeedsReload.value) {
+    pendingSwap.value = null;
+  }
+}
+
+function cancelSwapPreview() {
+  pendingSwap.value = null;
+  props.workspace.swapSourceSeatId.value = undefined;
+}
+
 async function handleSeatClick(seatId: string) {
   if (swapSourceSeatId.value && props.canEdit) {
     if (swapSourceSeatId.value === seatId) {
       props.workspace.swapSourceSeatId.value = undefined;
       return;
     }
-    await props.workspace.swapSeats(swapSourceSeatId.value, seatId);
+    openSwapPreview(swapSourceSeatId.value, seatId);
     return;
   }
   const seat = projection.value?.seatsById.get(seatId);
@@ -283,6 +319,7 @@ async function handleSeatClick(seatId: string) {
     quickAssignMode.value
     && props.canEdit
     && !props.workspace.busy.value
+    && activePlan.value
     && selectedPerson.value
     && projection.value
     && !projection.value.seatByPersonId.has(selectedPerson.value.personId)
@@ -291,6 +328,17 @@ async function handleSeatClick(seatId: string) {
     && !seat.locked
     && !seat.disabled
   ) {
+    const impact = previewManualAssign(
+      activePlan.value,
+      projection.value,
+      props.workspace.ruleSetV1.value,
+      selectedPerson.value.personId,
+      seatId,
+    );
+    if (impact.blockedReason) {
+      props.workspace.error.value = impact.blockedReason;
+      return;
+    }
     const assignedPersonId = selectedPerson.value.personId;
     const ok = await props.workspace.assignPersonToSeat(assignedPersonId, seatId);
     if (ok) {
@@ -329,13 +377,26 @@ function onPersonDragStart(event: DragEvent, personId: string) {
 }
 
 async function handleDropPerson(personId: string, seatId: string) {
-  if (!props.canEdit || props.workspace.busy.value) return;
+  if (!props.canEdit || props.workspace.busy.value || !activePlan.value || !projection.value) return;
+  const impact = previewManualAssign(
+    activePlan.value,
+    projection.value,
+    props.workspace.ruleSetV1.value,
+    personId,
+    seatId,
+  );
+  if (impact.blockedReason) {
+    props.workspace.selectedSeatId.value = seatId;
+    props.workspace.selectedPersonId.value = personId;
+    props.workspace.error.value = impact.blockedReason;
+    return;
+  }
   await props.workspace.assignPersonToSeat(personId, seatId);
 }
 
 async function handleDragSwap(seatA: string, seatB: string) {
   if (!props.canEdit || props.workspace.busy.value) return;
-  await props.workspace.swapSeats(seatA, seatB);
+  openSwapPreview(seatA, seatB);
 }
 </script>
 
@@ -577,6 +638,45 @@ async function handleDragSwap(seatA: string, seatB: string) {
     <SeatingTableCardsDialog v-if="tableCardsOpen && activePlan"
                              :plan-name="activePlan.name" :revision="activePlan.planRevision"
                              :groups="tableCardGroups" @close="tableCardsOpen = false" />
+    <ElDialog
+      title="换座影响核对"
+      :model-value="!!pendingSwap"
+      width="min(500px, 92vw)"
+      append-to-body
+      :show-close="!workspace.busy.value"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!workspace.busy.value"
+      @update:model-value="v => { if (!v && !workspace.busy.value) cancelSwapPreview(); }"
+    >
+      <template v-if="pendingSwap">
+        <p class="swap-summary"><strong>{{ pendingSwap.impact.summary }}</strong></p>
+        <ul class="swap-moves">
+          <li v-for="m in pendingSwap.impact.moves" :key="m.personId">
+            <b>{{ m.personName }}</b>：{{ m.fromSeatCode }} → {{ m.toSeatCode }}
+            <span v-if="m.locked">（含锁定席）</span>
+          </li>
+        </ul>
+        <p v-if="pendingSwap.impact.blockedReason" class="swap-block" role="alert">
+          {{ pendingSwap.impact.blockedReason }}
+        </p>
+        <p v-for="warn in pendingSwap.impact.softWarnings" :key="warn.ruleId + warn.message" class="swap-warn">
+          偏好提醒：{{ warn.ruleName }}（{{ warn.message }}）
+        </p>
+        <p v-if="workspace.error.value" class="swap-block" role="alert">{{ workspace.error.value }}</p>
+      </template>
+      <template #footer>
+        <ElButton :disabled="workspace.busy.value" @click="cancelSwapPreview">取消</ElButton>
+        <ElButton
+          v-if="pendingSwap"
+          type="primary"
+          :disabled="!!pendingSwap.impact.blockedReason || workspace.busy.value"
+          :loading="workspace.busy.value"
+          @click="confirmSwapPreview"
+        >
+          确认互换
+        </ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
@@ -803,5 +903,9 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .h5-link:hover { text-decoration: underline; }
 .draft-sync-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .seating-view-badge { font-size: 12px; color: #475569; font-weight: 500; }
+.swap-summary { margin: 0 0 6px; font-size: 13px; color: #0f172a; }
+.swap-moves { margin: 0 0 8px; padding-left: 18px; font-size: 12px; color: #334155; display: grid; gap: 3px; }
+.swap-block { margin: 4px 0 0; font-size: 12px; color: #b91c1c; font-weight: 500; }
+.swap-warn { margin: 4px 0 0; font-size: 12px; color: #92400e; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>
