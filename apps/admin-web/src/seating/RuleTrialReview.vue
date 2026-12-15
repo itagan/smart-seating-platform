@@ -33,7 +33,9 @@ const query = ref('');
 const changeQuery = ref('');
 const changeMode = ref<'ALL' | 'KEY'>('ALL');
 const CHANGE_PAGE = 100;
+const UNSEATED_PAGE = 50;
 const changeLimit = ref(CHANGE_PAGE);
+const unseatedLimit = ref(UNSEATED_PAGE);
 const categories = computed(() => countByCategory(props.trial.unseated));
 const visible = computed(() => filterIssues(props.trial.unseated,category.value,query.value));
 const ruleNames = computed(() => new Map((props.rules ?? []).map(rule => [rule.id,rule.name])));
@@ -42,7 +44,11 @@ const SHOWN = 3;
 /** 新候选里已无该类别时回到全部，避免筛选停在空类别而误以为没有未排人员；搜索词保留。 */
 watch(() => props.trial,() => {
   changeLimit.value = CHANGE_PAGE;
+  unseatedLimit.value = UNSEATED_PAGE;
   if (category.value !== 'ALL' && !categories.value.some(item => item.category === category.value)) category.value = 'ALL';
+});
+watch([category, query], () => {
+  unseatedLimit.value = UNSEATED_PAGE;
 });
 watch([changeQuery, changeMode], () => {
   changeLimit.value = CHANGE_PAGE;
@@ -166,7 +172,7 @@ function locateSeat(id:string) {
               <ElInput v-model="query" size="small" clearable class="search" aria-label="按姓名或编号搜索未排人员" placeholder="姓名或编号" />
             </div>
             <p v-if="trial.unseated.length && !visible.length" class="empty">没有符合筛选条件的未排人员。</p>
-            <p v-for="issue in visible" :key="issue.person.personId" class="issue" :data-person-id="issue.person.personId" :data-category="issue.category">
+            <p v-for="issue in visible.slice(0, unseatedLimit)" :key="issue.person.personId" class="issue" :data-person-id="issue.person.personId" :data-category="issue.category">
               <span class="head">
                 <b>{{ issue.person.name }} · {{ issue.person.externalId || issue.person.personId }}</b>
                 <em class="tag">{{ ISSUE_CATEGORY_LABELS[issue.category] }}</em>
@@ -184,6 +190,10 @@ function locateSeat(id:string) {
                 <span v-if="issue.ruleIds.length > SHOWN || issue.tableIds.length > SHOWN" class="hint">另有相关对象未逐一列出</span>
               </span>
             </p>
+            <ElButton v-if="visible.length > unseatedLimit" size="small" plain
+              @click="unseatedLimit += UNSEATED_PAGE">
+              显示更多未排人员（还有 {{ visible.length - unseatedLimit }} 人）
+            </ElButton>
           </section>
           <section v-if="trial.relaxed.length" aria-label="未满足的偏好">
             <h4>未满足的偏好</h4>
@@ -191,6 +201,10 @@ function locateSeat(id:string) {
               <b>{{ issue.person.name }} · {{ issue.person.externalId || issue.person.personId }}</b>　{{ issue.reason }}
               <ElButton v-if="issue.ruleId" link type="primary" size="small" @click="locate(issue.ruleId)">定位规则</ElButton>
             </p>
+            <ElButton v-if="visible.length > unseatedLimit" size="small" plain
+              @click="unseatedLimit += UNSEATED_PAGE">
+              显示更多未排人员（还有 {{ visible.length - unseatedLimit }} 人）
+            </ElButton>
           </section>
           <template v-if="review.changes.length">
             <h4>

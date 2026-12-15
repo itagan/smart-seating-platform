@@ -692,8 +692,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
                          @drag-swap="handleDragSwap" />
       </VenueSceneViewport>
       <div v-else class="seating-empty">
-        <strong>请先在左侧选择或绑定会场草稿创建排座方案</strong>
-        <p>绑定后将冻结当前会场几何快照，人席分配与会场草稿相互独立、互不污染。</p>
+        <strong>{{ canEdit ? '请先在左侧选择或绑定会场草稿创建排座方案' : '当前活动暂无已创建的排座方案' }}</strong>
+        <p>{{ canEdit ? '绑定后将冻结当前会场几何快照，人席分配与会场草稿相互独立、互不污染。' : '当前账号为只读权限，请联系活动编辑者绑定会场草稿并生成排座方案。' }}</p>
       </div>
 
       <div class="seating-legend" aria-hidden="true">

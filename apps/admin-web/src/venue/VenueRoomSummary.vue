@@ -70,7 +70,7 @@ function requestConfigure() {
     <!-- 来源按 room.source.detail 原样纯文本展示：不依据 source.kind 自造
          “实测 / 非实测”结论，未核验来源不得被表述成实测。 -->
     <p class="room-source">{{ room.source.detail }}</p>
-    <p class="room-hint">从左侧添加，或在画布 / 场景对象中选择物品查看属性。</p>
+    <p class="room-hint">{{ readonly ? '可在画布或场景对象中选择物品查看属性。' : '从左侧添加，或在画布 / 场景对象中选择物品查看属性。' }}</p>
     <!-- canConfigure=false 且 readonly=true 才显示只读说明；其余组合不造动作。 -->
     <ElButton v-if="canConfigure" class="room-configure" native-type="button" :disabled="busy" @click="requestConfigure">调整房间</ElButton>
     <ElButton v-if="!readonly" class="room-undo" native-type="button" :disabled="busy || !canUndo" @click="emit('undo')">撤销上次场景操作</ElButton>

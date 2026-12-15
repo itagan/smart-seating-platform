@@ -73,7 +73,7 @@ const kindLabel = { ROOM: "场馆模板", TABLE: "桌型模板" } as const;
         </section>
       </div>
       <p v-else-if="busy" class="hint" role="status">正在读取模板…</p>
-      <p v-else-if="!error" class="empty">这个活动还没有模板。可以把已确认的房间或桌组保存为第一个版本。</p>
+      <p v-else-if="!error" class="empty">{{ canEdit ? '这个活动还没有模板。可以把已确认的房间或桌组保存为第一个版本。' : '这个活动还没有模板。当前账号为只读权限，可由编辑者保存确认版本。' }}</p>
     </div>
     <template #footer><ElButton :disabled="busy" @click="emit('close')">关闭模板库</ElButton></template>
   </ElDialog>

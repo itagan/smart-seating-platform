@@ -762,7 +762,7 @@ async function onImportFileChange(event: Event) {
                 ? '自动保存中…'
                 : ruleSyncStatus === 'dirty'
                   ? '待自动保存'
-                  : workspace.ruleBaselineReady.value ? '本地建议未保存' : '未读取规则版本'
+                  : workspace.ruleBaselineReady.value ? (canEdit ? '本地建议未保存' : '只读查看') : '未读取规则版本'
           }}
         </ElTag>
         <RuleOverlapReview v-if="overlaps.length" :key="activePlan?.planId" :issues="overlaps" @review="reviewOverlap" />

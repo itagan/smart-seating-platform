@@ -290,10 +290,10 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 }
 /* 排座与规则两处共享停靠布局。让工具和分区占用独立行，所有席位都在实际 SVG 视口内适配。 */
 .seating-canvas-host :deep(.room-canvas) {
-  grid-template-columns:minmax(0,max-content) minmax(0,1fr);
-  grid-template-rows:auto minmax(0,1fr) auto;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto;
 }
-.seating-canvas-host :deep(.room-canvas > svg) { grid-row:2; grid-column:1 / -1; }
+.seating-canvas-host :deep(.room-canvas > svg) { grid-row:3; grid-column:1 / -1; }
 .seating-canvas-host :deep(.canvas-observation) {
   grid-area:1/1; display:flex; align-items:center; background:white; min-width:0; overflow-x:auto;
 }
@@ -301,8 +301,8 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 .seating-canvas-host :deep(.zone-jump-bar), .seating-canvas-host :deep(.room-caption) {
   position:static; max-width:none; border:0; border-radius:0; box-shadow:none;
 }
-.seating-canvas-host :deep(.zone-jump-bar) { grid-area:1/2; min-width:0; }
-.seating-canvas-host :deep(.room-caption) { grid-row:3; grid-column:1/-1; font-size:11px; background:white; padding:2px; }
+.seating-canvas-host :deep(.zone-jump-bar) { grid-area:2/1; min-width:0; background:white; border-top:1px solid #eef2f8; }
+.seating-canvas-host :deep(.room-caption) { grid-row:4; grid-column:1/-1; font-size:11px; background:white; padding:2px; }
 .seating-canvas-host :deep(.venue-viewport-toolbar) { flex-wrap:nowrap; border:0; padding:3px; }
 .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 6px; height:28px; min-height:28px; }
 /* 笔记本优先完整展示两个常用分区，更多分区沿用横向滚动和 Tab 聚焦。 */
