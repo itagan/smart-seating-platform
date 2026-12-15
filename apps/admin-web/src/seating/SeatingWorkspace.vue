@@ -889,23 +889,23 @@ async function handleDragSwap(seatA: string, seatB: string) {
   min-height: 0;
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr) 268px;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 8px 10px;
   background: #f1f5f9;
   overflow: hidden;
 }
 .seating-left, .seating-right {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
   overflow: hidden;
 }
 .seating-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 9px 11px;
   background: #ffffff;
   border: 1px solid #dbe2ee;
   border-radius: 12px;
@@ -1080,8 +1080,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 12px;
+  gap: 6px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid #e2e8f0;
   background: #f8fafc;
 }

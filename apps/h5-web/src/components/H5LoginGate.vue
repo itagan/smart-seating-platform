@@ -196,12 +196,19 @@ const password = ref("");
 .login-card {
   width: min(100%, 420px);
   display: grid;
-  gap: 14px;
-  padding: 20px;
-  border-radius: 18px;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
   border: 1px solid #dbe4f2;
   background: #ffffff;
   box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+}
+
+@media (max-width: 639px) {
+  .h5-login {
+    align-items: flex-start;
+    padding: 16px 12px;
+  }
 }
 
 :global(.is-dark) .login-card {

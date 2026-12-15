@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-16 · UI 与交互设计一致性、间距与遮挡专项打磨
+- **三模块视觉一致性与遮挡修复**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)）：修复模块 1 属性栏粘性标题（`.object-title`）滚动时顶部留缝及透底问题，补齐纯白实底与底部分隔线并增强 `<760px` 顶栏自适应；修复模块 2 `.prop-form label` 导致 `严格同桌` 复选框掉行问题，统一规则/模板卡片倒角为 `8px` 并收紧顶栏间距；优化模块 3 `1280×720` 工作台与工具栏密度，将桌签预览网格改为 `auto-fit` 使单桌卡片铺满弹窗宽度。
+- **H5 查座端统计与窄屏登录排版**（[App.vue](apps/h5-web/src/App.vue)、[H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue)）：顶栏统计在存在停用席位时显式展示 `· 停 N`（如 `48/88 空 38 · 停 2`）消除总数差；优化 `<640px` 窄屏登录卡片顶部对齐与留白。
+- **实测验证**：`apps/admin-web` `npm run check` / `npm test`（48 文件 / 284 用例） / `npm run build` / `npm run test:sites`（4/4）与 `apps/h5-web` `npm run check` / `npm test`（4 文件 / 13 用例）通过；真实 Chromium 浏览器（`1280×720` 与 `390×844`）4/4 复核通过且无控制台报错。
+
 ### 2026-12-16 · 运营批判性复测问题全量收尾修复（第二轮）
 - **紧凑名单省略、弹窗实底与工具栏一致性**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[styles.css](apps/admin-web/src/styles.css)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：覆盖全局 `.person-main` 纵向排列规则，使紧凑名单恢复单行横排、左对齐与右侧省略；在 `:root` 补齐 `--el-bg-color` / `--el-dialog-bg-color` 确保所有 Element Plus 弹窗（含「标准会议布局」）纯白实底；统一模块 1/2/3 画布测量按钮为单行「测量」；修复「清空本桌未锁定排座」左对齐；锁定席位的「取消此席排座 / 与其他席位互换」改为置灰禁用并提示原因，并在发布区新增「执行服务端校验」直达按钮与线上/草稿规模差异风险提醒。
 - **本桌补排硬约束前置过滤**（[QuickAssignDialog.vue](apps/admin-web/src/seating/QuickAssignDialog.vue)）：`预览本桌补排` 与快捷策略按已保存规则逐一预校验硬约束，避免推荐出提交即报 HTTP 422 的违规名单。
