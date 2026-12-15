@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-15 · 万人 3D 投影优化、未排明细分页、只读引导与 2D 分区条布局修复
+- **万人 3D 投影去冗余与分块索引**（[room-object-projection.ts](apps/admin-web/src/room-object-projection.ts)）：为 `RoomObjectProjection` 增加 `chunkHandles` 分块索引、`Set` 状态查表、`scratchMatrix`/`scratchColor`/`lerpColor` 复用与颜色前置同步，消除按块重建批次时对全部句柄的二次全表遍历及重复着色计算。
+- **规则试排未排人员分页渲染**（[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)）：仍未排列表默认每页展示 50 条并提供「显示更多未排人员」增量展开，避免万人场景下一次序列化数百条复杂诊断卡片。
+- **只读角色（`viewer`）引导文案与控件一致性**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueRoomSummary.vue](apps/admin-web/src/venue/VenueRoomSummary.vue)、[VenueTemplateLibraryDialog.vue](apps/admin-web/src/venue/VenueTemplateLibraryDialog.vue)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)）：隐藏只读态「撤销历史」菜单，区分只读与编辑态的规则基线提示、空方案说明、房间引导与模板库空状态文案。
+- **2D 分区快跳条独立行布局**（[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)）：将 `.zone-jump-bar` 独立置于工具栏下方第 2 行（无分区时高度为 0），避免 `1280×720` 下与观察工具栏争抢宽度导致横向挤压裁剪。
+- **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 个文件 / 284 条用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；隔离 MySQL + Java 实测 `seating-rule-candidate.spec.ts`（9/9）与 `operations-live.spec.ts`（13/13）全部通过。
+
 ### 2026-12-15 · 排座分层巡检 P0/P1 修复与诊断聚合
 - **服务端 VIP 前排诊断按桌聚合**（[SeatingRuleDiagnostics.java](services/api/src/main/java/com/seating/venue/seating/SeatingRuleDiagnostics.java)）：`VIP_FRONT_TABLES` 超出前排的提醒不再按人员逐条刷屏，改为按 `entityId` 聚合为桌级卡片（展示桌名、超限 VIP 人数及示例人员）。
 - **发布前核对提醒列表折叠**（[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：`preflight.warnings` 默认仅展示前 5 条，超过时提供“展开全部提醒（共 N 项）/收起”切换，防止大规模会场下警告淹没操作按钮。

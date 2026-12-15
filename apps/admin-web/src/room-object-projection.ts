@@ -56,20 +56,29 @@ export class RoomObjectProjection {
   readonly atlas:LabelPool;
   topologyBuilds=0;matrixUpdates=0;colorUpdates=0;labelBuilds=0;labelCount=0;
   private previews=new Set<string>();
+  private removedSet=new Set<string>();
+  private mutedSet=new Set<string>();
+  private chunkHandles=new Map<string,Set<Handle>>();
+  private scratchMatrix=new T.Matrix4();
+  private scratchColor=new T.Color();
+  private lerpColor=new T.Color();
   private selected=new Set<string>();private selectionKey="";private selectionVersion=0;
   private hoveredId="";
   private status:ProjectionStatus={};private standard=true;private labelMode:ProjectedLabelMode='full';
   private labelVersion=0;private cameraKey='';private labelsKey='';private disposed=false;
   constructor(maxTextureSize:number,private cellSize=32,private labelLimit=512,private cachedCodes=1024,private minLabelPixels=64,private fontPx=11){this.atlas=new LabelPool(maxTextureSize,fontPx,cachedCodes);}
+  private addHandleToChunk(chunk:string,handle:Handle){let set=this.chunkHandles.get(chunk);if(!set){set=new Set();this.chunkHandles.set(chunk,set);}set.add(handle);}
+  private removeHandleFromChunk(chunk:string,handle:Handle){const set=this.chunkHandles.get(chunk);if(!set)return;set.delete(handle);if(!set.size)this.chunkHandles.delete(chunk);}
   sync(objects:readonly RoomObject[],status:ProjectionStatus,standard=true,labelMode:ProjectedLabelMode='full'){
     const dirty=new Set<string>(),moved:string[]=[];const wanted=new Set(objects.map(o=>o.entityId));
-    for(const [id,h] of this.handles)if(!wanted.has(id)){dirty.add(h.chunk);this.handles.delete(id);this.groups.delete(id);this.labelVersion++;}
+    for(const [id,h] of this.handles)if(!wanted.has(id)){dirty.add(h.chunk);this.removeHandleFromChunk(h.chunk,h);this.handles.delete(id);this.groups.delete(id);this.labelVersion++;}
     for(const o of objects){
       const e=o.entity;if(!e)continue;
       const previous=this.handles.get(o.entityId),signature=shape(e),text=codes(e),chunk=`${Math.floor(e.x/this.cellSize)},${Math.floor(e.z/this.cellSize)}`;
-      if(!previous){const group=new T.Group();this.groups.set(o.entityId,group);this.handles.set(o.entityId,{object:o,group,shape:signature,codes:text,chunk,slots:[]});dirty.add(chunk);this.labelVersion++;}
+      if(!previous){const group=new T.Group();this.groups.set(o.entityId,group);const handle:Handle={object:o,group,shape:signature,codes:text,chunk,slots:[]};this.handles.set(o.entityId,handle);this.addHandleToChunk(chunk,handle);dirty.add(chunk);this.labelVersion++;}
       else{
         if(previous.shape!==signature||previous.chunk!==chunk){dirty.add(previous.chunk);dirty.add(chunk);this.labelVersion++;}
+        if(previous.chunk!==chunk){this.removeHandleFromChunk(previous.chunk,previous);this.addHandleToChunk(chunk,previous);}
         if(previous.codes!==text)this.labelVersion++;
         if(pose(previous.object.entity!)!==pose(e)){moved.push(o.entityId);this.labelVersion++;}
         Object.assign(previous,{object:o,shape:signature,codes:text,chunk});
@@ -79,58 +88,71 @@ export class RoomObjectProjection {
     if(this.standard!==standard)for(const h of this.handles.values())dirty.add(h.chunk);
     if(this.standard!==standard||this.labelMode!==labelMode)this.labelVersion++;
     this.standard=standard;this.labelMode=labelMode;
-    this.status=status;this.previews=new Set(status.previewIds);
+    this.status=status;
+    this.previews=new Set(status.previewIds);
+    this.removedSet=new Set(status.removedIds);
+    this.mutedSet=new Set(status.mutedIds);
+    this.occupied=new Set(status.occupied);
+    this.disabled=new Set(status.disabled);
+    this.reserved=new Set(status.reserved);
     const selection=new Set([...(status.selectedIds||[]),...(status.selected?[status.selected]:[])]),key=[...selection].sort().join("|");
     if(key!==this.selectionKey){this.selectionKey=key;this.selectionVersion++;}this.selected=selection;
-    for(const chunk of dirty){this.rebuildBodies(chunk,'box');this.rebuildBodies(chunk,'cylinder');}
+    const rebuilt=new Set<string>();
+    for(const chunk of dirty){this.rebuildBodies(chunk,'box');this.rebuildBodies(chunk,'cylinder');rebuilt.add(`${chunk}/box`);rebuilt.add(`${chunk}/cylinder`);}
     const changed=new Set<string>();for(const id of moved)this.updatePose(id,changed);
-    this.finishMatrices(changed);this.updateColors();
+    this.finishMatrices(changed);this.updateColors(rebuilt);
   }
   private drop(key:string){
     const batch=this.batches.get(key);if(!batch)return;
-    for(const h of this.handles.values())h.slots=h.slots.filter(s=>s.key!==key);
+    const chunk=key.slice(0,key.indexOf('/'));
+    const targets=this.chunkHandles.get(chunk);
+    if(targets){for(const h of targets)h.slots=h.slots.filter(s=>s.key!==key);}
+    else{for(const h of this.handles.values())h.slots=h.slots.filter(s=>s.key!==key);}
     this.root.remove(batch.mesh);batch.mesh.dispose();if(batch.label)batch.mesh.geometry.dispose();this.batches.delete(key);
   }
   private rebuildBodies(chunk:string,kind:'box'|'cylinder'){
     const key=`${chunk}/${kind}`;this.drop(key);
+    const chunkSet=this.chunkHandles.get(chunk);
+    if(!chunkSet?.size)return;
     const bindings:Binding[]=[];
-    for(const [entityId,h] of this.handles){
-      if(h.chunk!==chunk)continue;const e=h.object.entity!;
-      for(const p of venueModelParts(e,this.standard))if(p.kind===kind)bindings.push({entityId,seatId:p.seatId,tone:p.tone,color:p.color,local:matrix(p.x,p.y,p.z,p.width/(kind==='cylinder'?2:1),p.height,p.depth/(kind==='cylinder'?2:1),p.rotationY)});
+    for(const h of chunkSet){
+      const e=h.object.entity!;
+      for(const p of venueModelParts(e,this.standard))if(p.kind===kind)bindings.push({entityId:h.object.entityId,seatId:p.seatId,tone:p.tone,color:p.color,local:matrix(p.x,p.y,p.z,p.width/(kind==='cylinder'?2:1),p.height,p.depth/(kind==='cylinder'?2:1),p.rotationY)});
     }
     if(!bindings.length)return;
     const mesh=new T.InstancedMesh(kind==='box'?this.box:this.cylinder,this.standard?this.material:this.flatMaterial,bindings.length);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     mesh.userData.identities=bindings.map(({entityId,seatId})=>({entityId,seatId}));
-    bindings.forEach((b,index)=>{const h=this.handles.get(b.entityId)!;h.slots.push({key,index,local:b.local,seatId:b.seatId});mesh.setMatrixAt(index,new T.Matrix4().multiplyMatrices(h.group.matrix,b.local));mesh.setColorAt(index,this.bindingColor(b));});
+    const m=this.scratchMatrix;
+    for(let index=0;index<bindings.length;index++){const b=bindings[index];const h=this.handles.get(b.entityId)!;h.slots.push({key,index,local:b.local,seatId:b.seatId});mesh.setMatrixAt(index,m.multiplyMatrices(h.group.matrix,b.local));mesh.setColorAt(index,this.bindingColor(b,this.scratchColor));}
     mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor!.needsUpdate=true;mesh.computeBoundingSphere();
     this.batches.set(key,{mesh,bindings,label:false});this.root.add(mesh);this.topologyBuilds++;
   }
   private color(b:Pick<Binding,'entityId'|'seatId'>){
     const s=this.status;
     // 原位置和待删除对象仍可辨认；临时色调只在投影中存在，不修改确认几何。
-    if(s.removedIds?.includes(b.entityId))return '#be6672';
-    if(s.mutedIds?.includes(b.entityId))return '#d6dde6';
+    if(this.removedSet.has(b.entityId))return '#be6672';
+    if(this.mutedSet.has(b.entityId))return '#d6dde6';
     if(!b.seatId){const e=this.handles.get(b.entityId)?.object.entity;return this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#8fbdf5':this.hoveredId===b.entityId?'#b9d4f2':e?.kind==='舞台'?'#64748b':e?.kind==='大屏'?'#1e293b':'#e9eff7';}
     return s.selectedSeat===b.seatId?'#1769ed':this.disabled.has(b.seatId)?'#6b7280':this.occupied.has(b.seatId)?'#d6a23f':this.reserved.has(b.seatId)?'#a3b7d6':this.previews.has(b.entityId)?'#4ca5b8':this.selected.has(b.entityId)?'#3579cf':this.hoveredId===b.entityId?'#b3cdf0':'#58759b';
   }
-  private bindingColor(b:Binding){
-    const override=this.status.removedIds?.includes(b.entityId)||this.status.mutedIds?.includes(b.entityId);
+  private bindingColor(b:Binding,out=new T.Color()){
+    const override=this.removedSet.has(b.entityId)||this.mutedSet.has(b.entityId);
     const highlighted=this.selected.has(b.entityId)||this.previews.has(b.entityId)||this.hoveredId===b.entityId;
     if(b.color&&!override){
-      const c=new T.Color(b.color);
-      if(highlighted)c.lerp(new T.Color(this.color(b)),.45);
-      return c.multiplyScalar(b.tone??1);
+      out.set(b.color);
+      if(highlighted)out.lerp(this.lerpColor.set(this.color(b)),.45);
+      return out.multiplyScalar(b.tone??1);
     }
-    return new T.Color(this.color(b)).multiplyScalar(b.tone??1);
+    return out.set(this.color(b)).multiplyScalar(b.tone??1);
   }
   private occupied=new Set<string>();private disabled=new Set<string>();private reserved=new Set<string>();
-  private updateColors(){
+  private updateColors(skip?:Set<string>){
     this.occupied=new Set(this.status.occupied);this.disabled=new Set(this.status.disabled);this.reserved=new Set(this.status.reserved);
     const before=new T.Color(),after=new T.Color();
-    for(const batch of this.batches.values()){
-      if(batch.label)continue;let changed=false;
-      batch.bindings.forEach((b,i)=>{batch.mesh.getColorAt(i,before);after.copy(this.bindingColor(b));if(Math.abs(before.r-after.r)+Math.abs(before.g-after.g)+Math.abs(before.b-after.b)>1e-6){batch.mesh.setColorAt(i,after);batch.mesh.instanceColor!.addUpdateRange(i*3,3);changed=true;this.colorUpdates++;}});
+    for(const [key,batch] of this.batches){
+      if(batch.label||skip?.has(key))continue;let changed=false;
+      batch.bindings.forEach((b,i)=>{batch.mesh.getColorAt(i,before);this.bindingColor(b,after);if(Math.abs(before.r-after.r)+Math.abs(before.g-after.g)+Math.abs(before.b-after.b)>1e-6){batch.mesh.setColorAt(i,after);batch.mesh.instanceColor!.addUpdateRange(i*3,3);changed=true;this.colorUpdates++;}});
       if(changed)batch.mesh.instanceColor!.needsUpdate=true;
     }
   }
