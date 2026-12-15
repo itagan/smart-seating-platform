@@ -847,14 +847,16 @@ function applyHashDeepLink() {
     void enterAsAttendee({ preferredEventId: deep.eventId, targetSeatId: deep.seatId });
   } else if (deep.ticket) {
     void enterAsAttendee({ preferredEventId: deep.eventId, query: deep.ticket });
-  } else if (signedIn.value && deep.eventId && deep.eventId !== eventId.value) {
-    if (roleMode.value === "attendee") {
+  } else if (deep.eventId) {
+    if (!signedIn.value || roleMode.value === "attendee") {
       void enterAsAttendee({ preferredEventId: deep.eventId });
-    } else if (events.value.some(e => e.eventId === deep.eventId)) {
-      eventId.value = deep.eventId;
-      void loadEventContext();
-    } else {
-      actionError.value = "未找到指定活动或暂无查看权限。";
+    } else if (deep.eventId !== eventId.value) {
+      if (events.value.some(e => e.eventId === deep.eventId)) {
+        eventId.value = deep.eventId;
+        void loadEventContext();
+      } else {
+        actionError.value = "未找到指定活动或暂无查看权限。";
+      }
     }
   }
 }
@@ -1134,7 +1136,7 @@ onUnmounted(() => {
               type="button"
               :class="{ active: legendOpen || !!legendFilter }"
               aria-label="展开状态图例与筛选"
-              @click="legendOpen = !legendOpen"
+              @click="legendOpen = !legendOpen; if (legendOpen) statsOpen = false"
             >
               图例
             </button>
@@ -1142,7 +1144,7 @@ onUnmounted(() => {
               v-if="roleMode === 'staff'"
               type="button"
               aria-label="全场上座率按区统计"
-              @click="statsOpen = true"
+              @click="statsOpen = true; legendOpen = false"
             >
               📊
             </button>
@@ -1272,7 +1274,7 @@ onUnmounted(() => {
 
       <footer v-if="statusMessage" class="h5-status" role="status">
         <span class="status-text">{{ statusMessage }}</span>
-        <span v-if="roleMode === 'staff' && mode === 'plan' && planState" class="status-tag">r{{ planState.planRevision }}</span>
+        <span v-if="roleMode === 'staff' && mode === 'plan' && planState && !statusMessage.includes('修订')" class="status-tag">r{{ planState.planRevision }}</span>
         <select
           v-else-if="roleMode === 'attendee' && releases.length > 1"
           class="release-switch"

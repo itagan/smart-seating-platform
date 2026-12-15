@@ -221,13 +221,15 @@ async function handlePublish(confirmed = false) {
                     @click="confirmSeat">
             {{ previousSeat ? '从 ' + previousSeat.code + ' 移动' : '安排' }}「{{ selectedPerson.name }}」到 {{ selectedSeat.code }}
           </ElButton>
-          <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
-                    size="small" :disabled="workspace.busy.value"
+          <ElButton v-if="selectedSeat.person"
+                    size="small" :disabled="workspace.busy.value || selectedSeat.locked"
+                    :title="selectedSeat.locked ? '该席位已锁定，需先解锁后操作' : ''"
                     @click="workspace.unassignSeat(selectedSeat.seatId)">
             取消此席排座
           </ElButton>
-          <ElButton v-if="selectedSeat.person && !selectedSeat.locked"
-                    size="small" :disabled="workspace.busy.value"
+          <ElButton v-if="selectedSeat.person"
+                    size="small" :disabled="workspace.busy.value || selectedSeat.locked"
+                    :title="selectedSeat.locked ? '该席位已锁定，需先解锁后操作' : ''"
                     @click="workspace.swapSourceSeatId.value = selectedSeat.seatId">
             与其他席位互换
           </ElButton>
@@ -337,6 +339,13 @@ async function handlePublish(confirmed = false) {
         <small v-else-if="rulesPending">规则尚未保存，请先完成保存。</small>
         <small v-else-if="workspace.ruleSetRevision.value">发布前复核规则 r{{ workspace.ruleSetRevision.value }}</small>
         <small v-else>本地建议规则未保存，发布时不包含这些建议。</small>
+        <ElButton v-if="workspace.ruleBaselineReady.value && !rulesPending && (workspace.validationStale.value || !workspace.serverValidationIssues.value)"
+                  size="small" :disabled="workspace.busy.value" @click="workspace.validateRuleSetOnServer()">
+          执行服务端校验
+        </ElButton>
+        <p v-if="live && projection && live.seatCount !== projection.counts.totalSeats" class="impact-warn" role="status">
+          注意：当前方案（{{ projection.counts.totalSeats }} 席）与线上生效版本 v{{ live.versionNumber }}（{{ live.seatCount }} 席）规模不同，发布后将替换线上查座场馆。
+        </p>
         <ElInput v-model="releaseName" size="small" placeholder="发布版本名称（如：会前终版）" :disabled="workspace.busy.value || !!workspace.pendingPublish.value" />
         <div v-if="reviewing && live && plan" ref="reviewBox" tabindex="-1" role="group"
           aria-label="确认切换查座方案" class="publish-review" @keydown.esc.stop.prevent="cancelReview">
@@ -441,7 +450,9 @@ async function handlePublish(confirmed = false) {
   display: grid;
   gap: 6px;
 }
-.action-stack :deep(.el-button) { margin-left: 0; justify-content: flex-start; }
+.table-batch-box :deep(.el-button),
+.action-stack :deep(.el-button) { margin-left: 0; }
+.action-stack :deep(.el-button) { justify-content: flex-start; }
 .release-context, .publish-review {
   display:grid; gap:4px; padding:8px; border-radius:6px; font-size:12px;
   line-height:1.5; overflow-wrap:anywhere; background:#eff6ff; color:#1e40af;

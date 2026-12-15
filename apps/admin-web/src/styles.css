@@ -36,10 +36,15 @@
   --el-text-color-secondary: #586a84;
   --el-fill-color-light: #f1f5fb;
   --el-fill-color-lighter: #f7f9fc;
+  --el-bg-color: #ffffff;
+  --el-dialog-bg-color: #ffffff;
   --el-font-size-base: 13px;
 }
 * {
   box-sizing: border-box;
+}
+.el-dialog {
+  background: #ffffff;
 }
 body {
   margin: 0;

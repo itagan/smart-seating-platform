@@ -240,7 +240,7 @@ async function copyShareLink() {
         <template v-if="seat.person">
           <div class="person-main">
             <strong>{{ seat.person.name }}</strong>
-            <span class="person-dept">{{ seat.person.department }} · {{ seat.person.title }}</span>
+            <span class="person-dept">{{ [seat.person.department, seat.person.title].filter(Boolean).join(" · ") }}</span>
             <span class="ext-id">{{ seat.person.externalId }}</span>
           </div>
         </template>

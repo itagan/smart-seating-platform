@@ -105,7 +105,7 @@ const password = ref("");
         <ElInput
           id="att-query"
           :model-value="props.ticketInput"
-          placeholder="例如：张伟 或 W10000-00003（留空则随机示范席位）"
+          placeholder="输入姓名、票号或席号（可留空）"
           clearable
           :disabled="busy"
           @update:model-value="emit('update:ticketInput', $event)"
@@ -147,16 +147,16 @@ const password = ref("");
         </div>
 
         <p class="demo-disclaimer">
-          本地演示通过只读服务凭据（<code>viewer</code>）访问冻结发布态快照，不可修改他人或写库数据。
+          参会嘉宾仅可查看已发布的正式座位与入场路线，无法修改任何排座数据。
         </p>
       </form>
 
       <!-- 工作人员 / 管理员入口 -->
       <form v-else class="login-form" @submit.prevent="emit('connectStaff', account, password)">
-        <label for="h5-account">服务账户</label>
-        <ElInput id="h5-account" v-model="account" autocomplete="username" placeholder="editor / viewer" :disabled="busy" />
-        <label for="h5-password">服务密码</label>
-        <ElInput id="h5-password" v-model="password" type="password" autocomplete="current-password" placeholder="editor-local / viewer-local" :disabled="busy" />
+        <label for="h5-account">工作人员账号</label>
+        <ElInput id="h5-account" v-model="account" autocomplete="username" placeholder="请输入工作人员账号" :disabled="busy" />
+        <label for="h5-password">登录密码</label>
+        <ElInput id="h5-password" v-model="password" type="password" autocomplete="current-password" placeholder="请输入登录密码" :disabled="busy" />
         <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
         <ElButton native-type="submit" type="primary" :disabled="busy || !account.trim() || !password">
           {{ busy ? "连接中…" : "登录现场工作台" }}

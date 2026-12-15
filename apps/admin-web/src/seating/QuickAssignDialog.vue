@@ -3,7 +3,8 @@ import { shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton } from '../ep';
-import { planAutoAssignments, planTableAutoAssignments, type AutoAssignStrategy } from './seating-projection';
+import { planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import { previewManualAssign } from './manual-seating-preview';
 import { eligibilityIssue, type TrialIssue } from './rule-candidate';
 import type { PlanState } from './seating-types';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
@@ -44,9 +45,23 @@ function preview(scope:Scope) {
     return;
   }
   workspace.error.value = '';
-  const pairs = scope.strategy === 'table'
+  const rawPairs = scope.strategy === 'table'
     ? planTableAutoAssignments(projection, scope.entityId, scope.department)
     : planAutoAssignments(projection, 50, scope.strategy).pairs;
+  // 按已保存规则逐一校验硬约束，避免推荐出提交即报 422 的违规名单。
+  let simPlan: PlanState = plan;
+  let simProjection = projection;
+  const pairs: Array<(typeof rawPairs)[number]> = [];
+  for (const pair of rawPairs) {
+    const impact = previewManualAssign(simPlan, simProjection, workspace.ruleSetV1.value, pair.person.personId, pair.seat.seatId);
+    if (impact.blockedReason) continue;
+    pairs.push(pair);
+    simPlan = {
+      ...simPlan,
+      assignments: [...simPlan.assignments, { personId: pair.person.personId, seatId: pair.seat.seatId, locked: false }],
+    };
+    simProjection = projectSeatingState(simPlan);
+  }
   // 快捷策略只解释本次筛选和可用空席，保存规则由提交事务复核。
   const assigned = new Set(pairs.map(p => p.person.personId));
   const department = scope.strategy === 'table' ? scope.department?.trim() : undefined;
