@@ -248,8 +248,8 @@ function locateSeat(id:string) {
 .actions .el-button + .el-button { margin-left:6px; }
 .attention { color:#92400e; font-weight:600; }
 summary { color:#1e40af; cursor:pointer; padding:5px 0; }
-.breakdown { position:absolute; inset:100% 0 auto; max-height:min(34vh,300px); overflow:auto; padding:12px; background:white;
-  color:#334155; box-shadow:0 8px 16px #0f172a24; line-height:1.6; overflow-wrap:anywhere; }
+.breakdown { max-height:min(30vh,260px); overflow:auto; margin-top:6px; padding:10px 12px; background:white;
+  border:1px solid #cbd5e1; border-radius:8px; color:#334155; box-shadow:0 4px 12px #0f172a14; line-height:1.6; overflow-wrap:anywhere; }
 h4 { margin:8px 0 2px; }
 .filters { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin:4px 0; }
 .filters .el-button + .el-button { margin-left:0; }

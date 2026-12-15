@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
 import H5Canvas2D from "./components/H5Canvas2D.vue";
 import H5Canvas3D from "./components/H5Canvas3D.vue";
@@ -172,6 +172,8 @@ function basicToken(user: string, pass: string): string {
 }
 
 function resetSessionData() {
+  statusMessage.value = "";
+  searchQuery.value = "";
   releases.value = [];
   activeReleaseId.value = null;
   selectedReleaseId.value = "";
@@ -207,7 +209,14 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
     events.value = list;
     signedIn.value = true;
     const requestedEvent = options?.preferredEventId ?? attendeeEventChoice.value;
-    const pickedEvent = list.find(e => e.eventId === requestedEvent) ?? list[0];
+    const matchedEvent = requestedEvent ? list.find(e => e.eventId === requestedEvent) : list[0];
+    if (requestedEvent && !matchedEvent) {
+      signedIn.value = false;
+      eventId.value = "";
+      authError.value = "未找到指定活动或暂无查看权限，请向主办方核对最新查座链接。";
+      return;
+    }
+    const pickedEvent = matchedEvent ?? list[0];
     eventId.value = pickedEvent?.eventId ?? "";
     if (!eventId.value) {
       authError.value = "未查到可访问的活动会场";
@@ -830,7 +839,7 @@ watch(eventId, async (next, prev) => {
   }
 });
 
-onMounted(() => {
+function applyHashDeepLink() {
   const deep = parseDeepLinkHash(window.location.hash);
   if (deep.eventId) attendeeEventChoice.value = deep.eventId;
   if (deep.ticket) attendeeTicketInput.value = deep.ticket;
@@ -838,7 +847,25 @@ onMounted(() => {
     void enterAsAttendee({ preferredEventId: deep.eventId, targetSeatId: deep.seatId });
   } else if (deep.ticket) {
     void enterAsAttendee({ preferredEventId: deep.eventId, query: deep.ticket });
+  } else if (signedIn.value && deep.eventId && deep.eventId !== eventId.value) {
+    if (roleMode.value === "attendee") {
+      void enterAsAttendee({ preferredEventId: deep.eventId });
+    } else if (events.value.some(e => e.eventId === deep.eventId)) {
+      eventId.value = deep.eventId;
+      void loadEventContext();
+    } else {
+      actionError.value = "未找到指定活动或暂无查看权限。";
+    }
   }
+}
+
+onMounted(() => {
+  applyHashDeepLink();
+  window.addEventListener("hashchange", applyHashDeepLink);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("hashchange", applyHashDeepLink);
 });
 </script>
 

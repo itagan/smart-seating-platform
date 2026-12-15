@@ -1004,7 +1004,7 @@ async function onImportFileChange(event: Event) {
       <!-- 右栏：规则参数编辑与冲突诊断 -->
       <aside ref="parameterRail" class="rules-right-rail" aria-label="规则参数与冲突诊断">
         <div v-if="selectedRule" class="rail-section">
-          <div class="rail-title" data-parameter-title tabindex="-1">规则参数编辑</div>
+          <div class="rail-title" data-parameter-title tabindex="-1">{{ canEdit ? '规则参数编辑' : '规则参数（只读）' }}</div>
           <p v-if="selectedStaleRefs.length" class="stale-ref-alert" role="alert">
             引用已失效：{{ selectedStaleRefs.join('；') }}，请重新选择有效对象或保存清理。
           </p>

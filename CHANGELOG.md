@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-15 · 三视角试用发现的 P0/P1 UI、交互与 H5 直达链路修复
+- **历史回退失败解锁与只读引导收敛**（[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：历史恢复因锁定等非修订冲突约束被拒绝时自动退出 `history` 占位态，避免编辑器锁死在「历史操作未完成」；修正只读活动空态「继续编辑」误导文案，并将 Vite 开发端口（`517x`）下的 `H5 查座端` 链接统一指向 `:5174/`。
+- **排座工作台与规则交互细节修复**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：修复紧凑名单长姓名/工号双端裁切为左对齐单行省略；为桌签打印预览弹窗补齐 `append-to-body` 与不透明实底；禁止 `1280×720` 下「两点测量」按钮换行；将试排变更展开面板改为常规流布局避免遮挡画布工具栏；隐藏只读态「以此为新基线」与「规则参数编辑」文案，并补齐历史版本「收起规则依据」切换与间距。
+- **H5 查座端直达链接与状态清理**（[App.vue](apps/h5-web/src/App.vue)）：携带 `#event=` 访问无权限或不存在的活动时不再静默回退展示默认活动，改为明确错误提示；补充 `hashchange` 监听支持哈希切换；切换至未发布活动时同步清空上一活动的底部状态与搜索词。
+- **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 个文件 / 284 条用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；`apps/h5-web` 执行 `npm run check` 与 `npm test`（4 个文件 / 13 条用例）全部通过。
+
 ### 2026-12-15 · 恢复只读态「撤销历史」只读检查点入口
 - **只读历史检查点回归修复**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：恢复 `VenueHistoryMenu` 在只读态下的展示（面板内部已禁用所有恢复按钮并提示「当前活动只读」），确保只读用户仍可核对历史修订记录而不产生任何写入。
 - **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 个文件 / 284 条用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；隔离 MySQL + Java 实测 `venue-history-production.spec.ts`（10/10）全部通过。

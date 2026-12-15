@@ -775,7 +775,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
       <template v-if="changeTrace">
         <div class="trace-summary">
           <span>新增 <b>{{ changeTrace.added.length }}</b> · 换座 <b>{{ changeTrace.moved.length }}</b> · 退回未排 <b>{{ changeTrace.returned.length }}</b> · 未解决冲突 <b>{{ changeTrace.unresolvedConflicts.length }}</b> · 仍未排 <b>{{ changeTrace.unassignedCount }}</b></span>
-          <ElButton size="small" @click="resetTraceBaseline">以此为新基线</ElButton>
+          <ElButton v-if="canEdit" size="small" @click="resetTraceBaseline">以此为新基线</ElButton>
         </div>
         <p v-if="workspace.validationStale.value" class="swap-warn" role="status">
           座次或规则已变化，先前服务端校验已过期，请前往规则编排重新校验。
@@ -989,9 +989,17 @@ async function handleDragSwap(seatA: string, seatB: string) {
   gap: 6px;
   padding: 4px 8px;
 }
-.people-list.compact .person-main { min-width: 0; font-size: 12px; }
-.people-list.compact .person-main strong {
+.people-list.compact .person-main {
   min-width: 0;
+  font-size: 12px;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.people-list.compact .person-main strong {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

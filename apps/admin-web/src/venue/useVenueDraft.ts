@@ -929,6 +929,9 @@ export function useVenueDraft() {
           editMode.value = undefined;
           templates.returnToLibrary();
           templates.error.value = cause.message;
+        } else if (editMode.value === "history" && cause.code !== "REVISION_CONFLICT") {
+          // 历史回退因锁定等业务约束被拒绝时，退出 history 占位态，避免编辑器卡在“历史操作未完成”。
+          editMode.value = undefined;
         }
         phase.value = cause.code === "REVISION_CONFLICT" || "reconciliation" in pending && cause.status === 409
           ? "conflict" : "ready";

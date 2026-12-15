@@ -357,7 +357,7 @@ async function handlePublish(confirmed = false) {
             :class="{ active: rel.releaseId === workspace.activeReleaseId.value }">
           <strong>{{ rel.releaseId === workspace.activeReleaseId.value ? '当前' : '历史' }} v{{ rel.versionNumber }} · {{ rel.name }}</strong>
           <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
-          <ElButton size="small" @click="showBasis(rel.releaseId)">查看规则依据</ElButton>
+          <ElButton size="small" @click="showBasis(rel.releaseId)">{{ selectedRelease === rel.releaseId ? '收起规则依据' : '查看规则依据' }}</ElButton>
           <div v-if="selectedRelease === rel.releaseId" aria-live="polite" class="snapshot-detail">
             <p v-if="basisError" role="alert">{{ basisError }}</p>
             <p v-else-if="snapshot === undefined">正在读取发布记录…</p>
@@ -463,7 +463,7 @@ async function handlePublish(confirmed = false) {
 }
 .release-list li {
   display: grid;
-  gap: 2px;
+  gap: 4px;
   padding: 6px 8px;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
