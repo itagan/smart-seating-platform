@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { ElButton, ElOption, ElSelect } from '../ep';
 import VenueSeatFinder from './VenueSeatFinder.vue';
 import VenueSelectionSummary from './VenueSelectionSummary.vue';
@@ -44,6 +44,11 @@ const emit = defineEmits<{
 }>();
 
 const seatFinder = ref<InstanceType<typeof VenueSeatFinder>>();
+const OBJECT_PAGE = 100;
+const objectLimit = ref(OBJECT_PAGE);
+watch([() => props.listedEntities.length, () => props.objectZoneId], () => {
+  objectLimit.value = OBJECT_PAGE;
+});
 
 function locateUniqueSeat(event: Event) {
   seatFinder.value?.locateUnique(event as KeyboardEvent);
@@ -117,7 +122,7 @@ defineExpose({ locateUniqueSeat });
       没有匹配的物品{{ objectZone ? '，可调整名称或分区筛选。' : '，清空搜索可查看全部。' }}
     </p>
     <ul v-else class="placed-options">
-      <li v-for="entity in listedEntities" :key="entity.entityId">
+      <li v-for="entity in listedEntities.slice(0, objectLimit)" :key="entity.entityId">
         <ElButton
           class="placed-option"
           :class="{ 'primary-object': primarySelection?.entityId === entity.entityId }"
@@ -139,6 +144,10 @@ defineExpose({ locateUniqueSeat });
         </ElButton>
       </li>
     </ul>
+    <ElButton v-if="listedEntities.length > objectLimit" size="small" plain
+      @click="objectLimit += OBJECT_PAGE">
+      显示更多对象（还有 {{ listedEntities.length - objectLimit }} 件）
+    </ElButton>
   </template>
 </template>
 
