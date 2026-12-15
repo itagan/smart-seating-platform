@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-15 · 万人场景对象与规则冲突分页及实测验证
+- **规则冲突与场景对象列表分页**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[VenueObjectPanel.vue](apps/admin-web/src/venue/VenueObjectPanel.vue)）：规则右栏冲突诊断默认每页展示 50 条（「显示更多冲突」增量展开）；会场左栏「场景对象」默认每页展示 100 件（「显示更多对象」增量展开，「全选搜索结果」仍覆盖全量筛选集合）。
+- **万人 3D 切换与只读/布局实测**（`1280×720` 隔离 MySQL + Java 实测）：万人体育馆看台（10,000 席 / 502 件物品）`2D → 3D` 切换耗时由约 `20.8 s` 降至 `3,127 ms`；`3. 排座与发布` 分区快跳条（`width: 696`）独立于工具栏下方第 2 行无挤压；`viewer` 只读态无「撤销历史」按钮且正常显示「只读查看」等只读引导。
+- **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 个文件 / 284 条用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；隔离 MySQL + Java 实测 `seating-rule-candidate.spec.ts`（9/9）与 `operations-live.spec.ts`（13/13）全部通过。
+
 ### 2026-12-15 · 万人 3D 投影优化、未排明细分页、只读引导与 2D 分区条布局修复
 - **万人 3D 投影去冗余与分块索引**（[room-object-projection.ts](apps/admin-web/src/room-object-projection.ts)）：为 `RoomObjectProjection` 增加 `chunkHandles` 分块索引、`Set` 状态查表、`scratchMatrix`/`scratchColor`/`lerpColor` 复用与颜色前置同步，消除按块重建批次时对全部句柄的二次全表遍历及重复着色计算。
 - **规则试排未排人员分页渲染**（[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)）：仍未排列表默认每页展示 50 条并提供「显示更多未排人员」增量展开，避免万人场景下一次序列化数百条复杂诊断卡片。

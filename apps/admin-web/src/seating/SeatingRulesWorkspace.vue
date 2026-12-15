@@ -274,11 +274,16 @@ const allConflicts = computed(() =>
   props.workspace.serverValidationIssues.value ?? localConflicts.value,
 );
 
+const CONFLICT_PAGE = 50;
+const conflictLimit = ref(CONFLICT_PAGE);
 const filteredConflicts = computed(() =>
   conflictFilter.value === 'ALL'
     ? allConflicts.value
     : allConflicts.value.filter(c => c.severity === conflictFilter.value),
 );
+watch([conflictFilter, () => allConflicts.value.length], () => {
+  conflictLimit.value = CONFLICT_PAGE;
+});
 
 const errorConflictCount = computed(() =>
   allConflicts.value.filter(c => c.severity === 'ERROR').length,
@@ -930,6 +935,10 @@ async function onImportFileChange(event: Event) {
                 </span>
               </div>
             </div>
+            <ElButton v-if="filteredConflicts.length > conflictLimit" size="small" plain
+              @click="conflictLimit += CONFLICT_PAGE">
+              显示更多冲突（还有 {{ filteredConflicts.length - conflictLimit }} 项）
+            </ElButton>
           </div>
         </div>
       </aside>
@@ -1261,7 +1270,7 @@ async function onImportFileChange(event: Event) {
             {{ allConflicts.length ? '当前筛选下无匹配冲突。' : overlaps.length ? '请在顶部核对范围冲突。' : '当前规则与已排席位无冲突。' }}
           </div>
           <div v-else class="conflict-list">
-            <div v-for="(issue, idx) in filteredConflicts" :key="`${issue.ruleId}-${idx}`" class="conflict-card">
+            <div v-for="(issue, idx) in filteredConflicts.slice(0, conflictLimit)" :key="`${issue.ruleId}-${idx}`" class="conflict-card">
               <div class="conflict-head">
                 <ElTag size="small" :type="issue.severity === 'ERROR' ? 'danger' : 'warning'">
                   {{ issue.severity === 'ERROR' ? '阻断' : '提醒' }}
@@ -1280,6 +1289,10 @@ async function onImportFileChange(event: Event) {
                 </ElButton>
               </div>
             </div>
+            <ElButton v-if="filteredConflicts.length > conflictLimit" size="small" plain
+              @click="conflictLimit += CONFLICT_PAGE">
+              显示更多冲突（还有 {{ filteredConflicts.length - conflictLimit }} 项）
+            </ElButton>
           </div>
         </div>
       </aside>
