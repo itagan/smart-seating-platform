@@ -439,6 +439,18 @@ async function copyShareLink() {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
 }
 
+@media (max-width: 639px) {
+  .h5-sheet {
+    max-height: min(38dvh, 280px);
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .swap-box {
+    padding: 8px;
+    gap: 6px;
+  }
+}
+
 @media (min-width: 900px) {
   .h5-sheet {
     left: auto;

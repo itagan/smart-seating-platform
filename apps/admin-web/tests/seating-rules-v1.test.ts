@@ -688,4 +688,35 @@ describe('本地硬规则共同范围', () => {
     expect(review([domain,other],{...plan,seatStates:[{seatId:'s-1',locked:false,disabled:true}],
       assignments:[{seatId:'s-2',personId:'p-1',locked:true}]})).toMatchObject([{common:2,capacity:1}]);
   });
+
+  it('配置期静态预检可识别严格同桌与同组避让、双部门单桌限定与禁止同桌的互斥组合', () => {
+    const projection = projectSeatingState(plan);
+    const strictCluster: SeatingRule = {
+      ...base, id: 'c1', name: '市场严格同桌', type: 'CLUSTER_BY_DEPARTMENT',
+      params: { department: '市场部', strictSameTable: true },
+    };
+    const selfAvoid: SeatingRule = {
+      ...base, id: 'a1', name: '市场同组避让', type: 'AVOID_PAIRS',
+      params: { deptA: '市场部', deptB: '市场部' },
+    };
+    const issues1 = evaluateRuleSetConflicts(projection, { schemaVersion: 1, rules: [strictCluster, selfAvoid] }, plan.document);
+    expect(issues1.some(i => i.severity === 'ERROR' && i.message.includes('配置互斥') && i.message.includes('市场部'))).toBe(true);
+
+    const domA: SeatingRule = {
+      ...base, id: 'da', name: '研发限1桌', type: 'RESTRICT_DOMAIN',
+      selector: { kind: 'DEPARTMENT', department: '研发部' },
+      params: { allowedZoneIds: [], allowedEntityIds: ['table-1'] },
+    };
+    const domB: SeatingRule = {
+      ...base, id: 'db', name: '市场限1桌', type: 'RESTRICT_DOMAIN',
+      selector: { kind: 'DEPARTMENT', department: '市场部' },
+      params: { allowedZoneIds: [], allowedEntityIds: ['table-1'] },
+    };
+    const crossAvoid: SeatingRule = {
+      ...base, id: 'a2', name: '研发市场避让', type: 'AVOID_PAIRS',
+      params: { deptA: '研发部', deptB: '市场部' },
+    };
+    const issues2 = evaluateRuleSetConflicts(projection, { schemaVersion: 1, rules: [domA, domB, crossAvoid] }, plan.document);
+    expect(issues2.some(i => i.severity === 'ERROR' && i.message.includes('配置互斥') && i.entityId === 'table-1')).toBe(true);
+  });
 });

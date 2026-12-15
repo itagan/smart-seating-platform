@@ -934,6 +934,58 @@ export function evaluateRuleSetConflicts(
     }
   }
 
+  // 配置期静态规则互斥预检：无需等到落座或试排，直接提示逻辑矛盾的硬约束组合。
+  const hardAvoidRules = enabledRules.filter(
+    (r): r is Extract<SeatingRule, { type: 'AVOID_PAIRS' }> => r.type === 'AVOID_PAIRS' && r.strength === 'HARD',
+  );
+  const hardStrictClusters = enabledRules.filter(
+    (r): r is Extract<SeatingRule, { type: 'CLUSTER_BY_DEPARTMENT' }> =>
+      r.type === 'CLUSTER_BY_DEPARTMENT' && r.strength === 'HARD' && Boolean(r.params.strictSameTable),
+  );
+  for (const cluster of hardStrictClusters) {
+    const dept = cluster.params.department?.trim();
+    const conflictAvoid = hardAvoidRules.find(
+      avoid => avoid.params.deptA && avoid.params.deptA === avoid.params.deptB && (!dept || avoid.params.deptA === dept),
+    );
+    if (conflictAvoid && !issues.some(i => i.ruleId === conflictAvoid.id || i.ruleId === cluster.id)) {
+      issues.push({
+        ruleId: conflictAvoid.id,
+        ruleName: `${cluster.name} × ${conflictAvoid.name}`,
+        severity: 'ERROR',
+        message: `配置互斥：部门「${conflictAvoid.params.deptA}」同时启用了「严格同桌」与「同组避让」`,
+        suggestion: '同一部门成员无法既在同一桌又互相避开同桌，请禁用或调整其中一条规则。',
+      });
+    }
+  }
+
+  const singleTableDeptDomains = new Map<string, { rule: Extract<SeatingRule, { type: 'RESTRICT_DOMAIN' }>; entityId: string }>();
+  for (const rule of enabledRules) {
+    if (
+      rule.type === 'RESTRICT_DOMAIN'
+      && rule.strength === 'HARD'
+      && rule.selector.kind === 'DEPARTMENT'
+      && rule.params.allowedZoneIds.length === 0
+      && rule.params.allowedEntityIds.length === 1
+    ) {
+      singleTableDeptDomains.set(rule.selector.department, { rule, entityId: rule.params.allowedEntityIds[0] });
+    }
+  }
+  for (const avoid of hardAvoidRules) {
+    const a = singleTableDeptDomains.get(avoid.params.deptA);
+    const b = singleTableDeptDomains.get(avoid.params.deptB);
+    if (a && b && avoid.params.deptA !== avoid.params.deptB && a.entityId === b.entityId) {
+      const entityName = document?.entities.find(e => e.entityId === a.entityId)?.name ?? a.entityId;
+      issues.push({
+        ruleId: avoid.id,
+        ruleName: avoid.name,
+        severity: 'ERROR',
+        entityId: a.entityId,
+        message: `配置互斥：「${avoid.params.deptA}」与「${avoid.params.deptB}」均被限定仅坐 ${entityName}，但又禁止同桌`,
+        suggestion: '请放宽其中一方的允许桌台范围，或取消同桌避让限制。',
+      });
+    }
+  }
+
   return issues;
 }
 
