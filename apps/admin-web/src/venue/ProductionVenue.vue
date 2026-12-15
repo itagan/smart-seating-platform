@@ -228,9 +228,10 @@ const h5PreviewUrl = computed(() => {
   const configured = import.meta.env.VITE_H5_URL?.trim();
   let base = configured || "/h5/";
   if (!configured && typeof window !== "undefined") {
-    if (window.location.port === "5173") {
+    const port = window.location.port;
+    if (port.startsWith("517") && port !== "5174") {
       base = `${window.location.protocol}//${window.location.hostname}:5174/`;
-    } else if (window.location.port === "4173") {
+    } else if (port === "4173") {
       base = `${window.location.protocol}//${window.location.hostname}:4174/`;
     }
   }
@@ -1893,7 +1894,7 @@ watch(featureForm, () => {
           <template #empty>
             <div v-if="event && !creatingRoom" class="empty-canvas-guide">
               <strong>{{ drafts.length ? '继续已有会场，或从新布局开始' : '从一个有尺寸的会场草稿开始' }}</strong>
-              <p v-if="drafts.length">从左侧选择草稿继续编辑。{{ event.canEdit ? '新建房间后，可按人数生成标准会议布局，或逐件摆放桌椅。' : '当前活动只读。' }}</p>
+              <p v-if="drafts.length">{{ event.canEdit ? '从左侧选择草稿继续编辑。新建房间后，可按人数生成标准会议布局，或逐件摆放桌椅。' : '当前活动只读，可从左侧选择草稿查看平面。' }}</p>
               <p v-else-if="event.canEdit">新建房间后按人数生成标准会议布局，或逐件摆放桌椅。已有布局可从场馆模板复用。</p>
               <p v-else>当前活动只读，暂无会场草稿。</p>
               <div class="empty-canvas-actions">

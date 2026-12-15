@@ -304,7 +304,7 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 .seating-canvas-host :deep(.zone-jump-bar) { grid-area:2/1; min-width:0; background:white; border-top:1px solid #eef2f8; }
 .seating-canvas-host :deep(.room-caption) { grid-row:4; grid-column:1/-1; font-size:11px; background:white; padding:2px; }
 .seating-canvas-host :deep(.venue-viewport-toolbar) { flex-wrap:nowrap; border:0; padding:3px; }
-.seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 6px; height:28px; min-height:28px; }
+.seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 6px; height:28px; min-height:28px; white-space:nowrap; }
 /* 笔记本优先完整展示两个常用分区，更多分区沿用横向滚动和 Tab 聚焦。 */
 @container (max-width:660px) {
   /* 保留完整的读屏名称和按钮提示，为聚焦桌席及分区入口留出空间。 */

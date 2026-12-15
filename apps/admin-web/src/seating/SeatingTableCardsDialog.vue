@@ -37,8 +37,8 @@ function printCards() {
 </script>
 
 <template>
-  <ElDialog :model-value="true" :title="`桌签打印预览 · ${planName}（r${revision}）`" width="min(92vw, 820px)"
-            @close="emit('close')">
+  <ElDialog class="seating-solid-dialog" :model-value="true" :title="`桌签打印预览 · ${planName}（r${revision}）`"
+            width="min(92vw, 820px)" append-to-body @close="emit('close')">
     <div class="table-cards-toolbar">
       <ElCheckbox v-model="onlyAssigned">仅显示已有人员入座的桌组</ElCheckbox>
       <ElInput v-model="filterText" size="small" class="table-cards-search" placeholder="筛选桌名 / 嘉宾 / 部门…" clearable />
