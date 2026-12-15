@@ -2403,8 +2403,8 @@ watch(featureForm, () => {
 .header-tab.active { border-bottom-color:var(--blue); color:var(--blue); font-weight:600; }
 .header-tab:disabled { opacity:.5; cursor:not-allowed; }
 @media (max-width:760px) {
-  .product-header { display:flex; justify-content:space-between; gap:6px; padding-inline:8px; }
-  .header-context,.header-actions { gap:6px; }
+  .product-header { display:flex; flex-wrap:wrap; justify-content:space-between; height:auto; min-height:var(--product-header-height); gap:6px; padding:6px 8px; }
+  .header-context,.header-actions { flex-wrap:wrap; gap:6px; }
   .header-current { padding-inline:0; white-space:nowrap; }
   .header-actions .local-badge { display:none; }
 }
@@ -2427,7 +2427,7 @@ watch(featureForm, () => {
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector h2 { font-size:16px; }
-.inspector > h2.object-title { position:sticky; top:-10px; z-index:2; margin:-6px -2px 0; padding:6px 2px 4px; background:rgba(255,255,255,0.96); }
+.inspector > h2.object-title { position:sticky; top:-14px; z-index:2; margin:-14px -14px 0; padding:12px 14px 8px; background:#ffffff; border-bottom:1px solid #eef2f8; }
 /*
  * 上下文属性按“标签—事实”横向阅读，避免单选后每个事实各占两行。
  * 只约束只读摘要，不改变表单输入、确认候选或业务校验。

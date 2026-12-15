@@ -1314,8 +1314,8 @@ async function onImportFileChange(event: Event) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
-  padding: 8px 14px;
+  gap: 6px 10px;
+  padding: 6px 12px;
   background: #ffffff;
   border-bottom: 1px solid #dbe2ee;
   flex-wrap: wrap;
@@ -1324,7 +1324,7 @@ async function onImportFileChange(event: Event) {
 .rules-topbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 .rules-topbar-left :deep(.el-tag) {
@@ -1556,7 +1556,7 @@ async function onImportFileChange(event: Event) {
   text-align: left;
   padding: 7px 8px;
   border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #f8fafc;
   cursor: pointer;
   display: grid;
@@ -1612,7 +1612,7 @@ async function onImportFileChange(event: Event) {
 .rule-card {
   padding: 8px 10px;
   border: 1px solid #e2e8f0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #ffffff;
   cursor: pointer;
   display: grid;
@@ -1784,7 +1784,7 @@ async function onImportFileChange(event: Event) {
   display: grid;
   gap: 10px;
 }
-.prop-form label {
+.prop-form label:not(.el-checkbox) {
   display: grid;
   gap: 4px;
   font-size: 12px;

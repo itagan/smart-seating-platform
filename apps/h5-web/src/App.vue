@@ -1004,7 +1004,7 @@ onUnmounted(() => {
         <div v-if="projection" class="zone-strip">
           <div v-if="roleMode === 'staff'" class="stats-pill" aria-label="席位统计">
             <strong>{{ projection.totals.occupiedSeats }}</strong>/{{ projection.totals.totalSeats }}
-            <span>空 {{ projection.totals.availableSeats }}</span>
+            <span>空 {{ projection.totals.availableSeats }}<template v-if="projection.totals.disabledSeats"> · 停 {{ projection.totals.disabledSeats }}</template></span>
           </div>
           <button
             type="button"
