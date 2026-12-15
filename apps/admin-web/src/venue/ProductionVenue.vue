@@ -1796,7 +1796,7 @@ watch(featureForm, () => {
               <IconArrowForwardUp :size="17" aria-hidden="true" />
             </ElButton>
           </div>
-          <VenueHistoryMenu v-if="state && event?.canEdit && !creatingRoom" :visible="historyTimeline.visible.value" :revision="state.revision"
+          <VenueHistoryMenu v-if="state && !creatingRoom" :visible="historyTimeline.visible.value" :revision="state.revision"
             :undo="historyTimeline.undo.value" :redo="historyTimeline.redo.value" :loading="historyTimeline.loading.value"
             :error="historyTimeline.error.value" :more-undo="historyTimeline.nextUndo.value !== null"
             :more-redo="historyTimeline.nextRedo.value !== null"
