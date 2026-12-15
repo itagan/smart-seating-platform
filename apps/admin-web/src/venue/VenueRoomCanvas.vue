@@ -1177,7 +1177,7 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <div class="canvas-observation" :class="{ hosted: !!toolbarTarget }">
       <div v-if="confirmed && !hideReviewTools && !toolbarTarget" class="review-tools" aria-label="画布查看工具">
         <ElButton size="small" :aria-pressed="display ? display.scale : rulers" @click="toggleRulers">标尺</ElButton>
-        <ElButton size="small" aria-label="两点测量" title="两点测量" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()"><span class="measure-prefix">两点</span>测量</ElButton>
+        <ElButton size="small" aria-label="两点测量" title="两点测量" :aria-pressed="measure.active.value" :disabled="!reviewable" @click="measure.toggle(); stage?.focus()">测量</ElButton>
         <ElButton v-if="measure.result.value" size="small" @click="measure.clear()">清除测量</ElButton>
       </div>
       <div class="viewport-tools">

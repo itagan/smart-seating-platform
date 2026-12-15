@@ -968,8 +968,10 @@ async function handleDragSwap(seatA: string, seatB: string) {
   gap: 4px;
   align-content: start;
 }
+.people-list > li { min-width: 0; }
 .person-row {
   width: 100%;
+  min-width: 0;
   display: grid;
   gap: 2px;
   padding: 6px 8px;
@@ -982,6 +984,9 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .person-row:hover { border-color: #93c5fd; background: #f8fbff; }
 .person-row.selected { border-color: #2563eb; background: #eff6ff; }
 .people-list.compact .person-row {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   min-height: 0;
@@ -990,14 +995,19 @@ async function handleDragSwap(seatA: string, seatB: string) {
   padding: 4px 8px;
 }
 .people-list.compact .person-main {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
   min-width: 0;
+  overflow: hidden;
   font-size: 12px;
   justify-content: flex-start;
   gap: 4px;
 }
 .people-list.compact .person-main strong {
   display: block;
-  flex: 1 1 auto;
+  flex: 1 1 0%;
+  width: 0;
   min-width: 0;
   text-align: left;
   overflow: hidden;

@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-16 · 运营批判性复测问题全量收尾修复（第二轮）
+- **紧凑名单省略、弹窗实底与工具栏一致性**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[styles.css](apps/admin-web/src/styles.css)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：覆盖全局 `.person-main` 纵向排列规则，使紧凑名单恢复单行横排、左对齐与右侧省略；在 `:root` 补齐 `--el-bg-color` / `--el-dialog-bg-color` 确保所有 Element Plus 弹窗（含「标准会议布局」）纯白实底；统一模块 1/2/3 画布测量按钮为单行「测量」；修复「清空本桌未锁定排座」左对齐；锁定席位的「取消此席排座 / 与其他席位互换」改为置灰禁用并提示原因，并在发布区新增「执行服务端校验」直达按钮与线上/草稿规模差异风险提醒。
+- **本桌补排硬约束前置过滤**（[QuickAssignDialog.vue](apps/admin-web/src/seating/QuickAssignDialog.vue)）：`预览本桌补排` 与快捷策略按已保存规则逐一预校验硬约束，避免推荐出提交即报 HTTP 422 的违规名单。
+- **H5 查座端直达鉴权与移动端细节修复**（[App.vue](apps/h5-web/src/App.vue)、[H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue)、[H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue)）：`#event=` 链接在无权或不存在时直接阻断并提示，不再静默回退默认活动；图例与上座率统计弹窗互斥；消除底部状态栏重复修订号及缺职级时的孤立分隔符；缩短窄屏输入提示并移除占位符明文密码。
+- **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 文件 / 284 用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；`apps/h5-web` 执行 `npm run check` 与 `npm test`（4 文件 / 13 用例）通过；真实 Chromium 浏览器（`1280×720` 与 `390×844`）复核 7/7 项全部通过且无控制台报错。
+
 ### 2026-12-15 · 三视角试用发现的 P0/P1 UI、交互与 H5 直达链路修复
 - **历史回退失败解锁与只读引导收敛**（[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：历史恢复因锁定等非修订冲突约束被拒绝时自动退出 `history` 占位态，避免编辑器锁死在「历史操作未完成」；修正只读活动空态「继续编辑」误导文案，并将 Vite 开发端口（`517x`）下的 `H5 查座端` 链接统一指向 `:5174/`。
 - **排座工作台与规则交互细节修复**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：修复紧凑名单长姓名/工号双端裁切为左对齐单行省略；为桌签打印预览弹窗补齐 `append-to-body` 与不透明实底；禁止 `1280×720` 下「两点测量」按钮换行；将试排变更展开面板改为常规流布局避免遮挡画布工具栏；隐藏只读态「以此为新基线」与「规则参数编辑」文案，并补齐历史版本「收起规则依据」切换与间距。
