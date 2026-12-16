@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElInput } from '../ep';
 import type { RuleTrial, TrialIssue, TrialIssueCategory } from './rule-candidate';
 import {
@@ -103,16 +105,17 @@ const filteredChanges = computed(() => {
     .map(item => item.text);
 });
 
-/** 展开时优先收起明细，将焦点还给核对入口，第二次 Esc 才取消候选。 */
+const breakdownOpen = ref(false);
+
+/** 展开时优先收起明细，第二次 Esc 才取消候选。 */
 function collapse(event:KeyboardEvent) {
-  if (!details.value?.open) return;
+  if (!breakdownOpen.value) return;
   event.stopPropagation();
-  details.value.open = false;
-  details.value.querySelector('summary')?.focus();
+  breakdownOpen.value = false;
 }
 
 function close() {
-  if (details.value) details.value.open = false;
+  breakdownOpen.value = false;
 }
 
 function locate(id:string) {
@@ -151,8 +154,10 @@ function locateSeat(id:string) {
       </template>
     </div>
     <div class="actions">
-      <details v-if="!trial.timedOut" ref="details">
-        <summary>核对全部变更（{{ review.changes.length }}）与原因</summary>
+      <ElButton v-if="!trial.timedOut" size="small" plain @click="breakdownOpen = true">
+        核对全部变更（{{ review.changes.length }}）与原因
+      </ElButton>
+      <ElDialog v-model="breakdownOpen" class="seating-solid-dialog" title="人席变更与试排原因" width="min(780px, 92vw)" append-to-body>
         <div class="breakdown" tabindex="0" role="region" aria-label="人席变更与试排原因">
           <strong>新增 {{ review.added }} · 换座 {{ review.moved }} · 退回未排 {{ review.returned }} · 保持锁定 {{ review.locked }}</strong>
           <p v-if="delta && delta.afterConflicts > 0" class="compare" role="status">
@@ -229,7 +234,10 @@ function locateSeat(id:string) {
             </ElButton>
           </template>
         </div>
-      </details>
+        <template #footer>
+          <ElButton @click="breakdownOpen = false">关闭</ElButton>
+        </template>
+      </ElDialog>
       <div>
         <template v-if="trial.pairs.length && !trial.timedOut">
           <ElButton size="small" type="primary" :disabled="busy" @click="emit('confirm',false)">确认应用</ElButton>
@@ -248,8 +256,8 @@ function locateSeat(id:string) {
 .actions .el-button + .el-button { margin-left:6px; }
 .attention { color:#92400e; font-weight:600; }
 summary { color:#1e40af; cursor:pointer; padding:5px 0; }
-.breakdown { max-height:min(30vh,260px); overflow:auto; margin-top:6px; padding:10px 12px; background:white;
-  border:1px solid #cbd5e1; border-radius:8px; color:#334155; box-shadow:0 4px 12px #0f172a14; line-height:1.6; overflow-wrap:anywhere; }
+.breakdown { max-height:62vh; overflow:auto; padding:4px 2px; background:white;
+  color:#334155; line-height:1.6; overflow-wrap:anywhere; }
 h4 { margin:8px 0 2px; }
 .filters { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; margin:4px 0; }
 .filters .el-button + .el-button { margin-left:0; }

@@ -19,7 +19,7 @@ import { useRuleTrialLifecycle } from './useRuleTrialLifecycle';
 import RulePresetPanel from './RulePresetPanel.vue';
 import SeatLookup from './SeatLookup.vue';
 import SeatingCanvas2D from './SeatingCanvas2D.vue';
-import { groupSeatsByTable } from './seating-projection';
+import { groupSeatsByTable, projectSeatingState } from './seating-projection';
 import {
   evaluateRuleHits,
   evaluateRuleSetConflicts,
@@ -296,6 +296,25 @@ const warnConflictCount = computed(() =>
 const conflictEntityIds = computed(() =>
   Array.from(new Set(allConflicts.value.map(c => c.entityId).filter((v): v is string => Boolean(v)))),
 );
+
+/** 试排预览激活时，将候选人席投影到只读画布供直观核对，不写入 activePlan。 */
+const canvasProjection = computed(() => {
+  const base = projection.value;
+  const plan = activePlan.value;
+  const trial = trialPreview.value;
+  if (!base || !plan || !trial || trial.timedOut || !trial.pairs.length) return base;
+  const lockedBySeat = new Map(base.seats.filter(s => s.locked && s.person).map(s => [s.seatId, s.person!.personId]));
+  const baseAssignments = clearUnlockedOnTrial.value
+    ? plan.assignments.filter(a => a.locked || lockedBySeat.has(a.seatId))
+    : plan.assignments;
+  const pairPersonIds = new Set(trial.pairs.map(p => p.personId));
+  const pairSeatIds = new Set(trial.pairs.map(p => p.seatId));
+  const merged = [
+    ...baseAssignments.filter(a => !pairPersonIds.has(a.personId) && !pairSeatIds.has(a.seatId)),
+    ...trial.pairs.map(p => ({ personId: p.personId, seatId: p.seatId, locked: false })),
+  ];
+  return projectSeatingState({ ...plan, assignments: merged });
+});
 
 const hardCount = computed(() => ruleSet.value.rules.filter(r => r.enabled && r.strength === 'HARD').length);
 const softCount = computed(() => ruleSet.value.rules.filter(r => r.enabled && r.strength === 'SOFT').length);
@@ -971,15 +990,15 @@ async function onImportFileChange(event: Event) {
             @select="() => {}"
           >
             <template #observation>
-              <SeatLookup ref="seatLookup" :seats="projection.seats" :selected="workspace.selectedSeat.value" @locate="locateSeat"
+              <SeatLookup ref="seatLookup" :seats="(canvasProjection ?? projection).seats" :selected="workspace.selectedSeat.value" @locate="locateSeat"
                 @exit="previewTrigger?.$el.focus()" />
-              <span class="rules-view-badge">{{ viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览' }}</span>
+              <span class="rules-view-badge">{{ trialPreview && !trialPreview.timedOut ? '试排预览（未写入） · ' : '' }}{{ viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览' }}</span>
             </template>
             <SeatingCanvas2D ref="ruleCanvas"
               :document="activePlan.document"
               :plan-id="activePlan.planId"
               :revision="activePlan.planRevision"
-              :seats="projection.seats"
+              :seats="(canvasProjection ?? projection).seats"
               :selected-seat-id="workspace.selectedSeatId.value"
               :table-pick-mode="canEdit && (selectedRule?.type === 'RESTRICT_DOMAIN' || selectedRule?.type === 'RESERVED_SEAT_POLICY')"
               :highlighted-entity-ids="selectedHit?.matchedEntityIds"
