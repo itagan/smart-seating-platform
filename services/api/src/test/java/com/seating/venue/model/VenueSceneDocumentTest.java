@@ -92,6 +92,18 @@ class VenueSceneDocumentTest {
         assertThatThrownBy(() -> codec.read(nonChannel.toString())).hasMessage("threshold only applies to channels");
     }
 
+    @Test
+    void legacyBooleanFeatureLockedFieldIsToleratedOnRead() throws Exception {
+        ObjectNode document = golden();
+        ((ObjectNode) document.at("/features/0")).put("locked", false);
+        VenueSceneDocument parsed = codec.read(document.toString());
+        assertThat(parsed.features()).hasSize(1);
+
+        ObjectNode nonBooleanLocked = golden();
+        ((ObjectNode) nonBooleanLocked.at("/features/0")).put("locked", "invalid");
+        assertThatThrownBy(() -> codec.read(nonBooleanLocked.toString())).isInstanceOf(JsonProcessingException.class);
+    }
+
     private ObjectNode golden() throws Exception {
         return (ObjectNode) mapper.readTree(Files.readString(CONTRACTS.resolve("venue-scene-v2.golden.json")));
     }
