@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 2026-12-16 · 2D 画布拖框建区、VIP 前排浮点取整对齐与可读性补充
+- **2D 画布拖框绘制空间要素**（[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueFeatureForm.vue](apps/admin-web/src/venue/VenueFeatureForm.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增空间要素时支持点击「在画布拖框绘制区域」，在 2D 画布直接拉框并自动填充中心坐标、宽深（精确到 0.1m）与默认名称/待核验来源说明。
+- **前后端 VIP 前排排序浮点对齐**（[rule-matching.ts](apps/admin-web/src/seating/rule-matching.ts)、[SeatingRuleDiagnostics.java](services/api/src/main/java/com/seating/venue/seating/SeatingRuleDiagnostics.java)、[SeatingSolverEngine.java](services/api/src/main/java/com/seating/venue/seating/SeatingSolverEngine.java)）：将 `tableCenterZ` 统一按 `1e-4` 取整，消除三角函数末位误差导致的同行桌台在前端命中预览与服务端校验/求解之间排序错位。
+- **状态文案与提示可读性**（[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)、[VenueSelectionSummary.vue](apps/admin-web/src/venue/VenueSelectionSummary.vue)）：为独立求解状态补充中文释义（`已求得可行解` 等），并为「分配上下文未加载」补充悬浮说明。
+- **实测验证**：隔离 MySQL + Java 集成测试 `bash services/api/scripts/verify-mysql.sh`（131 条运行、0 失败、2 项跳过；5k=`267ms`、10k=`655ms`）、`apps/admin-web`（50 文件 / 288 用例 + 构建 + Sites 4/4）、`apps/h5-web`（4 文件 / 13 用例）与 `python3 docs/scripts/check_docs.py` 全部通过。
+
 ### 2026-12-16 · 只读空态徽章、空间要素来源快填与 H5 窄屏调座栏优化
 - **只读与建区表单细节**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueFeatureForm.vue](apps/admin-web/src/venue/VenueFeatureForm.vue)）：只读账号登录后即使尚未选中活动也在顶栏展示「只读」徽章；空间要素表单新增来源说明输入引导与「填入待核验说明」一键填充按钮。
 - **H5 窄屏调座栏收紧**（[App.vue](apps/h5-web/src/App.vue)）：`<640px` 下压缩 `.plan-bar` 内边距与间距，释放更多画布视野。
