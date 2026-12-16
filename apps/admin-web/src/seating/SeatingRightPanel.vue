@@ -272,8 +272,15 @@ const sourceName = computed(() => props.workspace.plans.value.find(
 )?.name ?? live.value?.planId);
 const switching = computed(() => !!live.value && !!plan.value && live.value.planId !== plan.value.planId);
 const reviewing = ref(false);
+const publishConfirmOpen = ref(false);
 const publishButton = ref<InstanceType<typeof ElButton>>();
 const reviewBox = ref<HTMLElement>();
+
+const needsPublishModalConfirm = computed(() => {
+  const pf = preflight.value;
+  if (!pf || switching.value) return false;
+  return pf.unassignedCount > 0 || pf.validationSource !== 'SERVER_SYNCED' || pf.warnings.length > 0;
+});
 
 const preflight = computed(() =>
   plan.value && props.projection
@@ -298,7 +305,7 @@ const preflight = computed(() =>
 watch([props.workspace.eventId, () => plan.value?.planId], () => { releaseName.value = ''; });
 watch([plan, live, releaseName, props.workspace.ruleSetRevision, props.workspace.ruleSetV1,
   props.workspace.validationStale, rulesPending, blocked, () => props.canEdit],
-  () => { reviewing.value = false; }, { flush: 'sync' });
+  () => { reviewing.value = false; publishConfirmOpen.value = false; }, { flush: 'sync' });
 
 async function cancelReview() {
   reviewing.value = false;
@@ -306,7 +313,7 @@ async function cancelReview() {
   publishButton.value?.$el.focus();
 }
 
-async function handlePublish(confirmed = false) {
+async function handlePublish(confirmed = false, modalConfirmed = false) {
   if (!props.activePlan || blocked.value || rulesPending.value || !props.canEdit) return;
   if (confirmed && !reviewing.value) return;
   if (switching.value && !confirmed) {
@@ -315,6 +322,11 @@ async function handlePublish(confirmed = false) {
     reviewBox.value?.focus();
     return;
   }
+  if (!switching.value && needsPublishModalConfirm.value && !modalConfirmed) {
+    publishConfirmOpen.value = true;
+    return;
+  }
+  publishConfirmOpen.value = false;
   const submitted = plan.value;
   const published = await props.workspace.publishCurrentPlan(
     releaseName.value.trim() || `${props.activePlanName || '排座方案'} · 正式版`,
@@ -560,6 +572,24 @@ async function handlePublish(confirmed = false) {
       <p v-else class="hint">尚未发布正式排座版本。</p>
     </section>
     <TableBatchDialog ref="tableDialog" :workspace="workspace" :can-edit="canEdit" />
+    <ElDialog v-model="publishConfirmOpen" class="seating-solid-dialog" title="确认发布不可变排座版本" width="min(480px, 92vw)" append-to-body>
+      <div v-if="preflight" class="publish-confirm-body">
+        <p>
+          即将发布方案「{{ preflight.planName }}」（{{ preflight.assignedCount }}/{{ preflight.totalSeats }} 席，校验状态：{{ preflight.validationSourceLabel }}）。
+        </p>
+        <p v-if="preflight.unassignedCount > 0" class="impact-warn">
+          仍有 <b>{{ preflight.unassignedCount }}</b> 位人员尚未入座。
+        </p>
+        <ul v-if="preflight.warnings.length" class="preflight-list">
+          <li v-for="(item, idx) in preflight.warnings.slice(0, 5)" :key="idx">{{ item.message }}</li>
+          <li v-if="preflight.warnings.length > 5">… 另有 {{ preflight.warnings.length - 5 }} 项提醒</li>
+        </ul>
+      </div>
+      <template #footer>
+        <ElButton @click="publishConfirmOpen = false">取消</ElButton>
+        <ElButton type="primary" :disabled="workspace.busy.value" @click="handlePublish(false, true)">确认仍然发布</ElButton>
+      </template>
+    </ElDialog>
     <ElDialog v-model="diffOpen" class="seating-solid-dialog" title="发布版本人员换座差异对比" width="min(620px, 92vw)" append-to-body>
       <div class="release-diff-controls">
         <ElSelect v-model="diffBaseId" size="small" aria-label="基线版本" @change="computeReleaseDiff">

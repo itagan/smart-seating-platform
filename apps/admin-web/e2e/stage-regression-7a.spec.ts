@@ -67,6 +67,7 @@ test('7A 同名单三种起点（空白/内置场景/个人模板）建场试排
       await btn('确认切换并发布').click();
     } else {
       await btn('发布不可变排座版本').click();
+      if (await btn('确认仍然发布').isVisible()) await btn('确认仍然发布').click();
     }
     await expect(page.getByText(/已发布不可变排座版本/)).toBeVisible();
     const planState: PlanState = await (await request.get(`${eventRoot}/plans/${id}`, { headers })).json();
@@ -152,6 +153,7 @@ test('7A 同名单三种起点（空白/内置场景/个人模板）建场试排
       await btn('确认切换并发布').click();
     } else {
       await btn('发布不可变排座版本').click();
+      if (await btn('确认仍然发布').isVisible()) await btn('确认仍然发布').click();
     }
     await expect(page.getByText(/已发布不可变排座版本/)).toBeVisible();
     await page.screenshot({ path: info.outputPath('stage-7a-complete.jpg'), animations: 'disabled' });

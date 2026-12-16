@@ -540,6 +540,7 @@ test((conference ? '300 席分区会议 ' : custom ? '自定义名单字段 ' : 
     await expect(page.getByText('初始排座（' + count + '/' + capacity + '席 · r2）',{exact:true}).first()).toBeVisible();
     await expect(page.getByText('发布前复核规则 r' + saved.ruleRevision)).toBeVisible();
     await button('发布不可变排座版本').click();
+    if (await button('确认仍然发布').isVisible()) await button('确认仍然发布').click();
     await button('查看规则依据').click();
     await expect(page.getByText('发布规则 r' + saved.ruleRevision + ' · 2 条',{exact:true})).toBeVisible();
     await expect(page.getByText('发布时校验通过',{exact:true})).toBeVisible();

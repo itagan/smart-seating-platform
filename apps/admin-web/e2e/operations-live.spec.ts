@@ -617,12 +617,18 @@ test('6B 发布丢响应查回不重发、并发抢先发布恢复与两版快�
   const v2Name = '6B版本二-' + id.slice(0,6);
   await page.getByPlaceholder('发布版本名称（如：会前终版）').fill(v2Name);
   await page.getByRole('button',{name:'发布不可变排座版本',exact:true}).click();
+  if (await page.getByRole('button',{name:'确认仍然发布'}).isVisible()) {
+    await page.getByRole('button',{name:'确认仍然发布'}).click();
+  }
   await expect(page.getByRole('button',{name:'重新加载最新方案'})).toBeVisible();
   await page.getByRole('button',{name:'重新加载最新方案'}).click();
 
   // 重新加载后发布 v2
   await page.getByPlaceholder('发布版本名称（如：会前终版）').fill(v2Name);
   await page.getByRole('button',{name:'发布不可变排座版本',exact:true}).click();
+  if (await page.getByRole('button',{name:'确认仍然发布'}).isVisible()) {
+    await page.getByRole('button',{name:'确认仍然发布'}).click();
+  }
   await expect(page.getByText(/已发布不可变排座版本/)).toBeVisible();
 
   // 3. 分别回读 v1 与 v2 的独立快照：v1 保持 108 席，v2 为 109 席，互不污染
