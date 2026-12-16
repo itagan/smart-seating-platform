@@ -42,6 +42,12 @@ const categories = computed(() => countByCategory(props.trial.unseated));
 const visible = computed(() => filterIssues(props.trial.unseated,category.value,query.value));
 const ruleNames = computed(() => new Map((props.rules ?? []).map(rule => [rule.id,rule.name])));
 const tableNames = computed(() => new Map(props.projection.seats.map(seat => [seat.entityId,seat.entityName])));
+const SOLVER_STATUS_HINTS: Record<string, string> = {
+  FEASIBLE: '已求得可行解',
+  PARTIAL: '部分可行',
+  INFEASIBLE: '存在无解冲突',
+  TIMEOUT: '超时未完成',
+};
 const SHOWN = 3;
 /** 新候选里已无该类别时回到全部，避免筛选停在空类别而误以为没有未排人员；搜索词保留。 */
 watch(() => props.trial,() => {
@@ -141,7 +147,7 @@ function locateSeat(id:string) {
       <template v-else>
         <strong>{{ clear ? '重排' : '新排' }} {{ trial.pairs.length }} 人 · 未写入</strong>
         <span v-if="solverMeta" class="solver-badge">
-          独立求解 {{ solverMeta.status }} · {{ solverMeta.elapsedMs }}ms · {{ solverMeta.validated ? '已复核' : '待复核' }}
+          独立求解 {{ solverMeta.status }}（{{ SOLVER_STATUS_HINTS[solverMeta.status] ?? solverMeta.status }}） · {{ solverMeta.elapsedMs }}ms · {{ solverMeta.validated ? '已复核' : '待复核' }}
         </span>
         <span v-if="overlapCount" class="attention">范围冲突 {{ overlapCount }} 组未解决</span>
         <span v-else-if="delta">冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }}</span>
