@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { batchIssue, newBatchForm } from '../src/venue/venue-batch';
-import { batchBoundary } from '../src/venue/venue-batch-bounds';
+import { batchBoundary, findBatchOverlaps } from '../src/venue/venue-batch-bounds';
 import type { VenueEntity, VenueRoom } from '../src/venue/venue-draft-api';
 
 const room:VenueRoom = {name:'厅',roomId:'1',width:12,depth:10,height:5,source:{kind:'SYNTHETIC',detail:''}};
@@ -35,4 +35,18 @@ it('整圆与反向扇形修正圆心后满足边界，半径过大不给出错�
     expect(batchBoundary(room,[table],{...arc,...suggestion?.changes})).toBeUndefined();
     expect(batchBoundary(room,[table],{...arc,spacingX:30})?.repair).toBeUndefined();
   }
+});
+
+it('阵列与复制候选与现有保留物品占地重叠时返回碰撞对象名称', () => {
+  const other = { ...table, entityId: 't2', name: '第二桌', x: 8, z: 5 };
+  const overlaps = findBatchOverlaps([table, other], {
+    ghosts: [{ sourceId: 't', x: 7.5, z: 5, rotationY: 0, copy: true }],
+    removedIds: [],
+  });
+  expect(overlaps).toEqual(['第二桌']);
+  const clear = findBatchOverlaps([table, other], {
+    ghosts: [{ sourceId: 't', x: 1, z: 1, rotationY: 0, copy: true }],
+    removedIds: [],
+  });
+  expect(clear).toEqual([]);
 });

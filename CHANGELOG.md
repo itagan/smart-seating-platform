@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 2026-12-16 · 批量阵列与复制预览碰撞重叠提醒
+- **批量碰撞重叠预警**（[venue-batch-bounds.ts](apps/admin-web/src/venue/venue-batch-bounds.ts)、[venue-batch-bounds.test.ts](apps/admin-web/tests/venue-batch-bounds.test.ts)、[VenueBatchImpact.vue](apps/admin-web/src/venue/VenueBatchImpact.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增 `findBatchOverlaps` 检测阵列、复制或批量移动候选与现存保留物品（及同批候选之间）的占地重叠，在确认浮层内展示非阻断琥珀色碰撞提醒。
+- **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 290 用例）、`npm run build`、`npm run test:sites`（4/4）与 `python3 docs/scripts/check_docs.py` 全部通过。
+
 ### 2026-12-16 · 规则命中展示语义优化与 H5 窄屏标签避让
 - **规则命中人数/桌数语义优化**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：`CLUSTER_BY_DEPARTMENT` 与 `AVOID_PAIRS` 在尚未落座时不再显示易误解的 `0 桌`，改为展示 `命中 X 人 · 全场通用`。
 - **H5 窄屏右侧工具栏标签避让**（[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue)）：`<520px` 窄屏下将画布标签右侧安全边界扩至 `64px`，避免 `东主检票口` 等边界标签被右侧悬浮工具条遮挡。
