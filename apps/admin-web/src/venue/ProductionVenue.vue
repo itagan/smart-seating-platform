@@ -52,7 +52,7 @@ import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 
 import { angleLabel, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
-import { findBatchOverlaps } from "./venue-batch-bounds";
+import { findBatchOverlaps, selectionZoneRect } from "./venue-batch-bounds";
 import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-form";
 import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
@@ -1057,6 +1057,39 @@ async function startFeature(creating: boolean) {
 function previewFeature() {
   featureLayers.value = [...new Set([...featureLayers.value, featureForm.value.kind])];
   return preview();
+}
+
+/**
+ * 基于当前多选物品的占地外接框一键发起新建 ZONE 空间分区，
+ * 自动填充中心坐标、宽深与来源说明，仍走正式预览与修订确认链路。
+ */
+async function createZoneFromSelection() {
+  const targets = selectedObjects.value;
+  if (!targets.length || !event.value?.canEdit) return;
+  const rect = selectionZoneRect(targets, room.value);
+  if (!rect) return;
+  const existing = state.value?.document.features ?? [];
+  const existingNames = new Set(existing.map(item => item.name));
+  let seq = existing.filter(item => item.kind === "ZONE").length + 1;
+  let name = `分区 ${seq}`;
+  while (existingNames.has(name)) {
+    seq += 1;
+    name = `分区 ${seq}`;
+  }
+  await startFeature(true);
+  if (editMode.value !== "feature") return;
+  featureLayers.value = [...new Set([...featureLayers.value, "ZONE" as const])];
+  featureForm.value = {
+    ...featureForm.value,
+    kind: "ZONE",
+    name,
+    x: rect.x,
+    z: rect.z,
+    width: rect.width,
+    depth: rect.depth,
+    sourceDetail: `由已选 ${targets.length} 件物品外接框生成（待现场核验）`,
+  };
+  message.value = `已按所选 ${targets.length} 件物品生成分区范围（${rect.width} × ${rect.depth} 米），可预览并确认保存。`;
 }
 
 /**
@@ -2168,6 +2201,7 @@ watch(featureForm, () => {
                           @preview="preview" @cancel="cancelEdit"
                           @align="previewArrangement({ mode: 'align', edge: $event })"
                           @distribute="previewArrangement({ mode: 'distribute', axis: $event })" />
+          <ElButton v-if="editMode !== 'batch' && event?.canEdit && !selectionHidden" :disabled="busy" @click="createZoneFromSelection">以所选划定分区</ElButton>
           <ElButton v-if="editMode !== 'batch'" @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="editMode === 'delete' || editMode === 'history'">
@@ -2316,6 +2350,7 @@ watch(featureForm, () => {
           <VenueSelectionSummary :inventory="selectedInventory" :objects="selectedObjects"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />
           <ElButton v-if="event?.canEdit && selectedHasLocks" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">批量解锁所选</ElButton>
+          <ElButton v-if="event?.canEdit && !selectionHidden" :disabled="busy" @click="createZoneFromSelection">以所选划定分区</ElButton>
           <ElButton @click="selectObject()">清空选择</ElButton>
         </template>
         <template v-else-if="room">

@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 多选桌台一键划定空间分区
+- **以所选划定分区**（[venue-batch-bounds.ts](apps/admin-web/src/venue/venue-batch-bounds.ts)、[venue-batch-bounds.test.ts](apps/admin-web/tests/venue-batch-bounds.test.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增 `selectionZoneRect` 按多选物品占地外接框（含安全边距与房间裁剪）计算建议分区矩形，并在多选属性栏提供「以所选划定分区」一键发起 `ZONE` 空间要素创建预览。
+
 ### 2026-12-16 · 批量阵列与复制预览碰撞重叠提醒
 - **批量碰撞重叠预警**（[venue-batch-bounds.ts](apps/admin-web/src/venue/venue-batch-bounds.ts)、[venue-batch-bounds.test.ts](apps/admin-web/tests/venue-batch-bounds.test.ts)、[VenueBatchImpact.vue](apps/admin-web/src/venue/VenueBatchImpact.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增 `findBatchOverlaps` 检测阵列、复制或批量移动候选与现存保留物品（及同批候选之间）的占地重叠，在确认浮层内展示非阻断琥珀色碰撞提醒。
 - **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 290 用例）、`npm run build`、`npm run test:sites`（4/4）与 `python3 docs/scripts/check_docs.py` 全部通过。
