@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 修复历史草稿 `draft-h5-demo` 加载返回 422 的兼容性问题
+- **历史空间要素 `locked` 字段兼容**（[VenueSceneCodec.java](services/api/src/main/java/com/seating/venue/model/VenueSceneCodec.java)、[VenueSceneDocumentTest.java](services/api/src/test/java/com/seating/venue/model/VenueSceneDocumentTest.java)）：定位并修复 `viewer`/`editor` 在 `1. 会场搭建` 打开 `draft-h5-demo` 等含历史布尔型 `features[*].locked` 字段的已保存草稿时，因严格反序列化抛出 `JsonProcessingException` 进而被映射为 HTTP `422 INVALID_JSON` 的问题；仅在 `locked` 为布尔值时做向后兼容剥离，非布尔值及其他未知字段仍严格拒绝。
+
 ### 2026-12-16 · 多选桌台一键划定空间分区
 - **以所选划定分区**（[venue-batch-bounds.ts](apps/admin-web/src/venue/venue-batch-bounds.ts)、[venue-batch-bounds.test.ts](apps/admin-web/tests/venue-batch-bounds.test.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增 `selectionZoneRect` 按多选物品占地外接框（含安全边距与房间裁剪）计算建议分区矩形，并在多选属性栏提供「以所选划定分区」一键发起 `ZONE` 空间要素创建预览。
 

@@ -42,6 +42,13 @@ public final class VenueSceneCodec {
                     ((ObjectNode) entity).putNull("numbering");
                 }
             }
+            for (JsonNode feature : document.path("features")) {
+                if (feature instanceof ObjectNode featureNode
+                        && featureNode.has("locked")
+                        && featureNode.get("locked").isBoolean()) {
+                    featureNode.remove("locked");
+                }
+            }
         }
     }
 
