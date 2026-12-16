@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### 2026-12-16 · 规则试排画布预览、整桌迁移、版本差异对比与 H5 互斥统计（三轮连续迭代）
+- **发布快照 Diff 与规则依据收起**（[release-diff.ts](apps/admin-web/src/seating/release-diff.ts)、[release-diff.test.ts](apps/admin-web/tests/release-diff.test.ts)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：在 `正式发布与版本` 新增「对比版本差异」弹窗，支持任意两版不可变发布快照之间对比新增入座、换座调整、退回未排与保持不变人数；修复再次点击「收起规则依据」可正常收起详情。
+- **试排画布实时投影与独立变更弹窗**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)）：`2. 排座规则` 试排预览激活时将候选人席只读投影到 2D 画布（标注 `试排预览（未写入）`），不再显示为空心圆圈；将「核对全部变更与原因」改为独立纯白实底弹窗，避免展开后挤压画布视野。
+- **整桌人员打包迁移与快速定位空席**（[seating-table-transfer.ts](apps/admin-web/src/seating/seating-table-transfer.ts)、[table-transfer.test.ts](apps/admin-web/tests/table-transfer.test.ts)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：新增「整桌迁移至…」选择器与一键迁移，前置校验目标空席容量与硬约束后原子提交；在右栏新增「定位空席」快捷跳转。
+- **H5 图例互斥计数口径**（[seating-projection.ts](apps/h5-web/src/lib/seating-projection.ts)、[seating-projection.test.ts](apps/h5-web/tests/seating-projection.test.ts)）：将 `computeLegendCounts` 调整为互斥优先级（停用 > 锁定 > VIP > 普通已排 > 空座），消除 VIP 与锁定席位重复计数。
+- **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 288 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。
+
 ### 2026-12-16 · 规则配置期静态互斥预检与 H5 窄屏换座空间优化
 - **规则配置期静态互斥预检**（[seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[seating-rules-v1.test.ts](apps/admin-web/tests/seating-rules-v1.test.ts)）：在 `evaluateRuleSetConflicts` 中新增配置期静态互斥检测，未落座前即可直接识别「同部门同时启用严格同桌与同组避让」及「禁止同桌的双部门均被限定至同一单桌」的矛盾组合并输出可定位诊断。
 - **H5 窄屏换座面板收紧**（[H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue)）：在 `<640px` 视口下压缩底部抽屉与换座对照卡片高度及内边距，为画布点选目标席位留出更多操作视野。
