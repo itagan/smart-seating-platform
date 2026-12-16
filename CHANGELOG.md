@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 登录后未选活动时的空状态指引与快捷入口
+- **未选活动空状态指引**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：登录后尚未选定活动时，无论停留在「1. 会场搭建」画布还是切换至「2. 规则编排」「3. 排座与发布」，均展示居中的引导卡片与前 4 个可访问活动的快捷进入按钮（以及返回会场搭建按钮），避免页面出现纯白空白。
+
 ### 2026-12-16 · 万人场请求超时阈值调整与方案并行预加载
 - **大场景请求超时与并发加载优化**（[seating-api.ts](apps/admin-web/src/seating/seating-api.ts)、[venue-draft-api.ts](apps/admin-web/src/venue/venue-draft-api.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)）：将前端排座与会场请求默认超时由 `10s` 提升至 `30s`，消除 10,000 席大型草稿首次加载或创建方案时的偶发请求中止；并在 `refreshOverview` 已知目标或当前方案时并行预拉取 `client.plan()`，减少切入等待耗时。
 

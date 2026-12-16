@@ -1690,7 +1690,28 @@ watch(featureForm, () => {
     <FirstEventStart v-else-if="onboarding" :workspace="seatingWorkspace" :refresh="refreshEmptyAccount"
       @writing="firstWriting = $event" @closed="firstEntering = false"/>
     <template v-else>
-    <SeatingWorkspace v-if="workspaceTab === 'seating'"
+    <section v-if="(workspaceTab === 'seating' || workspaceTab === 'rules') && !event"
+             class="empty-event-stage" aria-label="请先选择活动">
+      <div class="empty-canvas-guide">
+        <strong>请先选择或创建一个活动</strong>
+        <p>
+          登录后尚未选定当前活动。请选择下方已有活动进入「{{ workspaceTab === 'rules' ? '2. 规则编排' : '3. 排座与发布' }}」，或点击右上角「活动模板」快速新建。
+        </p>
+        <div v-if="events.length" class="empty-canvas-actions">
+          <ElButton v-for="(item, idx) in events.slice(0, 4)" :key="item.eventId"
+                    :type="idx === 0 ? 'primary' : undefined"
+                    :disabled="busy"
+                    @click="chooseEvent(item.eventId)">
+            进入「{{ item.name }}」
+          </ElButton>
+          <ElButton @click="workspaceTab = 'venue'">返回 1. 会场搭建</ElButton>
+        </div>
+        <div v-else class="empty-canvas-actions">
+          <ElButton type="primary" @click="workspaceTab = 'venue'">返回 1. 会场搭建</ElButton>
+        </div>
+      </div>
+    </section>
+    <SeatingWorkspace v-else-if="workspaceTab === 'seating'"
                       :workspace="seatingWorkspace" :can-edit="!!event?.canEdit"
                       :current-draft-id="state?.draftId" :current-draft-revision="state?.revision"
                       :current-draft-name="room?.name" :event-title="event?.name" :h5-url="h5PreviewUrl"
@@ -1951,7 +1972,19 @@ watch(featureForm, () => {
                 @inspect="close(); inspectSelection()" />
           </template>
           <template #empty>
-            <div v-if="event && !creatingRoom" class="empty-canvas-guide">
+            <div v-if="!event && !creatingRoom" class="empty-canvas-guide">
+              <strong>请先选择当前活动</strong>
+              <p>从左上角「当前活动」或下方快捷入口选择一个活动，即可查看或搭建会场。</p>
+              <div v-if="events.length" class="empty-canvas-actions">
+                <ElButton v-for="(item, idx) in events.slice(0, 4)" :key="item.eventId"
+                          :type="idx === 0 ? 'primary' : undefined"
+                          :disabled="busy"
+                          @click="chooseEvent(item.eventId)">
+                  进入「{{ item.name }}」
+                </ElButton>
+              </div>
+            </div>
+            <div v-else-if="event && !creatingRoom" class="empty-canvas-guide">
               <strong>{{ drafts.length ? '继续已有会场，或从新布局开始' : '从一个有尺寸的会场草稿开始' }}</strong>
               <p v-if="drafts.length">{{ event.canEdit ? '从左侧选择草稿继续编辑。新建房间后，可按人数生成标准会议布局，或逐件摆放桌椅。' : '当前活动只读，可从左侧选择草稿查看平面。' }}</p>
               <p v-else-if="event.canEdit">新建房间后按人数生成标准会议布局，或逐件摆放桌椅。已有布局可从场馆模板复用。</p>
@@ -2504,6 +2537,7 @@ watch(featureForm, () => {
 .draft-primary-actions { display:grid; gap:6px; }
 .draft-primary-actions :deep(.el-button + .el-button) { margin-left:0; }
 .draft-filter { margin-top:2px; }
+.empty-event-stage { flex:1; min-height:0; display:grid; place-items:center; padding:24px; background:linear-gradient(180deg, #f8fafd 0%, #f1f5fb 100%); }
 .empty-canvas-guide { display:grid; gap:10px; max-width:440px; padding:22px 24px; border:1px solid #dbe4f2; border-radius:16px; background:rgba(255,255,255,0.96); box-shadow:0 10px 28px rgba(15, 23, 42, 0.06); }
 .empty-canvas-guide strong { font-size:16px; color:#17233d; }
 .empty-canvas-guide p { margin:0; font-size:13px; color:#52617b; }
