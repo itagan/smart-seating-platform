@@ -113,3 +113,46 @@ export function findBatchOverlaps(
   }
   return Array.from(overlaps);
 }
+
+/**
+ * 按多选物品的占地包围盒（外扩安全边距并裁剪至房间边界）生成建议分区矩形，
+ * 供运营一键将多选桌台划入新建空间分区。
+ */
+export function selectionZoneRect(
+  entities: readonly VenueEntity[],
+  room?: Pick<VenueRoom, 'width' | 'depth'> | null,
+  padding = 0.4,
+): { x: number; z: number; width: number; depth: number } | undefined {
+  if (!entities.length) return undefined;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const e of entities) {
+    const b = footprintBounds(e, e.anchors, e.x, e.z, e.rotationY);
+    minX = Math.min(minX, b.minX);
+    maxX = Math.max(maxX, b.maxX);
+    minZ = Math.min(minZ, b.minZ);
+    maxZ = Math.max(maxZ, b.maxZ);
+  }
+  const pad = Math.max(0, padding);
+  minX -= pad;
+  maxX += pad;
+  minZ -= pad;
+  maxZ += pad;
+  if (room) {
+    minX = Math.max(0, minX);
+    maxX = Math.min(room.width, maxX);
+    minZ = Math.max(0, minZ);
+    maxZ = Math.min(room.depth, maxZ);
+  }
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const width = Math.max(0.5, round2(maxX - minX));
+  const depth = Math.max(0.5, round2(maxZ - minZ));
+  return {
+    x: round2((minX + maxX) / 2),
+    z: round2((minZ + maxZ) / 2),
+    width,
+    depth,
+  };
+}
