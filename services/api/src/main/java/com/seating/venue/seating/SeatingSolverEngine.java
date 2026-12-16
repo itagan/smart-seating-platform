@@ -286,6 +286,8 @@ final class SeatingSolverEngine {
                 continue;
             }
             Place best = null;
+            int bestPenalty = Integer.MAX_VALUE;
+            boolean hasFixedSoft = softRules.stream().anyMatch(r -> "FIXED_SEAT".equals(r.path("type").asText()));
             for (TableSlot table : domain.tables) {
                 if (isBlocked(domain.person, table, dynamicHard, deptLocations)) {
                     continue;
@@ -296,10 +298,21 @@ final class SeatingSolverEngine {
                             : reservedFixedSeats.contains(seat.seatId())) {
                         continue;
                     }
-                    best = new Place(table, seat);
-                    break;
+                    int penalty = 0;
+                    if (!softRules.isEmpty()) {
+                        for (JsonNode sr : softRules) {
+                            if (missedSoft(sr, domain.person, table, seat, domainAreas, deptLocations)) {
+                                penalty += sr.path("weight").asInt(100);
+                            }
+                        }
+                    }
+                    if (best == null || penalty < bestPenalty) {
+                        best = new Place(table, seat);
+                        bestPenalty = penalty;
+                    }
+                    if (bestPenalty == 0 || !hasFixedSoft) break;
                 }
-                if (best != null) break;
+                if (best != null && bestPenalty == 0) break;
             }
             if (best != null) {
                 place(domain, best, selected, occupied, deptLocations);
@@ -314,10 +327,27 @@ final class SeatingSolverEngine {
         }
 
         List<SolverPair> pairs = new ArrayList<>(selected.size());
+        List<SolverIssue> relaxed = new ArrayList<>();
         for (Map.Entry<String, Place> entry : selected.entrySet()) {
-            Domain d = occupied.get(entry.getValue().seat.seatId());
-            String reason = d.rules.isEmpty() ? "独立求解安排" : d.rules.get(0).path("name").asText("规则求解");
-            pairs.add(new SolverPair(entry.getKey(), entry.getValue().seat.seatId(), reason));
+            Place choice = entry.getValue();
+            Domain d = occupied.get(choice.seat.seatId());
+            List<JsonNode> missedRules = List.of();
+            if (!softRules.isEmpty()) {
+                adjustDept(d.person, choice.table, -1, deptLocations);
+                missedRules = softRules.stream()
+                        .filter(sr -> missedSoft(sr, d.person, choice.table, choice.seat, domainAreas, deptLocations))
+                        .toList();
+                adjustDept(d.person, choice.table, 1, deptLocations);
+                for (JsonNode sr : missedRules) {
+                    String rId = sr.path("id").asText();
+                    String rName = sr.path("name").asText("偏好规则");
+                    relaxed.add(new SolverIssue(d.person, "PREFERENCE",
+                            "未满足偏好「" + rName + "」，可调整优先级或扩大范围。", rId, List.of(rId)));
+                }
+            }
+            String reason = !missedRules.isEmpty() ? "优先保证有座"
+                    : d.rules.isEmpty() ? "独立求解安排" : d.rules.get(0).path("name").asText("规则求解");
+            pairs.add(new SolverPair(entry.getKey(), choice.seat.seatId(), reason));
         }
 
         boolean valid = validateCandidate(plan, definition, ruleSet, clearUnlocked, pairs, seatStateById, assignmentBySeat);
@@ -335,7 +365,7 @@ final class SeatingSolverEngine {
 
         long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
         return new SolverResult(taskId, status, plan.planRevision(), ruleRevision, valid, elapsedMs,
-                false, List.copyOf(pairs), List.copyOf(unseated), List.of());
+                false, List.copyOf(pairs), List.copyOf(unseated), List.copyOf(relaxed));
     }
 
     private static SolverResult timeoutResult(String taskId, long planRev, long ruleRev, long startNanos) {
@@ -368,6 +398,59 @@ final class SeatingSolverEngine {
             }
         }
         return false;
+    }
+
+    /**
+     * 与前端 rule-candidate.ts 的 missed() 保持同口径，评估软偏好规则在指定桌席上是否未满足。
+     */
+    private static boolean missedSoft(
+            JsonNode rule,
+            Person person,
+            TableSlot table,
+            SeatAnchor seat,
+            Map<String, Set<String>> domainAreas,
+            Map<String, Map<String, Integer>> deptLocations
+    ) {
+        String type = rule.path("type").asText();
+        JsonNode params = rule.path("params");
+        return switch (type) {
+            case "FIXED_SEAT" -> person.personId().equals(params.path("personId").asText())
+                    != seat.seatId().equals(params.path("seatId").asText());
+            case "RESTRICT_DOMAIN" -> SeatingRuleDefinition.matches(person, rule.path("selector"))
+                    && !domainAreas.getOrDefault(rule.path("id").asText(), Set.of()).contains(table.entityId);
+            case "VIP_FRONT_TABLES" -> SeatingRuleDefinition.isVip(person)
+                    && table.order >= params.path("frontTableCount").asInt(0);
+            case "AVOID_PAIRS" -> {
+                String dept = person.department();
+                if (dept == null || dept.isBlank()) yield false;
+                String a = params.path("deptA").asText();
+                String b = params.path("deptB").asText();
+                yield (dept.equals(a) && table.departments.containsKey(b))
+                        || (dept.equals(b) && table.departments.containsKey(a));
+            }
+            case "RESERVED_SEAT_POLICY" -> {
+                boolean reservedForTable = false;
+                for (JsonNode id : params.path("tableEntityIds")) {
+                    if (table.entityId.equals(id.asText())) {
+                        reservedForTable = true;
+                        break;
+                    }
+                }
+                if (!reservedForTable) yield false;
+                boolean requireVip = params.path("requireVip").asBoolean(false);
+                yield !SeatingRuleDefinition.matches(person, rule.path("selector"))
+                        || (requireVip && !SeatingRuleDefinition.isVip(person));
+            }
+            case "CLUSTER_BY_DEPARTMENT" -> {
+                String dept = person.department();
+                if (dept == null || dept.isBlank()) yield false;
+                String targetDept = params.path("department").asText("");
+                if (!targetDept.isEmpty() && !targetDept.equals(dept)) yield false;
+                Map<String, Integer> peers = deptLocations.get(dept);
+                yield peers != null && !peers.isEmpty() && !table.departments.containsKey(dept);
+            }
+            default -> false;
+        };
     }
 
     private static void place(Domain domain, Place next, Map<String, Place> selected, Map<String, Domain> occupied,

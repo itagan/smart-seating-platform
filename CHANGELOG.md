@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 对齐服务端独立求解器与前端试排软偏好未满足计数
+- **独立求解器软偏好评分与 `relaxed` 回传**（[SeatingSolverEngine.java](services/api/src/main/java/com/seating/venue/seating/SeatingSolverEngine.java)、[SeatingSolverUnitTest.java](services/api/src/test/java/com/seating/venue/seating/SeatingSolverUnitTest.java)）：修复独立求解引擎原先未评分 `softRules` 且固定返回空 `relaxed` 列表导致与前端试排「偏好未满足数」不一致的问题；落座阶段按权重最小化偏好惩罚，输出阶段按与前端 `missed()` 一致的口径计算并回传 `relaxed`。
+
 ### 2026-12-16 · 简化内置场景活动权限选择与模板新建引导
 - **内置场景默认可编辑活动**（[BuiltinEventPanel.vue](apps/admin-web/src/seating/BuiltinEventPanel.vue)、[EventTemplateFinder.vue](apps/admin-web/src/seating/EventTemplateFinder.vue)）：进入「内置场景 · 新建活动」时自动默认选中当前可编辑活动（或首个具备编辑权限的活动），并在下拉选项中优先过滤可编辑活动，减少新手因未选「创建权限所在活动」而受阻；同时在模板弹窗内明确区分「从内置场景开始（推荐新手）」与「用我的模板新建活动」。
 
