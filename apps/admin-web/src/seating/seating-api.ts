@@ -72,7 +72,7 @@ export function seatingApi(authorization: string) {
         ...(commandId ? { 'Idempotency-Key': commandId } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(30000),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => null) as {
