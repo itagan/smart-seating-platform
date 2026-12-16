@@ -76,6 +76,7 @@ test('无活动账号核对授权并筹备首场', async ({page,request},info) =
   await button('确认应用').click();
   await page.getByRole('button',{name:/3. 排座与发布 8\/8/}).click();
   await button('发布不可变排座版本').click();
+  if (await button('确认仍然发布').isVisible()) await button('确认仍然发布').click();
   await expect(page.getByText(/查座使用 v1/)).toBeVisible();
   // 同一桌的空席号随采纳切换为姓名。适应全场及窗口往返后，姓名仍须对应实际命中对象。
   for (const [width,height] of [[1280,720],[1440,900],[1280,720]]) {

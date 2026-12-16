@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 发布前风险弹窗二次确认
+- **发布前弹窗二次确认**（[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：同方案发布时若存在未排人员、尚未执行最新服务端校验或存在软偏好/提醒项，点击「发布不可变排座版本」改为弹出确认框汇总未排人数、校验状态与提醒摘要，用户确认「确认仍然发布」后再写入正式版本；同步更新受影响的 E2E 发布确认步骤。
+
 ### 2026-12-16 · 2D 细窄设备标签与 H5 3D 窄屏标签防重叠优化
 - **2D 细框设备与高倍放大席位标签优化**（[VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue)）：当屏幕等无席位设备在当前缩放下纵深小于标签高度时，将名称标签自动下移至设备外缘避免溢出细框；同时按椅圈半径动态放大 `captionPosition` 间距，减少高倍放大下姓名与选中外圈/席号的挤压。
 - **H5 3D 屏幕投影标签碰撞避让**（[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)）：在 `updateScreenLabels` 中按 `我的座位 > 舞台/大屏 > 入口/选中分区/选中桌 > 普通分区/桌` 优先级执行 2D 屏幕包围盒避让，消除 `390×844` 窄屏与 `🎭视角` 下大屏/舞台与看台标签重叠。
