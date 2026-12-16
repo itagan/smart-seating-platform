@@ -64,9 +64,13 @@ const labels = computed<DisplayLabel[]>(() => [...props.entities.flatMap<Display
     x: entity.x + Math.cos(entity.rotationY) * seat.x + Math.sin(entity.rotationY) * seat.z,
     z: entity.z - Math.sin(entity.rotationY) * seat.x + Math.cos(entity.rotationY) * seat.z, entity,
   })) : [];
+  const thinEquipment = !entity.anchors.length && entity.depth * props.pixelsPerWorld < DISPLAY_POLICY.fontPx + 6;
+  const nameZ = thinEquipment
+    ? entity.z + entity.depth / 2 + (DISPLAY_POLICY.fontPx / 2 + 4) / Math.max(.001, props.pixelsPerWorld)
+    : entity.z;
   return [
     { key: `${entity.entityId}:name`, kind: 'name' as const, text: shortLabel(compactObjectName(entity.name)),
-      title: entity.name, x: entity.x, z: entity.z, entity },
+      title: entity.name, x: entity.x, z: nameZ, entity },
     ...seatLabels,
   ];
 }), ...(props.features ?? []).map(feature => ({
@@ -157,7 +161,7 @@ function positionZones(boxes:LabelBox[], view:ScreenBox, matrix:DOMMatrix, offse
  */
 function captionPosition(cx: number, cy: number, dx: number, dy: number,
   radius: number, width: number, height: number) {
-  const gap = radius + 4;
+  const gap = radius + Math.max(5, Math.min(10, Math.round(radius * 0.25)));
   if (Math.abs(dx) > Math.abs(dy)) {
     return { x: dx < 0 ? cx - width - gap : cx + gap, y: cy - height / 2 };
   }

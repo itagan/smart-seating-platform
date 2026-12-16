@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 2026-12-16 · 2D 细窄设备标签与 H5 3D 窄屏标签防重叠优化
+- **2D 细框设备与高倍放大席位标签优化**（[VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue)）：当屏幕等无席位设备在当前缩放下纵深小于标签高度时，将名称标签自动下移至设备外缘避免溢出细框；同时按椅圈半径动态放大 `captionPosition` 间距，减少高倍放大下姓名与选中外圈/席号的挤压。
+- **H5 3D 屏幕投影标签碰撞避让**（[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)）：在 `updateScreenLabels` 中按 `我的座位 > 舞台/大屏 > 入口/选中分区/选中桌 > 普通分区/桌` 优先级执行 2D 屏幕包围盒避让，消除 `390×844` 窄屏与 `🎭视角` 下大屏/舞台与看台标签重叠。
+
 ### 2026-12-16 · 修复历史草稿 `draft-h5-demo` 加载返回 422 的兼容性问题
 - **历史空间要素 `locked` 字段兼容**（[VenueSceneCodec.java](services/api/src/main/java/com/seating/venue/model/VenueSceneCodec.java)、[VenueSceneDocumentTest.java](services/api/src/test/java/com/seating/venue/model/VenueSceneDocumentTest.java)）：定位并修复 `viewer`/`editor` 在 `1. 会场搭建` 打开 `draft-h5-demo` 等含历史布尔型 `features[*].locked` 字段的已保存草稿时，因严格反序列化抛出 `JsonProcessingException` 进而被映射为 HTTP `422 INVALID_JSON` 的问题；仅在 `locked` 为布尔值时做向后兼容剥离，非布尔值及其他未知字段仍严格拒绝。
 
