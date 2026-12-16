@@ -13,6 +13,7 @@ const props = defineProps<{
   objectDelta: number;
   seatDelta: number;
   affectedNames: readonly string[];
+  overlapNames?: readonly string[];
 }>();
 
 // 候选差值必须带符号：+ 表示新增、- 表示减少；0 也显式渲染，零变化同样是需要核对的信息。
@@ -47,6 +48,9 @@ const nameCount = computed(() => props.affectedNames.length);
     </dl>
     <!-- 候选声明：以上为批量编辑预览的候选影响，尚未提交；预览不写入已确认状态，
          所以已确认统计未变化，提交或取消由父组件完成。 -->
+    <p v-if="overlapNames?.length" class="impact-overlap" role="status">
+      碰撞提醒：候选位置与「{{ overlapNames.slice(0, 3).join('、') }}」{{ overlapNames.length > 3 ? `等 ${overlapNames.length} 处` : '' }}存在重叠，请确认间距或取消后调整。
+    </p>
     <p class="impact-note">
       以上为批量编辑的候选影响，尚未提交，已确认的物品与席位统计未变化。
     </p>
@@ -88,6 +92,15 @@ const nameCount = computed(() => props.affectedNames.length);
 }
 .delta-zero {
   color: var(--muted);
+}
+.impact-overlap {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  line-height: 1.5;
 }
 .impact-note {
   margin: 8px 0 0;

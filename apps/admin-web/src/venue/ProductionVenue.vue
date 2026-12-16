@@ -52,6 +52,7 @@ import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 
 import { angleLabel, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
+import { findBatchOverlaps } from "./venue-batch-bounds";
 import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-form";
 import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
 import { meetingDensities, meetingDirections, meetingKinds, meetingZones } from "./venue-meeting";
@@ -351,6 +352,9 @@ const floatingCandidate = computed(() => {
     || 'batch' in pending || 'remove' in pending || 'spaceFeature' in pending || 'meeting' in pending);
 });
 const candidatePanel = ref<HTMLElement>();
+const batchOverlapNames = computed(() =>
+  batchCandidate.value ? findBatchOverlaps(entities.value, batchCandidate.value) : [],
+);
 const canFitCandidate = computed(() => floatingCandidate.value && !!(
   transformCandidate.value || tableCandidate.value || placementCandidate.value || featurePreview.value
   || deleting.value || meetingCandidate.value?.objects.length || batchCandidate.value?.ghosts.length || batchCandidate.value?.removedIds.length
@@ -2009,7 +2013,8 @@ watch(featureForm, () => {
             </template>
             <VenueBatchImpact v-else-if="batchCandidate" :mode-label="batchCandidate.modeLabel"
                               :affected-count="batchCandidate.affectedCount" :object-delta="batchCandidate.objectDelta"
-                              :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames" />
+                              :seat-delta="batchCandidate.seatDelta" :affected-names="batchCandidate.affectedNames"
+                              :overlap-names="batchOverlapNames" />
             <p v-else-if="candidate && 'batch' in candidate" class="hint">
               {{ candidate.batch.mode === 'COPY' ? '复制' : '整体移动' }} {{ candidate.batch.entityIds.length }} 件物品 · X {{ candidate.batch.dx }} 米 · Z {{ candidate.batch.dz }} 米
             </p>

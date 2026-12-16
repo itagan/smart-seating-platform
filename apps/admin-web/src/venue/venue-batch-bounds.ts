@@ -1,4 +1,4 @@
-import type { BatchForm } from './venue-batch';
+import type { BatchForm, BatchPreview } from './venue-batch';
 import type { VenueEntity, VenueRoom } from './venue-draft-api';
 import { footprintBounds, type RoomBounds } from './venue-footprint';
 
@@ -74,4 +74,42 @@ export function batchBoundary(room:VenueRoom, sources:readonly VenueEntity[], fo
     return {message:message + '请改用其他偏移方向。'};
   }
   return {message, repair:{label:(arc ? '圆心' : '偏移') + '改为 ' + labels.join(' · ') + ' 米',changes}};
+}
+
+/**
+ * 检测批量预览候选（阵列/复制/移动）是否与当前保留的已确认物品发生占地重叠，
+ * 供确认浮层在写入前向运营展示非阻断预警。
+ */
+export function findBatchOverlaps(
+  entities: readonly VenueEntity[],
+  batch: Pick<BatchPreview, 'ghosts' | 'removedIds' | 'sourceObjects'>,
+): readonly string[] {
+  if (!batch.ghosts.length) return [];
+  const removed = new Set(batch.removedIds);
+  const byId = new Map<string, VenueEntity>();
+  for (const e of entities) byId.set(e.entityId, e);
+  for (const e of batch.sourceObjects ?? []) byId.set(e.entityId, e);
+
+  const stationary = entities
+    .filter(e => !removed.has(e.entityId))
+    .map(e => ({ name: e.name, bounds: footprintBounds(e, e.anchors, e.x, e.z, e.rotationY) }));
+  const placedGhostBounds: { name: string; bounds: RoomBounds }[] = [];
+  const overlaps = new Set<string>();
+  const eps = 0.02;
+  const intersects = (a: RoomBounds, b: RoomBounds) =>
+    a.minX < b.maxX - eps && a.maxX > b.minX + eps && a.minZ < b.maxZ - eps && a.maxZ > b.minZ + eps;
+
+  for (const ghost of batch.ghosts) {
+    const source = byId.get(ghost.sourceId);
+    if (!source) continue;
+    const gb = footprintBounds(source, source.anchors, ghost.x, ghost.z, ghost.rotationY);
+    for (const item of stationary) {
+      if (intersects(gb, item.bounds)) overlaps.add(item.name);
+    }
+    for (const prev of placedGhostBounds) {
+      if (intersects(gb, prev.bounds)) overlaps.add(prev.name);
+    }
+    placedGhostBounds.push({ name: source.name, bounds: gb });
+  }
+  return Array.from(overlaps);
 }
