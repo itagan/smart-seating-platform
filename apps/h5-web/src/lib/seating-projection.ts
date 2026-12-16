@@ -98,16 +98,16 @@ export function computeLegendCounts(seats: readonly ProjectedSeat[]): LegendCoun
   let vip = 0;
   let locked = 0;
   let disabled = 0;
+  // 按互斥优先级归类（停用 > 锁定 > VIP > 普通已排 > 空座），确保分项之和严格等于总席数。
   for (const seat of seats) {
     if (seat.disabled) {
       disabled += 1;
-      continue;
-    }
-    if (isVipPerson(seat.person?.vipLevel)) vip += 1;
-    if (seat.locked) {
+    } else if (seat.locked) {
       locked += 1;
+    } else if (seat.person && isVipPerson(seat.person.vipLevel)) {
+      vip += 1;
     } else if (seat.person) {
-      if (!isVipPerson(seat.person.vipLevel)) occupied += 1;
+      occupied += 1;
     } else {
       available += 1;
     }

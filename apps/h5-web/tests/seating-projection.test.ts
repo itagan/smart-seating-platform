@@ -315,7 +315,7 @@ describe("h5 seating projection", () => {
     expect(computeLegendCounts(projection.seats)).toEqual({
       available: 2,
       occupied: 0,
-      vip: 1,
+      vip: 0,
       locked: 1,
       disabled: 1,
     });
