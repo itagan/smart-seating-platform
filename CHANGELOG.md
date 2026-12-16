@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-16 · 规则命中展示语义优化与 H5 窄屏标签避让
+- **规则命中人数/桌数语义优化**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：`CLUSTER_BY_DEPARTMENT` 与 `AVOID_PAIRS` 在尚未落座时不再显示易误解的 `0 桌`，改为展示 `命中 X 人 · 全场通用`。
+- **H5 窄屏右侧工具栏标签避让**（[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue)）：`<520px` 窄屏下将画布标签右侧安全边界扩至 `64px`，避免 `东主检票口` 等边界标签被右侧悬浮工具条遮挡。
+- **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 289 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。
+
 ### 2026-12-16 · 按分区与部门一键批量补排
 - **分区批量补排**（[seating-projection.ts](apps/admin-web/src/seating/seating-projection.ts)、[seating-projection.test.ts](apps/admin-web/tests/seating-projection.test.ts)、[QuickAssignDialog.vue](apps/admin-web/src/seating/QuickAssignDialog.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)）：在 `3. 排座与发布` 右栏新增「按分区批量补排」，支持选择目标分区及可选部门筛选，前置按已保存硬规则逐一过滤并打开确认弹窗原子落座。
 - **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 289 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。

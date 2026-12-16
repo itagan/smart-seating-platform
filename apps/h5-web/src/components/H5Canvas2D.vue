@@ -609,7 +609,8 @@ const visibleLabels = computed<ProjectedLabel[]>(() => {
   const { scale } = camera.value;
   if (!width || !height) return [];
   const items: ProjectedLabel[] = [];
-  const fits = (x: number, y: number) => x >= 8 && y >= 8 && x <= width - 8 && y <= height - 8;
+  const rightMargin = width <= 520 ? 64 : 16;
+  const fits = (x: number, y: number) => x >= 12 && y >= 8 && x <= width - rightMargin && y <= height - 8;
 
   for (const feature of props.document.features) {
     if (feature.kind === "ZONE" && !props.showZones) continue;
