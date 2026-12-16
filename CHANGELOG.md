@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 万人场请求超时阈值调整与方案并行预加载
+- **大场景请求超时与并发加载优化**（[seating-api.ts](apps/admin-web/src/seating/seating-api.ts)、[venue-draft-api.ts](apps/admin-web/src/venue/venue-draft-api.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)）：将前端排座与会场请求默认超时由 `10s` 提升至 `30s`，消除 10,000 席大型草稿首次加载或创建方案时的偶发请求中止；并在 `refreshOverview` 已知目标或当前方案时并行预拉取 `client.plan()`，减少切入等待耗时。
+
 ### 2026-12-16 · 对齐服务端独立求解器与前端试排软偏好未满足计数
 - **独立求解器软偏好评分与 `relaxed` 回传**（[SeatingSolverEngine.java](services/api/src/main/java/com/seating/venue/seating/SeatingSolverEngine.java)、[SeatingSolverUnitTest.java](services/api/src/test/java/com/seating/venue/seating/SeatingSolverUnitTest.java)）：修复独立求解引擎原先未评分 `softRules` 且固定返回空 `relaxed` 列表导致与前端试排「偏好未满足数」不一致的问题；落座阶段按权重最小化偏好惩罚，输出阶段按与前端 `missed()` 一致的口径计算并回传 `relaxed`。
 

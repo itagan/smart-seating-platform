@@ -167,10 +167,15 @@ export function useSeatingWorkspace(options: {
     pendingReplay = undefined;
     pendingCommandId.value = undefined;
     try {
-      const [planList, releaseReply, peopleReply] = await Promise.all([
+      const speculativeId = preferredPlanId || activePlan.value?.planId;
+      const speculativePlanPromise = speculativeId
+        ? client.plan(eventId, speculativeId).catch(() => null)
+        : Promise.resolve(null);
+      const [planList, releaseReply, peopleReply, speculativePlan] = await Promise.all([
         client.plans(eventId),
         client.releases(eventId),
         client.people(eventId, undefined, 200),
+        speculativePlanPromise,
       ]);
       if (!current()) return;
       plans.value = planList;
@@ -184,7 +189,9 @@ export function useSeatingWorkspace(options: {
           ? activePlan.value.planId
           : planList[0]?.planId;
       if (targetId) {
-        const nextPlan = await client.plan(eventId, targetId);
+        const nextPlan = speculativePlan && speculativePlan.planId === targetId
+          ? speculativePlan
+          : await client.plan(eventId, targetId);
         if (!current()) return;
         if (activePlan.value?.planId !== nextPlan.planId || activePlan.value.planRevision !== nextPlan.planRevision) {
           clearUndoHistory();
