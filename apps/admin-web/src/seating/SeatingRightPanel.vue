@@ -5,6 +5,7 @@ import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
 import { previewManualAssign } from './manual-seating-preview';
 import { planTableTransfer } from './seating-table-transfer';
+import { resolveZoneEntityIds } from './rule-matching';
 import { buildPublishPreflight } from './publish-preflight';
 import { diffReleaseSnapshots, type ReleaseSnapshotComparable, type ReleaseSnapshotDiff } from './release-diff';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
@@ -36,6 +37,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   previewTable:[entityId:string, department?:string];
+  previewZone:[zoneId:string, zoneName:string, department?:string];
   assigned:[];
   backToLookup:[];
   locateSeat:[seatId:string];
@@ -149,6 +151,39 @@ async function computeReleaseDiff() {
   } finally {
     diffLoading.value = false;
   }
+}
+
+const zoneBatchId = ref('');
+const zoneBatchDept = ref('');
+watch([() => props.workspace.eventId.value, () => plan.value?.planId], () => {
+  zoneBatchId.value = '';
+  zoneBatchDept.value = '';
+});
+const zoneOptions = computed(() => {
+  const currentPlan = plan.value;
+  const proj = props.projection;
+  if (!currentPlan || !proj) return [];
+  return currentPlan.document.features
+    .filter(f => f.kind === 'ZONE')
+    .map(zone => {
+      const entityIds = resolveZoneEntityIds([zone.featureId], currentPlan.document);
+      let available = 0;
+      for (const s of proj.seats) {
+        if (entityIds.has(s.entityId) && s.status === 'available') available += 1;
+      }
+      return { zoneId: zone.featureId, name: zone.name, available };
+    })
+    .filter(z => z.name.length > 0);
+});
+
+const selectedZoneAvailable = computed(() =>
+  zoneOptions.value.find(z => z.zoneId === zoneBatchId.value)?.available ?? 0,
+);
+
+function previewSelectedZone() {
+  const selected = zoneOptions.value.find(z => z.zoneId === zoneBatchId.value);
+  if (!selected) return;
+  emit('previewZone', selected.zoneId, selected.name, zoneBatchDept.value || undefined);
 }
 
 const transferTargetId = ref('');
@@ -393,6 +428,18 @@ async function handlePublish(confirmed = false) {
         <ElButton v-if="highlightedSeatId && highlightedSeatId !== workspace.selectedSeatId.value" size="small"
                   @click="workspace.selectedSeatId.value = highlightedSeatId">
           选中其所在席位
+        </ElButton>
+      </div>
+      <div v-if="canEdit && zoneOptions.length && projection?.counts.unassignedPeople" class="person-focus-box">
+        <small class="hint">按分区批量补排（共 {{ projection.counts.unassignedPeople }} 人未排）</small>
+        <ElSelect v-model="zoneBatchId" size="small" clearable placeholder="选择目标分区…">
+          <ElOption v-for="z in zoneOptions" :key="z.zoneId" :value="z.zoneId" :label="`${z.name}（空${z.available}席）`" />
+        </ElSelect>
+        <ElSelect v-if="departments.length" v-model="zoneBatchDept" size="small" clearable placeholder="全部部门">
+          <ElOption v-for="dept in departments" :key="'zd-' + dept" :value="dept" :label="dept" />
+        </ElSelect>
+        <ElButton size="small" :disabled="workspace.busy.value || !zoneBatchId || selectedZoneAvailable <= 0" @click="previewSelectedZone">
+          预览分区补排
         </ElButton>
       </div>
       </template>

@@ -1,7 +1,7 @@
 import { findSeatingTargets, seatStatusLabel } from '../src/seating/seat-lookup';
 import { describe, expect, it } from "vitest";
 import { buildSeatingCsv } from "../src/seating/seating-export";
-import { findTableLockTargets, groupSeatsByTable, planAutoAssignments, planTableAutoAssignments, projectSeatingState, summarizeDepartmentProgress, summarizeTableSeats } from "../src/seating/seating-projection";
+import { findTableLockTargets, groupSeatsByTable, planAutoAssignments, planTableAutoAssignments, planZoneAutoAssignments, projectSeatingState, summarizeDepartmentProgress, summarizeTableSeats } from "../src/seating/seating-projection";
 import type { PlanState } from "../src/seating/seating-types";
 
 function makePlan(): PlanState {
@@ -188,5 +188,14 @@ describe('跨视图席位查找', () => {
     expect(seatStatusLabel(seats[1])).toBe('不可用');
     expect(seatStatusLabel(seats[2])).toBe('空闲可用');
     expect(seatStatusLabel({...seats[2],locked:true})).toBe('空席（已锁定）');
+  });
+
+  it('按分区与部门规划批量补排时仅匹配该分区内空闲可用席位', () => {
+    const plan = makePlan();
+    const projection = projectSeatingState(plan);
+    const pairs = planZoneAutoAssignments(projection, new Set(['tbl-1']), '产品');
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0].person.personId).toBe('p-3');
+    expect(pairs[0].seat.seatId).toBe('s-3');
   });
 });

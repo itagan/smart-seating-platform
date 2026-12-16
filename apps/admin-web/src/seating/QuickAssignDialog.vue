@@ -3,7 +3,8 @@ import { shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton } from '../ep';
-import { planAutoAssignments, planTableAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import { planAutoAssignments, planTableAutoAssignments, planZoneAutoAssignments, projectSeatingState, type AutoAssignStrategy } from './seating-projection';
+import { resolveZoneEntityIds } from './rule-matching';
 import { previewManualAssign } from './manual-seating-preview';
 import { eligibilityIssue, type TrialIssue } from './rule-candidate';
 import type { PlanState } from './seating-types';
@@ -11,7 +12,10 @@ import type { useSeatingWorkspace } from './useSeatingWorkspace';
 
 const props = defineProps<{workspace:ReturnType<typeof useSeatingWorkspace>; canEdit:boolean}>();
 const workspace = props.workspace;
-type Scope = {strategy:AutoAssignStrategy} | {strategy:'table'; entityId:string; department?:string};
+type Scope =
+  | {strategy:AutoAssignStrategy}
+  | {strategy:'table'; entityId:string; department?:string}
+  | {strategy:'zone'; zoneId:string; zoneName:string; department?:string};
 
 /**
  * 全场快捷策略和桌内筛选只是配对来源。展示行和提交命令共用同一组稳定身份，
@@ -47,7 +51,9 @@ function preview(scope:Scope) {
   workspace.error.value = '';
   const rawPairs = scope.strategy === 'table'
     ? planTableAutoAssignments(projection, scope.entityId, scope.department)
-    : planAutoAssignments(projection, 50, scope.strategy).pairs;
+    : scope.strategy === 'zone'
+      ? planZoneAutoAssignments(projection, resolveZoneEntityIds([scope.zoneId], plan.document), scope.department)
+      : planAutoAssignments(projection, 50, scope.strategy).pairs;
   // 按已保存规则逐一校验硬约束，避免推荐出提交即报 422 的违规名单。
   let simPlan: PlanState = plan;
   let simProjection = projection;
@@ -64,19 +70,22 @@ function preview(scope:Scope) {
   }
   // 快捷策略只解释本次筛选和可用空席，保存规则由提交事务复核。
   const assigned = new Set(pairs.map(p => p.person.personId));
-  const department = scope.strategy === 'table' ? scope.department?.trim() : undefined;
+  const department = scope.strategy === 'table' || scope.strategy === 'zone' ? scope.department?.trim() : undefined;
   const remaining = projection.unassignedPeople.filter(p => !assigned.has(p.personId)).map(person => {
     const status = eligibilityIssue(person);
     if (status) return {person,reason:status};
     if (department && person.department !== department) return {person,reason:'不在所选部门，请调整部门筛选。'};
     if (scope.strategy === 'table') return {person,reason:'本桌没有剩余可用席位，请换桌或检查锁定、停用状态。'};
+    if (scope.strategy === 'zone') return {person,reason:`「${scope.zoneName}」没有剩余可用席位，请换区或检查锁定、停用状态。`};
     return {person,reason:projection.counts.availableSeats > pairs.length
       ? '本次达到 50 人上限，请确认后分批补排。'
       : '全场没有剩余可用席位，请检查锁定、停用状态或增加席位。'};
   });
   const title = scope.strategy === 'table'
     ? (projection.seats.find(s => s.entityId === scope.entityId)?.entityName ?? '本桌') + ' · ' + (scope.department || '全部部门')
-    : scope.strategy === 'vip-first' ? 'VIP 优先前排' : '同部门同桌聚拢';
+    : scope.strategy === 'zone'
+      ? `${scope.zoneName} · ${scope.department || '全部部门'}`
+      : scope.strategy === 'vip-first' ? 'VIP 优先前排' : '同部门同桌聚拢';
   candidate.value = {
     plan, title, revision:workspace.ruleSetRevision.value, commandId:crypto.randomUUID(),
     remaining,

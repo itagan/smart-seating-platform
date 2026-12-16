@@ -260,6 +260,41 @@ export function planTableAutoAssignments(
   return pairs;
 }
 
+/**
+ * 为指定分区内的可用空席生成待确认的批量补排列表（支持按部门筛选），
+ * 供 QuickAssignDialog 逐一按硬规则校验后呈交确认，不直接写入分配状态。
+ */
+export function planZoneAutoAssignments(
+  projection: SeatingProjection,
+  zoneEntityIds: ReadonlySet<string>,
+  department?: string,
+  limit = 200,
+): readonly { person: PersonSummary; seat: ProjectedSeat }[] {
+  if (!zoneEntityIds.size || limit <= 0) return [];
+  const deptFilter = department?.trim();
+  const candidates = projection.unassignedPeople
+    .filter(isAutoAssignable)
+    .filter(person => !deptFilter || person.department === deptFilter)
+    .slice()
+    .sort((a, b) => {
+      const rankDiff = vipRank(a.vipLevel) - vipRank(b.vipLevel);
+      if (rankDiff !== 0) return rankDiff;
+      return a.name.localeCompare(b.name, 'zh-CN');
+    });
+
+  const zoneAvailableSeats = projection.seats
+    .filter(seat => zoneEntityIds.has(seat.entityId) && !seat.person && !seat.locked && !seat.disabled)
+    .slice()
+    .sort((a, b) => a.entityName.localeCompare(b.entityName, 'zh-CN') || a.code.localeCompare(b.code, 'zh-CN'));
+
+  const count = Math.min(limit, candidates.length, zoneAvailableSeats.length);
+  const pairs: { person: PersonSummary; seat: ProjectedSeat }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    pairs.push({ person: candidates[i]!, seat: zoneAvailableSeats[i]! });
+  }
+  return pairs;
+}
+
 export type TableCardGroup = Readonly<{
   entityId: string;
   entityName: string;

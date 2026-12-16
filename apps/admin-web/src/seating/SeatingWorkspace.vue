@@ -709,6 +709,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
       @locate-seat="locateSeat"
       @open-rules="emit('openRulesPlatform')"
       @preview-table="(entityId,department) => quickDialog?.preview({strategy:'table', entityId, department})"
+      @preview-zone="(zoneId,zoneName,department) => quickDialog?.preview({strategy:'zone', zoneId, zoneName, department})"
       :workspace="workspace"
       :can-edit="canEdit"
       :active-plan="!!activePlan"

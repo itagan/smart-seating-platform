@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 2026-12-16 · 按分区与部门一键批量补排
+- **分区批量补排**（[seating-projection.ts](apps/admin-web/src/seating/seating-projection.ts)、[seating-projection.test.ts](apps/admin-web/tests/seating-projection.test.ts)、[QuickAssignDialog.vue](apps/admin-web/src/seating/QuickAssignDialog.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)）：在 `3. 排座与发布` 右栏新增「按分区批量补排」，支持选择目标分区及可选部门筛选，前置按已保存硬规则逐一过滤并打开确认弹窗原子落座。
+- **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 289 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。
+
 ### 2026-12-16 · 2D 画布拖框建区、VIP 前排浮点取整对齐与可读性补充
 - **2D 画布拖框绘制空间要素**（[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueFeatureForm.vue](apps/admin-web/src/venue/VenueFeatureForm.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增空间要素时支持点击「在画布拖框绘制区域」，在 2D 画布直接拉框并自动填充中心坐标、宽深（精确到 0.1m）与默认名称/待核验来源说明。
 - **前后端 VIP 前排排序浮点对齐**（[rule-matching.ts](apps/admin-web/src/seating/rule-matching.ts)、[SeatingRuleDiagnostics.java](services/api/src/main/java/com/seating/venue/seating/SeatingRuleDiagnostics.java)、[SeatingSolverEngine.java](services/api/src/main/java/com/seating/venue/seating/SeatingSolverEngine.java)）：将 `tableCenterZ` 统一按 `1e-4` 取整，消除三角函数末位误差导致的同行桌台在前端命中预览与服务端校验/求解之间排序错位。
