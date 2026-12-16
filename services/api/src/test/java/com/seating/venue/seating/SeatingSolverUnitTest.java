@@ -198,4 +198,26 @@ class SeatingSolverUnitTest {
                 List.of()
         );
     }
+
+    @Test
+    void reportsRelaxedSoftPreferencesWhenSoftConstraintCannotBeSatisfied() throws Exception {
+        VenueSceneDocument doc = syntheticVenue(2, 1);
+        List<Person> people = List.of(
+                new Person("p1", "E1", "张一", "研发部", "总监", "VIP", "CONFIRMED"),
+                new Person("p2", "E2", "李二", "研发部", "工程师", "普通", "CONFIRMED")
+        );
+        PlanState plan = new PlanState("plan-soft", "软偏好", "draft-soft", 1, 1, "2026-01-01T00:00:00Z",
+                null, doc, people, List.of(), List.of());
+        JsonNode rules = SeatingJson.tree("""
+                [
+                  {"id":"r-fixed-p1","type":"FIXED_SEAT","name":"固定第2桌","enabled":true,"strength":"HARD","params":{"personId":"p1","seatId":"seat-t2-1"}},
+                  {"id":"r-vip-soft","type":"VIP_FRONT_TABLES","name":"VIP前排偏好","enabled":true,"strength":"SOFT","params":{"frontTableCount":1}}
+                ]
+                """);
+        SolverResult result = SeatingSolverEngine.solve("task-soft", plan, rules, 1L, true, 100, 3000L);
+        assertThat(result.status()).isEqualTo(SolverStatus.FEASIBLE);
+        assertThat(result.relaxed()).hasSize(1);
+        assertThat(result.relaxed().get(0).ruleId()).isEqualTo("r-vip-soft");
+        assertThat(result.relaxed().get(0).category()).isEqualTo("PREFERENCE");
+    }
 }
