@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 复制与阵列桌台名及席号自动顺延规范
+- **桌名后缀与席号自动顺延**（[VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java)、[VenueBatchLayoutTest.java](services/api/src/test/java/com/seating/venue/model/VenueBatchLayoutTest.java)）：复制、矩形阵列与扇形阵列生成新桌台时，自动顺延桌名序号后缀（如 `圆桌01 → 圆桌02 / 圆桌03`）并按每桌席数连续顺延席位编号与 `numbering.start`（如 `B01..B10 → B11..B20`），避免多桌重名与席号撞车。
+
 ### 2026-12-16 · 解除局部预览与编辑态的顶部导航锁死
 - **顶部导航与退出解锁**（[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：在「候选待确认」「新增空间要素」或局部属性编辑期间，仅在真实网络写入中或待查回状态锁定顶部切换，允许直接点击「2. 规则编排」「3. 排座与发布」、切换活动或点击「退出」，切换时自动放弃未确认的局部预览与草稿输入。
 

@@ -195,6 +195,33 @@ class VenueBatchLayoutTest {
                 .isInstanceOf(VenueBatchLayout.Rejected.class).hasMessageContaining("扫掠角度");
     }
 
+    @Test
+    void arrayAndCopyAutoIncrementTableNamesAndSeatCodesWithoutCollisions() {
+        Entity base = new Entity("t1", EntityKind.ROUND_TABLE, "圆桌01", 4.0, 4.0, 0.0, 2.0, 2.0, 0.75,
+                "round-v1", null, false, List.of(
+                new VenueSceneDocument.SeatAnchor("s1", "a1", "slot-1", "B01", 1.0, 0.0, false),
+                new VenueSceneDocument.SeatAnchor("s2", "a2", "slot-2", "B02", -1.0, 0.0, false)
+        ), new VenueSceneDocument.SeatNumbering("B", 1));
+        VenueSceneDocument scene = new VenueSceneDocument(2, "array-num", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
+                VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "宴会厅",
+                24, 16, 5, new VenueSceneDocument.Source(VenueSceneDocument.SourceKind.SYNTHETIC, "测试")),
+                List.of(base), List.of());
+
+        VenueBatchLayout.Plan plan = VenueBatchLayout.plan(scene, new Input(
+                Mode.ARRAY, List.of("t1"), null, null, null, 2, 2, 5.0, 5.0, null, null));
+        AtomicInteger seq = new AtomicInteger();
+        VenueSceneDocument applied = plan.apply(scene, () -> "id-" + seq.incrementAndGet());
+        assertThat(applied.entities()).extracting(Entity::name)
+                .containsExactly("圆桌01", "圆桌02", "圆桌03", "圆桌04");
+        assertThat(applied.entities().get(1).anchors()).extracting(VenueSceneDocument.SeatAnchor::code)
+                .containsExactly("B03", "B04");
+        assertThat(applied.entities().get(2).anchors()).extracting(VenueSceneDocument.SeatAnchor::code)
+                .containsExactly("B05", "B06");
+        assertThat(applied.entities().get(3).anchors()).extracting(VenueSceneDocument.SeatAnchor::code)
+                .containsExactly("B07", "B08");
+        assertThat(applied.entities().get(3).numbering()).isEqualTo(new VenueSceneDocument.SeatNumbering("B", 7));
+    }
+
     private static VenueSceneDocument scene(List<Entity> entities) {
         return new VenueSceneDocument(2, "scene", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
                 VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "会议厅",
