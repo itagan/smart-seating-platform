@@ -583,7 +583,14 @@ function updateScreenLabels() {
     }
   }
 
-  const nextLabels: Screen3DLabel[] = [];
+  const projected: Array<Screen3DLabel & { priority: number; boxW: number; boxH: number }> = [];
+  const priorityOf = (kind: Screen3DLabel["kind"], active?: boolean) => {
+    if (kind === "mine") return 0;
+    if (kind === "stage") return 1;
+    if (kind === "entrance") return 2;
+    if (kind === "zone") return active ? 2 : 3;
+    return active ? 2 : 4;
+  };
   const proj = new THREE.Vector3();
   for (const item of candidates) {
     proj.copy(item.pos).project(camera);
@@ -595,10 +602,39 @@ function updateScreenLabels() {
     const rightMargin = item.kind === "mine" ? 136 : 108;
     const safeRight = Math.max(28, width - rightMargin);
     const clampedX = Math.max(28, Math.min(safeRight, sx));
-    nextLabels.push({
+    projected.push({
       key: item.key,
       x: Math.round(clampedX),
       y: Math.round(sy),
+      text: item.text,
+      kind: item.kind,
+      active: item.active,
+      priority: priorityOf(item.kind, item.active),
+      boxW: Math.min(180, Math.max(48, item.text.length * 11 + 18)),
+      boxH: 24,
+    });
+  }
+  projected.sort((a, b) => a.priority - b.priority);
+  const placedBoxes: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+  const nextLabels: Screen3DLabel[] = [];
+  for (const item of projected) {
+    const halfW = item.boxW / 2;
+    const halfH = item.boxH / 2;
+    const box = {
+      left: item.x - halfW,
+      right: item.x + halfW,
+      top: item.y - halfH,
+      bottom: item.y + halfH,
+    };
+    const overlaps = placedBoxes.some(
+      other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top,
+    );
+    if (overlaps) continue;
+    placedBoxes.push(box);
+    nextLabels.push({
+      key: item.key,
+      x: item.x,
+      y: item.y,
       text: item.text,
       kind: item.kind,
       active: item.active,
