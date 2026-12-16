@@ -4,8 +4,8 @@ import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { featureKinds, type FeatureForm } from "./venue-features";
 
 const model = defineModel<FeatureForm>({ required: true });
-defineProps<{ disabled: boolean; canPreview: boolean; previewLabel: string }>();
-const emit = defineEmits<{ preview: []; cancel: [] }>();
+defineProps<{ disabled: boolean; canPreview: boolean; previewLabel: string; canDrawRect?: boolean; drawingRect?: boolean }>();
+const emit = defineEmits<{ preview: []; cancel: []; toggleDrawRect: [] }>();
 
 /** 每个字段输出新副本；清空数值保持空输入，不把缺失的现场信息转换成零。 */
 function coordinate(field: "x" | "z" | "width" | "depth" | "minimumWidth") {
@@ -33,6 +33,10 @@ const minimumWidth = coordinate("minimumWidth");
       <label for="feature-name">空间要素名称</label>
       <ElInput id="feature-name" :model-value="model.name" :disabled="disabled" @update:model-value="name => update({ name })" />
     </div>
+    <ElButton v-if="canDrawRect" size="small" :type="drawingRect ? 'primary' : 'default'" plain :disabled="disabled"
+              @click="emit('toggleDrawRect')">
+      {{ drawingRect ? '请在画布拖拽框选区域…（点击取消）' : '在画布拖框绘制区域' }}
+    </ElButton>
     <div class="coordinates">
       <div class="field"><label for="feature-x">中心 X（米）</label><ElInput id="feature-x" v-model.number="x" aria-label="要素中心X" type="number" step=".1" :disabled="disabled" /></div>
       <div class="field"><label for="feature-z">中心 Z（米）</label><ElInput id="feature-z" v-model.number="z" aria-label="要素中心Z" type="number" step=".1" :disabled="disabled" /></div>
