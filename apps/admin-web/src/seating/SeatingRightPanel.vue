@@ -4,6 +4,7 @@ import 'element-plus/es/components/dialog/style/css';
 import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
 import { previewManualAssign } from './manual-seating-preview';
+import { planTableTransfer } from './seating-table-transfer';
 import { buildPublishPreflight } from './publish-preflight';
 import { diffReleaseSnapshots, type ReleaseSnapshotComparable, type ReleaseSnapshotDiff } from './release-diff';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
@@ -150,6 +151,60 @@ async function computeReleaseDiff() {
   }
 }
 
+const transferTargetId = ref('');
+const transferTargets = computed(() => {
+  const proj = props.projection;
+  const seat = props.selectedSeat;
+  const summary = props.selectedTableSummary;
+  if (!proj || !seat || !summary || !summary.assignedUnlocked) return [];
+  const byTable = new Map<string, { entityId: string; entityName: string; available: number }>();
+  for (const s of proj.seats) {
+    if (s.entityId === seat.entityId) continue;
+    let item = byTable.get(s.entityId);
+    if (!item) {
+      item = { entityId: s.entityId, entityName: s.entityName, available: 0 };
+      byTable.set(s.entityId, item);
+    }
+    if (s.status === 'available') item.available += 1;
+  }
+  return Array.from(byTable.values()).filter(t => t.available >= summary.assignedUnlocked);
+});
+
+watch(() => props.selectedSeat?.entityId, () => {
+  transferTargetId.value = '';
+});
+
+function locateNextAvailableSeat() {
+  const seats = props.projection?.seats;
+  if (!seats?.length) return;
+  const currentId = props.workspace.selectedSeatId.value;
+  const idx = currentId ? seats.findIndex(s => s.seatId === currentId) : -1;
+  const ordered = idx >= 0 ? [...seats.slice(idx + 1), ...seats.slice(0, idx + 1)] : seats;
+  const next = ordered.find(s => s.status === 'available');
+  if (next) emit('locateSeat', next.seatId);
+}
+
+async function executeTableTransfer() {
+  const currentPlan = plan.value;
+  const proj = props.projection;
+  const seat = props.selectedSeat;
+  if (!currentPlan || !proj || !seat || !transferTargetId.value || props.workspace.busy.value) return;
+  const result = planTableTransfer(currentPlan, proj, props.workspace.ruleSetV1.value, seat.entityId, transferTargetId.value);
+  if (result.blockedReason) {
+    props.workspace.error.value = result.blockedReason;
+    return;
+  }
+  if (!result.pairs.length) return;
+  const applied = await props.workspace.applyRuleCandidate(
+    currentPlan,
+    props.workspace.ruleSetRevision.value,
+    result.pairs,
+    false,
+    crypto.randomUUID(),
+  );
+  if (applied) transferTargetId.value = '';
+}
+
 async function showBasis(id: string) {
   if (selectedRelease.value === id) {
     selectedRelease.value = '';
@@ -240,7 +295,12 @@ async function handlePublish(confirmed = false) {
     <section class="seating-card">
       <div class="card-head">
         <h2>席位与人员操作</h2>
-        <ElButton link size="small" @click="seatOpsOpen = !seatOpsOpen">{{ seatOpsOpen ? '收起' : '展开' }}</ElButton>
+        <div class="release-head-links">
+          <ElButton v-if="projection?.counts.availableSeats" link type="primary" size="small" @click="locateNextAvailableSeat">
+            定位空席
+          </ElButton>
+          <ElButton link size="small" @click="seatOpsOpen = !seatOpsOpen">{{ seatOpsOpen ? '收起' : '展开' }}</ElButton>
+        </div>
       </div>
       <template v-if="seatOpsOpen">
       <div v-if="selectedSeat" class="detail-box">
@@ -305,6 +365,15 @@ async function handlePublish(confirmed = false) {
                     @click="tableDialog?.open(selectedSeat.entityId, 'CLEAR')">
             清空本桌未锁定排座
           </ElButton>
+          <div v-if="selectedTableSummary.assignedUnlocked > 0 && transferTargets.length" class="table-transfer-row">
+            <ElSelect v-model="transferTargetId" size="small" clearable placeholder="整桌迁移至…">
+              <ElOption v-for="t in transferTargets" :key="t.entityId" :value="t.entityId"
+                        :label="`${t.entityName}（空${t.available}席）`" />
+            </ElSelect>
+            <ElButton size="small" :disabled="workspace.busy.value || !transferTargetId" @click="executeTableTransfer">
+              迁移
+            </ElButton>
+          </div>
           <div class="table-lock-row">
             <ElButton size="small" :disabled="workspace.busy.value || (selectedTableSummary.total - selectedTableSummary.disabled - selectedTableSummary.locked) <= 0"
                       @click="tableDialog?.open(selectedSeat.entityId, 'LOCK')">
@@ -536,6 +605,7 @@ async function handlePublish(confirmed = false) {
 .detail-box p { margin: 0; font-size: 12px; color: #334155; }
 .table-batch-box { border-top: 1px solid #eef2f7; padding-top: 8px; margin-top: 4px; }
 .table-lock-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.table-transfer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .table-lock-row :deep(.el-button) { margin-left: 0; }
 .person-focus-box { border-top: 1px solid #eef2f7; padding-top: 8px; }
 .publish-box, .action-stack {
