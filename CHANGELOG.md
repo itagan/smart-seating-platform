@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-16 · 规则配置期静态互斥预检与 H5 窄屏换座空间优化
+- **规则配置期静态互斥预检**（[seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、[seating-rules-v1.test.ts](apps/admin-web/tests/seating-rules-v1.test.ts)）：在 `evaluateRuleSetConflicts` 中新增配置期静态互斥检测，未落座前即可直接识别「同部门同时启用严格同桌与同组避让」及「禁止同桌的双部门均被限定至同一单桌」的矛盾组合并输出可定位诊断。
+- **H5 窄屏换座面板收紧**（[H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue)）：在 `<640px` 视口下压缩底部抽屉与换座对照卡片高度及内边距，为画布点选目标席位留出更多操作视野。
+- **实测验证**：`apps/admin-web` `npm run check`、`npm test`（48 文件 / 285 用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；`apps/h5-web` `npm run check` 与 `npm test`（4 文件 / 13 用例）通过。
+
 ### 2026-12-16 · UI 与交互设计一致性、间距与遮挡专项打磨
 - **三模块视觉一致性与遮挡修复**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)）：修复模块 1 属性栏粘性标题（`.object-title`）滚动时顶部留缝及透底问题，补齐纯白实底与底部分隔线并增强 `<760px` 顶栏自适应；修复模块 2 `.prop-form label` 导致 `严格同桌` 复选框掉行问题，统一规则/模板卡片倒角为 `8px` 并收紧顶栏间距；优化模块 3 `1280×720` 工作台与工具栏密度，将桌签预览网格改为 `auto-fit` 使单桌卡片铺满弹窗宽度。
 - **H5 查座端统计与窄屏登录排版**（[App.vue](apps/h5-web/src/App.vue)、[H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue)）：顶栏统计在存在停用席位时显式展示 `· 停 N`（如 `48/88 空 38 · 停 2`）消除总数差；优化 `<640px` 窄屏登录卡片顶部对齐与留白。
