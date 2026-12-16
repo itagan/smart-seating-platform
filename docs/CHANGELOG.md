@@ -1,5 +1,9 @@
 # 文档版本记录
 
+## 2026-12-16 · 按分区与部门一键批量补排
+
+- 同步记录排座工作台右栏新增「按分区批量补排」入口及 `planZoneAutoAssignments` 硬规则前置过滤（详见根 [CHANGELOG](../CHANGELOG.md)）。
+
 ## 2026-12-16 · 2D 画布拖框建区与 VIP 前排前后端排序对齐
 
 - 同步记录会场搭建 2D 画布拖框绘制空间要素、前后端 `tableCenterZ` 按 `1e-4` 取整对齐 `VIP_FRONT_TABLES` 排序，以及求解状态与只读摘要提示补充（详见根 [CHANGELOG](../CHANGELOG.md)）。
