@@ -943,8 +943,13 @@ async function onImportFileChange(event: Event) {
               </div>
               <div class="rule-card-meta">
                 <span>
-                  命中 {{ hitsByRule[rule.id]?.matchedPersonIds.length ?? 0 }} 人 /
-                  {{ hitsByRule[rule.id]?.matchedEntityIds.length ?? 0 }} 桌
+                  命中 {{ hitsByRule[rule.id]?.matchedPersonIds.length ?? 0 }} 人
+                  <template v-if="(rule.type === 'CLUSTER_BY_DEPARTMENT' || rule.type === 'AVOID_PAIRS') && !(hitsByRule[rule.id]?.matchedEntityIds.length)">
+                    · 全场通用
+                  </template>
+                  <template v-else>
+                    / {{ hitsByRule[rule.id]?.matchedEntityIds.length ?? 0 }} 桌
+                  </template>
                 </span>
                 <span class="rule-card-ops" @click.stop>
                   <button type="button" :disabled="!canEdit" title="复制规则" :aria-label="'复制规则 ' + rule.name" @click="duplicateRule(rule)">复制</button>
