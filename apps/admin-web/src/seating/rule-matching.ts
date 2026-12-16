@@ -26,7 +26,9 @@ export function isVip(person: PersonSummary): boolean {
 
 export function tableCenterZ(seats: readonly ProjectedSeat[]): number {
   if (!seats.length) return Number.POSITIVE_INFINITY;
-  return seats.reduce((sum, seat) => sum + seat.z, 0) / seats.length;
+  // 按 0.1mm（1e-4）取整，消除三角函数浮点末位误差导致的同行桌台排序与服务端不一致。
+  const avg = seats.reduce((sum, seat) => sum + seat.z, 0) / seats.length;
+  return Math.round(avg * 10000) / 10000;
 }
 
 function evalCondition(person: PersonSummary, cond: RuleCondition): boolean {

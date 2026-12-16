@@ -222,12 +222,14 @@ final class SeatingRuleDiagnostics {
     }
 
     /**
-     * 将席位局部坐标投影到场景 Z 轴，使用平均值近似桌台中心。
+     * 将席位局部坐标投影到场景 Z 轴，使用平均值近似桌台中心并按 1e-4 取整，
+     * 与前端排序保持一致，避免同行桌台因浮点末位误差错位。
      */
     private static double tableCenterZ(Entity entity) {
-        return entity.anchors().stream().mapToDouble(anchor -> entity.z()
+        double avg = entity.anchors().stream().mapToDouble(anchor -> entity.z()
                 - Math.sin(entity.rotationY()) * anchor.x() + Math.cos(entity.rotationY()) * anchor.z())
                 .average().orElse(entity.z());
+        return Math.round(avg * 10000.0) / 10000.0;
     }
 
     /**

@@ -484,9 +484,13 @@ final class SeatingSolverEngine {
         return true;
     }
 
+    /**
+     * 计算桌台席位平均 Z 坐标并按 1e-4 取整，确保与诊断器及前端同行排序一致。
+     */
     private static double tableCenterZ(Entity entity) {
-        return entity.anchors().stream().mapToDouble(anchor -> entity.z()
+        double avg = entity.anchors().stream().mapToDouble(anchor -> entity.z()
                 - Math.sin(entity.rotationY()) * anchor.x() + Math.cos(entity.rotationY()) * anchor.z())
                 .average().orElse(entity.z());
+        return Math.round(avg * 10000.0) / 10000.0;
     }
 }
