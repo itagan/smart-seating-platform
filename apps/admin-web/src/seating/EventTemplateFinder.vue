@@ -140,7 +140,7 @@ async function back() {
       @creating="writing = $event" @cancel="back" />
     <div v-show="!builtin && !impact && !candidate" class="finder">
       <div class="starter">
-        <div><strong>从内置场景开始</strong><p>圆桌宴会、分组研讨、课桌培训，可按人数和房间尺寸调整。</p></div>
+        <div><strong>从内置场景开始（推荐新手）</strong><p>圆桌宴会、分组研讨、课桌培训，按人数自动推荐尺寸并生成布局与规则。</p></div>
         <ElButton ref="builtinButton" :disabled="loading" type="primary" @click="builtin = true">选择内置场景</ElButton>
       </div>
       <h3>用我的模板新建活动</h3>

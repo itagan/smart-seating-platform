@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 简化内置场景活动权限选择与模板新建引导
+- **内置场景默认可编辑活动**（[BuiltinEventPanel.vue](apps/admin-web/src/seating/BuiltinEventPanel.vue)、[EventTemplateFinder.vue](apps/admin-web/src/seating/EventTemplateFinder.vue)）：进入「内置场景 · 新建活动」时自动默认选中当前可编辑活动（或首个具备编辑权限的活动），并在下拉选项中优先过滤可编辑活动，减少新手因未选「创建权限所在活动」而受阻；同时在模板弹窗内明确区分「从内置场景开始（推荐新手）」与「用我的模板新建活动」。
+
 ### 2026-12-16 · 复制与阵列桌台名及席号自动顺延规范
 - **桌名后缀与席号自动顺延**（[VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java)、[VenueBatchLayoutTest.java](services/api/src/test/java/com/seating/venue/model/VenueBatchLayoutTest.java)）：复制、矩形阵列与扇形阵列生成新桌台时，自动顺延桌名序号后缀（如 `圆桌01 → 圆桌02 / 圆桌03`）并按每桌席数连续顺延席位编号与 `numbering.start`（如 `B01..B10 → B11..B20`），避免多桌重名与席号撞车。
 
