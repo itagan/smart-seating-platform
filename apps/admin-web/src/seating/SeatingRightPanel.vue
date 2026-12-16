@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { ElDialog } from 'element-plus';
+import 'element-plus/es/components/dialog/style/css';
 import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
 import { previewManualAssign } from './manual-seating-preview';
 import { buildPublishPreflight } from './publish-preflight';
+import { diffReleaseSnapshots, type ReleaseSnapshotComparable, type ReleaseSnapshotDiff } from './release-diff';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
@@ -109,7 +112,51 @@ watch(props.workspace.eventId, () => {
   snapshot.value = undefined;
 });
 
+const diffOpen = ref(false);
+const diffBaseId = ref('');
+const diffTargetId = ref('');
+const diffLoading = ref(false);
+const diffError = ref('');
+const diffResult = shallowRef<ReleaseSnapshotDiff | null>(null);
+
+async function openReleaseDiff() {
+  const items = props.workspace.releases.value;
+  if (items.length < 2) return;
+  diffTargetId.value = props.workspace.activeReleaseId.value ?? items[0].releaseId;
+  diffBaseId.value = items.find(item => item.releaseId !== diffTargetId.value)?.releaseId ?? items[1].releaseId;
+  diffOpen.value = true;
+  await computeReleaseDiff();
+}
+
+async function computeReleaseDiff() {
+  if (!diffBaseId.value || !diffTargetId.value || diffBaseId.value === diffTargetId.value) {
+    diffResult.value = null;
+    diffError.value = diffBaseId.value === diffTargetId.value ? '请选择两个不同的版本进行对比。' : '';
+    return;
+  }
+  diffLoading.value = true;
+  diffError.value = '';
+  try {
+    const [base, target] = await Promise.all([
+      props.workspace.releaseSnapshot(diffBaseId.value) as Promise<ReleaseSnapshotComparable>,
+      props.workspace.releaseSnapshot(diffTargetId.value) as Promise<ReleaseSnapshotComparable>,
+    ]);
+    diffResult.value = diffReleaseSnapshots(base, target);
+  } catch (err) {
+    diffError.value = err instanceof Error ? err.message : '读取版本快照失败';
+    diffResult.value = null;
+  } finally {
+    diffLoading.value = false;
+  }
+}
+
 async function showBasis(id: string) {
+  if (selectedRelease.value === id) {
+    selectedRelease.value = '';
+    snapshot.value = undefined;
+    basisError.value = '';
+    return;
+  }
   const generation = ++readGeneration;
   selectedRelease.value = id;
   snapshot.value = undefined;
@@ -285,9 +332,14 @@ async function handlePublish(confirmed = false) {
     <section class="seating-card releases-card">
       <div class="card-head">
         <h2>正式发布与版本</h2>
-        <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
-          打开 H5 查座端
-        </a>
+        <div class="release-head-links">
+          <ElButton v-if="workspace.releases.value.length >= 2" link type="primary" size="small" @click="openReleaseDiff">
+            对比版本差异
+          </ElButton>
+          <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
+            打开 H5 查座端
+          </a>
+        </div>
       </div>
       <div v-if="live" class="release-context" :class="{ switching }" role="status">
         <strong>查座使用 v{{ live.versionNumber }} · {{ sourceName }} r{{ live.planRevision }}</strong>
@@ -392,6 +444,46 @@ async function handlePublish(confirmed = false) {
       <p v-else class="hint">尚未发布正式排座版本。</p>
     </section>
     <TableBatchDialog ref="tableDialog" :workspace="workspace" :can-edit="canEdit" />
+    <ElDialog v-model="diffOpen" class="seating-solid-dialog" title="发布版本人员换座差异对比" width="min(620px, 92vw)" append-to-body>
+      <div class="release-diff-controls">
+        <ElSelect v-model="diffBaseId" size="small" aria-label="基线版本" @change="computeReleaseDiff">
+          <ElOption v-for="rel in workspace.releases.value" :key="'b-' + rel.releaseId" :value="rel.releaseId"
+                    :label="`基线：v${rel.versionNumber} · ${rel.name}（${rel.assignedCount}/${rel.seatCount}席）`" />
+        </ElSelect>
+        <span>→</span>
+        <ElSelect v-model="diffTargetId" size="small" aria-label="目标版本" @change="computeReleaseDiff">
+          <ElOption v-for="rel in workspace.releases.value" :key="'t-' + rel.releaseId" :value="rel.releaseId"
+                    :label="`目标：v${rel.versionNumber} · ${rel.name}（${rel.assignedCount}/${rel.seatCount}席）`" />
+        </ElSelect>
+      </div>
+      <p v-if="diffLoading" class="hint" role="status">正在加载并比对两个冻结快照…</p>
+      <p v-else-if="diffError" class="impact-block" role="alert">{{ diffError }}</p>
+      <div v-else-if="diffResult" class="release-diff-body">
+        <p class="hint">
+          v{{ diffResult.baseVersion }} → v{{ diffResult.targetVersion }}：
+          新增入座 <b>{{ diffResult.added.length }}</b> ·
+          换座调整 <b>{{ diffResult.moved.length }}</b> ·
+          退回未排 <b>{{ diffResult.removed.length }}</b> ·
+          保持不变 <b>{{ diffResult.unchangedCount }}</b>
+        </p>
+        <section v-if="diffResult.added.length">
+          <h4>新增入座（{{ diffResult.added.length }}）</h4>
+          <ul><li v-for="item in diffResult.added" :key="'da-' + item.personId">{{ item.personName }}<small v-if="item.externalId"> · {{ item.externalId }}</small> → {{ item.toSeatLabel }}</li></ul>
+        </section>
+        <section v-if="diffResult.moved.length">
+          <h4>换座调整（{{ diffResult.moved.length }}）</h4>
+          <ul><li v-for="item in diffResult.moved" :key="'dm-' + item.personId">{{ item.personName }}<small v-if="item.externalId"> · {{ item.externalId }}</small>：{{ item.fromSeatLabel }} → {{ item.toSeatLabel }}</li></ul>
+        </section>
+        <section v-if="diffResult.removed.length">
+          <h4>退回未排（{{ diffResult.removed.length }}）</h4>
+          <ul><li v-for="item in diffResult.removed" :key="'dr-' + item.personId">{{ item.personName }}<small v-if="item.externalId"> · {{ item.externalId }}</small>（原 {{ item.fromSeatLabel }}）</li></ul>
+        </section>
+        <p v-if="!diffResult.added.length && !diffResult.moved.length && !diffResult.removed.length" class="hint">两个版本的人员座次完全一致。</p>
+      </div>
+      <template #footer>
+        <ElButton @click="diffOpen = false">关闭</ElButton>
+      </template>
+    </ElDialog>
   </aside>
 </template>
 
@@ -491,5 +583,10 @@ async function handlePublish(confirmed = false) {
 .preflight-warn { color: #92400e; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .snapshot-detail { display: grid; gap: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1; }
 .snapshot-rows { margin: 0; padding-left: 16px; max-height: 110px; overflow: auto; font-size: 11px; color: #475569; }
+.release-head-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.release-diff-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 10px; }
+.release-diff-body { display: grid; gap: 8px; max-height: 52vh; overflow: auto; font-size: 12px; }
+.release-diff-body h4 { margin: 4px 0 2px; font-size: 12px; color: #0f172a; }
+.release-diff-body ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; color: #334155; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 </style>
