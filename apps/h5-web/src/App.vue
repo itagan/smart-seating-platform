@@ -1489,6 +1489,10 @@ onUnmounted(() => {
 }
 
 @media (max-width: 639px) {
+  .plan-bar {
+    padding: 4px 8px;
+    gap: 4px;
+  }
   .plan-bar-actions {
     flex: 1 1 100%;
   }

@@ -1604,7 +1604,7 @@ watch(featureForm, () => {
       <div class="header-actions">
         <EventTemplateFinder v-if="signedIn && !onboarding" :workspace="seatingWorkspace" :events="events"
           :current="event" :locked="lockedNavigation || seatingWorkspace.busy.value || !!seatingWorkspace.pendingCommandId.value || seatingWorkspace.conflictNeedsReload.value" />
-        <span v-if="signedIn && event && !event.canEdit" class="readonly-badge">只读</span>
+        <span v-if="signedIn && ((event && !event.canEdit) || (!event && events.length > 0 && events.every(e => !e.canEdit)))" class="readonly-badge">只读</span>
         <span class="local-badge">本地联调</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
         <ElButton v-if="signedIn" :disabled="lockedNavigation || firstWriting" @click="signOut">退出</ElButton>
