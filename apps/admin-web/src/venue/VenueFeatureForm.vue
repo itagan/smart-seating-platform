@@ -46,8 +46,15 @@ const minimumWidth = coordinate("minimumWidth");
       </ElSelect>
     </div>
     <div class="field">
-      <label for="feature-source-detail">要素来源说明</label>
+      <div class="label-row">
+        <label for="feature-source-detail">要素来源说明</label>
+        <ElButton v-if="!disabled && !model.sourceDetail.trim()" link type="primary" size="small"
+                  @click="update({ sourceDetail: '会场搭建手动录入（待现场核验）' })">
+          填入待核验说明
+        </ElButton>
+      </div>
       <ElInput id="feature-source-detail" :model-value="model.sourceDetail" :disabled="disabled" type="textarea" :rows="2"
+               placeholder="例如：会场现场复核 / 平面图导入（1–240字）"
                @update:model-value="sourceDetail => update({ sourceDetail })" />
     </div>
     <template v-if="model.kind === 'CHANNEL'">
@@ -68,6 +75,7 @@ const minimumWidth = coordinate("minimumWidth");
 <style scoped>
 .feature-form { display:grid; gap:10px; }
 .field { display:grid; gap:4px; min-width:0; }
+.label-row { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 label { color:#485770; font-size:13px; }
 .coordinates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; }
 .hint { color:#52617b; margin:0; }

@@ -2,6 +2,11 @@
 
 ## 未发布
 
+### 2026-12-16 · 只读空态徽章、空间要素来源快填与 H5 窄屏调座栏优化
+- **只读与建区表单细节**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueFeatureForm.vue](apps/admin-web/src/venue/VenueFeatureForm.vue)）：只读账号登录后即使尚未选中活动也在顶栏展示「只读」徽章；空间要素表单新增来源说明输入引导与「填入待核验说明」一键填充按钮。
+- **H5 窄屏调座栏收紧**（[App.vue](apps/h5-web/src/App.vue)）：`<640px` 下压缩 `.plan-bar` 内边距与间距，释放更多画布视野。
+- **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 288 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。
+
 ### 2026-12-16 · 规则试排画布预览、整桌迁移、版本差异对比与 H5 互斥统计（三轮连续迭代）
 - **发布快照 Diff 与规则依据收起**（[release-diff.ts](apps/admin-web/src/seating/release-diff.ts)、[release-diff.test.ts](apps/admin-web/tests/release-diff.test.ts)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：在 `正式发布与版本` 新增「对比版本差异」弹窗，支持任意两版不可变发布快照之间对比新增入座、换座调整、退回未排与保持不变人数；修复再次点击「收起规则依据」可正常收起详情。
 - **试排画布实时投影与独立变更弹窗**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)）：`2. 排座规则` 试排预览激活时将候选人席只读投影到 2D 画布（标注 `试排预览（未写入）`），不再显示为空心圆圈；将「核对全部变更与原因」改为独立纯白实底弹窗，避免展开后挤压画布视野。
