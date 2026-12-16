@@ -274,7 +274,10 @@ export function useVenueDraft() {
    * 未完成命令不能退出；正常退出同时清除认证及当前草稿的连续偏好。
    */
   function signOut() {
-    if (lockedNavigation.value) return;
+    if (busy.value || spatial.busy.value || phase.value === "unknown") return;
+    if (editMode.value || candidate.value) cancelEdit();
+    reviews.view.value = false;
+    templates.view.value = undefined;
     continuousPlacement.value = false;
     client = undefined;
     activeAuth = "";
@@ -291,7 +294,10 @@ export function useVenueDraft() {
    * 切活动先读取授权列表，再清空旧草稿选择与连续偏好；读取失败保留原上下文。
    */
   async function chooseEvent(eventId: string) {
-    if (!client || lockedNavigation.value) return;
+    if (!client || busy.value || spatial.busy.value || phase.value === "unknown") return;
+    if (editMode.value || candidate.value) cancelEdit();
+    reviews.view.value = false;
+    templates.view.value = undefined;
     const next = events.value.find(item => item.eventId === eventId);
     if (!next) return;
     await run(async () => {
