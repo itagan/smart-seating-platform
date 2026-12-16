@@ -79,15 +79,21 @@ public final class VenueBatchLayout {
         public VenueSceneDocument apply(VenueSceneDocument document, Supplier<String> identity) {
             Set<String> remove = new HashSet<>();
             removed.forEach(entity -> remove.add(entity.entityId()));
+            Set<String> usedNames = new HashSet<>();
+            Set<String> usedCodes = new HashSet<>();
+            for (Entity entity : document.entities()) {
+                if (remove.contains(entity.entityId())) continue;
+                usedNames.add(entity.name());
+                entity.anchors().forEach(seat -> usedCodes.add(seat.code()));
+            }
             Map<String, Entity> changed = new HashMap<>();
             List<Entity> copies = new ArrayList<>();
             for (Item item : items) {
                 Entity original = item.source();
                 if (item.copy()) {
-                    List<SeatAnchor> seats = original.anchors().stream()
-                            .map(seat -> new SeatAnchor(identity.get(), identity.get(), seat.slot(), seat.code(),
-                                    seat.x(), seat.z(), false)).toList();
-                    copies.add(entityAt(item, identity.get(), copyName(original.name()), false, seats, original.numbering()));
+                    String nextName = nextCopyName(original.name(), usedNames);
+                    CopyNumbering numbered = nextCopySeats(original, identity, usedCodes);
+                    copies.add(entityAt(item, identity.get(), nextName, false, numbered.seats(), numbered.numbering()));
                 } else {
                     changed.put(original.entityId(), entityAt(item, original.entityId(),
                             item.name(), item.locked(), item.anchors(), item.numbering()));
@@ -361,6 +367,109 @@ public final class VenueBatchLayout {
     public static String copyName(String original) {
         int points = original.codePointCount(0, original.length());
         return original.substring(0, original.offsetByCodePoints(0, Math.min(points, 77))) + " 副本";
+    }
+
+    private record CopyNumbering(List<SeatAnchor> seats, SeatNumbering numbering) { }
+
+    /**
+     * 为复制或阵列生成的新桌台顺延名称后缀，避免多份副本重名。
+     */
+    private static String nextCopyName(String original, Set<String> usedNames) {
+        String base = original == null ? "" : original.trim();
+        int idx = base.length();
+        while (idx > 0 && Character.isDigit(base.charAt(idx - 1))) {
+            idx -= 1;
+        }
+        String prefix = base;
+        int nextSeq = 2;
+        int width = 0;
+        if (idx < base.length() && idx > 0) {
+            prefix = base.substring(0, idx);
+            width = base.length() - idx;
+            try {
+                nextSeq = Integer.parseInt(base.substring(idx)) + 1;
+            } catch (NumberFormatException ignored) {
+                prefix = base + " ";
+                nextSeq = 2;
+                width = 0;
+            }
+        } else {
+            prefix = base + " ";
+        }
+        while (true) {
+            String seqText = width > 0 ? String.format("%0" + width + "d", nextSeq) : Integer.toString(nextSeq);
+            int maxPrefixPoints = Math.max(0, 80 - seqText.codePointCount(0, seqText.length()));
+            int prefixPoints = prefix.codePointCount(0, prefix.length());
+            String trimmedPrefix = prefixPoints > maxPrefixPoints
+                    ? prefix.substring(0, prefix.offsetByCodePoints(0, maxPrefixPoints))
+                    : prefix;
+            String candidate = trimmedPrefix + seqText;
+            if (usedNames.add(candidate)) return candidate;
+            nextSeq += 1;
+        }
+    }
+
+    /**
+     * 复制或阵列带席位桌台时顺延席号，避免不同桌台重复生成 B01..B10。
+     */
+    private static CopyNumbering nextCopySeats(Entity original, Supplier<String> identity, Set<String> usedCodes) {
+        List<SeatAnchor> origAnchors = original.anchors();
+        if (origAnchors.isEmpty()) {
+            return new CopyNumbering(List.of(), original.numbering());
+        }
+        String firstCode = origAnchors.get(0).code();
+        int digitStart = firstCode.length();
+        while (digitStart > 0 && Character.isDigit(firstCode.charAt(digitStart - 1))) {
+            digitStart -= 1;
+        }
+        if (digitStart < firstCode.length()) {
+            String codePrefix = original.numbering() != null ? original.numbering().prefix() : firstCode.substring(0, digitStart);
+            int width = firstCode.length() - digitStart;
+            int step = origAnchors.size();
+            int start = original.numbering() != null
+                    ? original.numbering().start() + step
+                    : parseOrFallback(firstCode.substring(digitStart), 1) + step;
+            while (true) {
+                List<String> candidateCodes = new ArrayList<>(step);
+                boolean conflict = false;
+                for (int i = 0; i < step; i++) {
+                    String num = width > 1 ? String.format("%0" + width + "d", start + i) : Integer.toString(start + i);
+                    String code = codePrefix + num;
+                    if (usedCodes.contains(code)) {
+                        conflict = true;
+                        break;
+                    }
+                    candidateCodes.add(code);
+                }
+                if (!conflict) {
+                    usedCodes.addAll(candidateCodes);
+                    List<SeatAnchor> seats = new ArrayList<>(step);
+                    for (int i = 0; i < step; i++) {
+                        SeatAnchor seat = origAnchors.get(i);
+                        seats.add(new SeatAnchor(identity.get(), identity.get(), seat.slot(), candidateCodes.get(i),
+                                seat.x(), seat.z(), false));
+                    }
+                    SeatNumbering nextNumbering = original.numbering() != null
+                            ? new SeatNumbering(codePrefix, start)
+                            : null;
+                    return new CopyNumbering(seats, nextNumbering);
+                }
+                start += step;
+            }
+        }
+        List<SeatAnchor> fallback = origAnchors.stream()
+                .map(seat -> new SeatAnchor(identity.get(), identity.get(), seat.slot(), seat.code(),
+                        seat.x(), seat.z(), false))
+                .toList();
+        return new CopyNumbering(fallback, original.numbering());
+    }
+
+    private static int parseOrFallback(String digits, int fallback) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private static boolean unchanged(Item item) {
