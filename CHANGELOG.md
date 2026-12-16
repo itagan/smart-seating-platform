@@ -2,6 +2,9 @@
 
 ## 未发布
 
+### 2026-12-16 · 解除局部预览与编辑态的顶部导航锁死
+- **顶部导航与退出解锁**（[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：在「候选待确认」「新增空间要素」或局部属性编辑期间，仅在真实网络写入中或待查回状态锁定顶部切换，允许直接点击「2. 规则编排」「3. 排座与发布」、切换活动或点击「退出」，切换时自动放弃未确认的局部预览与草稿输入。
+
 ### 2026-12-16 · 发布前风险弹窗二次确认
 - **发布前弹窗二次确认**（[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：同方案发布时若存在未排人员、尚未执行最新服务端校验或存在软偏好/提醒项，点击「发布不可变排座版本」改为弹出确认框汇总未排人数、校验状态与提醒摘要，用户确认「确认仍然发布」后再写入正式版本；同步更新受影响的 E2E 发布确认步骤。
 

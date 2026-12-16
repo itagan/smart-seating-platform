@@ -1627,7 +1627,7 @@ watch(featureForm, () => {
           <label for="venue-event">当前活动</label>
           <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
                     :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
-                    :disabled="lockedNavigation || !events.length" @change="chooseEvent">
+                    :disabled="busy || phase === 'unknown' || !events.length" @change="chooseEvent">
             <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
           </ElSelect>
         </div>
@@ -1641,8 +1641,8 @@ watch(featureForm, () => {
         </button>
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'rules' }"
                 :aria-current="workspaceTab === 'rules' ? 'page' : undefined"
-                :disabled="lockedNavigation"
-                @click="workspaceTab = 'rules'">
+                :disabled="busy || phase === 'unknown'"
+                @click="if (editMode || candidate) cancelEdit(); workspaceTab = 'rules'">
           2. 规则编排
           <small v-if="seatingWorkspace.ruleBaselineReady.value && seatingWorkspace.ruleSetV1.value.rules.length" class="tab-badge">
             {{ seatingWorkspace.ruleSetV1.value.rules.length }}条
@@ -1650,8 +1650,8 @@ watch(featureForm, () => {
         </button>
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'seating' }"
                 :aria-current="workspaceTab === 'seating' ? 'page' : undefined"
-                :disabled="lockedNavigation"
-                @click="workspaceTab = 'seating'">
+                :disabled="busy || phase === 'unknown'"
+                @click="if (editMode || candidate) cancelEdit(); workspaceTab = 'seating'">
           3. 排座与发布
           <small v-if="seatingWorkspace.projection.value" class="tab-badge">
             {{ seatingWorkspace.projection.value.counts.assignedSeats }}/{{ seatingWorkspace.projection.value.counts.totalSeats }}
@@ -1665,7 +1665,7 @@ watch(featureForm, () => {
         <span v-if="signedIn && ((event && !event.canEdit) || (!event && events.length > 0 && events.every(e => !e.canEdit)))" class="readonly-badge">只读</span>
         <span class="local-badge">本地联调</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
-        <ElButton v-if="signedIn" :disabled="lockedNavigation || firstWriting" @click="signOut">退出</ElButton>
+        <ElButton v-if="signedIn" :disabled="busy || phase === 'unknown' || firstWriting" @click="signOut">退出</ElButton>
       </div>
     </header>
     <!-- 权限来自服务返回的活动成员身份。专注模式在状态栏保留同一提示。 -->
