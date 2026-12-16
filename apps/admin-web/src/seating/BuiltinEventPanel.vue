@@ -71,7 +71,9 @@ function restoreSuggestion() {
   error.value = '';
   nextTick(() => widthInput.value?.focus());
 }
-const sourceId = ref(props.current?.canEdit ? props.current.eventId : '');
+const editableEvents = computed(() => props.events.filter(item => item.canEdit));
+const sourceOptions = computed(() => editableEvents.value.length ? editableEvents.value : props.events);
+const sourceId = ref(props.current?.canEdit ? props.current.eventId : (editableEvents.value[0]?.eventId ?? ''));
 const source = computed(() => props.events.find(item => item.eventId === sourceId.value));
 const library = computed(() => props.first ? props.workspace.firstEvent() : props.workspace.templateSource(sourceId.value));
 const busy = ref(false);
@@ -161,7 +163,7 @@ async function adjust(text: NonNullable<typeof draft.value>) {
       <p v-if="first" class="wide">首场使用内置布局和规则。预览后填写活动名称和名单，确认创建才会使用本次授权。</p>
       <label v-else class="wide">创建权限所在活动
         <ElSelect v-model="sourceId" filterable aria-label="创建权限所在活动" placeholder="选择一个有权限的活动">
-          <ElOption v-for="event in events" :key="event.eventId" :label="event.name" :value="event.eventId"/>
+          <ElOption v-for="event in sourceOptions" :key="event.eventId" :label="event.name" :value="event.eventId"/>
         </ElSelect>
       </label>
       <label>目标人数<ElInput v-model="attendance" aria-label="目标人数" inputmode="numeric"/></label>
