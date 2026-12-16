@@ -1041,6 +1041,7 @@ async function commitFeatureMove(featureId: string, x: number, z: number) {
 
 async function startFeature(creating: boolean) {
   placingFeature.value = undefined;
+  featureDrawActive.value = false;
   if (!creating && (selectedFeatureHidden.value || selectedFeatureLocked.value)) return;
   if (creating) setSpaceCanvasLocked(false);
   features.start(creating);
@@ -1554,6 +1555,26 @@ watch(editMode, mode => {
 });
 watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
 watch(() => state.value?.draftId, () => { reportView.value = false; locatedIssueId.value = undefined; });
+const featureDrawActive = ref(false);
+watch([editMode, featureMode], ([mode, fMode]) => {
+  if (mode !== 'feature' || fMode !== 'create') featureDrawActive.value = false;
+});
+function applyDrawnFeatureRect(rect: { x: number; z: number; width: number; depth: number }) {
+  featureDrawActive.value = false;
+  const existing = state.value?.document.features ?? [];
+  const defaultName = featureForm.value.name.trim() || `区域 ${existing.length + 1}`;
+  const defaultSource = featureForm.value.sourceDetail.trim() || '画布拖框绘制（待现场核验）';
+  featureForm.value = {
+    ...featureForm.value,
+    name: defaultName,
+    x: rect.x,
+    z: rect.z,
+    width: rect.width,
+    depth: rect.depth,
+    sourceDetail: defaultSource,
+  };
+  message.value = `已框选区域（${rect.width} × ${rect.depth} 米），可预览并确认保存。`;
+}
 watch(featureForm, () => {
   if (editMode.value === "feature" && !busy.value && !candidate.value && phase.value === "ready") error.value = "";
 });
@@ -1850,7 +1871,8 @@ watch(featureForm, () => {
                          :feature-selectable="active && !lockedNavigation && !toolbarModalOpen && !spaceCanvasLocked"
                          :locked-feature-ids="lockedFeatureIds"
                          :visible-feature-kinds="featureLayers" :feature-placement="active ? placingFeature : undefined"
-                         @select-feature="features.select" @place-feature="placeFeatureAtCanvas" @commit-feature-move="commitFeatureMove"
+                         :feature-draw-active="active && featureDrawActive && editMode === 'feature' && featureMode === 'create'"
+                         @select-feature="features.select" @place-feature="placeFeatureAtCanvas" @draw-feature-rect="applyDrawnFeatureRect" @commit-feature-move="commitFeatureMove"
                          :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :hide-help="floatingCandidate || !!visibleTransformProblem || !!pointerCopy || placementPaused" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
                          :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
                          @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
@@ -2120,6 +2142,8 @@ watch(featureForm, () => {
           <p v-if="previewIssue && featureMode !== 'delete'" class="hint" role="status">{{ previewIssue }}</p>
           <VenueFeatureForm v-if="featureMode !== 'delete'" v-model="featureForm" :disabled="busy || phase !== 'ready'"
                             :can-preview="canPreview" :preview-label="featureMode === 'create' ? '预览新增要素' : '预览修改要素'"
+                            :can-draw-rect="featureMode === 'create'" :drawing-rect="featureDrawActive"
+                            @toggle-draw-rect="featureDrawActive = !featureDrawActive"
                             @preview="previewFeature" @cancel="cancelEdit" />
           <ElButton v-else :disabled="busy" @click="cancelEdit">结束删除</ElButton>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束要素编辑</ElButton>

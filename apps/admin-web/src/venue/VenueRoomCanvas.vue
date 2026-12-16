@@ -59,6 +59,7 @@ const props = defineProps<{
   features?: readonly VenueFeature[]; featurePreview?: FeaturePreview; selectedFeatureId?: string;
   featureSelectable?: boolean; lockedFeatureIds?: readonly string[]; visibleFeatureKinds?: readonly FeatureKind[];
   featurePlacement?: SpaceFeaturePreset;
+  featureDrawActive?: boolean;
   reviewable?: boolean; hideReviewTools?: boolean; hideHelp?: boolean; issues?: readonly SpatialIssue[]; reportStale?: boolean; locatedIssueId?: string;
   /** 排座模式由外层叠加四态席位圆点时，隐藏家具自带默认椅位圆点，避免双层重影。 */
   hideSeats?: boolean;
@@ -77,6 +78,7 @@ const emit = defineEmits<{
   reject: [message: string];
   selectFeature: [id: string];
   placeFeature: [x: number, z: number];
+  drawFeatureRect: [rect: { x: number; z: number; width: number; depth: number }];
   commitFeatureMove: [featureId: string, x: number, z: number];
 }>();
 const svg = ref<SVGSVGElement>();
@@ -737,7 +739,9 @@ function beginPan(event: PointerEvent) { viewport.down(event); }
 /** 空间要素的画布放置悬停位置与画布拖拽临时状态（仅投影，不写入确认草稿）。 */
 const featureHover = ref<{ x: number; z: number }>();
 const featureDragGhost = ref<VenueFeature>();
+const featureDrawBox = ref<{ x1: number; z1: number; x2: number; z2: number }>();
 let featurePlacePointerId: number | undefined;
+let featureDrawPointerId: number | undefined;
 let featureDragSession: {
   feature: VenueFeature;
   pointerId: number;
@@ -797,6 +801,9 @@ function beginFeatureDrag(featureId: string, event: PointerEvent) {
 watch(() => props.featurePlacement, next => {
   if (!next) { featureHover.value = undefined; featurePlacePointerId = undefined; }
 });
+watch(() => props.featureDrawActive, next => {
+  if (!next) { featureDrawBox.value = undefined; featureDrawPointerId = undefined; }
+});
 
 /**
  * 平移优先，其次空间要素放置/拖拽，再交由既有放置或对象手势；同一次事件只能有一个所有者。
@@ -820,6 +827,17 @@ function move(event: PointerEvent) {
         featureDragSession.feature.kind,
       );
       featureDragGhost.value = { ...featureDragSession.feature, x: clamped.x, z: clamped.z };
+    }
+    return;
+  }
+  if (featureDrawPointerId === event.pointerId && props.featureDrawActive && shown.value) {
+    const worldPt = pointer.world(event);
+    if (worldPt && featureDrawBox.value) {
+      featureDrawBox.value = {
+        ...featureDrawBox.value,
+        x2: Math.max(0, Math.min(shown.value.width, worldPt.x)),
+        z2: Math.max(0, Math.min(shown.value.depth, worldPt.z)),
+      };
     }
     return;
   }
@@ -854,6 +872,26 @@ function end(event: PointerEvent) {
     }
     return;
   }
+  if (featureDrawPointerId === event.pointerId) {
+    const box = featureDrawBox.value;
+    featureDrawPointerId = undefined;
+    featureDrawBox.value = undefined;
+    if (svg.value?.hasPointerCapture(event.pointerId)) svg.value.releasePointerCapture(event.pointerId);
+    if (box) {
+      const round1 = (v: number) => Math.round(v * 10) / 10;
+      const w = round1(Math.abs(box.x2 - box.x1));
+      const d = round1(Math.abs(box.z2 - box.z1));
+      if (w >= 0.2 && d >= 0.2) {
+        emit('drawFeatureRect', {
+          x: round1((box.x1 + box.x2) / 2),
+          z: round1((box.z1 + box.z2) / 2),
+          width: w,
+          depth: d,
+        });
+      }
+    }
+    return;
+  }
   if (props.featurePlacement && featurePlacePointerId === event.pointerId) {
     featurePlacePointerId = undefined;
     if (svg.value?.hasPointerCapture(event.pointerId)) svg.value.releasePointerCapture(event.pointerId);
@@ -875,6 +913,7 @@ function interrupt(event: PointerEvent) {
     featureDragGhost.value = undefined;
   }
   if (featurePlacePointerId === event.pointerId) featurePlacePointerId = undefined;
+  if (featureDrawPointerId === event.pointerId) { featureDrawPointerId = undefined; featureDrawBox.value = undefined; }
   viewport.interrupt(event); placing.interrupt(event); pointer.interrupt(event);
 }
 /**
@@ -885,6 +924,19 @@ function wheel(event: WheelEvent) { placing.cancel(); viewport.wheel(event); }
  * 焦点先交给画布；放置接纳按下后不再让对象手势消费同一次事件。
  */
 function begin(event: PointerEvent) {
+  if (props.featureDrawActive && event.button === 0 && !panMode.value && !measure.active.value && shown.value) {
+    const worldPt = pointer.world(event);
+    if (worldPt) {
+      const cx = Math.max(0, Math.min(shown.value.width, worldPt.x));
+      const cz = Math.max(0, Math.min(shown.value.depth, worldPt.z));
+      featureDrawPointerId = event.pointerId;
+      featureDrawBox.value = { x1: cx, z1: cz, x2: cx, z2: cz };
+      svg.value?.setPointerCapture(event.pointerId);
+      stage.value?.focus({ preventScroll: true });
+      event.preventDefault();
+      return;
+    }
+  }
   if (props.featurePlacement && event.button === 0 && !panMode.value && !measure.active.value) {
     featurePlacePointerId = event.pointerId;
     svg.value?.setPointerCapture(event.pointerId);
@@ -1110,6 +1162,17 @@ defineExpose({ locateSelection: viewport.locate, locateBounds: viewport.locateBo
         <rect v-if="frame" :x="frame.bounds.minX" :y="frame.bounds.minZ" :width="frame.bounds.maxX - frame.bounds.minX"
               :height="frame.bounds.maxZ - frame.bounds.minZ" class="selection-frame" :class="{ crossing: frame.crossing }"
               vector-effect="non-scaling-stroke" />
+        <g v-if="featureDrawBox" class="feature-draw-preview" aria-hidden="true">
+          <rect :x="Math.min(featureDrawBox.x1, featureDrawBox.x2)" :y="Math.min(featureDrawBox.z1, featureDrawBox.z2)"
+                :width="Math.max(0.05, Math.abs(featureDrawBox.x2 - featureDrawBox.x1))"
+                :height="Math.max(0.05, Math.abs(featureDrawBox.z2 - featureDrawBox.z1))"
+                fill="rgba(37, 99, 235, 0.14)" stroke="#2563eb" stroke-width="2" stroke-dasharray="6 4"
+                vector-effect="non-scaling-stroke" />
+          <text :x="(featureDrawBox.x1 + featureDrawBox.x2) / 2" :y="(featureDrawBox.z1 + featureDrawBox.z2) / 2"
+                :font-size="11 / rulerScale" text-anchor="middle" dominant-baseline="central" fill="#1d4ed8">
+            {{ (Math.round(Math.abs(featureDrawBox.x2 - featureDrawBox.x1) * 10) / 10).toFixed(1) }} × {{ (Math.round(Math.abs(featureDrawBox.z2 - featureDrawBox.z1) * 10) / 10).toFixed(1) }} m
+          </text>
+        </g>
         <g v-if="stageSightline && shown" class="sightline-overlay" aria-hidden="true">
           <line v-for="(r, idx) in stageSightline.rays60" :key="`r60-${idx}`"
                 class="sightline-60" :x1="r.x1" :y1="r.y1" :x2="r.x2" :y2="r.y2"
