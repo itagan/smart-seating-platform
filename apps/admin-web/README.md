@@ -175,3 +175,25 @@ npm run test:e2e
 `npm run sdk:check` 在本地生产构建上运行原双画布检查和编辑旅程。小场景覆盖锁定、取消、吸附、多选、框选、移动、旋转、切换和跨画布历史。压力场景为 40 × 25 张圆桌，每桌 10 席。脚本检查第 501 桌拖动后只增加一条修订、撤销恢复坐标、缩放后仍能命中。最近一轮数据见 test-results/sdk-10000.json，截图见 test-results/sdk-edit.png 和 test-results/sdk-10000.png。
 
 性能口径为 Chromium 1440 × 900，默认 DPR 1，读取实际 WebGL 设备。loadMs 从导航开始计到编辑器就绪后再过两次动画回调。60 次鼠标移动期间按住 Alt，rafFps 和 p95Ms 统计动画回调频率与间隔，previewFrames 和 submitP95Ms 统计变换预览实际提交次数与 CPU 耗时。ackMs 从松手前到模拟回执更新修订后再过两次动画回调。回调频率无法代表显卡实际呈现帧率，数据仅用于观察本地合成场景，正式性能门禁仍独立运行。
+
+## 正式工作台可选二维渲染器
+
+正式会场搭建入口为 `/venue`。默认构建和普通启动均使用 SVG。只有构建时 `VITE_VENUE_PIXI=1` 才加入共享编辑器模块与切换入口。只读账户始终沿用 SVG。关闭开关重建即可移除入口，无需迁移草稿或历史。
+
+### 开发与构建
+
+准备好管理端和 EasyEvents 的 npm 依赖，SDK 仓库位置沿用上文的 `VENUE_SDK_ROOT`。在 apps/admin-web 执行以下命令。
+
+- `npm run dev:pixi` 重新构建并离线安装 SDK，然后开启可切换的正式工作台。默认 API 目标是 http://127.0.0.1:8080 ，可通过 `SEATING_API_TARGET` 指定独立 Java 环境。
+- `npm run build:pixi` 先准备 SDK 并检查适配器类型，再生成带开关的生产构建。正式入口仅按需加载 sdk-validation/src/production-pixi.ts 及其 SDK 依赖。验证页示例和本地模拟传输均不参与工作台请求。
+- `npm run build` 在未设置开关时不依赖本地 SDK 包。正式 API 仍由原有服务和会话提供，Sites 预览服务不托管 Java。
+
+### 操作和恢复
+
+可编辑账户打开已保存的草稿，在 2D 工具栏点 SVG 切到 PixiJS，再点 PixiJS 切回。每次打开新草稿都从 SVG 开始。使用共享画布时可点选、框选、Shift 增减、拖动、旋转、开关吸附、中键平移和滚轮缩放。测量与完整标注继续使用 SVG。放置、空间底图编辑、查席、未保存输入及冲突核对等场景交回原画布。视口由各画布独立适配，切换不生成修订。模块加载失败或 WebGL 上下文丢失时退回 SVG。
+
+两者共享 ProductionVenue 中同一个 useVenueDraft。画布只提交稳定物品 ID、草稿 ID、按下时修订和位姿增量。宿主检查角色、图层、锁与房间边界，按毫米换算位移。单件使用 TransformObject，多件使用一次 BatchObjects MOVE，旋转增量按右手系换向。服务回执是确认态唯一来源，单步撤销重做走 UndoDraft 和 RedoDraft，检查点跳转用一条 RestoreDraftHistory，修订始终递增。
+
+- 并发修改引起 409 时，加载最新修订并保留输入，核对后一律重新预览和确认。旧历史检查点失效时须重新读取再选。
+- 保存结果未知时暂停手势和切换。优先按原 commandId 查回，无法查回时可重放原请求，保留相同幂等键与基线。重新发起拖动不能代替查回。
+- 运行正式联调前使用一次性 Java/MySQL 合成环境。完成 `npm run build:pixi` 后，设置对应的 `SEATING_API_TARGET`，执行 `VENUE_LIVE_E2E=1 VITE_VENUE_PIXI=1 npm run test:e2e -- e2e/venue-pixi-production.spec.ts`。用例会写入测试草稿，覆盖真实双窗口并发、应答丢失、原请求重放、检查点回滚、身份保持、只读权限与加载失败。测试环境变量不能改变已构建产物的开关。

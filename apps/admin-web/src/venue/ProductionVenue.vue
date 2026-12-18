@@ -13,6 +13,8 @@ import VenueHistoryMenu from "./VenueHistoryMenu.vue";
 import VenuePlacementMode from "./VenuePlacementMode.vue";
 import { useVenueHistory } from './useVenueHistory';
 import { useVenuePanels } from "./useVenuePanels";
+import VenuePixiCanvas from "./VenuePixiCanvas.vue";
+import { dispatchObjectEdit } from "./dispatch-object-edit";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueSceneViewport from "./VenueSceneViewport.vue";
 import { captureClipboard, clipboardOffset, type ClipboardSnapshot } from "./venue-clipboard-snapshot";
@@ -70,6 +72,7 @@ import { displayVenueView, entityDisplayLayer, entityDisplayed } from './venue-d
  * 工作台只把服务会话接到视图与输入入口；预览、确认、修订和错误恢复统一由用例层持有。
  * 布局及资源导航不得直接修改场景文档，也不为二维/三维各建一份可写业务状态。
  */
+const draftSession = useVenueDraft();
 const {
   signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
   presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
@@ -83,7 +86,7 @@ const {
   features, spatial, reviews,
   canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
-} = useVenueDraft();
+} = draftSession;
 const {
   selectedId: selectedFeatureId, selected: selectedFeature, form: featureForm, mode: featureMode, preview: featurePreview,
 } = features;
@@ -878,6 +881,52 @@ const selectedSeat = computed(() => selectedEntity.value?.anchors.find(seat => s
 watch(() => [state.value?.draftId, selectedId.value, selectedSeat.value?.seatId], () => {
   if (!selectedSeat.value) selectedSeatId.value = undefined;
 });
+/**
+ * 渲染器偏好仅属于当前草稿。默认 SVG，显式开启构建开关后仍需手动切换。
+ * 空间编辑、查席定位和候选核对回到原画布，保留其全部专用工具。
+ */
+const allowPixi = import.meta.env.VITE_VENUE_PIXI === '1';
+const preferPixi = ref(false);
+const pixiSnap = ref(true);
+const pixiCanvas = ref<InstanceType<typeof VenuePixiCanvas>>();
+const pixiDocument = computed(() => state.value && ({
+  ...state.value.document, entities: visibleEntities.value,
+  features: state.value.document.features.filter(item => featureLayers.value.includes(item.kind)),
+}));
+const pixiFrame = computed(() => state.value && pixiDocument.value && ({
+  document: pixiDocument.value, draftId: state.value.draftId, revision: state.value.revision,
+  selection: selectedIds.value,
+}));
+watch([() => event.value?.eventId, () => state.value?.draftId], () => { preferPixi.value = false; });
+const pixiActive = computed(() => allowPixi && preferPixi.value && !!event.value?.canEdit
+  && workspaceTab.value === 'venue' && !!pixiFrame.value && !creatingRoom.value
+  && !selectedSeat.value && !selectedFeature.value && !selectionHidden.value && !pointerCopy.value && !reportView.value
+  && !reviews.view.value && spaceCanvasLocked.value && phase.value === 'ready'
+  && (!editMode.value || busy.value && !!candidate.value));
+const pixiEditable = computed(() => pixiActive.value && canTransform.value && !toolbarModalOpen.value
+  && !historyTimeline.visible.value && inspectorMode.value === '2d');
+function fallbackToSvg() {
+  preferPixi.value = false;
+  message.value = '共享画布不可用，已切回 SVG。';
+}
+/**
+ * 原有会话是唯一写入者。重新核对当前权限、可见集合和稳定身份，
+ * 防止指针松手与切草稿、切图层或历史操作交叉时误写。
+ */
+async function commitPixi(intent: Parameters<typeof dispatchObjectEdit>[1]) {
+  if (!pixiEditable.value) return;
+  const visible = new Set(visibleEntities.value.map(item => item.entityId));
+  if (intent.ids.some(id => !visible.has(id))) return;
+  /**
+   * 与 SVG 手势相同，按毫米保存位移，避免把屏幕换算的浮点尾数带进属性面板。
+   * 旋转时不改变已确认的高精度中心。
+   */
+  const millimetres = (value: number) => Math.round(value * 1000) / 1000;
+  const issue = await dispatchObjectEdit(draftSession, {
+    ...intent, dx: millimetres(intent.dx), dz: millimetres(intent.dz),
+  });
+  if (issue) handleCanvasReject(issue);
+}
 const sceneView = computed(() => {
   const displayedRoom = roomCandidate.value ?? (creatingRoom.value ? undefined : room.value);
   return displayedRoom ? projectVenueView({
@@ -1901,9 +1950,19 @@ watch(featureForm, () => {
           </div>
         </template>
         <template #observation="{ mode }">
-          <div id="production-observation-tools" v-show="mode === '2d'" />
+          <div id="production-observation-tools" v-show="mode === '2d'">
+            <template v-if="mode === '2d' && pixiActive">
+              <ElButton size="small" :aria-pressed="pixiSnap" @click="pixiSnap = !pixiSnap">{{ pixiSnap ? '吸附开' : '吸附关' }}</ElButton>
+              <ElButton size="small" @click="pixiCanvas?.fit()">适应全场</ElButton>
+            </template>
+          </div>
         </template>
         <template #display="{ mode }">
+          <ElButton v-if="allowPixi && mode === '2d' && state && event?.canEdit && !creatingRoom"
+                    size="small" aria-label="使用 PixiJS 画布" :aria-pressed="preferPixi"
+                    :disabled="lockedNavigation || !!pointerCopy || toolbarModalOpen || (!preferPixi && (!spaceCanvasLocked || !!selectedFeature || !!selectedSeat || selectionHidden || !!reportView))"
+                    :title="preferPixi ? '切回 SVG，使用测量、网格和完整标注工具' : '使用 PixiJS 编辑桌椅。请先锁定底图并退出空间或查席操作'"
+                    @click="preferPixi = !preferPixi">{{ pixiActive ? 'PixiJS' : 'SVG' }}</ElButton>
           <ElButton v-if="mode === '2d' && (room || roomCandidate) && event?.canEdit" size="small"
                     class="space-lock-toggle" :class="{ locked: spaceCanvasLocked }"
                     :aria-pressed="spaceCanvasLocked" :disabled="lockedNavigation"
@@ -1914,10 +1973,13 @@ watch(featureForm, () => {
             <span>{{ spaceCanvasLocked ? '底图已锁' : '底图可拖' }}</span>
           </ElButton>
           <VenueDisplayMenu v-if="room || roomCandidate" :display="canvasDisplay" :layers="displayLayers" :view="mode"
-            :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
+            :disabled="lockedNavigation" @display="preferPixi = false; canvasDisplay = $event" @layer="changeLayer" />
         </template>
         <template #default="{ active }">
-        <VenueRoomCanvas toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
+        <VenuePixiCanvas v-if="active && pixiActive && pixiFrame" ref="pixiCanvas" :key="pixiFrame.draftId"
+                         :frame="pixiFrame" :enabled="pixiEditable" :snap="pixiSnap"
+                         @select="selectMany" @commit="commitPixi" @fallback="fallbackToSvg" />
+        <VenueRoomCanvas v-else toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"
                          :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !toolbarModalOpen"
                          :editable="active && canTransform && !toolbarModalOpen" :transform="transformCandidate" :unpreviewed-pose="unpreviewedPose" :table="tableCandidate" :removing="deleting?.entityId"
