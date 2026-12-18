@@ -497,7 +497,14 @@ class VenueDraftIntegrationTest {
         JsonNode copied = post("editor", commands, "paste", paste).getBody();
         assertThat(copied.at("/state/revision").asLong()).isEqualTo(5);
         JsonNode copy = copied.at("/state/document/entities/0");
-        assertThat(copy.path("name").asText()).startsWith(original.path("name").asText());
+        // 默认桌名以随机十六进制片段结尾。历史复制仍须按源修订的数字尾号顺延，
+        // 例如“圆桌 c834d8”变为“圆桌 c834d9”，字母结尾则追加“ 2”。
+        String sourceName = original.path("name").asText();
+        String prefix = sourceName.replaceFirst("[0-9]+$", "");
+        String suffix = sourceName.substring(prefix.length());
+        String expectedName = suffix.isEmpty() ? sourceName + " 2"
+                : prefix + String.format(java.util.Locale.ROOT, "%0" + suffix.length() + "d", Integer.parseInt(suffix) + 1);
+        assertThat(copy.path("name").asText()).isEqualTo(expectedName);
         assertThat(copy.path("name").asText()).doesNotContain("后来改名");
         assertThat(copy.path("entityId").asText()).isNotEqualTo(entityId);
         assertThat(copy.findValuesAsText("seatId")).doesNotContainAnyElementsOf(original.findValuesAsText("seatId"));
@@ -510,7 +517,7 @@ class VenueDraftIntegrationTest {
         JsonNode repeated = post("editor", commands, "paste-again", pasteAgain).getBody().path("state");
         assertThat(repeated.path("revision").asLong()).isEqualTo(8);
         assertThat(repeated.at("/document/entities/0")).isEqualTo(branched.at("/document/entities/0"));
-        assertThat(repeated.at("/document/entities/1/name").asText()).startsWith(original.path("name").asText());
+        assertThat(repeated.at("/document/entities/1/name").asText()).isEqualTo(expectedName);
         assertThat(post("viewer", path + "/batch-preview", "paste-again", pasteAgain).getStatusCode().value()).isEqualTo(403);
         assertThat(post("outsider", commands, "paste-again", pasteAgain).getStatusCode().value()).isEqualTo(403);
         assertThat(post("editor", EVENT_B + "/" + id + "/batch-preview", "paste-again", pasteAgain)
