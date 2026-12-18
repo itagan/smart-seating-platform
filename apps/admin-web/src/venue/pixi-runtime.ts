@@ -9,7 +9,32 @@ export type CanvasFrame = Pick<
   DraftState,
   'draftId' | 'revision' | 'document'
 > & { selection: readonly string[] };
+type Size = { width: number; depth: number };
+type Rect = Size & { x: number; z: number };
+export type CanvasTools = {
+  room: Size;
+  features: readonly (Rect & {
+    id: string;
+    edgeOnly: boolean;
+    wall: boolean;
+    locked: boolean;
+  })[];
+  selected?: string;
+  locked: boolean;
+  preset?: Size & { wall: boolean };
+  draw: boolean;
+  measure: boolean;
+  rulers: boolean;
+} & import('../venue-display').CanvasDisplay;
+export type CanvasDraft = Pick<CanvasFrame, 'draftId' | 'revision'> &
+  (
+    | { type: 'select'; id: string }
+    | { type: 'move'; id: string; rect: Rect }
+    | { type: 'place' | 'draw'; rect: Rect }
+  );
 export type CanvasActions = {
+  tools: () => CanvasTools;
+  draft: (event: CanvasDraft) => void;
   enabled: () => boolean;
   snap: () => boolean;
   select: (ids: string[]) => void;

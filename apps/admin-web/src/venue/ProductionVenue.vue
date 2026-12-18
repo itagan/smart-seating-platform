@@ -13,6 +13,7 @@ import VenueHistoryMenu from "./VenueHistoryMenu.vue";
 import VenuePlacementMode from "./VenuePlacementMode.vue";
 import { useVenueHistory } from './useVenueHistory';
 import { useVenuePanels } from "./useVenuePanels";
+import type { CanvasDraft, CanvasTools } from "./pixi-runtime";
 import VenuePixiCanvas from "./VenuePixiCanvas.vue";
 import { dispatchObjectEdit } from "./dispatch-object-edit";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
@@ -883,7 +884,7 @@ watch(() => [state.value?.draftId, selectedId.value, selectedSeat.value?.seatId]
 });
 /**
  * 渲染器偏好仅属于当前草稿。默认 SVG，显式开启构建开关后仍需手动切换。
- * 空间编辑、查席定位和候选核对回到原画布，保留其全部专用工具。
+ * 桌椅放置、查席定位和候选核对回到原画布，保留其全部专用工具。
  */
 const allowPixi = import.meta.env.VITE_VENUE_PIXI === '1';
 const preferPixi = ref(false);
@@ -900,9 +901,9 @@ const pixiFrame = computed(() => state.value && pixiDocument.value && ({
 watch([() => event.value?.eventId, () => state.value?.draftId], () => { preferPixi.value = false; });
 const pixiActive = computed(() => allowPixi && preferPixi.value && !!event.value?.canEdit
   && workspaceTab.value === 'venue' && !!pixiFrame.value && !creatingRoom.value
-  && !selectedSeat.value && !selectedFeature.value && !selectionHidden.value && !pointerCopy.value && !reportView.value
-  && !reviews.view.value && spaceCanvasLocked.value && phase.value === 'ready'
-  && (!editMode.value || busy.value && !!candidate.value));
+  && !selectedSeat.value && !selectionHidden.value && !pointerCopy.value && !reportView.value
+  && !reviews.view.value && phase.value === 'ready'
+  && (!editMode.value || busy.value && !!candidate.value || pixiDrawing.value));
 const pixiEditable = computed(() => pixiActive.value && canTransform.value && !toolbarModalOpen.value
   && !historyTimeline.visible.value && inspectorMode.value === '2d');
 function fallbackToSvg() {
@@ -1193,6 +1194,8 @@ function removeCustomPresetItem(id: string) {
 }
 
 function escapeEditor() {
+  if (pixiActive.value && pixiMeasure.value) { pixiMeasure.value = false; return; }
+  if (pixiActive.value && featureDrawActive.value) { featureDrawActive.value = false; return; }
   if (placingFeature.value) { placingFeature.value = undefined; message.value = ""; return; }
   if (pointerCopy.value) { cancelPointerCopy(); return; }
   if (focused.value) { focused.value = false; return; }
@@ -1645,6 +1648,41 @@ const featureDrawActive = ref(false);
 watch([editMode, featureMode], ([mode, fMode]) => {
   if (mode !== 'feature' || fMode !== 'create') featureDrawActive.value = false;
 });
+/**
+ * 底图锁只禁止直接编辑。可见的锁定要素仍参与对齐，入口的贴墙约束由宿主声明。
+ * 拖框仅回填表单，预览和确认仍由原空间命令处理。
+ */
+const pixiMeasure = ref(false);
+const pixiDrawing = computed(() => featureDrawActive.value && editMode.value === 'feature'
+  && featureMode.value === 'create' && !candidate.value && !busy.value);
+const pixiInput = computed(() => pixiEditable.value || (pixiActive.value && pixiDrawing.value
+  && !toolbarModalOpen.value && !historyTimeline.visible.value && inspectorMode.value === '2d'));
+watch([pixiActive, placingFeature, pixiDrawing], () => { pixiMeasure.value = false; });
+const wallOpening = (kind: string) => kind === 'ENTRANCE' || kind === 'EMERGENCY_EXIT';
+const pixiTools = computed<CanvasTools>(() => {
+  const doc = pixiDocument.value!;
+  const preset = placingFeature.value;
+  const locked = new Set(lockedFeatureIds.value);
+  return {
+    ...canvasDisplay.value, rulers: canvasDisplay.value.scale, room: doc.room,
+    selected: selectedFeatureId.value, locked: spaceCanvasLocked.value,
+    features: doc.features.map(({ featureId, kind, width, depth, x, z }) => ({
+      id: featureId, width, depth, x, z, locked: locked.has(featureId),
+      edgeOnly: kind === 'ZONE' || kind === 'NO_PLACEMENT', wall: wallOpening(kind),
+    })),
+    preset: preset && { width: preset.width, depth: preset.depth, wall: wallOpening(preset.kind) },
+    measure: pixiMeasure.value, draw: pixiDrawing.value,
+  };
+});
+function handlePixiDraft(action: CanvasDraft) {
+  if (!pixiInput.value || action.draftId !== state.value?.draftId || action.revision !== state.value.revision) return;
+  if (action.type === 'draw' && pixiDrawing.value) return applyDrawnFeatureRect(action.rect);
+  if (!pixiEditable.value || spaceCanvasLocked.value || pixiMeasure.value) return;
+  if (action.type === 'place') return placeFeatureAtCanvas(action.rect.x, action.rect.z);
+  if (!('id' in action) || !pixiTools.value.features.some(f => f.id === action.id && !f.locked)) return;
+  if (action.type === 'select') return features.select(action.id);
+  return commitFeatureMove(action.id, action.rect.x, action.rect.z);
+}
 function applyDrawnFeatureRect(rect: { x: number; z: number; width: number; depth: number }) {
   featureDrawActive.value = false;
   const existing = state.value?.document.features ?? [];
@@ -1952,6 +1990,9 @@ watch(featureForm, () => {
         <template #observation="{ mode }">
           <div id="production-observation-tools" v-show="mode === '2d'">
             <template v-if="mode === '2d' && pixiActive">
+              <ElButton size="small" :aria-pressed="pixiMeasure" :disabled="!pixiEditable || !!placingFeature"
+                        title="依次单击起点和终点，Esc 退出" @click="pixiMeasure = !pixiMeasure">{{ pixiMeasure ? '退出测量' : '测量' }}</ElButton>
+              <ElButton size="small" :aria-pressed="canvasDisplay.scale" @click="canvasDisplay.scale = !canvasDisplay.scale">标尺</ElButton>
               <ElButton size="small" :aria-pressed="pixiSnap" @click="pixiSnap = !pixiSnap">{{ pixiSnap ? '吸附开' : '吸附关' }}</ElButton>
               <ElButton size="small" @click="pixiCanvas?.fit()">适应全场</ElButton>
             </template>
@@ -1960,8 +2001,8 @@ watch(featureForm, () => {
         <template #display="{ mode }">
           <ElButton v-if="allowPixi && mode === '2d' && state && event?.canEdit && !creatingRoom"
                     size="small" aria-label="使用 PixiJS 画布" :aria-pressed="preferPixi"
-                    :disabled="lockedNavigation || !!pointerCopy || toolbarModalOpen || (!preferPixi && (!spaceCanvasLocked || !!selectedFeature || !!selectedSeat || selectionHidden || !!reportView))"
-                    :title="preferPixi ? '切回 SVG，使用测量、网格和完整标注工具' : '使用 PixiJS 编辑桌椅。请先锁定底图并退出空间或查席操作'"
+                    :disabled="lockedNavigation || !!pointerCopy || toolbarModalOpen || (!preferPixi && (!!selectedSeat || selectionHidden || !!reportView))"
+                    :title="preferPixi ? '切回 SVG' : '使用 PixiJS 编辑桌椅与空间要素'"
                     @click="preferPixi = !preferPixi">{{ pixiActive ? 'PixiJS' : 'SVG' }}</ElButton>
           <ElButton v-if="mode === '2d' && (room || roomCandidate) && event?.canEdit" size="small"
                     class="space-lock-toggle" :class="{ locked: spaceCanvasLocked }"
@@ -1973,11 +2014,11 @@ watch(featureForm, () => {
             <span>{{ spaceCanvasLocked ? '底图已锁' : '底图可拖' }}</span>
           </ElButton>
           <VenueDisplayMenu v-if="room || roomCandidate" :display="canvasDisplay" :layers="displayLayers" :view="mode"
-            :disabled="lockedNavigation" @display="preferPixi = false; canvasDisplay = $event" @layer="changeLayer" />
+            :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
         </template>
         <template #default="{ active }">
         <VenuePixiCanvas v-if="active && pixiActive && pixiFrame" ref="pixiCanvas" :key="pixiFrame.draftId"
-                         :frame="pixiFrame" :enabled="pixiEditable" :snap="pixiSnap"
+                         :frame="pixiFrame" :enabled="pixiInput" :snap="pixiSnap" :tools="pixiTools" @draft="handlePixiDraft"
                          @select="selectMany" @commit="commitPixi" @fallback="fallbackToSvg" />
         <VenueRoomCanvas v-else toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"

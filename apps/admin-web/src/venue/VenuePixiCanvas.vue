@@ -2,6 +2,8 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
   CanvasFrame,
+  CanvasTools,
+  CanvasDraft,
   CanvasInstance,
   CanvasActions,
 } from './pixi-runtime';
@@ -10,11 +12,13 @@ const props = defineProps<{
   frame: CanvasFrame;
   enabled: boolean;
   snap: boolean;
+  tools: CanvasTools;
 }>();
 const emit = defineEmits<{
   select: [ids: string[]];
   commit: [intent: Parameters<CanvasActions['commit']>[0]];
   fallback: [];
+  draft: [event: CanvasDraft];
 }>();
 const host = ref<HTMLElement>();
 const ready = ref(false);
@@ -42,6 +46,10 @@ onMounted(async () => {
     const instance = await mount(host.value, start, {
       enabled,
       snap: () => props.snap,
+      tools: () => props.tools,
+      draft: (event) => {
+        if (enabled()) emit('draft', event);
+      },
       select: (ids) => {
         if (enabled()) emit('select', ids);
       },
@@ -96,6 +104,12 @@ watch(
   },
   { flush: 'sync' },
 );
+/**
+ * 更换工具或图层锁时丢弃在途预览，避免用旧参数写入当前草稿。
+ */
+watch([() => props.tools, () => props.snap], () => editor?.cancel(), {
+  flush: 'sync',
+});
 onBeforeUnmount(() => {
   disposed = true;
   editor?.destroy();
@@ -111,7 +125,11 @@ defineExpose({ fit: () => editor?.fit() });
     :data-revision="frame.revision"
     @webglcontextlost.capture="fallback"
   >
-    <div ref="host" class="pixi-host"></div>
+    <div
+      ref="host"
+      class="pixi-host"
+      :class="{ aiming: tools.measure || tools.draw || tools.preset }"
+    ></div>
     <span v-if="!ready" role="status">正在加载共享画布…</span>
   </section>
 </template>
@@ -134,6 +152,9 @@ defineExpose({ fit: () => editor?.fit() });
     width: 100%;
     text-align: center;
     color: #506982;
+  }
+  .aiming {
+    cursor: crosshair;
   }
   :deep(canvas:focus-visible) {
     outline: 2px solid #1769ed;

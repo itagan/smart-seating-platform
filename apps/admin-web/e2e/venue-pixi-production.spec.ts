@@ -330,3 +330,147 @@ test('历史面板打开后他人抢先写入，回滚拒绝旧检查点并重�
   expect(redo.document).toEqual(newer.document);
   await peer.close();
 });
+
+test('制图工具测距、参考线、微调取消与长按合并', async ({ page }, info) => {
+  const { state } = await scene(page);
+  const c = canvas(page);
+  const writes: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/commands') && r.method() === 'POST')
+      writes.push(r.postDataJSON().type);
+  });
+  await expect(c).toHaveAttribute('data-labels', /^[1-9]/);
+  await button(page, '标尺').click();
+  await button(page, '测量').click();
+  const b = (await c.boundingBox())!;
+  const x = b.x + b.width / 2,
+    y = b.y + b.height / 2;
+  await page.mouse.click(x, y);
+  await page.mouse.click(x + 100, y + 80);
+  await expect(c).toHaveAttribute('aria-label', /· [1-9].* m/);
+  await page.screenshot({ path: info.outputPath('measure.png') });
+  await page.keyboard.press('Escape');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 50, y + 2);
+  await expect(c).toHaveAttribute('data-guides', /^[1-9]/);
+  await page.keyboard.down('Alt');
+  await page.mouse.move(x + 51, y + 2);
+  await expect(c).toHaveAttribute('data-guides', '0');
+  await page.keyboard.up('Alt');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await page.mouse.click(x, y);
+  await page.keyboard.down('ArrowRight');
+  await expect(c).toHaveAttribute('aria-label', /微调/);
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('ArrowRight');
+  expect(writes).toEqual([]);
+  const moved = await step(
+    page,
+    'TransformObject',
+    async () => {
+      await page.keyboard.down('ArrowRight');
+      await page.keyboard.down('ArrowRight');
+      await page.keyboard.up('ArrowRight');
+    },
+    3,
+  );
+  expect(moved.document.entities[0].x).toBeCloseTo(
+    state.document.entities[0].x + 0.2,
+  );
+  expect(writes).toEqual(['TransformObject']);
+  await c.focus();
+  const fast = await step(
+    page,
+    'TransformObject',
+    () => page.keyboard.press('Shift+ArrowDown'),
+    4,
+  );
+  expect(fast.document.entities[0].z).toBeCloseTo(
+    state.document.entities[0].z + 1,
+  );
+});
+
+test('制图工具放置入口、贴墙拖动、锁定穿透', async ({ page }) => {
+  await scene(page);
+  await button(page, /空间要素：入口/).click();
+  const b = (await canvas(page).boundingBox())!;
+  const x = b.x + b.width / 2,
+    y = b.y + b.height / 2;
+  const placed = await step(
+    page,
+    'CreateSpaceFeature',
+    () => page.mouse.click(x, y - 120),
+    3,
+  );
+  const f = placed.document.features[0];
+  expect(f.z).toBe(0.5);
+  const u = Math.min(60, (b.width - 32) / 19.44, (b.height - 74) / 13.94);
+  const top = y - 5.75 * u;
+  const move = async () => {
+    await page.mouse.move(x, top);
+    await page.mouse.down();
+    await page.mouse.move(x + 80, top + 16, { steps: 5 });
+    await page.mouse.up();
+  };
+  const changed = await step(page, 'UpdateSpaceFeature', move, 4);
+  expect(changed.document.features[0].x).toBeGreaterThan(f.x);
+  expect(changed.document.features[0].z).toBe(0.5);
+  await button(page, '底图可拖').click();
+  await move();
+  await revision(page, 4);
+  const restored = await step(
+    page,
+    'UndoDraft',
+    () => page.keyboard.press('Control+z'),
+    5,
+  );
+  expect(restored.document.features).toEqual(placed.document.features);
+  await expect(canvas(page)).toBeVisible();
+});
+
+test('制图工具反向拖框仅回填表单，确认后保存', async ({ page }) => {
+  await scene(page);
+  await button(page, '空间要素').click();
+  await button(page, '新增空间要素').click();
+  await button(page, '在画布拖框绘制区域').click();
+  await expect(canvas(page)).toBeVisible();
+  const b = (await canvas(page).boundingBox())!;
+  const unit = Math.min(60, (b.width - 32) / 19.44, (b.height - 74) / 13.94);
+  await drag(page, -120, -80);
+  await revision(page, 2);
+  expect(
+    Number(await page.getByLabel('要素宽X', { exact: true }).inputValue()),
+  ).toBeCloseTo(120 / unit, 1);
+  await button(page, '预览新增要素').click();
+  await step(
+    page,
+    'CreateSpaceFeature',
+    () => button(page, '确认保存').click(),
+    3,
+  );
+});
+
+test('制图工具的显示偏好跨画布共享，焦点离开取消微调', async ({ page }) => {
+  await scene(page);
+  const c = canvas(page);
+  const menu = page.locator('summary[aria-label="画布显示"]');
+  await c.click();
+  await page.keyboard.down('ArrowRight');
+  await expect(c).toHaveAttribute('aria-label', /微调/);
+  await menu.focus();
+  await page.keyboard.up('ArrowRight');
+  await expect(c).not.toHaveAttribute('aria-label', /微调/);
+  await menu.click();
+  await pickOption(page, '2D名称显示', '隐藏');
+  await pickOption(page, '2D席号显示', '隐藏');
+  await expect(c).toHaveAttribute('data-labels', '0');
+  await pickOption(page, '2D席号显示', '全席号压力对照');
+  await expect(c).toHaveAttribute('data-labels', '8');
+  await menu.click();
+  await button(page, '标尺').click();
+  await toggle(page).click();
+  await expect(page.locator('g.rulers')).toBeVisible();
+  await revision(page, 2);
+});
