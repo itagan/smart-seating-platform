@@ -1,3 +1,4 @@
+import { exercise } from './editor-test.mjs';
 import { chromium, expect } from '@playwright/test';
 import { preview } from 'vite';
 import { resolve } from 'node:path';
@@ -55,6 +56,7 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('.viewer canvas')).toHaveCount(1);
+  await exercise(page, url);
   expect(errors).toEqual([]);
   console.log('双画布 47 席、六类桌椅双向点选、四态、键盘定位、错误恢复通过');
 } finally {

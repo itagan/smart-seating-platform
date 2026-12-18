@@ -163,3 +163,15 @@ npm run test:e2e
 验证页左侧复用正式 SeatingCanvas2D，右侧运行演出端共用的 Pixi Viewer。合成房间包含舞台、分区、六种桌椅及四种席位状态。加载时校验全部 47 席的 ID、实体、号码、世界坐标和状态。在左侧点击长桌锁定席，按“定位 SDK 席位”，清除选择后点击右侧中心，左侧应重新高亮同一席。访问 `/?invalid` 验证缺失引用时拒绝展示，点击“重新加载示例”恢复。
 
 接入其他测试快照时给 Comparison 传不可变 PlanState。meetingInput 复用 projectSeatingState，按字段白名单生成场景和状态，人员、分配关系与版本留在宿主。SDK 的 meetingLayout 仅用于构造本地示例，读取已有方案始终采用原始锚点。独立页面没有保存、发布或正式路由，不能代替 Java/MySQL 联调和生产旅程验收。
+
+### 双渲染器编辑验证
+
+在 [桌椅布局](http://127.0.0.1:5191/?edit) 使用下拉框切换原 SVG 和共享 PixiJS。小会场默认 SVG，[万人场景](http://127.0.0.1:5191/?edit&large) 默认共享画布。开关仅在独立验证入口生效。正式会场搭建仍使用原组件，刷新验证页会重置模拟服务。
+
+- 在共享画布拖动桌椅，空白处框选中心位于矩形内的物品。Shift、Ctrl 或 Command 增减选择，拖动首件上方圆点按各自中心旋转。自动吸附对齐边缘、中心与 15° 角度，Alt 临时关闭。滚轮缩放，中键平移，Esc 取消预览。
+- 拖动时不改确认文档。松手检查修订、选择、权限、物品锁和桌椅占地。单件调用 commitGesture，批量调用 commitBatchGesture。顺时针角转换为右手系负角度，MOVE 使用角度增量，TransformObject 使用绝对弧度。任一物品越界时取消整批。
+- 选择、草稿、撤销和重做由同一个 useVenueDraft 管理。切换保留已确认的草稿和历史，视口由各渲染器自行适配。Ctrl / Command + Z 撤销，Shift + Ctrl / Command + Z 重做。会话注入的本地传输层接收正式序列化请求，模拟 TransformObject、BatchObjects、UndoDraft 和 RedoDraft，未调用线上服务。
+
+`npm run sdk:check` 在本地生产构建上运行原双画布检查和编辑旅程。小场景覆盖锁定、取消、吸附、多选、框选、移动、旋转、切换和跨画布历史。压力场景为 40 × 25 张圆桌，每桌 10 席。脚本检查第 501 桌拖动后只增加一条修订、撤销恢复坐标、缩放后仍能命中。最近一轮数据见 test-results/sdk-10000.json，截图见 test-results/sdk-edit.png 和 test-results/sdk-10000.png。
+
+性能口径为 Chromium 1440 × 900，默认 DPR 1，读取实际 WebGL 设备。loadMs 从导航开始计到编辑器就绪后再过两次动画回调。60 次鼠标移动期间按住 Alt，rafFps 和 p95Ms 统计动画回调频率与间隔，previewFrames 和 submitP95Ms 统计变换预览实际提交次数与 CPU 耗时。ackMs 从松手前到模拟回执更新修订后再过两次动画回调。回调频率无法代表显卡实际呈现帧率，数据仅用于观察本地合成场景，正式性能门禁仍独立运行。

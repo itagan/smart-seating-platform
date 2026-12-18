@@ -84,6 +84,7 @@ watch(
 <template>
   <div class="compare">
     <div class="meeting-heading">
+      <a style="order: 3; color: #1769ed" href="?edit">桌椅布局编辑 ↗</a>
       <div>
         <h1>会务座位核对</h1>
         <p>

@@ -9,4 +9,8 @@ import { sample } from './sample';
  */
 const plan =
   location.search === '?invalid' ? { ...sample, people: [] } : sample;
-createApp(Comparison, { plan }).mount('#root');
+if (new URLSearchParams(location.search).has('edit')) {
+  void import('./EditLab.vue').then(({ default: Lab }) =>
+    createApp(Lab).mount('#root'),
+  );
+} else createApp(Comparison, { plan }).mount('#root');

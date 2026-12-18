@@ -59,7 +59,7 @@ function placementIssue(room: VenueRoom, { preset, x, z, rotationY = 0 }: Placem
  * 查回同一命令后才更新确认态。连续放置也经过此出口，不建立第二套草稿。
  * 认证仅保留在闭包，退出即清除，不进入场景、偏好或候选。
  */
-export function useVenueDraft() {
+export function useVenueDraft(transport?: typeof fetch) {
   let client: ReturnType<typeof venueDraftApi> | undefined;
   let activeAuth = "";
   const signedIn = ref(false);
@@ -260,7 +260,7 @@ export function useVenueDraft() {
   async function signIn(user: string, password: string) {
     await run(async () => {
       const auth = authorization(user.trim(), password);
-      const nextClient = venueDraftApi(auth);
+      const nextClient = venueDraftApi(auth, transport);
       const list = await nextClient.events();
       client = nextClient;
       activeAuth = auth;
@@ -690,12 +690,17 @@ export function useVenueDraft() {
    * 一次有效松手对应一个批量回执。复制包括单件，来源修订固定为按下时的确认态。
    * 冲突或结果未知时保留原命令和偏移，不能把重试切换成普通移动或重分配身份。
    */
-  async function commitBatchGesture(base: GestureBase, ids: readonly string[], dx: number, dz: number) {
+  async function commitBatchGesture(base: GestureBase, ids: readonly string[], dx: number, dz: number, yawDegrees = 0) {
+    /**
+     * 同批各对象绕自身中心同步旋转，沿用 MOVE 原子提交和历史。
+     * 复制不携带增量。避免非法数值经 JSON 序列化为 null。
+     */
+    if (!Number.isFinite(yawDegrees) || Math.abs(yawDegrees) > 180 || (base.copy && yawDegrees !== 0)) return;
     if (!state.value || state.value.draftId !== base.draftId || state.value.revision !== base.revision || lockedNavigation.value
         || !event.value?.canEdit || ids.length < (base.copy ? 1 : 2) || ids.length !== selectedIds.value.length
         || ids.some(id => !selectedIds.value.includes(id))) return;
     startBatch(base.copy ? "copy" : "move", ids, base.copy ? base.revision : undefined);
-    batchForm.value = { ...newBatchForm(base.copy ? "copy" : "move"), dx, dz };
+    batchForm.value = { ...newBatchForm(base.copy ? "copy" : "move"), dx, dz, yawDegrees };
     candidate.value = { eventId: event.value.eventId, draftId: base.draftId, baseRevision: base.revision,
       commandId: crypto.randomUUID(), sourceRevision: base.copy ? base.revision : undefined, batch: batchInput(batchForm.value, batchTargets.value) };
     message.value = "正在保存整体位移。";

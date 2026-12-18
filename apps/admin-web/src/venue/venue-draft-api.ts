@@ -125,7 +125,8 @@ export class VenueHttpError extends Error {
  * Same-origin transport shared by dev and build previews. It never retries automatically:
  * the editing session must retain the command and explicitly look up an ambiguous outcome.
  */
-export function venueDraftApi(authorization: string) {
+/** 验证页可注入仅本会话使用的传输层，正式入口仍走浏览器请求。 */
+export function venueDraftApi(authorization: string, transport: typeof fetch = fetch) {
   const root = "/api/v2/events";
   const draftsPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/scene-drafts`;
   const draftPath = (eventId: string, draftId: string) => `${draftsPath(eventId)}/${encodeURIComponent(draftId)}`;
@@ -141,7 +142,7 @@ export function venueDraftApi(authorization: string) {
   const featureBody = ({ commandId, baseRevision, spaceFeature }: PendingFeature) => ({ commandId, baseRevision, ...spaceFeature });
 
   async function request<T>(url: string, body?: object, commandId?: string): Promise<T> {
-    const response = await fetch(url, {
+    const response = await transport(url, {
       method: body ? "POST" : "GET",
       headers: {
         Authorization: authorization,
