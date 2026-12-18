@@ -10,7 +10,10 @@
     "check": "vue-tsc --noEmit && tsc -p tsconfig.e2e.json",
     "test": "vitest run --maxWorkers=2 tests/*.test.ts",
     "test:sites": "node --test tests/sites-worker.test.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "sdk:prepare": "node sdk-validation/prepare.mjs",
+    "sdk:dev": "npm run sdk:prepare && vite sdk-validation --config sdk-validation/vite.config.mjs --host 127.0.0.1 --port 5191 --strictPort",
+    "sdk:check": "npm run sdk:prepare && vue-tsc --noEmit -p sdk-validation/tsconfig.json && vite build sdk-validation --config sdk-validation/vite.config.mjs && node sdk-validation/test.mjs"
   },
   "dependencies": {
     "@tabler/icons-vue": "^3.35.0",

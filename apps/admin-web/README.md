@@ -152,3 +152,14 @@ npm run test:e2e
 冷数据证据每DPR须5个独立browserPID/contextID，sceneSHA256匹配同一场景，geometryReadyAtMs-requestAtMs遵守既有首屏预算；无人员空场不能替代含锁定安排的移动身份保护证据。
 
 会场体验显示：2D画布显示菜单的名称/席号默认自动，按实际屏幕文字边界避让；隐藏不删除目录节点，`data-label-visible`只供只读验证。完整业务kind来自对象meta，不依赖短名称；全席号压力对照可重叠。机器配置v6冻结canvasDisplayBudget，基准renderConfig单列2D策略/开关，canvas2D记录测量时实际可见文字数；不同方法/LOD不混池。
+
+## 会务 SDK 独立验证
+
+准备好本项目 admin-web 与 EasyEvents 仓库的 npm 依赖、Playwright Chromium。默认两仓库同级，EasyEvents 目录名为 EntertainmentPerformance。其他位置可设置环境变量 `VENUE_SDK_ROOT` 为其绝对路径。在 apps/admin-web 运行以下命令。
+
+- `npm run sdk:dev` 先本地构建、打包，再将压缩包离线安装在 sdk-validation/node_modules，访问 http://127.0.0.1:5191/ 。修改 SDK 后重新启动该命令。
+- `npm run sdk:check` 从打包开始运行类型、独立构建和 Chromium 验证。截图在 test-results/sdk-comparison.png，未纳入版本控制。
+
+验证页左侧复用正式 SeatingCanvas2D，右侧运行演出端共用的 Pixi Viewer。合成房间包含舞台、分区、六种桌椅及四种席位状态。加载时校验全部 47 席的 ID、实体、号码、世界坐标和状态。在左侧点击长桌锁定席，按“定位 SDK 席位”，清除选择后点击右侧中心，左侧应重新高亮同一席。访问 `/?invalid` 验证缺失引用时拒绝展示，点击“重新加载示例”恢复。
+
+接入其他测试快照时给 Comparison 传不可变 PlanState。meetingInput 复用 projectSeatingState，按字段白名单生成场景和状态，人员、分配关系与版本留在宿主。SDK 的 meetingLayout 仅用于构造本地示例，读取已有方案始终采用原始锚点。独立页面没有保存、发布或正式路由，不能代替 Java/MySQL 联调和生产旅程验收。
