@@ -4,8 +4,8 @@ import {
   type VenueDocument,
   type VenueEntity,
   type VenueSpatialFeature,
-} from '@ep/venue-sdk';
-import { yawRadToClockwiseDeg } from '@ep/venue-sdk/geometry';
+} from '@itagan/venue-engine';
+import { yawRadToClockwiseDeg } from '@itagan/venue-engine/geometry';
 
 export type FurnitureKind =
   | 'ROUND_TABLE'

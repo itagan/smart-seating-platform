@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
-import { mountObjectEditor, type ObjectIntent } from '@ep/venue-sdk/objects';
+import { mountObjectEditor, type ObjectIntent } from '@itagan/venue-engine/objects';
 import { meetingDocument } from './meeting-sdk-document';
 import {
   ElButton,

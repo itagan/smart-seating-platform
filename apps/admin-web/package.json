@@ -11,13 +11,13 @@
     "test": "vitest run --maxWorkers=2 tests/*.test.ts",
     "test:sites": "node --test tests/sites-worker.test.mjs",
     "test:e2e": "playwright test",
-    "sdk:prepare": "node sdk-validation/prepare.mjs",
-    "sdk:dev": "npm run sdk:prepare && vite sdk-validation --config sdk-validation/vite.config.mjs --host 127.0.0.1 --port 5191 --strictPort",
-    "sdk:check": "npm run sdk:prepare && vue-tsc --noEmit -p sdk-validation/tsconfig.json && vite build sdk-validation --config sdk-validation/vite.config.mjs && node sdk-validation/test.mjs",
-    "build:pixi": "npm run sdk:prepare && vue-tsc --noEmit -p sdk-validation/tsconfig.json && VITE_VENUE_PIXI=1 npm run build",
-    "dev:pixi": "npm run sdk:prepare && VITE_VENUE_PIXI=1 vite --force --host 127.0.0.1"
+    "sdk:dev": "vite sdk-validation --config sdk-validation/vite.config.mjs --host 127.0.0.1 --port 5191 --strictPort",
+    "sdk:check": "vue-tsc --noEmit -p sdk-validation/tsconfig.json && vite build sdk-validation --config sdk-validation/vite.config.mjs && node sdk-validation/test.mjs",
+    "build:pixi": "vue-tsc --noEmit -p sdk-validation/tsconfig.json && VITE_VENUE_PIXI=1 npm run build",
+    "dev:pixi": "VITE_VENUE_PIXI=1 vite --force --host 127.0.0.1"
   },
   "dependencies": {
+    "@itagan/venue-engine": "^0.1.0-alpha.1",
     "@tabler/icons-vue": "^3.35.0",
     "element-plus": "^2.14.7",
     "pixi.js": "^8.14.0",

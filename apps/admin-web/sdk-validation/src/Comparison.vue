@@ -4,7 +4,7 @@ import {
   meetingColors,
   meetingDocumentWithStates,
 } from './meeting-sdk-document';
-import { createPixiViewer } from '@ep/venue-sdk/viewer';
+import { createPixiViewer } from '@itagan/venue-engine/viewer';
 import { ElButton, ElAlert, ElSelect, ElOption } from '../../src/ep';
 import SeatingCanvas2D from '../../src/seating/SeatingCanvas2D.vue';
 import { meetingInput } from '../../src/seating/meeting-sdk-adapter';

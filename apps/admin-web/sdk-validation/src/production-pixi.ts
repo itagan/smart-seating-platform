@@ -1,4 +1,4 @@
-import { mountObjectEditor } from '@ep/venue-sdk/objects';
+import { mountObjectEditor } from '@itagan/venue-engine/objects';
 import { meetingDocument } from './meeting-sdk-document';
 import type { CanvasFrame, MountCanvas } from '../../src/venue/pixi-runtime';
 
