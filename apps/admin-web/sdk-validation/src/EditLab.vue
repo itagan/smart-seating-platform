@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { mountObjectEditor, type ObjectIntent } from '@ep/venue-sdk/objects';
-import { meetingDocument } from '@ep/venue-sdk/meeting';
+import { meetingDocument } from './meeting-sdk-document';
 import {
   ElButton,
   ElCheckbox,

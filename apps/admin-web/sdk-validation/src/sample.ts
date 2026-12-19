@@ -1,4 +1,4 @@
-import { meetingLayout, type FurnitureKind } from '@ep/venue-sdk/meeting';
+import { meetingLayout, type FurnitureKind } from './meeting-sdk-document';
 import type { PlanState } from '../../src/seating/seating-types';
 import type { VenueEntity } from '../../src/venue/venue-draft-api';
 

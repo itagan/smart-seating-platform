@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -46,6 +46,12 @@ try {
     ],
     { stdio: 'inherit' },
   );
+  // 宿主仅声明 pixi.js 时，离线验证目录补充 SDK 可选 peerDependency pixi-viewport。
+  const viewportLink = resolve('sdk-validation/node_modules/pixi-viewport');
+  const viewportSrc = resolve(root, 'node_modules/pixi-viewport');
+  if (!existsSync(viewportLink) && existsSync(viewportSrc)) {
+    symlinkSync(viewportSrc, viewportLink, 'dir');
+  }
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

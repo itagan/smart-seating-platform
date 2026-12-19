@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { meetingColors, meetingDocument } from '@ep/venue-sdk/meeting';
+import {
+  meetingColors,
+  meetingDocumentWithStates,
+} from './meeting-sdk-document';
 import { createPixiViewer } from '@ep/venue-sdk/viewer';
 import { ElButton, ElAlert, ElSelect, ElOption } from '../../src/ep';
 import SeatingCanvas2D from '../../src/seating/SeatingCanvas2D.vue';
@@ -52,21 +55,26 @@ watch(
     });
     try {
       const input = meetingInput(props.plan, p);
-      const doc = meetingDocument(input.scene, input.status);
+      const { document: doc, seatStates } = meetingDocumentWithStates(
+        input.scene,
+        input.status,
+      );
       if (doc.seats.length !== p.seats.length)
         throw new Error('席位数量不一致');
       for (const s of doc.seats) {
         const source = p.seatsById.get(s.id);
+        const state = seatStates.get(s.id)?.colorKey;
         if (
           !source ||
           source.entityId !== s.entityId ||
           source.code !== s.seatLabel ||
-          source.status !== s.styleId ||
+          source.status !== state ||
           Math.hypot(source.x - s.position.x, source.z - s.position.z) > 1e-6
         )
           throw new Error('席位投影不一致 ' + s.id);
       }
       viewer = createPixiViewer(doc);
+      viewer.setSeatStates(seatStates);
       viewer.onPick(select);
       await viewer.mount(el);
       if (active) ready.value = true;

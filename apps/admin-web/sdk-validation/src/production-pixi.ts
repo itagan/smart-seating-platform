@@ -1,5 +1,5 @@
 import { mountObjectEditor } from '@ep/venue-sdk/objects';
-import { meetingDocument } from '@ep/venue-sdk/meeting';
+import { meetingDocument } from './meeting-sdk-document';
 import type { CanvasFrame, MountCanvas } from '../../src/venue/pixi-runtime';
 
 /**
