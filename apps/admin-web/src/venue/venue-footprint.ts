@@ -1,3 +1,4 @@
+import { entityBounds, yawRadToClockwiseDeg } from "@itagan/venue-engine/geometry";
 import type { ObjectPose, PresetSlot, VenueRoom } from "./venue-draft-api";
 
 const EPSILON = 1e-9;
@@ -26,13 +27,13 @@ export function rotationHandleGeometry(pose: Pick<ObjectPose, "x" | "z" | "rotat
   };
 }
 
-/** Rotated body plus each seat's conservative 0.5 m square, shared by box selection and local validation. */
+/** Rotated body plus each seat's conservative 0.5 m square; body bounds delegate to SDK entityBounds. */
 export function footprintBounds(body: { width: number; depth: number },
   seats: readonly Pick<PresetSlot, "x" | "z">[], x: number, z: number, yaw: number): RoomBounds {
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
   const ac = Math.abs(cos), as = Math.abs(sin);
-  const hx = (ac * body.width + as * body.depth) / 2, hz = (as * body.width + ac * body.depth) / 2;
-  const bounds = { minX: x - hx, maxX: x + hx, minZ: z - hz, maxZ: z + hz };
+  const bodyBox = entityBounds({ x, z, width: body.width, depth: body.depth, rotation: yawRadToClockwiseDeg(yaw) });
+  const bounds = { minX: bodyBox.minX, maxX: bodyBox.maxX, minZ: bodyBox.minZ, maxZ: bodyBox.maxZ };
   const half = (ac + as) * 0.25;
   for (const seat of seats) {
     const sx = x + cos * seat.x + sin * seat.z, sz = z - sin * seat.x + cos * seat.z;

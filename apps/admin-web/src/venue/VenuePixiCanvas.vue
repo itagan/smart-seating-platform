@@ -19,6 +19,7 @@ const emit = defineEmits<{
   commit: [intent: Parameters<CanvasActions['commit']>[0]];
   fallback: [];
   draft: [event: CanvasDraft];
+  error: [hint: { code: string; message: string; layerId?: string }];
 }>();
 const host = ref<HTMLElement>();
 const ready = ref(false);
@@ -29,6 +30,18 @@ let disposed = false;
  * 渲染失败只退回原画布，不能取消、重发或清空待查回命令。
  * 旧画布的异步挂载即使晚到，也不再拥有提交权限。
  */
+async function reportAndFallback(cause?: unknown) {
+  if (cause) {
+    try {
+      const { describeSdkError } = await import('../../sdk-validation/src/meeting-sdk-space');
+      const hint = describeSdkError(cause);
+      if (hint && !disposed) emit('error', hint);
+    } catch {
+      // 忽略辅助错误分类加载失败，确保回退路径可靠。
+    }
+  }
+  fallback();
+}
 function fallback() {
   if (!disposed) {
     ready.value = false;
@@ -69,8 +82,8 @@ onMounted(async () => {
       editor.update(props.frame);
     editor.select(props.frame.selection);
     ready.value = true;
-  } catch {
-    fallback();
+  } catch (cause) {
+    void reportAndFallback(cause);
   }
 });
 /**
@@ -92,8 +105,8 @@ watch(
         editor.cancel();
         editor.select(frame.selection);
       }
-    } catch {
-      fallback();
+    } catch (cause) {
+      void reportAndFallback(cause);
     }
   },
 );

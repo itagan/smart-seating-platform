@@ -1,0 +1,303 @@
+import * as T from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import type { SavedThreeCamera } from '../venue-display';
+import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment';
+import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
+import type { ThreePreferences, ThreeSelection, ThreeView } from './venue-three-engine';
+import { viewToVenueDocument } from './meeting-sdk-bridge';
+import { createMeetingThreeVenue } from '../../sdk-validation/src/meeting-sdk-three';
+
+type Callbacks = {
+  select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
+  failed: (message: string) => void;
+  mode: (view: ThreeView) => void;
+  backend: (label: string, software: boolean) => void;
+};
+
+type SdkVenueInstance = ReturnType<typeof createMeetingThreeVenue>;
+
+/**
+ * 基于 @itagan/venue-three 的只读 3D 会场渲染器，接口与 VenueThreeEngine 对齐。
+ * 宿主仅管理 WebGLRenderer、相机、OrbitControls 与地板网格；
+ * 场景模型、座椅实例化、射线拾取与四态增量更新全部委托 SDK。
+ */
+export class SdkThreeEngine {
+  private readonly renderer!: T.WebGLRenderer;
+  private readonly scene = new T.Scene();
+  private readonly camera = new T.PerspectiveCamera(45, 1, 0.05, 10000);
+  private readonly controls!: OrbitControls;
+  private readonly hemiLight = new T.HemisphereLight('#ffffff', '#94a3b8', 1.2);
+  private readonly keyLight = new T.DirectionalLight('#fffdf8', 1.35);
+  private readonly floorGroup = new T.Group();
+  private readonly resize!: ResizeObserver;
+  private venue?: SdkVenueInstance;
+  private view?: VenueView;
+  private selection: ThreeSelection = { entityIds: [], enabled: false };
+  private cameraMode: ThreeView = 'room';
+  private floorKey = '';
+  private docSignature = '';
+  private frame = 0;
+  private dead = false;
+  private pointer = { x: 0, y: 0, button: 0 };
+  private appliedTheme?: ThreeTheme;
+
+  constructor(
+    private host: HTMLElement,
+    private callbacks: Callbacks,
+    preferences: ThreePreferences,
+  ) {
+    try {
+      this.renderer = new T.WebGLRenderer({ antialias: preferences.quality !== 'low' });
+      this.renderer.setClearColor('#f3f6fb');
+      this.renderer.outputColorSpace = T.SRGBColorSpace;
+      this.host.append(this.renderer.domElement);
+      this.renderer.domElement.setAttribute('aria-label', '3D 会场视图（SDK）');
+
+      this.hemiLight.position.set(0, 50, 0);
+      this.keyLight.position.set(18, 32, 22);
+      this.scene.add(this.hemiLight, this.keyLight, this.floorGroup);
+
+      this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+      this.controls.enableDamping = true;
+      this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
+      this.controls.addEventListener('start', () => this.setMode('free'));
+      this.controls.addEventListener('change', () => this.schedule());
+
+      this.renderer.domElement.addEventListener('pointerdown', this.down);
+      this.renderer.domElement.addEventListener('pointerup', this.up);
+      this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
+
+      this.resize = new ResizeObserver(() => this.fitSize());
+      this.resize.observe(this.host);
+      this.fitSize();
+      this.applyTheme(preferences.theme ?? 'daylight');
+
+      const gl = this.renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const label = ext
+        ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
+        : 'WebGL';
+      const software = /swiftshader|llvmpipe|software/i.test(label);
+      this.callbacks.backend(`${label} · SDK`, software);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  private setMode(next: ThreeView) {
+    if (this.cameraMode !== next) {
+      this.cameraMode = next;
+      this.callbacks.mode(next);
+    }
+  }
+
+  private applyTheme(theme: ThreeTheme) {
+    if (this.appliedTheme === theme) return;
+    this.appliedTheme = theme;
+    const palette = THREE_THEME_PALETTES[theme];
+    this.scene.background = new T.Color(palette.clearColor);
+    this.renderer.setClearColor(palette.clearColor);
+    this.hemiLight.intensity = palette.hemiIntensity;
+    this.keyLight.intensity = palette.keyIntensity;
+  }
+
+  private fitSize() {
+    if (this.dead) return;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height, false);
+    this.schedule();
+  }
+
+  private schedule() {
+    if (this.dead || this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (this.dead) return;
+      this.controls.update();
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  private rebuildFloor(width: number, depth: number) {
+    const key = `${width}x${depth}`;
+    if (this.floorKey === key) return;
+    this.floorKey = key;
+    this.floorGroup.clear();
+    const geo = new T.PlaneGeometry(width, depth);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new T.MeshStandardMaterial({
+      color: '#f8fafc',
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    const mesh = new T.Mesh(geo, mat);
+    mesh.position.set(width / 2, -0.01, depth / 2);
+    const grid = new T.GridHelper(
+      Math.max(width, depth),
+      Math.max(4, Math.round(Math.max(width, depth) / 2)),
+      '#cbd5e1',
+      '#e2e8f0',
+    );
+    grid.position.set(width / 2, 0, depth / 2);
+    this.floorGroup.add(mesh, grid);
+  }
+
+  private buildSignature(view: VenueView) {
+    return [
+      view.room.width,
+      view.room.depth,
+      view.room.height,
+      view.objects.length,
+      view.seatCount,
+      view.features.length,
+      ...view.objects.map(
+        (o) =>
+          `${o.entityId}:${o.muted ? 1 : 0}:${o.removing ? 1 : 0}:${o.entity?.x ?? 0}:${o.entity?.z ?? 0}:${o.entity?.rotationY ?? 0}`,
+      ),
+    ].join('|');
+  }
+
+  sync(
+    view: VenueView,
+    selection: ThreeSelection,
+    preferences: ThreePreferences,
+    _visibleKinds: readonly string[],
+    _eventTitle?: string,
+  ) {
+    if (this.dead) return;
+    this.view = view;
+    this.selection = selection;
+    this.applyTheme(preferences.theme ?? 'daylight');
+    this.renderer.setPixelRatio(
+      Math.min(preferences.quality === 'low' ? 1 : window.devicePixelRatio || 1, 2),
+    );
+    this.rebuildFloor(view.room.width, view.room.depth);
+
+    const sig = this.buildSignature(view);
+    const { document, seatStates } = viewToVenueDocument(view, {
+      occupiedSeats: selection.occupiedSeats,
+      disabledSeats: selection.disabledSeats,
+      lockedSeats: selection.lockedSeats,
+    });
+
+    if (!this.venue || sig !== this.docSignature) {
+      const hadVenue = !!this.venue;
+      if (this.venue) {
+        this.scene.remove(this.venue.group);
+        this.venue.dispose();
+      }
+      this.venue = createMeetingThreeVenue(document, { occlusion: true });
+      this.scene.add(this.venue.group);
+      this.docSignature = sig;
+      if (!hadVenue) this.locate('room');
+    }
+
+    this.venue.patch(seatStates.entries());
+    this.schedule();
+  }
+
+  locate(viewMode: Exclude<ThreeView, 'free'>): boolean {
+    if (!this.view) return false;
+    const { width, depth } = this.view.room;
+    const span = Math.max(width, depth, 6);
+    if (viewMode === 'selected') {
+      const objects = visibleSelectionObjects(this.view, this.selection.entityIds);
+      const id = objects[0]?.businessId ?? objects[0]?.entityId;
+      if (!id || !this.venue) return false;
+      const center = this.venue.focus(id);
+      this.controls.target.copy(center);
+      this.camera.position.set(center.x, center.y + 6, center.z + 7);
+    } else if (viewMode === 'stage') {
+      const stage = this.view.objects.find(
+        (o) => !o.muted && !o.removing && o.entity?.kind === '舞台',
+      );
+      if (!stage?.entity) return false;
+      this.controls.target.set(stage.entity.x, 1.2, stage.entity.z);
+      this.camera.position.set(stage.entity.x, 3.8, Math.min(depth + 2, stage.entity.z + span * 0.45));
+    } else if (viewMode === 'eye') {
+      const entrance = this.view.features.find(
+        (f) => !f.muted && !f.removing && f.kind === 'ENTRANCE',
+      );
+      if (!entrance) return false;
+      this.camera.position.set(entrance.x, 1.65, entrance.z);
+      this.controls.target.set(width / 2, 1.2, depth * 0.25);
+    } else {
+      this.controls.target.set(width / 2, 0, depth / 2);
+      this.camera.position.set(width * 0.5, span * 0.68, depth * 1.25);
+    }
+    this.controls.update();
+    this.setMode(viewMode);
+    this.schedule();
+    return true;
+  }
+
+  snapshot(): SavedThreeCamera {
+    return {
+      position: [this.camera.position.x, this.camera.position.y, this.camera.position.z],
+      target: [this.controls.target.x, this.controls.target.y, this.controls.target.z],
+      mode: this.cameraMode,
+      near: this.camera.near,
+      far: this.camera.far,
+    };
+  }
+
+  restore(saved: SavedThreeCamera) {
+    this.camera.near = saved.near;
+    this.camera.far = saved.far;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(...saved.position);
+    this.controls.target.set(...saved.target);
+    this.controls.update();
+    this.setMode(saved.mode);
+    this.schedule();
+  }
+
+  private down = (event: PointerEvent) => {
+    this.pointer = { x: event.clientX, y: event.clientY, button: event.button };
+  };
+
+  private up = (event: PointerEvent) => {
+    if (!this.venue || !this.selection.enabled || this.pointer.button !== 0) return;
+    if (Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) > 5) return;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new T.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const ray = new T.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const hit = this.venue.pick(ray);
+    if (hit) {
+      this.callbacks.select(
+        hit.seatId ? { entityId: hit.entityId, seatId: hit.seatId } : { entityId: hit.entityId },
+      );
+    }
+  };
+
+  private lost = (event: Event) => {
+    event.preventDefault();
+    this.callbacks.failed('3D 图形上下文已丢失，正在回退。');
+  };
+
+  dispose() {
+    if (this.dead) return;
+    this.dead = true;
+    cancelAnimationFrame(this.frame);
+    this.resize?.disconnect();
+    if (this.venue) {
+      this.scene.remove(this.venue.group);
+      this.venue.dispose();
+      this.venue = undefined;
+    }
+    this.renderer?.domElement?.removeEventListener('pointerdown', this.down);
+    this.renderer?.domElement?.removeEventListener('pointerup', this.up);
+    this.renderer?.domElement?.removeEventListener('webglcontextlost', this.lost);
+    this.controls?.dispose();
+    this.renderer?.dispose();
+    this.renderer?.domElement?.remove();
+  }
+}
