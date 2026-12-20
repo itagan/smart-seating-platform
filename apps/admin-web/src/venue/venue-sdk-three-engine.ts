@@ -99,8 +99,8 @@ export class SdkThreeEngine {
     const palette = THREE_THEME_PALETTES[theme];
     this.scene.background = new T.Color(palette.clearColor);
     this.renderer.setClearColor(palette.clearColor);
-    this.hemiLight.intensity = palette.hemiIntensity;
-    this.keyLight.intensity = palette.keyIntensity;
+    this.hemiLight.intensity = theme === 'daylight' ? Math.min(palette.hemiIntensity, 0.85) : palette.hemiIntensity;
+    this.keyLight.intensity = theme === 'daylight' ? Math.min(palette.keyIntensity, 0.95) : palette.keyIntensity;
   }
 
   private fitSize() {
@@ -141,11 +141,11 @@ export class SdkThreeEngine {
     this.roomShell = createRoomShell(
       { width, depth, height },
       {
-        floorColor: isDay ? '#d9e3f0' : palette.floorColor,
-        gridColor: isDay ? '#b8c8dc' : palette.gridColor,
-        gridCenterColor: isDay ? '#7f98b7' : palette.edgeColor,
-        wallColor: isDay ? '#c7d5e8' : palette.wallNorthColor,
-        wallOpacity: 0.72,
+        floorColor: isDay ? '#cbd8e8' : palette.floorColor,
+        gridColor: isDay ? '#9eb2cb' : palette.gridColor,
+        gridCenterColor: isDay ? '#6d87a8' : palette.edgeColor,
+        wallColor: isDay ? '#b4c6dc' : palette.wallNorthColor,
+        wallOpacity: isDay ? 0.55 : 0.72,
         hideNearWall: preferences.hideNearWall,
       },
     );
@@ -237,8 +237,8 @@ export class SdkThreeEngine {
       this.camera.position.set(entrance.x, 1.65, entrance.z);
       this.controls.target.set(width / 2, 1.2, depth * 0.25);
     } else {
-      this.controls.target.set(width / 2, 0, depth / 2);
-      this.camera.position.set(width * 0.5, span * 0.68, depth * 1.25);
+      this.controls.target.set(width / 2, 0.6, depth / 2);
+      this.camera.position.set(width * 0.5, span * 0.88, depth * 1.52);
     }
     this.controls.update();
     this.setMode(viewMode);

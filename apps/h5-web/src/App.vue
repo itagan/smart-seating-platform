@@ -1744,8 +1744,8 @@ onUnmounted(() => {
 }
 
 .view-mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  align-items: center;
   gap: 2px;
   padding: 2px;
   border-radius: 9px;
@@ -1762,7 +1762,8 @@ onUnmounted(() => {
 .view-mode-switch button {
   min-width: 0 !important;
   height: 28px !important;
-  padding: 0 4px !important;
+  padding: 0 6px !important;
+  white-space: nowrap;
   border: 0 !important;
   border-radius: 7px !important;
   box-shadow: none !important;
