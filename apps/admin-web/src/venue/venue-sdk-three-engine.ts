@@ -5,6 +5,7 @@ import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment
 import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
 import type { ThreePreferences, ThreeSelection, ThreeView } from './venue-three-engine';
 import { viewToVenueDocument } from './meeting-sdk-bridge';
+import { createRoomShell } from '@itagan/venue-three';
 import { createMeetingThreeVenue } from '../../sdk-validation/src/meeting-sdk-three';
 
 type Callbacks = {
@@ -28,8 +29,8 @@ export class SdkThreeEngine {
   private readonly controls!: OrbitControls;
   private readonly hemiLight = new T.HemisphereLight('#ffffff', '#94a3b8', 1.2);
   private readonly keyLight = new T.DirectionalLight('#fffdf8', 1.35);
-  private readonly floorGroup = new T.Group();
   private readonly resize!: ResizeObserver;
+  private roomShell?: ReturnType<typeof createRoomShell>;
   private venue?: SdkVenueInstance;
   private view?: VenueView;
   private selection: ThreeSelection = { entityIds: [], enabled: false };
@@ -55,7 +56,7 @@ export class SdkThreeEngine {
 
       this.hemiLight.position.set(0, 50, 0);
       this.keyLight.position.set(18, 32, 22);
-      this.scene.add(this.hemiLight, this.keyLight, this.floorGroup);
+      this.scene.add(this.hemiLight, this.keyLight);
 
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.enableDamping = true;
@@ -118,32 +119,35 @@ export class SdkThreeEngine {
       this.frame = 0;
       if (this.dead) return;
       this.controls.update();
+      this.roomShell?.update(this.camera);
       this.renderer.render(this.scene, this.camera);
     });
   }
 
-  private rebuildFloor(width: number, depth: number) {
-    const key = `${width}x${depth}`;
-    if (this.floorKey === key) return;
+  private rebuildFloor(width: number, depth: number, height: number, preferences: ThreePreferences) {
+    const theme = preferences.theme ?? 'daylight';
+    const key = `${width}x${depth}x${height}:${theme}`;
+    if (this.floorKey === key && this.roomShell) {
+      this.roomShell.setHideNearWall(preferences.hideNearWall);
+      return;
+    }
     this.floorKey = key;
-    this.floorGroup.clear();
-    const geo = new T.PlaneGeometry(width, depth);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new T.MeshStandardMaterial({
-      color: '#f8fafc',
-      roughness: 0.92,
-      metalness: 0.02,
-    });
-    const mesh = new T.Mesh(geo, mat);
-    mesh.position.set(width / 2, -0.01, depth / 2);
-    const grid = new T.GridHelper(
-      Math.max(width, depth),
-      Math.max(4, Math.round(Math.max(width, depth) / 2)),
-      '#cbd5e1',
-      '#e2e8f0',
+    if (this.roomShell) {
+      this.scene.remove(this.roomShell.group);
+      this.roomShell.dispose();
+    }
+    const palette = THREE_THEME_PALETTES[theme];
+    this.roomShell = createRoomShell(
+      { width, depth, height },
+      {
+        floorColor: palette.floorColor,
+        gridColor: palette.gridColor,
+        gridCenterColor: palette.edgeColor,
+        wallColor: palette.wallNorthColor,
+        hideNearWall: preferences.hideNearWall,
+      },
     );
-    grid.position.set(width / 2, 0, depth / 2);
-    this.floorGroup.add(mesh, grid);
+    this.scene.add(this.roomShell.group);
   }
 
   private buildSignature(view: VenueView) {
@@ -175,7 +179,7 @@ export class SdkThreeEngine {
     this.renderer.setPixelRatio(
       Math.min(preferences.quality === 'low' ? 1 : window.devicePixelRatio || 1, 2),
     );
-    this.rebuildFloor(view.room.width, view.room.depth);
+    this.rebuildFloor(view.room.width, view.room.depth, view.room.height, preferences);
 
     const sig = this.buildSignature(view);
     const { document, seatStates } = viewToVenueDocument(view, {
@@ -186,7 +190,12 @@ export class SdkThreeEngine {
 
     if (!this.venue || sig !== this.docSignature) {
       const hadVenue = !!this.venue;
-      if (this.venue) {
+      if (this.roomShell) {
+      this.scene.remove(this.roomShell.group);
+      this.roomShell.dispose();
+      this.roomShell = undefined;
+    }
+    if (this.venue) {
         this.scene.remove(this.venue.group);
         this.venue.dispose();
       }
@@ -288,6 +297,11 @@ export class SdkThreeEngine {
     this.dead = true;
     cancelAnimationFrame(this.frame);
     this.resize?.disconnect();
+    if (this.roomShell) {
+      this.scene.remove(this.roomShell.group);
+      this.roomShell.dispose();
+      this.roomShell = undefined;
+    }
     if (this.venue) {
       this.scene.remove(this.venue.group);
       this.venue.dispose();
