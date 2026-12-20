@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { IconFocusCentered, IconMap2, IconMinimize } from '@tabler/icons-vue';
+import { createMinimapProjection } from '@itagan/venue-engine/geometry';
 
 /**
  * 大型会场 2D 鸟瞰小地图（Minimap Navigator）。
@@ -29,23 +30,28 @@ let dragging = false;
 
 const selectedSet = computed(() => new Set(props.selectedIds ?? []));
 
-/** 按房间长宽比计算缩略画布尺寸，保持空间方位一致且不超过 148 × 88 px。 */
-const mapSize = computed(() => {
-  const maxW = 148;
-  const maxH = 88;
-  const w = Math.max(1, props.roomWidth);
-  const d = Math.max(1, props.roomDepth);
-  const scale = Math.min(maxW / w, maxH / d);
-  return { width: Math.max(68, Math.round(w * scale)), height: Math.max(46, Math.round(d * scale)) };
-});
+/** 按房间长宽比计算缩略画布投影（复用 SDK createMinimapProjection），不超过 148 × 88 px。 */
+const projection = computed(() =>
+  createMinimapProjection(
+    { x: 0, z: 0, width: Math.max(1, props.roomWidth), depth: Math.max(1, props.roomDepth) },
+    148,
+    88,
+    68,
+    46,
+  ),
+);
+const mapSize = computed(() => ({
+  width: Math.round(projection.value.width),
+  height: Math.round(projection.value.height),
+}));
 
 /** 将指针在缩略 SVG 上的屏幕坐标换算为会场世界坐标（米）。 */
 function pointToWorld(event: PointerEvent): { x: number; z: number } | undefined {
   const rect = mapSvg.value?.getBoundingClientRect();
   if (!rect || rect.width <= 0 || rect.height <= 0) return undefined;
-  const rx = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  const rz = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-  return { x: rx * props.roomWidth, z: rz * props.roomDepth };
+  const mapX = Math.max(0, Math.min(projection.value.width, ((event.clientX - rect.left) / rect.width) * projection.value.width));
+  const mapY = Math.max(0, Math.min(projection.value.height, ((event.clientY - rect.top) / rect.height) * projection.value.height));
+  return projection.value.toWorld(mapX, mapY);
 }
 
 function onPointerDown(event: PointerEvent) {

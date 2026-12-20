@@ -1,3 +1,4 @@
+import { createSpatialIndex, type SpatialIndex } from "@itagan/venue-engine/geometry";
 import type { VenueEntity } from "./venue-draft-api";
 import { footprintBounds, type RoomBounds } from "./venue-footprint";
 
@@ -16,12 +17,13 @@ export type EntitySpatialEntry = Readonly<{
 
 /**
  * 轻量 2D 网格索引，仅在已确认草稿实体集合变化时重建。
- * 同时维护二维网格桶（点选命中）与 X/Z 单轴带状桶（磁吸与辅助参考线）。
+ * 二维矩形查询委托 @itagan/venue-engine/geometry 的 createSpatialIndex；
+ * 额外保留 X/Z 单轴带状桶用于磁吸与辅助参考线。
  */
 export type EntitySpatialGrid = Readonly<{
   cellSize: number;
   entries: readonly EntitySpatialEntry[];
-  cells: ReadonlyMap<string, readonly EntitySpatialEntry[]>;
+  spatial: SpatialIndex<EntitySpatialEntry>;
   xBuckets: ReadonlyMap<number, readonly EntitySpatialEntry[]>;
   zBuckets: ReadonlyMap<number, readonly EntitySpatialEntry[]>;
 }>;
@@ -48,9 +50,9 @@ export function buildEntitySpatialGrid(
 ): EntitySpatialGrid {
   const safeCell = Number.isFinite(cellSize) && cellSize > 0 ? cellSize : DEFAULT_CELL_SIZE;
   const entries: EntitySpatialEntry[] = [];
-  const cells = new Map<string, EntitySpatialEntry[]>();
   const xBuckets = new Map<number, EntitySpatialEntry[]>();
   const zBuckets = new Map<number, EntitySpatialEntry[]>();
+  const indexed: { bounds: { minX: number; minY: number; maxX: number; maxY: number }; value: EntitySpatialEntry }[] = [];
 
   for (let i = 0; i < entities.length; i++) {
     const entity = entities[i]!;
@@ -61,53 +63,38 @@ export function buildEntitySpatialGrid(
     const maxZ = Math.max(bounds.maxZ, entity.z);
     const entry: EntitySpatialEntry = { index: i, entity, bounds, minX, maxX, minZ, maxZ };
     entries.push(entry);
+    indexed.push({ bounds: { minX, minY: minZ, maxX, maxY: maxZ }, value: entry });
 
     const [x0, x1] = bucketRange(minX, maxX, safeCell);
     const [z0, z1] = bucketRange(minZ, maxZ, safeCell);
-    for (let bx = x0; bx <= x1; bx++) {
-      appendBucket(xBuckets, bx, entry);
-      for (let bz = z0; bz <= z1; bz++) {
-        appendBucket(cells, `${bx}:${bz}`, entry);
-      }
-    }
-    for (let bz = z0; bz <= z1; bz++) {
-      appendBucket(zBuckets, bz, entry);
-    }
+    for (let bx = x0; bx <= x1; bx++) appendBucket(xBuckets, bx, entry);
+    for (let bz = z0; bz <= z1; bz++) appendBucket(zBuckets, bz, entry);
   }
 
-  return { cellSize: safeCell, entries, cells, xBuckets, zBuckets };
+  return {
+    cellSize: safeCell,
+    entries,
+    spatial: createSpatialIndex(indexed, safeCell),
+    xBuckets,
+    zBuckets,
+  };
 }
 
 /**
- * 查询与给定二维包围盒相交的候选实体，利用已记录的包络实现无损过滤。
+ * 查询与给定二维包围盒相交的候选实体，委托 SDK createSpatialIndex 实现无损过滤。
  */
 export function queryEntitySpatialGrid(
   grid: EntitySpatialGrid,
   area: RoomBounds,
   excludeIds?: ReadonlySet<string>,
 ): EntitySpatialEntry[] {
-  const [x0, x1] = bucketRange(area.minX, area.maxX, grid.cellSize);
-  const [z0, z1] = bucketRange(area.minZ, area.maxZ, grid.cellSize);
-  const seen = new Set<number>();
-  const result: EntitySpatialEntry[] = [];
-
-  for (let bx = x0; bx <= x1; bx++) {
-    for (let bz = z0; bz <= z1; bz++) {
-      const bucket = grid.cells.get(`${bx}:${bz}`);
-      if (!bucket) continue;
-      for (const entry of bucket) {
-        if (seen.has(entry.index)) continue;
-        seen.add(entry.index);
-        if (excludeIds?.has(entry.entity.entityId)) continue;
-        if (entry.maxX < area.minX || entry.minX > area.maxX || entry.maxZ < area.minZ || entry.minZ > area.maxZ) {
-          continue;
-        }
-        result.push(entry);
-      }
-    }
-  }
-
-  return result;
+  const hits = grid.spatial.queryRect({
+    minX: area.minX,
+    minY: area.minZ,
+    maxX: area.maxX,
+    maxY: area.maxZ,
+  });
+  return excludeIds?.size ? hits.filter((entry) => !excludeIds.has(entry.entity.entityId)) : hits;
 }
 
 /**

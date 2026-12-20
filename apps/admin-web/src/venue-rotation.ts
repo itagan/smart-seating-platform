@@ -1,7 +1,8 @@
 /**
- * 原型与正式会场共用的纯旋转数学，不引用场景命令、权限或持久化。
+ * 旋转数学：pointerRotation 直接复用 @itagan/venue-engine/geometry。
  * 角度用弧度，正方向沿既有Y轴约定；输出保留原型的0.1度交互精度。
  */
+export { pointerRotation } from '@itagan/venue-engine/geometry';
 export type RotationPoint = Readonly<{ x: number; z: number }>;
 
 /**
@@ -24,17 +25,4 @@ export function quantizeRotation(angle: number, stepDegrees: number) {
    */
   const step = stepDegrees * Math.PI / 180;
   return Math.round(angle / step) * step;
-}
-
-/**
- * 按手势起点和当前指针围绕物品中心的夹角计算目标朝向。
- * 房间Z朝下，SVG旋转与业务Y轴反向，因此减去当前指针角度。
- */
-export function pointerRotation(pose: RotationPoint & { rotationY: number }, from: RotationPoint, to: RotationPoint, snap = false) {
-  /*
-   * 从冻结的原始角度求总变化，不把上一帧结果作为下一帧输入。
-   */
-  const angle = normalizeAngle(pose.rotationY - Math.atan2(to.z - pose.z, to.x - pose.x)
-    + Math.atan2(from.z - pose.z, from.x - pose.x));
-  return snap ? normalizeAngle(quantizeRotation(angle, 15)) : angle;
 }

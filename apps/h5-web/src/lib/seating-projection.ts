@@ -219,11 +219,7 @@ export function parseDeepLinkHash(hash: string): { eventId?: string; seatId?: st
 }
 
 /** 自适应米制网格步长，避免大型场馆缩放时屏幕网格过密产生摩尔纹。 */
-export function gridStep(worldPerPixel: number): number {
-  const value = Math.max(0.001, worldPerPixel) * 24;
-  const power = 10 ** Math.floor(Math.log10(value));
-  return ([1, 2, 5, 10].find(n => n * power >= value) || 10) * power;
-}
+export { gridStep } from '@itagan/venue-engine/geometry';
 
 /** 按会场跨度计算允许的最大缩放倍数（8×–48×），保障万席场馆可从全场直达单席。 */
 export function maxZoomForRoom(width: number, depth: number): number {
