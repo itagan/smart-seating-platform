@@ -154,7 +154,8 @@ export function buildH5VenueDocument(
 const DEFAULT_TEXTURE_WARNING_BYTES = 24 * 1024 * 1024;
 
 /**
- * 为 H5 移动端查座创建紧凑模式 Pixi Viewer，默认开启显存水位保护与缓存裁剪。
+ * 为 H5 移动端查座创建 Pixi Viewer：默认使用 auto（跟随设备 DPR 与抗锯齿），
+ * 同时保留显存水位告警与缓存裁剪；低端设备可显式传入 renderProfile: 'compact'。
  */
 export function createCompactH5Viewer(
   rawDoc: VenueDocument,
@@ -163,7 +164,7 @@ export function createCompactH5Viewer(
   const { onTexturePressure, ...rest } = options;
   const doc = migrateVenueDocument(rawDoc);
   const viewer = createPixiViewer(doc, {
-    renderProfile: 'compact',
+    renderProfile: 'auto',
     textureWarningBytes: DEFAULT_TEXTURE_WARNING_BYTES,
     ...rest,
     onTexturePressure(bytes) {
