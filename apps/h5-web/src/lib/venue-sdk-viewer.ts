@@ -6,12 +6,12 @@ import {
 import { migrateVenueDocument } from '@itagan/venue-engine/scene';
 import { yawRadToClockwiseDeg } from '@itagan/venue-engine/geometry';
 import {
-  createPixiViewer,
-} from '@itagan/venue-engine/viewer';
+  createSceneViewer,
+} from '@itagan/venue-engine/profiles';
 import type { VenueSceneDocument } from '../types/seating';
 import type { ProjectedSeat } from './seating-projection';
 
-type PixiViewerOptions = NonNullable<Parameters<typeof createPixiViewer>[1]>;
+type PixiViewerOptions = NonNullable<Parameters<typeof createSceneViewer>[1]>;
 
 export const h5SeatColors = {
   available: '#0f9a78',
@@ -170,8 +170,6 @@ export function buildH5VenueDocument(
   };
 }
 
-const DEFAULT_TEXTURE_WARNING_BYTES = 24 * 1024 * 1024;
-
 /**
  * 为 H5 移动端查座创建 Pixi Viewer：默认使用 auto（跟随设备 DPR 与抗锯齿），
  * 同时保留显存水位告警与缓存裁剪；低端设备可显式传入 renderProfile: 'compact'。
@@ -182,9 +180,8 @@ export function createCompactH5Viewer(
 ) {
   const { onTexturePressure, ...rest } = options;
   const doc = migrateVenueDocument(rawDoc);
-  const viewer = createPixiViewer(doc, {
-    renderProfile: 'auto',
-    textureWarningBytes: DEFAULT_TEXTURE_WARNING_BYTES,
+  const viewer = createSceneViewer(doc, {
+    preset: 'meeting',
     ...rest,
     onTexturePressure(bytes) {
       viewer.trimCaches();

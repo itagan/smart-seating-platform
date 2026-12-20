@@ -13,13 +13,25 @@ try {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.goto(server.resolvedUrls.local[0] + "tests/sdk-canvas.html");
-  const pills = page.locator(".h5-sdk-pill.seat");
-  await expect(pills).toHaveText(["原","我"], {timeout:15000});
+  const pills = page.locator(".h5-sdk-pill.marker");
+  await expect(pills).toHaveText(["我","原","东入口","1号圆桌"], {timeout:15000});
+  await expect(page.getByText("1号圆桌", {exact:true})).toHaveCount(1);
   await page.screenshot({path:"../admin-web/test-results/sdk-h5-markers.png"});
   const canvas = await page.locator("canvas").elementHandle();
-  const box = await pills.last().boundingBox();
-  await page.mouse.click(box.x + box.width/2, box.y + box.height * 1.4);
+  const sourceBefore = await page.locator('[data-marker="source"]').boundingBox();
+  await page.evaluate(() => window.swapToSelf());
+  const personal = page.locator('[data-marker="personal"]');
+  const box = await personal.boundingBox();
+  await expect.poll(async () => {
+    const source = await page.locator('[data-marker="source"]').boundingBox();
+    return source && source.x !== sourceBefore.x ? Math.abs(box.y - source.y) : 0;
+  }).toBeGreaterThanOrEqual(box.height);
+
+  await page.mouse.click(box.x + box.width/2, box.y + box.height / 2);
   await expect(page.locator("body")).toHaveAttribute("data-picked","s-1");
+  await page.evaluate(() => window.dark());
+  await expect(personal).toHaveCSS("background-color","rgb(253, 164, 175)");
+  await expect(pills).toHaveCount(4);
   await page.evaluate(() => window.clearMarks());
   await expect(pills).toHaveCount(0);
   expect(await canvas.evaluate(el => el.isConnected)).toBe(true);
@@ -32,7 +44,7 @@ try {
   await expect(page.locator("canvas")).toHaveCount(1);
   expect(await page.locator("body").getAttribute("data-failure")).toBeNull();
   expect(errors).toEqual([]);
-  console.log("H5 390×844 个人和换座标记、点选、增量清除、连续切图通过");
+  console.log("H5 390×844 三种锚点、避让、点选、主题热更新、清除与连续切图通过");
 } finally {
   await browser?.close();
   await server.close();

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { ProjectedMarker, SceneAppearance, VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import type { EntranceGuide, LegendFilter, ProjectedSeat } from "../lib/seating-projection";
@@ -37,6 +38,7 @@ const emit = defineEmits<{
 
 const host = ref<HTMLElement>();
 const ready = ref(false);
+const markers = ref<ProjectedMarker[]>([]);
 const labels = ref<ProjectedLabel2D[]>([]);
 const showMinimap = false;
 
@@ -49,10 +51,24 @@ let disposed = false;
 let overlayIds = new Set<string>();
 let generation = 0;
 
-function themeColors() {
-  return props.theme === "dark"
-    ? { background: "#0f172a", gridColor: "#243247" }
-    : { background: "#f8fafc", gridColor: "#dce5f2" };
+/**
+ * 初始化与运行时使用同一份外观覆盖，切主题时保留相机、席位与标记身份。
+ */
+function appearance(): SceneAppearance {
+  const dark = props.theme === "dark";
+  return {
+    theme: dark
+      ? { background: "#0f172a", gridColor: "#243247" }
+      : { background: "#f8fafc", gridColor: "#dce5f2" },
+    markers: {
+      labelMode: "external",
+      styles: {
+        personal: dark
+          ? { background: "#fda4af", color: "#4c0519" }
+          : { background: "#e11d48", color: "#ffffff" },
+      },
+    },
+  };
 }
 
 function buildOverlays() {
@@ -64,12 +80,10 @@ function buildOverlays() {
     overlays.set(id, { ringColor: "#0ea5e9", badgeColor: "#0ea5e9" });
   }
   if (props.swapSourceSeatId) {
-    overlays.set(props.swapSourceSeatId, { ringColor: "#f59e0b", label: "原" });
+    overlays.set(props.swapSourceSeatId, { ringColor: "#f59e0b" });
   }
   if (props.mySeatId) {
-    const me = props.seats.find((s) => s.seatId === props.mySeatId);
-    const label = me?.person?.name ? `我 · ${me.person.name}` : "我";
-    overlays.set(props.mySeatId, { ringColor: "#e11d48", badgeColor: "#e11d48", label });
+    overlays.set(props.mySeatId, { ringColor: "#e11d48", badgeColor: "#e11d48" });
   }
   if (props.selectedSeatId) {
     const existing = overlays.get(props.selectedSeatId);
@@ -80,6 +94,36 @@ function buildOverlays() {
     });
   }
   return overlays;
+}
+
+/**
+ * 个人、换座来源、当前桌和入口使用各自的标记身份。
+ * 座位圈仍走分块覆盖层，服务端席位状态和标记互不覆盖。
+ */
+function syncMarkers() {
+  if (!viewer) return;
+  const next: VenueMarker[] = [];
+  const me = props.mySeatId && viewer.getSeat(props.mySeatId);
+  if (me) {
+    const name = props.seats.find(s => s.seatId === me.id)?.person?.name;
+    next.push({ id: "personal", anchor: { kind: "seat", id: me.id },
+      label: name ? `我 · ${name.replace(/\s+/g, " ").trim()}` : "我", priority: 100, style: "personal", interactive: true });
+  }
+  if (props.swapSourceSeatId && viewer.getSeat(props.swapSourceSeatId)) {
+    next.push({ id: "source", anchor: { kind: "seat", id: props.swapSourceSeatId },
+      label: "原", priority: 90, style: "source" });
+  }
+  const selected = props.selectedSeatId && viewer.getSeat(props.selectedSeatId);
+  if (selected) {
+    const table = props.document.entities.find(e => e.entityId === selected.entityId);
+    if (table?.name.trim()) next.push({ id: "table", anchor: { kind: "entity", id: table.entityId },
+      label: table.name.replace(/\s+/g, " ").trim(), priority: 50, offset: { x: 0, y: 0 } });
+  }
+  const guide = props.entranceGuide;
+  if (guide) next.push({ id: "entrance", style: "guide", priority: 70,
+    anchor: { kind: "point", floorId: props.document.room.roomId, x: guide.fromX, z: guide.fromZ },
+    label: guide.entranceName?.replace(/\s+/g, " ").trim() || "入口" });
+  viewer.setMarkers(next);
 }
 
 function syncRoutes() {
@@ -108,9 +152,22 @@ function syncRoutes() {
 
 function refreshLabels() {
   if (!viewer || disposed) return;
-  labels.value = viewer.projectLabels({ limit: 100 }).filter(
-    (item) => !(item.kind === "feature" && item.role === "zone" && !props.showZones),
-  );
+  markers.value = viewer.projectMarkers();
+  const tableId = props.selectedSeatId && viewer.getSeat(props.selectedSeatId)?.entityId;
+  const tableVisible = markers.value.some(m => m.id === "table");
+  const guide = props.entranceGuide;
+  const entranceId = guide && markers.value.some(m => m.id === "entrance")
+    ? props.document.features.find(f =>
+        f.kind === "ENTRANCE" && f.x === guide.fromX && f.z === guide.fromZ)?.featureId
+    : undefined;
+  labels.value = viewer.projectLabels({ limit: 100 }).filter(item => {
+    if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
+    if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
+    if (item.role === "entrance" && item.id === entranceId) return false;
+    return !markers.value.some(m =>
+      Math.abs(m.x - item.x) < m.width / 2 + item.text.length * 6 + 8 &&
+      Math.abs(m.y - item.y) < m.height / 2 + 12);
+  });
 }
 
 function cleanupViewer() {
@@ -119,6 +176,7 @@ function cleanupViewer() {
   for (const unsub of unsubs) unsub();
   unsubs = [];
   labels.value = [];
+  markers.value = [];
   if (viewer) {
     viewer.destroy();
     viewer = null;
@@ -140,6 +198,7 @@ function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["
   for (const id of overlayIds) if (!next.has(id)) changes.set(id, null);
   viewer.patchSeatOverlays(changes);
   overlayIds = new Set(next.keys());
+  syncMarkers();
   viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
   refreshLabels();
 }
@@ -152,10 +211,12 @@ async function mountViewer() {
   try {
     const { document: vDoc, seatStates } = buildH5VenueDocument(props.document, props.seats);
     const instance = createCompactH5Viewer(vDoc, {
-      grid: true,
-      theme: themeColors(),
+      config: appearance(),
     });
     unsubs.push(
+      instance.onPickMarker(id => {
+        if (!disposed && id === "personal" && props.mySeatId) emit("selectSeat", props.mySeatId);
+      }),
       instance.onPick((seatId) => {
         if (!disposed) emit("selectSeat", seatId);
       }),
@@ -227,16 +288,19 @@ watch(
   },
 );
 
+watch(() => props.showZones, refreshLabels);
+
 watch(
   () => props.theme,
   () => {
-    viewer?.setTheme(themeColors());
+    viewer?.patchAppearance(appearance());
   },
 );
 
 watch(
   () => props.entranceGuide,
   () => {
+    syncMarkers();
     syncRoutes();
   },
 );
@@ -271,7 +335,17 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
     :aria-busy="!ready"
   >
     <div ref="host" class="h5-sdk-host" />
-    <div v-if="ready && labels.length" class="h5-sdk-labels" aria-hidden="true">
+    <div v-if="ready && (labels.length || markers.length)" class="h5-sdk-labels" aria-hidden="true">
+      <span
+        v-for="marker in markers"
+        :key="`marker:${marker.id}`"
+        :data-marker="marker.id"
+        class="h5-sdk-pill marker"
+        :style="{
+          left: marker.x + 'px', top: marker.y + 'px', width: marker.width + 'px',
+          height: marker.height + 'px', background: marker.background, color: marker.color,
+        }"
+      >{{ marker.label }}</span>
       <span
         v-for="item in labels"
         :key="`${item.kind}:${item.id}`"
@@ -330,10 +404,13 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
   color: #e2e8f0;
   border-color: rgba(100, 116, 139, 0.45);
 }
-.h5-sdk-pill.seat {
-  transform: translate(-50%, -140%);
-  background: #e11d48;
-  color: #ffffff;
+.h5-sdk-pill.marker {
+  box-sizing: border-box;
+  font: 600 12px/22px system-ui, sans-serif;
+  padding: 0 6px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .h5-sdk-pill.feat-zone {
   background: rgba(239, 246, 255, 0.94);
