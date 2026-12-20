@@ -29,6 +29,8 @@ export class SdkThreeEngine {
   private readonly controls!: OrbitControls;
   private readonly hemiLight = new T.HemisphereLight('#ffffff', '#94a3b8', 1.2);
   private readonly keyLight = new T.DirectionalLight('#fffdf8', 1.35);
+  private readonly screenGroup = new T.Group();
+  private readonly screenTextures = new Map<string, { sig: string; mesh: T.Mesh; texture: T.CanvasTexture }>();
   private readonly resize!: ResizeObserver;
   private roomShell?: ReturnType<typeof createRoomShell>;
   private venue?: SdkVenueInstance;
@@ -56,7 +58,7 @@ export class SdkThreeEngine {
 
       this.hemiLight.position.set(0, 50, 0);
       this.keyLight.position.set(18, 32, 22);
-      this.scene.add(this.hemiLight, this.keyLight);
+      this.scene.add(this.hemiLight, this.keyLight, this.screenGroup);
 
       this.controls = new OrbitControls(this.camera, this.renderer.domElement);
       this.controls.enableDamping = true;
@@ -132,6 +134,7 @@ export class SdkThreeEngine {
       return;
     }
     this.floorKey = key;
+    this.clearScreens();
     if (this.roomShell) {
       this.scene.remove(this.roomShell.group);
       this.roomShell.dispose();
@@ -167,12 +170,89 @@ export class SdkThreeEngine {
     ].join('|');
   }
 
+  private clearScreens() {
+    for (const item of this.screenTextures.values()) {
+      item.mesh.geometry.dispose();
+      (item.mesh.material as T.Material).dispose();
+      item.texture.dispose();
+    }
+    this.screenTextures.clear();
+    this.screenGroup.clear();
+  }
+
+  private syncScreens(view: VenueView, theme: ThreeTheme, eventTitle?: string) {
+    const palette = THREE_THEME_PALETTES[theme];
+    const activeIds = new Set<string>();
+    for (const obj of view.objects) {
+      if (obj.muted || obj.removing || !obj.entity || obj.entity.kind !== '大屏') continue;
+      const e = obj.entity;
+      const id = obj.businessId ?? obj.entityId;
+      activeIds.add(id);
+      const title = (eventTitle?.trim() || e.name || '主大屏').slice(0, 20);
+      const subtitle = e.name && eventTitle?.trim() ? e.name : '';
+      const sig = `${theme}|${title}|${subtitle}|${e.width}|${e.height}|${e.x}|${e.z}|${e.rotationY}`;
+      const existing = this.screenTextures.get(id);
+      if (existing && existing.sig === sig) continue;
+      if (existing) {
+        this.screenGroup.remove(existing.mesh);
+        existing.mesh.geometry.dispose();
+        (existing.mesh.material as T.Material).dispose();
+        existing.texture.dispose();
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 192;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, palette.screenTop);
+        grad.addColorStop(1, palette.screenBottom);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = palette.screenAccent;
+        ctx.fillRect(0, canvas.height - 6, canvas.width, 6);
+        ctx.fillStyle = palette.screenText;
+        ctx.font = 'bold 42px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(title, canvas.width / 2, subtitle ? 82 : 96);
+        if (subtitle) {
+          ctx.fillStyle = palette.screenSubtext;
+          ctx.font = '24px system-ui, -apple-system, sans-serif';
+          ctx.fillText(subtitle, canvas.width / 2, 134);
+        }
+      }
+      const texture = new T.CanvasTexture(canvas);
+      texture.colorSpace = T.SRGBColorSpace;
+      const geo = new T.PlaneGeometry(Math.max(0.8, e.width - 0.16), Math.max(0.5, e.height - 0.16));
+      const mat = new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide });
+      const mesh = new T.Mesh(geo, mat);
+      const offset = e.depth / 2 + 0.04;
+      mesh.position.set(
+        e.x + Math.sin(e.rotationY) * offset,
+        e.height / 2 + 0.05,
+        e.z + Math.cos(e.rotationY) * offset,
+      );
+      mesh.rotation.y = e.rotationY;
+      this.screenGroup.add(mesh);
+      this.screenTextures.set(id, { sig, mesh, texture });
+    }
+    for (const [id, item] of this.screenTextures) {
+      if (activeIds.has(id)) continue;
+      this.screenGroup.remove(item.mesh);
+      item.mesh.geometry.dispose();
+      (item.mesh.material as T.Material).dispose();
+      item.texture.dispose();
+      this.screenTextures.delete(id);
+    }
+  }
+
   sync(
     view: VenueView,
     selection: ThreeSelection,
     preferences: ThreePreferences,
     _visibleKinds: readonly string[],
-    _eventTitle?: string,
+    eventTitle?: string,
   ) {
     if (this.dead) return;
     this.view = view;
@@ -192,7 +272,8 @@ export class SdkThreeEngine {
 
     if (!this.venue || sig !== this.docSignature) {
       const hadVenue = !!this.venue;
-      if (this.roomShell) {
+      this.clearScreens();
+    if (this.roomShell) {
       this.scene.remove(this.roomShell.group);
       this.roomShell.dispose();
       this.roomShell = undefined;
@@ -208,6 +289,7 @@ export class SdkThreeEngine {
     }
 
     this.venue.patch(seatStates.entries());
+    this.syncScreens(view, preferences.theme ?? 'daylight', eventTitle);
     this.schedule();
   }
 
@@ -299,6 +381,7 @@ export class SdkThreeEngine {
     this.dead = true;
     cancelAnimationFrame(this.frame);
     this.resize?.disconnect();
+    this.clearScreens();
     if (this.roomShell) {
       this.scene.remove(this.roomShell.group);
       this.roomShell.dispose();

@@ -455,7 +455,7 @@ async function copyShareLink() {
   .h5-sheet {
     left: auto;
     top: 12px;
-    right: 64px;
+    right: 128px;
     bottom: auto;
     width: 348px;
     max-height: calc(100% - 24px);
