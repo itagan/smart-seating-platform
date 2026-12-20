@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 会场 SDK 本地联调
+- 管理端与 H5 使用同一修订的本地引擎。管理端直接从 src 引用三维和空间错误适配器，按席位投影复用检索索引。H5 增量更新个人与换座标记，切换会场时丢弃过期画布，入口引导限定当前楼层。
+- 在 apps/admin-web 运行 npm run sdk:check，在 apps/h5-web 运行 node tests/sdk-canvas.mjs。后者复用管理端的 Playwright 和合成数据。仅供本地联调，临时依赖需同级 .sdk-local 目录。
+
 ### 2026-12-18 · 共享画布制图工具
 - [正式工作台](apps/admin-web/README.md#正式工作台可选二维渲染器)的可选 PixiJS 画布支持要素放置、贴墙移动、拖框回填、两点测量、米制标尺、键盘微调、智能参考线和标签避让。保留默认 SVG、原有权限和命令协议。升级时重新执行 `npm run build:pixi` 以安装配套 SDK。
 

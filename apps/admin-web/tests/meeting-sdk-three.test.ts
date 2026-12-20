@@ -4,7 +4,7 @@ import {
   createMeetingThreeEditor,
   createMeetingThreeVenue,
   createTransformHandles,
-} from '../sdk-validation/src/meeting-sdk-three';
+} from '../src/venue/meeting-sdk-three';
 
 function makeDoc(): VenueDocument {
   return {

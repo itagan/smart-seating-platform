@@ -1,4 +1,4 @@
-import { findSeatingTargets, seatStatusLabel } from '../src/seating/seat-lookup';
+import { createSeatingSearch, findSeatingTargets, seatStatusLabel } from '../src/seating/seat-lookup';
 import { describe, expect, it } from "vitest";
 import { buildSeatingCsv } from "../src/seating/seating-export";
 import { findTableLockTargets, groupSeatsByTable, planAutoAssignments, planTableAutoAssignments, planZoneAutoAssignments, projectSeatingState, summarizeDepartmentProgress, summarizeTableSeats } from "../src/seating/seating-projection";
@@ -180,6 +180,15 @@ describe('跨视图席位查找', () => {
     expect(findSeatingTargets(sample,'长桌')).toHaveLength(3);
     expect(findSeatingTargets(sample,'李敏')).toEqual([]);
     expect(findSeatingTargets(sample,'  ')).toBe(sample);
+  });
+
+  it('同一索引连续查座，投影换人后不再返回旧姓名', () => {
+    const {seats} = projectSeatingState(makePlan());
+    const search = createSeatingSearch(seats);
+    expect(search('张伟')).toEqual([seats[0]]);
+    expect(search('长桌')).toHaveLength(3);
+    const next = createSeatingSearch(seats.map(s => ({...s, person: null})));
+    expect(next('张伟')).toEqual([]);
   });
 
   it('席位状态区分锁定空席、锁定人员、禁用和可用', () => {

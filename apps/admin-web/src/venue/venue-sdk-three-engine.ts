@@ -6,7 +6,7 @@ import { visibleSelectionObjects, type VenueView } from './venue-view-projection
 import type { ThreePreferences, ThreeSelection, ThreeView } from './venue-three-engine';
 import { viewToVenueDocument } from './meeting-sdk-bridge';
 import { createRoomShell } from '@itagan/venue-three';
-import { createMeetingThreeVenue } from '../../sdk-validation/src/meeting-sdk-three';
+import { createMeetingThreeVenue } from './meeting-sdk-three';
 
 type Callbacks = {
   select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;

@@ -5,7 +5,7 @@ import {
   checkMeetingClearance,
   checkMeetingSightlines,
   describeSdkError,
-} from '../sdk-validation/src/meeting-sdk-space';
+} from '../src/venue/meeting-sdk-space';
 
 function makeDoc(entities: VenueDocument['entities']): VenueDocument {
   return {

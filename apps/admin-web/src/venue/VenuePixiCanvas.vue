@@ -33,7 +33,7 @@ let disposed = false;
 async function reportAndFallback(cause?: unknown) {
   if (cause) {
     try {
-      const { describeSdkError } = await import('../../sdk-validation/src/meeting-sdk-space');
+      const { describeSdkError } = await import('./meeting-sdk-space');
       const hint = describeSdkError(cause);
       if (hint && !disposed) emit('error', hint);
     } catch {

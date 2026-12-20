@@ -43,6 +43,11 @@ const showMinimap = false;
 let viewer: ReturnType<typeof createCompactH5Viewer> | null = null;
 let unsubs: (() => void)[] = [];
 let disposed = false;
+/**
+ * 保存上次标记身份，取消选择或换座时显式删除。内容去重由 SDK 执行。
+ */
+let overlayIds = new Set<string>();
+let generation = 0;
 
 function themeColors() {
   return props.theme === "dark"
@@ -87,6 +92,7 @@ function syncRoutes() {
   viewer.setRouteOverlays([
     {
       id: "entrance-guide",
+      floorId: props.document.room.roomId,
       points: [
         { x: g.fromX, z: g.fromZ },
         { x: g.toX, z: g.toZ },
@@ -108,6 +114,8 @@ function refreshLabels() {
 }
 
 function cleanupViewer() {
+  generation++;
+  overlayIds.clear();
   for (const unsub of unsubs) unsub();
   unsubs = [];
   labels.value = [];
@@ -127,7 +135,11 @@ function triggerFallback(error: unknown) {
 function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["seatStates"]) {
   if (!viewer) return;
   if (seatStates) viewer.setSeatStates(seatStates);
-  viewer.setSeatOverlays(buildOverlays());
+  const next = buildOverlays();
+  const changes = new Map<string, SeatOverlay | null>(next);
+  for (const id of overlayIds) if (!next.has(id)) changes.set(id, null);
+  viewer.patchSeatOverlays(changes);
+  overlayIds = new Set(next.keys());
   viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
   refreshLabels();
 }
@@ -136,6 +148,7 @@ async function mountViewer() {
   if (!host.value || disposed) return;
   ready.value = false;
   cleanupViewer();
+  const current = generation;
   try {
     const { document: vDoc, seatStates } = buildH5VenueDocument(props.document, props.seats);
     const instance = createCompactH5Viewer(vDoc, {
@@ -153,11 +166,11 @@ async function mountViewer() {
         refreshLabels();
       }),
       instance.onRenderError((err) => {
-        triggerFallback(err);
+        if (current === generation) triggerFallback(err);
       }),
     );
     await instance.mount(host.value);
-    if (disposed) {
+    if (disposed || current !== generation) {
       instance.destroy();
       return;
     }
@@ -168,7 +181,7 @@ async function mountViewer() {
     refreshLabels();
     ready.value = true;
   } catch (err) {
-    triggerFallback(err);
+    if (current === generation) triggerFallback(err);
   }
 }
 

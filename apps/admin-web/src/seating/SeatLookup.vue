@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue';
 import { ElButton, ElInput } from '../ep';
-import { findSeatingTargets, seatStatusLabel } from './seat-lookup';
+import { createSeatingSearch, seatStatusLabel } from './seat-lookup';
 import type { ProjectedSeat } from './seating-projection';
 
 const props = defineProps<{seats:readonly ProjectedSeat[]; selected?:ProjectedSeat | null}>();
@@ -11,7 +11,11 @@ const listId = useId();
 const query = ref('');
 const open = ref(false);
 const index = ref(0);
-const results = computed(() => findSeatingTargets(props.seats,query.value));
+/**
+ * 索引只依赖席位投影，换人或改号时失效。键入新字符不重复构建。
+ */
+const search = computed(() => createSeatingSearch(props.seats));
+const results = computed(() => query.value.trim() ? search.value(query.value) : props.seats);
 
 /**
  * 一页只挂载六行。方向键跨页时保留输入框焦点，读屏按实际结果下标报数。

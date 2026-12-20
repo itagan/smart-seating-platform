@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<div id="host" style="height:80vh"></div>
+<script type="module">
+  import { createApp, h, shallowReactive } from "vue";
+  import Canvas from "../src/components/H5SdkCanvas2D.vue";
+  import { scene, seats } from "./sdk-scene";
+  const state = shallowReactive({
+    document: scene, seats, mySeatId: "s-1", swapSourceSeatId: "s-2",
+    entranceGuide: { fromX: 2, fromZ: 2, toX: 6.9, toZ: 6 },
+    onFallback: message => document.body.dataset.failure = message,
+    onSelectSeat: id => document.body.dataset.picked = id,
+  });
+  const app = createApp({ render: () => h(Canvas, state) });
+  app.mount("#host");
+  window.clearMarks = () => Object.assign(state, {
+    mySeatId: null, swapSourceSeatId: null, entranceGuide: null,
+  });
+  window.remount = () => state.document = { ...scene };
+</script>
