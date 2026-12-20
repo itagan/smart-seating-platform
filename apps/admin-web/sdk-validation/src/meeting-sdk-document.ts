@@ -329,6 +329,7 @@ export function meetingDocumentWithStates(
       depth: r.depth,
       height: 0,
       rotation: 0,
+      spatial: { pickable: false },
     });
   }
 
@@ -372,7 +373,7 @@ export function meetingDocumentWithStates(
       rotation: angle,
       appearance: {
         color: '#314d69',
-        tableShape: e.kind === 'ROUND_TABLE' ? '圆形' : '矩形',
+        tableShape: e.kind === 'ROUND_TABLE' ? 'circle' : 'rect',
         parts: pieces(e),
         objectType: e.kind,
       },
