@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { ProjectedLabel2D, SeatOverlay, ViewerViewportState } from "@itagan/venue-engine/viewer";
+import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import type { EntranceGuide, LegendFilter, ProjectedSeat } from "../lib/seating-projection";
 import type { VenueSceneDocument } from "../types/seating";
@@ -35,26 +35,14 @@ const emit = defineEmits<{
   fallback: [reason: string];
 }>();
 
-type FeaturePill = {
-  id: string;
-  text: string;
-  kind: "zone" | "entrance" | "feature";
-  x: number;
-  y: number;
-};
-
 const host = ref<HTMLElement>();
 const ready = ref(false);
 const labels = ref<ProjectedLabel2D[]>([]);
-const featurePills = ref<FeaturePill[]>([]);
 const showMinimap = false;
 
 let viewer: ReturnType<typeof createCompactH5Viewer> | null = null;
-let lastViewport: ViewerViewportState | null = null;
 let unsubs: (() => void)[] = [];
 let disposed = false;
-
-const METERS_PER_UNIT = 0.025;
 
 function themeColors() {
   return props.theme === "dark"
@@ -112,43 +100,17 @@ function syncRoutes() {
   ]);
 }
 
-function refreshLabels(viewport?: ViewerViewportState) {
-  if (viewport) lastViewport = viewport;
+function refreshLabels() {
   if (!viewer || disposed) return;
-  labels.value = viewer.projectLabels({ limit: 80 });
-  if (!lastViewport || !host.value) {
-    featurePills.value = [];
-    return;
-  }
-  const w = host.value.clientWidth;
-  const h = host.value.clientHeight;
-  const pxPerMeter = lastViewport.scale / METERS_PER_UNIT;
-  const pills: FeaturePill[] = [];
-  for (const f of props.document.features) {
-    if (!f.name) continue;
-    const isZone = f.kind === "ZONE";
-    if (isZone && !props.showZones) continue;
-    const worldZ = isZone ? f.z - f.depth / 2 : f.z;
-    const sx = w / 2 + (f.x - lastViewport.center.x) * pxPerMeter;
-    const sy = h / 2 + (worldZ - lastViewport.center.z) * pxPerMeter + (isZone ? 14 : -14);
-    if (sx < -60 || sx > w + 60 || sy < -30 || sy > h + 30) continue;
-    pills.push({
-      id: f.featureId,
-      text: f.name,
-      kind: isZone ? "zone" : f.kind === "ENTRANCE" || f.kind === "EMERGENCY_EXIT" ? "entrance" : "feature",
-      x: sx,
-      y: sy,
-    });
-  }
-  featurePills.value = pills;
+  labels.value = viewer.projectLabels({ limit: 100 }).filter(
+    (item) => !(item.kind === "feature" && item.role === "zone" && !props.showZones),
+  );
 }
 
 function cleanupViewer() {
   for (const unsub of unsubs) unsub();
   unsubs = [];
   labels.value = [];
-  featurePills.value = [];
-  lastViewport = null;
   if (viewer) {
     viewer.destroy();
     viewer = null;
@@ -187,8 +149,8 @@ async function mountViewer() {
       instance.onPickEntity((entityId, kind) => {
         if (!disposed && kind !== "boundary") emit("selectTable", entityId);
       }),
-      instance.onViewportChange((vp) => {
-        refreshLabels(vp);
+      instance.onViewportChange(() => {
+        refreshLabels();
       }),
       instance.onRenderError((err) => {
         triggerFallback(err);
@@ -296,21 +258,12 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
     :aria-busy="!ready"
   >
     <div ref="host" class="h5-sdk-host" />
-    <div v-if="ready && (featurePills.length || labels.length)" class="h5-sdk-labels" aria-hidden="true">
-      <span
-        v-for="fp in featurePills"
-        :key="`f:${fp.id}`"
-        class="h5-sdk-pill"
-        :class="`feat-${fp.kind}`"
-        :style="{ left: `${fp.x}px`, top: `${fp.y}px` }"
-      >
-        {{ fp.text }}
-      </span>
+    <div v-if="ready && labels.length" class="h5-sdk-labels" aria-hidden="true">
       <span
         v-for="item in labels"
         :key="`${item.kind}:${item.id}`"
         class="h5-sdk-pill"
-        :class="item.kind"
+        :class="item.kind === 'feature' ? `feat-${item.role === 'zone' ? 'zone' : item.role === 'entrance' || item.role === 'exit' ? 'entrance' : 'feature'}` : item.kind"
         :style="{ left: `${item.x}px`, top: `${item.y}px` }"
       >
         {{ item.text }}

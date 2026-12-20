@@ -65,6 +65,25 @@ export function buildH5VenueDocument(
       height: scene.room.height,
       origin: 'northwest-floor',
     },
+    features: scene.features.map((f) => ({
+      id: f.featureId,
+      floorId,
+      role:
+        f.kind === 'ZONE'
+          ? 'zone'
+          : f.kind === 'ENTRANCE'
+            ? 'entrance'
+            : f.kind === 'EMERGENCY_EXIT'
+              ? 'exit'
+              : f.kind === 'CHANNEL'
+                ? 'corridor'
+                : 'boundary',
+      name: f.name,
+      position: { x: f.x, y: 0, z: f.z },
+      rotation: 0,
+      width: f.width,
+      depth: f.depth,
+    })),
     floors: [{ id: floorId, name: scene.room.name, elevation: 0 }],
     entities: [],
     seats: [],

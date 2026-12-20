@@ -149,6 +149,8 @@ export class SdkThreeEngine {
         gridCenterColor: isDay ? '#6d87a8' : palette.edgeColor,
         wallColor: isDay ? '#b4c6dc' : palette.wallNorthColor,
         wallOpacity: isDay ? 0.55 : 0.72,
+        edgeColor: isDay ? '#7f95b2' : palette.edgeColor,
+        showEdges: true,
         hideNearWall: preferences.hideNearWall,
       },
     );
