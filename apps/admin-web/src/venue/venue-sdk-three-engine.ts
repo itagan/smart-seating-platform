@@ -137,13 +137,15 @@ export class SdkThreeEngine {
       this.roomShell.dispose();
     }
     const palette = THREE_THEME_PALETTES[theme];
+    const isDay = theme === 'daylight';
     this.roomShell = createRoomShell(
       { width, depth, height },
       {
-        floorColor: palette.floorColor,
-        gridColor: palette.gridColor,
-        gridCenterColor: palette.edgeColor,
-        wallColor: palette.wallNorthColor,
+        floorColor: isDay ? '#d9e3f0' : palette.floorColor,
+        gridColor: isDay ? '#b8c8dc' : palette.gridColor,
+        gridCenterColor: isDay ? '#7f98b7' : palette.edgeColor,
+        wallColor: isDay ? '#c7d5e8' : palette.wallNorthColor,
+        wallOpacity: 0.72,
         hideNearWall: preferences.hideNearWall,
       },
     );

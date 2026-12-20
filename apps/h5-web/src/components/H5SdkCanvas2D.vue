@@ -67,7 +67,12 @@ function buildOverlays() {
     overlays.set(props.mySeatId, { ringColor: "#e11d48", badgeColor: "#e11d48", label });
   }
   if (props.selectedSeatId) {
-    overlays.set(props.selectedSeatId, { ringColor: "#1769ed", badgeColor: "#1769ed" });
+    const existing = overlays.get(props.selectedSeatId);
+    overlays.set(props.selectedSeatId, {
+      ...existing,
+      ringColor: "#1769ed",
+      badgeColor: "#1769ed",
+    });
   }
   return overlays;
 }
