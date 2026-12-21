@@ -21,6 +21,7 @@
   window.clearMarks = () => Object.assign(state, {
     selectedSeatId: null, mySeatId: null, swapSourceSeatId: null, entranceGuide: null,
   });
+  window.layers = (showRoutes, showSeatHints) => Object.assign(state, { showRoutes, showSeatHints });
   window.dark = () => state.theme = "dark";
   window.swapToSelf = () => state.swapSourceSeatId = state.mySeatId;
   window.remount = () => state.document = { ...scene };

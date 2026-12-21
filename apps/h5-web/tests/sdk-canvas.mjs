@@ -18,6 +18,21 @@ try {
   await expect(page.getByText("1号圆桌", {exact:true})).toHaveCount(1);
   await page.screenshot({path:"../admin-web/test-results/sdk-h5-markers.png"});
   const canvas = await page.locator("canvas").elementHandle();
+  // 隐藏路线与座位提示后再恢复，校验实际画面、标记和画布身份。
+  const snapshot = async (routes, overlays) => {
+    await page.evaluate(async ([r, o]) => {
+      window.layers(r, o);
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    }, [routes, overlays]);
+    await expect(pills).toHaveCount(4);
+    expect(await canvas.evaluate(el => el.isConnected)).toBe(true);
+    return canvas.screenshot();
+  };
+  const both = await snapshot(true, true);
+  const hints = await snapshot(false, true);
+  expect(hints.equals(both)).toBe(false);
+  expect((await snapshot(false, false)).equals(hints)).toBe(false);
+  expect((await snapshot(true, true)).equals(both)).toBe(true);
   const sourceBefore = await page.locator('[data-marker="source"]').boundingBox();
   await page.evaluate(() => window.swapToSelf());
   const personal = page.locator('[data-marker="personal"]');

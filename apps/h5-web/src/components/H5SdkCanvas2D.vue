@@ -18,12 +18,17 @@ const props = withDefaults(
     activeZoneId?: string | null;
     entranceGuide?: EntranceGuide | null;
     theme?: "light" | "dark";
+    /** 仅控制世界图层，入口和个人标记仍可独立使用。 */
+    showRoutes?: boolean;
+    showSeatHints?: boolean;
     showZones?: boolean;
     legendFilter?: LegendFilter;
     bottomInset?: number;
   }>(),
   {
     theme: "light",
+    showRoutes: true,
+    showSeatHints: true,
     showZones: true,
     legendFilter: null,
     bottomInset: 0,
@@ -51,7 +56,7 @@ let disposed = false;
  */
 /** 保留当前实例的标记快照，避免重复更新未变化的个人、来源和入口。 */
 let appliedMarkers = new Map<string, VenueMarker>();
-let overlayIds = new Set<string>();
+let appliedOverlays = new Map<string, SeatOverlay>();
 let generation = 0;
 
 /**
@@ -60,6 +65,7 @@ let generation = 0;
 function appearance(): SceneAppearance {
   const dark = props.theme === "dark";
   return {
+    layers: { routes: props.showRoutes, overlays: props.showSeatHints },
     theme: dark
       ? { background: "#0f172a", gridColor: "#243247" }
       : { background: "#f8fafc", gridColor: "#dce5f2" },
@@ -181,7 +187,7 @@ function refreshLabels() {
 function cleanupViewer() {
   cursor.value = undefined;
   generation++;
-  overlayIds.clear();
+  appliedOverlays.clear();
   appliedMarkers.clear();
   for (const unsub of unsubs) unsub();
   unsubs = [];
@@ -204,12 +210,21 @@ function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["
   if (!viewer) return;
   if (seatStates) viewer.setSeatStates(seatStates);
   const next = buildOverlays();
-  const changes = new Map<string, SeatOverlay | null>(next);
-  for (const id of overlayIds) if (!next.has(id)) changes.set(id, null);
-  viewer.patchSeatOverlays(changes);
-  overlayIds = new Set(next.keys());
+  /**
+   * 高亮或同行人变化时只传递颜色实际改变的席位。
+   * 纯覆盖层变化不触发 SDK 重新选择和会场主体绘制。
+   */
+  const changes = new Map<string, SeatOverlay | null>();
+  for (const [id, item] of next) {
+    const old = appliedOverlays.get(id);
+    if (!old || item.badgeColor !== old.badgeColor || item.ringColor !== old.ringColor) changes.set(id, item);
+  }
+  for (const id of appliedOverlays.keys()) if (!next.has(id)) changes.set(id, null);
+  if (changes.size) viewer.patchSeatOverlays(changes);
+  appliedOverlays = next;
   syncMarkers();
-  viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
+  const selected = props.selectedSeatId || undefined;
+  if (viewer.selection[0] !== selected) viewer.select(selected ? [selected] : []);
   refreshLabels();
 }
 
@@ -318,6 +333,14 @@ watch(
 );
 
 watch(() => props.showZones, refreshLabels);
+
+/**
+ * 显隐变更保留路线与席位提示记录，切回时直接使用最新数据。
+ */
+watch(() => [props.showRoutes, props.showSeatHints] as const, ([routes, overlays]) => {
+  viewer?.patchAppearance({ layers: { routes, overlays } });
+  refreshLabels();
+});
 
 watch(
   () => props.theme,
