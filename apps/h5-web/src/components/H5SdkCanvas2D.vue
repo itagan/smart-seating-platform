@@ -38,6 +38,7 @@ const emit = defineEmits<{
 
 const host = ref<HTMLElement>();
 const ready = ref(false);
+const cursor = ref<{ x: number; y: number; label: string }>();
 const markers = ref<ProjectedMarker[]>([]);
 const labels = ref<ProjectedLabel2D[]>([]);
 const showMinimap = false;
@@ -178,6 +179,7 @@ function refreshLabels() {
 }
 
 function cleanupViewer() {
+  cursor.value = undefined;
   generation++;
   overlayIds.clear();
   appliedMarkers.clear();
@@ -221,6 +223,20 @@ async function mountViewer() {
     const instance = createCompactH5Viewer(vDoc, {
       config: appearance(),
     });
+    /**
+     * 长按只定位，抬手由 SDK 抑制选择。焦点提示与业务选中状态分离，
+     * 确认操作仍由 onPickTarget 统一处理。
+     */
+    unsubs.push(instance.onInteraction("longPress", ({ target }) => {
+      const anchor = target?.kind === "marker" ? target.anchor : target;
+      if (anchor?.kind === "seat") focusSeat(anchor.id);
+    }));
+    unsubs.push(instance.onInteraction("focus", ({ x, y, target }) => {
+      const anchor = target?.kind === "marker" ? target.anchor : target;
+      const seat = anchor?.kind === "seat" ? instance.getSeat(anchor.id) : undefined;
+      const label = seat ? [seat.rowLabel, seat.seatLabel].join(" ") : target?.id;
+      cursor.value = label ? { x, y, label } : undefined;
+    }));
     unsubs.push(
       /**
        * 同一点击只派发一个业务目标。个人标记携带投影时的座位身份，
@@ -370,10 +386,26 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
       </span>
     </div>
     <span v-if="!ready" class="h5-sdk-loading" role="status">正在加载 SDK 画布…</span>
+    <span v-if="cursor" class="keyboard-cursor" role="status"
+      :style="{ left: cursor.x + 'px', top: cursor.y + 'px' }">{{ cursor.label }}</span>
   </section>
 </template>
 
 <style scoped>
+.keyboard-cursor {
+  position: absolute;
+  z-index: 5;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid #12365d;
+  box-shadow: 0 0 0 2px white;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-indent: 100%;
+}
 .h5-sdk-canvas {
   position: relative;
   width: 100%;

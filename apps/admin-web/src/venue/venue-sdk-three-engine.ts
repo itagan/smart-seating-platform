@@ -46,7 +46,7 @@ export class SdkThreeEngine {
   private docSignature = '';
   private frame = 0;
   private dead = false;
-  private pointer?: { id: number; x: number; y: number };
+  private readonly cursor = document.createElement('span');
   private appliedTheme?: ThreeTheme;
 
   constructor(
@@ -58,7 +58,10 @@ export class SdkThreeEngine {
       this.renderer = new T.WebGLRenderer({ antialias: preferences.quality !== 'low' });
       this.renderer.setClearColor('#f3f6fb');
       this.renderer.outputColorSpace = T.SRGBColorSpace;
-      this.host.append(this.renderer.domElement);
+      this.cursor.className = 'keyboard-cursor';
+      this.cursor.hidden = true;
+      this.cursor.style.cssText = 'position:absolute;z-index:5;pointer-events:none;width:24px;height:24px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid #12365d;box-shadow:0 0 0 2px white';
+      this.host.append(this.renderer.domElement, this.cursor);
       this.renderer.domElement.setAttribute('aria-label', '3D 会场视图（SDK）');
 
       this.hemiLight.position.set(0, 50, 0);
@@ -69,12 +72,11 @@ export class SdkThreeEngine {
       this.controls.enableDamping = true;
       this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
       this.controls.addEventListener('start', () => this.setMode('free'));
-      this.controls.addEventListener('change', () => this.schedule());
+      this.controls.addEventListener('change', () => {
+        if (!this.cursor.hidden) this.venue?.resetInput();
+        this.schedule();
+      });
 
-      this.renderer.domElement.addEventListener('pointerdown', this.down);
-      this.renderer.domElement.addEventListener('pointerup', this.up);
-      this.renderer.domElement.addEventListener('pointercancel', this.cancelTap);
-      this.renderer.domElement.addEventListener('pointermove', this.move);
       this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
 
       this.resize = new ResizeObserver(() => this.fitSize());
@@ -293,6 +295,7 @@ export class SdkThreeEngine {
   ) {
     if (this.dead) return;
     this.view = view;
+    if (!selection.enabled) this.venue?.resetInput();
     this.selection = selection;
     this.applyTheme(preferences.theme ?? 'daylight');
     this.renderer.setPixelRatio(
@@ -316,6 +319,20 @@ export class SdkThreeEngine {
         this.venue.dispose();
       }
       this.venue = createMeetingThreeVenue(document, { occlusion: true });
+      /**
+       * SDK 管理指针、键盘和射线检测，OrbitControls 仅处理相机。
+       * 替换场景时 dispose 自动解除绑定，焦点提示属于当前宿主。
+       */
+      this.cursor.hidden = true;
+      this.venue.bindInput(this.renderer.domElement, this.camera, {
+        enabled: () => !this.dead && this.selection.enabled,
+        mouseTapSlop: 5,
+      });
+      this.venue.onInteraction('focus', ({ x, y, target }) => {
+        this.cursor.hidden = !target;
+        this.cursor.style.left = x + 'px';
+        this.cursor.style.top = y + 'px';
+      });
       this.appliedMarkers.clear();
       /**
        * 点击标记时使用 SDK 解析的实体锚点。预览对象映射回业务对象，
@@ -419,43 +436,6 @@ export class SdkThreeEngine {
     this.schedule();
   }
 
-  /** 只接受同一主指针完整轻点。双指缩放、取消或拖动后回到起点都不能选桌。 */
-  private down = (event: PointerEvent) => {
-    this.pointer = event.isPrimary && event.button === 0 && this.selection.enabled
-      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
-      : undefined;
-  };
-
-  private cancelTap = () => {
-    this.pointer = undefined;
-  };
-
-  /** 超过轻点阈值后把整次手势留给相机控制器。 */
-  private move = (event: PointerEvent) => {
-    const start = this.pointer;
-    if (start && start.id === event.pointerId &&
-      Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) this.cancelTap();
-  };
-
-  private up = (event: PointerEvent) => {
-    this.move(event);
-    const start = this.pointer;
-    this.cancelTap();
-    if (!this.venue || !this.selection.enabled || start?.id !== event.pointerId) return;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const ndc = new T.Vector2(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    const ray = new T.Raycaster();
-    ray.setFromCamera(ndc, this.camera);
-    // 归一化到与投影同一 CSS 坐标系，兼容父容器缩放与高像素比屏幕。
-    const x = (ndc.x + 1) * this.host.clientWidth / 2;
-    const y = (1 - ndc.y) * this.host.clientHeight / 2;
-    this.venue.activateTarget(x, y, ray);
-  };
-
   private lost = (event: Event) => {
     event.preventDefault();
     this.callbacks.failed('3D 图形上下文已丢失，正在回退。');
@@ -479,13 +459,10 @@ export class SdkThreeEngine {
       this.venue.dispose();
       this.venue = undefined;
     }
-    this.renderer?.domElement?.removeEventListener('pointerdown', this.down);
-    this.renderer?.domElement?.removeEventListener('pointerup', this.up);
-    this.renderer?.domElement?.removeEventListener('pointercancel', this.cancelTap);
-    this.renderer?.domElement?.removeEventListener('pointermove', this.move);
     this.renderer?.domElement?.removeEventListener('webglcontextlost', this.lost);
     this.controls?.dispose();
     this.renderer?.dispose();
+    this.cursor.remove();
     this.renderer?.domElement?.remove();
   }
 }

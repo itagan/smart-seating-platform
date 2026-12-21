@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 统一画布输入
+- 管理端和 H5 接入本地临时包 0.11.0-audit.gc49819e4cd。三维画布由 SDK 处理手势和射线命中，保留业务对象映射与相机控制，停用选择或切场时清除焦点。
+- H5 支持长按座位或个人标记定位，抬手不选座。两端画布可用方向键定位，Enter 确认，Escape 清除焦点。分别在应用目录执行 `node sdk-validation/three-markers.mjs` 和 `node tests/sdk-canvas.mjs` 验证。
+
 ### 标记增量更新与统一命中
 - 管理端与 H5 使用同一批本地包 0.11.0-audit.g87eb9bb5db，选择变化时只提交新增、修改和删除的标记。H5 点选个人标记或直接点座只触发一次选座。
 - 管理端 SDK 三维模式先查交互标记，再按需投射射线。选中桌位提示关联业务对象，禁用选择、拖动和取消均不派发点击。用 `node sdk-validation/three-markers.mjs` 与 H5 的 `node tests/sdk-canvas.mjs` 验证合成场景。

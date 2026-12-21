@@ -61,6 +61,13 @@ try {
   await expect.poll(async () => (await pin.boundingBox())?.x).not.toBe(initial.x);
   mkdirSync('test-results', { recursive: true });
   await page.locator('main').screenshot({ path: 'test-results/sdk-three-markers.png' });
+  await page.locator('canvas').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.keyboard-cursor')).toBeVisible();
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => window.hits)).toHaveLength(2);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.keyboard-cursor')).toBeHidden();
   await page.evaluate(() => window.sync([]));
   await expect(pin).toHaveCount(0);
   await page.evaluate(() => window.sync(['desk']));

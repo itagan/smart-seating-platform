@@ -43,6 +43,15 @@ try {
   });
   await canvas.click();
   expect(await page.evaluate(() => window.picks)).toEqual(["seat:s-1", "seat:s-1"]);
+  await canvas.click({ delay: 700 });
+  expect(await page.evaluate(() => window.picks)).toHaveLength(2);
+  await canvas.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".keyboard-cursor")).toBeVisible();
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => window.picks)).toEqual(["seat:s-1","seat:s-1","seat:s-1"]);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".keyboard-cursor")).toHaveCount(0);
   await page.evaluate(async () => {
     window.remount();
     await Promise.resolve();
