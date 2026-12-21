@@ -24,6 +24,8 @@ type SdkVenueInstance = ReturnType<typeof createMeetingThreeVenue>;
  */
 export class SdkThreeEngine {
   private readonly renderer!: T.WebGLRenderer;
+  /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
+  private readonly pins: HTMLSpanElement[] = [];
   private readonly scene = new T.Scene();
   private readonly camera = new T.PerspectiveCamera(45, 1, 0.05, 10000);
   private readonly controls!: OrbitControls;
@@ -123,6 +125,34 @@ export class SdkThreeEngine {
       this.controls.update();
       this.roomShell?.update(this.camera);
       this.renderer.render(this.scene, this.camera);
+      this.drawSelection();
+    });
+  }
+
+  /** 用 CSS 像素对齐相机投影。节点不接收指针，仍由下层画布处理拾取和拖拽。 */
+  private drawSelection() {
+    const width = this.host.clientWidth;
+    const height = this.host.clientHeight;
+    const items = this.venue && width && height
+      ? this.venue.projectMarkers(this.camera, width, height, { limit: 20 })
+      : [];
+    while (this.pins.length > items.length) this.pins.pop()?.remove();
+    items.forEach((item, i) => {
+      let pin = this.pins[i];
+      if (!pin) {
+        pin = document.createElement('span');
+        pin.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;border-radius:11px;font:600 12px/22px system-ui,sans-serif';
+        this.host.append(pin);
+        this.pins.push(pin);
+      }
+      if (pin.dataset.marker !== item.id || pin.textContent !== item.label) {
+        pin.dataset.marker = item.id;
+        pin.textContent = item.label;
+        pin.style.color = item.color;
+        pin.style.background = item.background;
+      }
+      pin.style.width = item.width + 'px';
+      pin.style.transform = `translate(${item.x - item.width / 2}px,${item.y - item.height / 2}px)`;
     });
   }
 
@@ -275,12 +305,8 @@ export class SdkThreeEngine {
     if (!this.venue || sig !== this.docSignature) {
       const hadVenue = !!this.venue;
       this.clearScreens();
-    if (this.roomShell) {
-      this.scene.remove(this.roomShell.group);
-      this.roomShell.dispose();
-      this.roomShell = undefined;
-    }
-    if (this.venue) {
+      // 房间外壳由 rebuildFloor 独立维护，替换场景实体时保留地板。
+      if (this.venue) {
         this.scene.remove(this.venue.group);
         this.venue.dispose();
       }
@@ -291,6 +317,17 @@ export class SdkThreeEngine {
     }
 
     this.venue.patch(seatStates.entries());
+    // 与选中定位使用同一可见对象集合，预览对象沿用文档实际采用的锚点 ID。
+    const selected = visibleSelectionObjects(view, selection.entityIds);
+    this.venue.setMarkers(selected.flatMap((item) => {
+      if (!item.entity) return [];
+      const id = item.businessId ?? item.entityId;
+      return [{
+        id: 'selected:' + id,
+        label: item.entity.name.replace(/\s+/g, ' ').trim() || item.entity.kind,
+        anchor: { kind: 'entity' as const, id },
+      }];
+    }));
     this.syncScreens(view, preferences.theme ?? 'daylight', eventTitle);
     this.schedule();
   }
@@ -381,6 +418,7 @@ export class SdkThreeEngine {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    for (const pin of this.pins.splice(0)) pin.remove();
     cancelAnimationFrame(this.frame);
     this.resize?.disconnect();
     this.clearScreens();
