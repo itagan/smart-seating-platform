@@ -1,3 +1,4 @@
+import { editorCommand } from '@itagan/venue-engine/interaction';
 import { onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from 'vue';
 import { isNudgeKey, type NudgeKey } from '../venue-keyboard';
 import type { ObjectPose, VenueEntity } from './venue-draft-api';
@@ -60,11 +61,11 @@ export function useVenueKeyboardNudge(stage: Ref<HTMLElement | undefined>, optio
       issue: locked ? `物品已锁定：${locked.name}` : outside ? `物品或座位超出房间：${outside.entity.name}` : '' };
   }
   function keydown(event: KeyboardEvent) {
-    const history = (event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase());
-    if (hold && (event.key === 'Escape' || history)) {
+    const command = editorCommand(event);
+    if (hold && (command === 'cancel' || command === 'undo' || command === 'redo')) {
       cancel(); event.preventDefault(); event.stopPropagation(); return;
     }
-    if (event.defaultPrevented || !isNudgeKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.isComposing || event.defaultPrevented || !isNudgeKey(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!options.editable() || options.blocked() || !focused() || dialogVisible()) return;
     if (hold && hold.key !== event.key) { event.preventDefault(); return; }
     if (!hold) {

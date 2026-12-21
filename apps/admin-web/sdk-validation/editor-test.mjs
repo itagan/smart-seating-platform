@@ -52,12 +52,32 @@ export async function exercise(page, url) {
   await drag(point(3, 5), point(4, 5.07));
   await revision(2);
   await expect(page.locator('.bottom')).toContainText('Z 5.00');
+  // 已有一笔历史。拖动中撤销应只回滚预览，修订和历史都不能改变。
+  await page.mouse.move(...point(4, 5));
+  await page.mouse.down();
+  await page.mouse.move(...point(6, 6), { steps: 4 });
+  await page.keyboard.press('Control+z');
+  await page.mouse.up();
+  await revision(2);
+  await expect(page.locator('.bottom')).toContainText('Z 5.00');
   await page.keyboard.down('Shift');
   await page.mouse.click(...point(9, 5));
   await page.keyboard.up('Shift');
   await count(2);
-  await drag(point(4, 5), point(4, 5.7));
+  // 像素落点转回世界坐标会有舍入，按修订 2 的实际横坐标核对。
+  const pose = async () => (await page.locator('.bottom [data-id]').innerText()).match(/X (-?[\d.]+) · Z (-?[\d.]+)/).slice(1);
+  const [previousX, previousZ] = await pose();
+  // 开始移动后按 Shift，预览和最终提交均只沿 Z 轴。
+  await page.mouse.move(...point(4, 5));
+  await page.mouse.down();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(...point(4.35, 5.7), { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
   await revision(3);
+  const [nextX, nextZ] = await pose();
+  expect(nextX).toBe(previousX);
+  expect(Number(nextZ) - Number(previousZ)).toBeCloseTo(0.7, 1);
   await page.screenshot({ path: 'test-results/sdk-edit.png' });
   await switchTo('原画布 · SVG');
   await expect(canvas).toHaveCount(0);
@@ -112,6 +132,29 @@ export async function exercise(page, url) {
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await revision(10);
   await expect(page.locator('.bottom')).toContainText('X 15.00');
+  // 在同一草稿中验证原画布的键盘微调，取消不能穿透到历史。
+  await switchTo('原画布 · SVG');
+  const stage = page.getByRole('region', { name: '会场平面', exact: true });
+  // 等待 SVG 接管视口并完成首次 ResizeObserver 布局，布局变化会取消预览。
+  await stage.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await stage.focus();
+  await page.keyboard.down('ArrowLeft');
+  await expect(stage.locator('[data-keyboard-preview]')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(stage.locator('[data-keyboard-preview]')).toHaveCount(0);
+  await page.keyboard.up('ArrowLeft');
+  await revision(10);
+  await expect(page.locator('.bottom')).toContainText('X 15.00');
+  await page.keyboard.down('ArrowLeft');
+  await page.keyboard.down('ArrowLeft');
+  await expect(stage.locator('.nudge-note')).toContainText('× 2');
+  await revision(10);
+  await page.keyboard.up('ArrowLeft');
+  await revision(11);
+  await expect(page.locator('.bottom')).toContainText('X 14.80');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await revision(12);
+  await expect(page.locator('.bottom')).toContainText('X 13.80');
   await page.goto(url + '?edit&large&bench');
   await expect(page.locator('[data-revision]')).toContainText('10000 席');
   const big = await project(160, 100);

@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 编辑交互和渲染调度
+- 管理端和 H5 使用本地临时包 0.11.0-audit.gcc716fe6b0。SVG 与 PixiJS 在拖动开始后按 Shift 约束主轴，吸附不改变另一轴。拖动或微调时撤销只取消本次预览。SVG 仍在松键时复核草稿、权限、锁定及房间边界。
+- 切换三维预设和恢复镜头时清空轨道惯性，避免定位后漂移及键盘焦点消失。管理端运行 `npm run sdk:check` 验证双画布操作，运行 `node sdk-validation/three-markers.mjs` 检查连续五帧相机位置。
+
 ### 统一画布输入
 - 管理端和 H5 接入本地临时包 0.11.0-audit.gc49819e4cd。三维画布由 SDK 处理手势和射线命中，保留业务对象映射与相机控制，停用选择或切场时清除焦点。
 - H5 支持长按座位或个人标记定位，抬手不选座。两端画布可用方向键定位，Enter 确认，Escape 清除焦点。分别在应用目录执行 `node sdk-validation/three-markers.mjs` 和 `node tests/sdk-canvas.mjs` 验证。

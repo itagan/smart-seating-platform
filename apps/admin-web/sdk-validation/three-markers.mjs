@@ -64,6 +64,13 @@ try {
   await page.locator('canvas').focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.keyboard-cursor')).toBeVisible();
+  // 切镜头后的连续帧不能被先前的轨道惯性移动。
+  const drift = await page.evaluate(async () => {
+    const before = window.engine.snapshot().position;
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+    return Math.max(...window.engine.snapshot().position.map((n, i) => Math.abs(n - before[i])));
+  });
+  expect(drift).toBeLessThan(1e-6);
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => window.hits)).toHaveLength(2);
   await page.keyboard.press('Escape');

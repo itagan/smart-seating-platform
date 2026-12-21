@@ -1,3 +1,4 @@
+import { constrainDrag, editorCommand } from "@itagan/venue-engine/interaction";
 import { onBeforeUnmount, onMounted, shallowRef, watch, type Ref } from "vue";
 import type { ObjectPose, VenueEntity } from "./venue-draft-api";
 import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, type RoomPoint } from "./venue-footprint";
@@ -170,17 +171,17 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
 
   function translation(owner: Extract<PointerSession, { kind: "move" }>, point: RoomPoint, constrain: boolean) {
     const round = (value: number) => Math.round(value * 1000) / 1000;
-    let dx = point.x - owner.start.x, dz = point.z - owner.start.z;
-    if (constrain) {
-      if (Math.abs(dx) >= Math.abs(dz)) dz = 0;
-      else dx = 0;
-    }
-    dx = round(dx); dz = round(dz);
+    /**
+     * 与 PixiJS 共享主轴规则。吸附只作用在允许移动的轴上，
+     * 防止另一方向的参考线把物品拉离原来的行或列。
+     */
+    const delta = constrainDrag(point.x - owner.start.x, point.z - owner.start.z, constrain);
+    let dx = round(delta.x), dz = round(delta.y);
     const locked = owner.entities.find(entity => entity.locked);
     const snapped = !locked && options.snap ? options.snap(owner.entities, dx, dz) : undefined;
     if (snapped) {
-      dx = snapped.dx;
-      dz = snapped.dz;
+      if (delta.axis !== 'y') dx = snapped.dx;
+      if (delta.axis !== 'x') dz = snapped.dz;
     }
     const ghosts = owner.entities.map(entity => ({
       entity, pose: { name: entity.name, x: round(entity.x + dx), z: round(entity.z + dz), rotationY: entity.rotationY },
@@ -190,7 +191,7 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
       dx,
       dz,
       ghosts,
-      guides: snapped?.guides ?? [],
+      guides: snapped?.guides.filter(guide => !delta.axis || guide.axis === (delta.axis === 'x' ? 'x' : 'z')) ?? [],
       issue: locked ? `物品已锁定：${locked.name}` : outside ? `物品或座位超出房间：${outside.entity.name}` : "",
     };
   }
@@ -269,8 +270,8 @@ export function useVenuePointer(svg: Ref<SVGSVGElement | undefined>, options: {
   }
 
   function keydown(event: KeyboardEvent) {
-    const history = (event.metaKey || event.ctrlKey) && !event.altKey && ["z", "y"].includes(event.key.toLowerCase());
-    if (!session || (event.key !== "Escape" && !history)) return;
+    const command = editorCommand(event);
+    if (!session || (command !== "cancel" && command !== "undo" && command !== "redo")) return;
     cancel();
     event.preventDefault();
     event.stopPropagation();

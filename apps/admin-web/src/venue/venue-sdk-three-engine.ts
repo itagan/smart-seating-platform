@@ -409,10 +409,30 @@ export class SdkThreeEngine {
       this.controls.target.set(width / 2, 0.6, depth / 2);
       this.camera.position.set(width * 0.5, span * 0.88, depth * 1.52);
     }
-    this.controls.update();
+    this.applyCameraPose();
     this.setMode(viewMode);
     this.schedule();
     return true;
+  }
+
+  /**
+   * 切换预设或恢复镜头时清空上次拖动残留的惯性。
+   * OrbitControls 关闭阻尼后第一次更新仍会应用剩余位移，
+   * 因此先保留指定姿态，再恢复它，避免后续帧继续移动并清掉键盘焦点。
+   */
+  private applyCameraPose() {
+    const position = this.camera.position.clone();
+    const target = this.controls.target.clone();
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
+    try {
+      this.controls.update();
+    } finally {
+      this.controls.enableDamping = damping;
+      this.camera.position.copy(position);
+      this.controls.target.copy(target);
+    }
+    this.controls.update();
   }
 
   snapshot(): SavedThreeCamera {
@@ -431,7 +451,7 @@ export class SdkThreeEngine {
     this.camera.updateProjectionMatrix();
     this.camera.position.set(...saved.position);
     this.controls.target.set(...saved.target);
-    this.controls.update();
+    this.applyCameraPose();
     this.setMode(saved.mode);
     this.schedule();
   }

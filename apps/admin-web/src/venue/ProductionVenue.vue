@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { editorCommand } from "@itagan/venue-engine/interaction";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconInfoCircle, IconKeyboard, IconLock, IconLockOpen } from '@tabler/icons-vue';
@@ -1254,16 +1255,17 @@ async function startPointerCopy() {
  * 工作台快捷键不接管文本输入或候选；隐藏所选与隐藏剪贴板来源都必须先恢复显示。
  */
 function workspaceKey(event: KeyboardEvent) {
-  if (workspaceTab.value !== 'venue') return;
+  if (workspaceTab.value !== 'venue' || event.isComposing) return;
+  const command = editorCommand(event);
   if (toolbarModalOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
-  if ((event.key === "Delete" || event.key === "Backspace") && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {
+  if (command === "delete" && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {
     event.preventDefault();
     startBatch("delete");
-  } else if ((event.key === "Delete" || event.key === "Backspace") && canTransform.value && selectedEntity.value && !deleteIssue.value) {
+  } else if (command === "delete" && canTransform.value && selectedEntity.value && !deleteIssue.value) {
     event.preventDefault();
     previewDelete();
-  } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" && !lockedNavigation.value && room.value && !creatingRoom.value && !candidate.value && entities.value.length) {
+  } else if (command === "selectAll" && !lockedNavigation.value && room.value && !creatingRoom.value && !candidate.value && entities.value.length) {
     const visibleIds = entities.value.filter(entity => entityDisplayed(entity, displayLayers.value)).map(entity => entity.entityId);
     if (!visibleIds.length) return;
     event.preventDefault();
@@ -1319,8 +1321,8 @@ function workspaceKey(event: KeyboardEvent) {
       }
       return;
     }
-    if (key !== "z" && key !== "y") return;
-    const undo = key === "z" && !event.shiftKey;
+    if (command !== "undo" && command !== "redo") return;
+    const undo = command === "undo";
     if (!state.value?.history?.[undo ? "undo" : "redo"]) return;
     event.preventDefault();
     void runHistory(undo);
