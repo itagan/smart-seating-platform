@@ -120,7 +120,7 @@ watch(
 /**
  * 更换工具或图层锁时丢弃在途预览，避免用旧参数写入当前草稿。
  */
-watch([() => props.tools, () => props.snap], () => editor?.cancel(), {
+watch([() => props.tools, () => props.snap], () => editor?.syncTool(), {
   flush: 'sync',
 });
 onBeforeUnmount(() => {

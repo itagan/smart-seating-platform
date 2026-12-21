@@ -16,6 +16,9 @@ function snapshot({ document, draftId, revision, selection }: CanvasFrame) {
   };
 }
 export const mount: MountCanvas = async (host, frame, actions) => {
-  const editor = await mountObjectEditor(host, snapshot(frame), actions);
-  return { ...editor, update: (next) => editor.update(snapshot(next)) };
+  const editor = await mountObjectEditor(host, snapshot(frame), {
+    ...actions,
+    cacheBudget: { overviewBytes: 16 * 1024 ** 2, rowBytes: 12 * 1024 ** 2, releaseInactive: true },
+  });
+  return { ...editor, syncTool: editor.toolkit.sync, update: (next) => editor.update(snapshot(next)) };
 };

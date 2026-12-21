@@ -44,6 +44,15 @@ export async function exercise(page, url) {
   await revision(1);
   await switchTo('共享画布 · PixiJS');
   const point = await project(18, 12);
+  const probe = page.getByRole('button', { name: '取点' });
+  await probe.click();
+  await expect(canvas).toHaveAttribute('data-venue-tool', 'meeting.probe');
+  await drag(point(3, 5), point(4, 5), true);
+  await expect(probe).toHaveText('取点');
+  await page.mouse.click(...point(9, 6));
+  await expect(probe).toHaveText('9.0, 6.0 m');
+  await expect(canvas).toHaveAttribute('data-venue-tool', 'select');
+  await revision(1);
   await drag(point(9, 1.2), point(10, 1.2));
   await revision(1);
   await expect(page.locator('.bottom')).toContainText('含锁定');

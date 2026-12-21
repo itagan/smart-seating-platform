@@ -183,6 +183,13 @@ export function createCompactH5Viewer(
   const viewer = createSceneViewer(doc, {
     preset: 'meeting',
     ...rest,
+    cacheBudget: {
+      overviewBytes: 4 * 1024 ** 2,
+      rowBytes: 12 * 1024 ** 2,
+      stampBytes: 2 * 1024 ** 2,
+      ...rest.config?.cacheBudget,
+      ...rest.cacheBudget,
+    },
     onTexturePressure(bytes) {
       viewer.trimCaches();
       onTexturePressure?.(bytes);

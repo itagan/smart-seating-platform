@@ -44,6 +44,10 @@ export type CanvasInstance = {
   update: (frame: CanvasFrame) => void;
   select: (ids: readonly string[]) => void;
   fit: () => void;
+  /**
+   * 工具或吸附模式切换时结束当前预览，并重新读取宿主的编辑模式。
+   */
+  syncTool: () => void;
   cancel: () => void;
   destroy: () => void;
 };

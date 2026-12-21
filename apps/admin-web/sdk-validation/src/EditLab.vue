@@ -34,6 +34,7 @@ const {
 const renderer = ref<'svg' | 'sdk'>(large ? 'sdk' : 'svg');
 const host = ref<HTMLElement>();
 const snap = ref(true);
+const coordinate = ref('取点');
 const ready = ref(false);
 const notice = ref('');
 const seatCount = computed(() =>
@@ -84,6 +85,7 @@ watch(
     try {
       const start = snapshot();
       const instance = await mountObjectEditor(el, start, {
+        cacheBudget: { overviewBytes: 16 * 1024 ** 2, rowBytes: 12 * 1024 ** 2, releaseInactive: true },
         /**
          * 仅压测入口记录实际变换预览的 CPU 提交耗时。普通编辑无性能条目。
          */
@@ -105,6 +107,15 @@ watch(
         instance.destroy();
         return;
       }
+      /**
+       * 验证页只读取楼层米制坐标。取点不改变当前选择，也不写入草稿历史。
+       */
+      instance.toolkit.register('meeting.probe', {
+        end({ x, z }) {
+          coordinate.value = x.toFixed(1) + ', ' + z.toFixed(1) + ' m';
+          instance.toolkit.sync();
+        },
+      });
       editor = instance;
       if (start.revision !== state.value?.revision) editor.update(snapshot());
       editor.select(selectedIds.value);
@@ -179,6 +190,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
       >
       <template v-if="renderer === 'sdk'"
         ><ElCheckbox v-model="snap">自动吸附</ElCheckbox
+        ><ElButton aria-label="取点" @click="editor?.toolkit.activate('meeting.probe')">{{ coordinate }}</ElButton
         ><ElButton @click="editor?.fit()">适应全场</ElButton></template
       >
       <span class="summary" :data-revision="state.revision"

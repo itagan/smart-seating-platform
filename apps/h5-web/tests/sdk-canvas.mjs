@@ -13,6 +13,24 @@ try {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.goto(server.resolvedUrls.local[0] + "tests/sdk-canvas.html");
+  /**
+   * 在独立查看器中检查会务默认限额、场景覆盖和实例覆盖，避免影响正在验证的组件。
+   */
+  const budgets = await page.evaluate(async () => {
+    const { buildH5VenueDocument, createCompactH5Viewer } = await import("/src/lib/venue-sdk-viewer.ts");
+    const { scene, seats } = await import("/tests/sdk-scene.ts");
+    const doc = buildH5VenueDocument(scene, seats).document;
+    return [{}, { config: { cacheBudget: { rowBytes: 0, overviewBytes: 1048576 } },
+      cacheBudget: { overviewBytes: 2097152 } }].map(options => {
+      const viewer = createCompactH5Viewer(doc, options);
+      const limits = viewer.textureBudget().limits;
+      viewer.destroy();
+      return limits;
+    });
+  });
+  expect(budgets[0]).toMatchObject({ overviewBytes: 4194304, rowBytes: 12582912 });
+  // 2 MiB 能容纳的最大 RGBA8 正方形边长为 724 像素。
+  expect(budgets[1]).toMatchObject({ overviewBytes: 724 ** 2 * 4, rowBytes: 0 });
   const pills = page.locator(".h5-sdk-pill.marker");
   await expect(pills).toHaveText(["我","原","东入口","1号圆桌"], {timeout:15000});
   await expect(page.getByText("1号圆桌", {exact:true})).toHaveCount(1);
