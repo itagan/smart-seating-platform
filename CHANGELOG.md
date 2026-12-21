@@ -4,7 +4,7 @@
 
 ### 会场三维选中提示
 - 管理端 SDK 模式用稳定实体 ID 将选中对象投影为屏幕提示，保留底层拾取和相机操作。切换实体集时保留房间外壳，释放视图时移除提示节点。
-- 管理端和 H5 对齐本地包 0.11.0-audit.g5c2d8c0b58。管理端运行 `node sdk-validation/three-markers.mjs` 验证合成圆桌的选中、定位、清空与销毁，截图在 test-results/sdk-three-markers.png。
+- 管理端和 H5 对齐本地包 0.11.0-audit.g7c8ae695bc。管理端运行 `node sdk-validation/three-markers.mjs` 验证合成圆桌的选中、定位、清空与销毁，截图在 test-results/sdk-three-markers.png。
 
 ### 会务查座标记与场景预设
 - H5 平面图使用 meeting 预设，按个人、换座来源、入口、当前桌的优先级布局。可点击“我”回到个人座位，重复桌名隐藏，明暗主题切换沿用原画布。座位圈保留分块更新。
