@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { ProjectedMarker, SceneAppearance, VenueMarker } from "@itagan/venue-engine/profiles";
+import { diffMarkers, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import type { EntranceGuide, LegendFilter, ProjectedSeat } from "../lib/seating-projection";
@@ -48,6 +48,8 @@ let disposed = false;
 /**
  * 保存上次标记身份，取消选择或换座时显式删除。内容去重由 SDK 执行。
  */
+/** 保留当前实例的标记快照，避免重复更新未变化的个人、来源和入口。 */
+let appliedMarkers = new Map<string, VenueMarker>();
 let overlayIds = new Set<string>();
 let generation = 0;
 
@@ -123,7 +125,12 @@ function syncMarkers() {
   if (guide) next.push({ id: "entrance", style: "guide", priority: 70,
     anchor: { kind: "point", floorId: props.document.room.roomId, x: guide.fromX, z: guide.fromZ },
     label: guide.entranceName?.replace(/\s+/g, " ").trim() || "入口" });
-  viewer.setMarkers(next);
+  const snapshot = new Map(next.map(item => [item.id, item]));
+  const changes = diffMarkers(appliedMarkers, snapshot);
+  if (changes.length) {
+    viewer.patchMarkers(changes);
+    appliedMarkers = snapshot;
+  }
 }
 
 function syncRoutes() {
@@ -173,6 +180,7 @@ function refreshLabels() {
 function cleanupViewer() {
   generation++;
   overlayIds.clear();
+  appliedMarkers.clear();
   for (const unsub of unsubs) unsub();
   unsubs = [];
   labels.value = [];
@@ -214,14 +222,19 @@ async function mountViewer() {
       config: appearance(),
     });
     unsubs.push(
-      instance.onPickMarker(id => {
-        if (!disposed && id === "personal" && props.mySeatId) emit("selectSeat", props.mySeatId);
-      }),
-      instance.onPick((seatId) => {
-        if (!disposed) emit("selectSeat", seatId);
-      }),
-      instance.onPickEntity((entityId, kind) => {
-        if (!disposed && kind !== "boundary") emit("selectTable", entityId);
+      /**
+       * 同一点击只派发一个业务目标。个人标记携带投影时的座位身份，
+       * 座位命中时不再继续触发其所属桌的选择。
+       */
+      instance.onPickTarget(hit => {
+        if (disposed || current !== generation) return;
+        if (hit.kind === "marker") {
+          if (hit.id === "personal" && hit.anchor.kind === "seat") emit("selectSeat", hit.anchor.id);
+        } else if (hit.kind === "seat") {
+          emit("selectSeat", hit.id);
+        } else if (hit.entityKind !== "boundary") {
+          emit("selectTable", hit.id);
+        }
       }),
       instance.onViewportChange(() => {
         refreshLabels();

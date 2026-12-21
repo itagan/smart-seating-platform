@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { diffMarkers, type VenueMarker } from '@itagan/venue-engine/scene';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { SavedThreeCamera } from '../venue-display';
 import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment';
@@ -24,6 +25,8 @@ type SdkVenueInstance = ReturnType<typeof createMeetingThreeVenue>;
  */
 export class SdkThreeEngine {
   private readonly renderer!: T.WebGLRenderer;
+  /** 标记只跟踪当前实例的选择，不在两次模型重建之间复用。 */
+  private appliedMarkers = new Map<string, VenueMarker>();
   /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
   private readonly pins: HTMLSpanElement[] = [];
   private readonly scene = new T.Scene();
@@ -43,7 +46,7 @@ export class SdkThreeEngine {
   private docSignature = '';
   private frame = 0;
   private dead = false;
-  private pointer = { x: 0, y: 0, button: 0 };
+  private pointer?: { id: number; x: number; y: number };
   private appliedTheme?: ThreeTheme;
 
   constructor(
@@ -70,6 +73,8 @@ export class SdkThreeEngine {
 
       this.renderer.domElement.addEventListener('pointerdown', this.down);
       this.renderer.domElement.addEventListener('pointerup', this.up);
+      this.renderer.domElement.addEventListener('pointercancel', this.cancelTap);
+      this.renderer.domElement.addEventListener('pointermove', this.move);
       this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
 
       this.resize = new ResizeObserver(() => this.fitSize());
@@ -311,6 +316,24 @@ export class SdkThreeEngine {
         this.venue.dispose();
       }
       this.venue = createMeetingThreeVenue(document, { occlusion: true });
+      this.appliedMarkers.clear();
+      /**
+       * 点击标记时使用 SDK 解析的实体锚点。预览对象映射回业务对象，
+       * 不向上层提交用于绘制的临时编号。
+       */
+      this.venue.onPickTarget(hit => {
+        if (hit.kind === 'marker') {
+          const anchor = hit.anchor;
+          if (anchor.kind !== 'entity') return;
+          const item = this.view?.objects.find(o => (o.businessId ?? o.entityId) === anchor.id);
+          const entityId = item?.businessId ?? item?.sourceEntityId;
+          if (entityId) this.callbacks.select({ entityId });
+        } else if (hit.kind === 'seat') {
+          this.callbacks.select({ entityId: hit.entityId, seatId: hit.id });
+        } else {
+          this.callbacks.select({ entityId: hit.id });
+        }
+      });
       this.scene.add(this.venue.group);
       this.docSignature = sig;
       if (!hadVenue) this.locate('room');
@@ -319,15 +342,23 @@ export class SdkThreeEngine {
     this.venue.patch(seatStates.entries());
     // 与选中定位使用同一可见对象集合，预览对象沿用文档实际采用的锚点 ID。
     const selected = visibleSelectionObjects(view, selection.entityIds);
-    this.venue.setMarkers(selected.flatMap((item) => {
-      if (!item.entity) return [];
+    const next = new Map<string, VenueMarker>();
+    for (const item of selected) {
+      if (!item.entity) continue;
       const id = item.businessId ?? item.entityId;
-      return [{
-        id: 'selected:' + id,
+      const key = 'selected:' + id;
+      next.set(key, {
+        id: key,
         label: item.entity.name.replace(/\s+/g, ' ').trim() || item.entity.kind,
-        anchor: { kind: 'entity' as const, id },
-      }];
-    }));
+        anchor: { kind: 'entity', id },
+        interactive: true,
+      });
+    }
+    const changes = diffMarkers(this.appliedMarkers, next);
+    if (changes.length) {
+      this.venue.patchMarkers(changes);
+      this.appliedMarkers = next;
+    }
     this.syncScreens(view, preferences.theme ?? 'daylight', eventTitle);
     this.schedule();
   }
@@ -388,26 +419,41 @@ export class SdkThreeEngine {
     this.schedule();
   }
 
+  /** 只接受同一主指针完整轻点。双指缩放、取消或拖动后回到起点都不能选桌。 */
   private down = (event: PointerEvent) => {
-    this.pointer = { x: event.clientX, y: event.clientY, button: event.button };
+    this.pointer = event.isPrimary && event.button === 0 && this.selection.enabled
+      ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+      : undefined;
+  };
+
+  private cancelTap = () => {
+    this.pointer = undefined;
+  };
+
+  /** 超过轻点阈值后把整次手势留给相机控制器。 */
+  private move = (event: PointerEvent) => {
+    const start = this.pointer;
+    if (start && start.id === event.pointerId &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) this.cancelTap();
   };
 
   private up = (event: PointerEvent) => {
-    if (!this.venue || !this.selection.enabled || this.pointer.button !== 0) return;
-    if (Math.hypot(event.clientX - this.pointer.x, event.clientY - this.pointer.y) > 5) return;
+    this.move(event);
+    const start = this.pointer;
+    this.cancelTap();
+    if (!this.venue || !this.selection.enabled || start?.id !== event.pointerId) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const ndc = new T.Vector2(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       -((event.clientY - rect.top) / rect.height) * 2 + 1,
     );
     const ray = new T.Raycaster();
     ray.setFromCamera(ndc, this.camera);
-    const hit = this.venue.pick(ray);
-    if (hit) {
-      this.callbacks.select(
-        hit.seatId ? { entityId: hit.entityId, seatId: hit.seatId } : { entityId: hit.entityId },
-      );
-    }
+    // 归一化到与投影同一 CSS 坐标系，兼容父容器缩放与高像素比屏幕。
+    const x = (ndc.x + 1) * this.host.clientWidth / 2;
+    const y = (1 - ndc.y) * this.host.clientHeight / 2;
+    this.venue.activateTarget(x, y, ray);
   };
 
   private lost = (event: Event) => {
@@ -418,6 +464,7 @@ export class SdkThreeEngine {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    this.appliedMarkers.clear();
     for (const pin of this.pins.splice(0)) pin.remove();
     cancelAnimationFrame(this.frame);
     this.resize?.disconnect();
@@ -434,6 +481,8 @@ export class SdkThreeEngine {
     }
     this.renderer?.domElement?.removeEventListener('pointerdown', this.down);
     this.renderer?.domElement?.removeEventListener('pointerup', this.up);
+    this.renderer?.domElement?.removeEventListener('pointercancel', this.cancelTap);
+    this.renderer?.domElement?.removeEventListener('pointermove', this.move);
     this.renderer?.domElement?.removeEventListener('webglcontextlost', this.lost);
     this.controls?.dispose();
     this.renderer?.dispose();

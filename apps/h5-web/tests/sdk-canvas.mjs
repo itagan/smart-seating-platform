@@ -29,12 +29,20 @@ try {
 
   await page.mouse.click(box.x + box.width/2, box.y + box.height / 2);
   await expect(page.locator("body")).toHaveAttribute("data-picked","s-1");
+  expect(await page.evaluate(() => window.picks)).toEqual(["seat:s-1"]);
   await page.evaluate(() => window.dark());
   await expect(personal).toHaveCSS("background-color","rgb(253, 164, 175)");
   await expect(pills).toHaveCount(4);
   await page.evaluate(() => window.clearMarks());
   await expect(pills).toHaveCount(0);
   expect(await canvas.evaluate(el => el.isConnected)).toBe(true);
+  // 清除标记后直接点座，只触发一次座位事件，不能同时选择所属桌。
+  await page.evaluate(async () => {
+    window.focusFirst();
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  });
+  await canvas.click();
+  expect(await page.evaluate(() => window.picks)).toEqual(["seat:s-1", "seat:s-1"]);
   await page.evaluate(async () => {
     window.remount();
     await Promise.resolve();

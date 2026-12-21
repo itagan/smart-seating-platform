@@ -28,14 +28,15 @@ try {
   await page.evaluate(async () => {
     const { SdkThreeEngine } = await import('/src/venue/venue-sdk-three-engine.ts');
     const prefs = { quality: 'low', theme: 'daylight', hideNearWall: true };
+    window.hits = [];
     const engine = new SdkThreeEngine(document.querySelector('main'), {
-      select() {}, failed(msg) { throw Error(msg); }, mode() {}, backend() {},
+      select(hit) { window.hits.push(hit); }, failed(msg) { throw Error(msg); }, mode() {}, backend() {},
     }, prefs);
     const entity = { name: '会议主桌', kind: '圆桌', width: 2, depth: 2, height: 1,
       x: 9, z: 6, rotationY: 0, seats: [] };
     const view = { room: { width: 20, depth: 12, height: 5, name: '合成厅' },
       objects: [{ entity, businessId: 'desk', entityId: 'display' }], features: [], seatCount: 0 };
-    window.sync = entityIds => engine.sync(view, { entityIds, enabled: true }, prefs, []);
+    window.sync = (entityIds, enabled = true) => engine.sync(view, { entityIds, enabled }, prefs, []);
     window.engine = engine;
     window.sync(['desk']);
   });
@@ -43,6 +44,19 @@ try {
   await expect(pin).toHaveText('会议主桌');
   await expect(pin).toHaveCSS('pointer-events', 'none');
   const initial = await pin.boundingBox();
+  const x = initial.x + initial.width / 2;
+  const y = initial.y + initial.height / 2;
+  await page.mouse.click(x, y);
+  expect(await page.evaluate(() => window.hits)).toEqual([{ entityId: 'desk' }]);
+  await page.evaluate(() => window.sync(['desk'], false));
+  await page.mouse.click(x, y);
+  await page.evaluate(() => window.sync(['desk']));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y);
+  await page.mouse.move(x, y);
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.hits)).toHaveLength(1);
   await page.evaluate(() => window.engine.locate('selected'));
   await expect.poll(async () => (await pin.boundingBox())?.x).not.toBe(initial.x);
   mkdirSync('test-results', { recursive: true });

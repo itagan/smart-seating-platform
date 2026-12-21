@@ -2,6 +2,10 @@
 
 ## 未发布
 
+### 标记增量更新与统一命中
+- 管理端与 H5 使用同一批本地包 0.11.0-audit.g87eb9bb5db，选择变化时只提交新增、修改和删除的标记。H5 点选个人标记或直接点座只触发一次选座。
+- 管理端 SDK 三维模式先查交互标记，再按需投射射线。选中桌位提示关联业务对象，禁用选择、拖动和取消均不派发点击。用 `node sdk-validation/three-markers.mjs` 与 H5 的 `node tests/sdk-canvas.mjs` 验证合成场景。
+
 ### 会场三维选中提示
 - 管理端 SDK 模式用稳定实体 ID 将选中对象投影为屏幕提示，保留底层拾取和相机操作。切换实体集时保留房间外壳，释放视图时移除提示节点。
 - 管理端和 H5 对齐本地包 0.11.0-audit.g7c8ae695bc。管理端运行 `node sdk-validation/three-markers.mjs` 验证合成圆桌的选中、定位、清空与销毁，截图在 test-results/sdk-three-markers.png。

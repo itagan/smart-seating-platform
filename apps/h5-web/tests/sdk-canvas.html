@@ -3,16 +3,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <div id="host" style="height:80vh"></div>
 <script type="module">
-  import { createApp, h, shallowReactive } from "vue";
+  import { createApp, h, shallowReactive, shallowRef } from "vue";
   import Canvas from "../src/components/H5SdkCanvas2D.vue";
   import { scene, seats } from "./sdk-scene";
+  const canvas = shallowRef();
+  window.picks = [];
+  window.focusFirst = () => canvas.value.focusSeat("s-1");
   const state = shallowReactive({
     document: scene, seats, selectedSeatId: "s-1", mySeatId: "s-1", swapSourceSeatId: "s-2",
     entranceGuide: { entranceName: "东入口", fromX: 2, fromZ: 2, toX: 6.9, toZ: 6 },
     onFallback: message => document.body.dataset.failure = message,
-    onSelectSeat: id => document.body.dataset.picked = id,
+    onSelectSeat: id => { window.picks.push("seat:" + id); document.body.dataset.picked = id; },
+    onSelectTable: id => window.picks.push("table:" + id),
   });
-  const app = createApp({ render: () => h(Canvas, state) });
+  const app = createApp({ render: () => h(Canvas, { ...state, ref: canvas }) });
   app.mount("#host");
   window.clearMarks = () => Object.assign(state, {
     selectedSeatId: null, mySeatId: null, swapSourceSeatId: null, entranceGuide: null,
