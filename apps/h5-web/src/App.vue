@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
 import H5Canvas2D from "./components/H5Canvas2D.vue";
 import H5SdkCanvas2D from "./components/H5SdkCanvas2D.vue";
-import H5Canvas3D from "./components/H5Canvas3D.vue";
+import type Canvas3D from "./components/H5Canvas3D.vue";
 import H5LoginGate from "./components/H5LoginGate.vue";
 import H5PublishDialog from "./components/H5PublishDialog.vue";
 import H5SeatSheet from "./components/H5SeatSheet.vue";
@@ -69,6 +69,10 @@ const publishOpen = ref(false);
 const publishName = ref("");
 
 const statsOpen = ref(false);
+const H5Canvas3D = shallowRef<typeof Canvas3D>();
+const loading3D = ref(false);
+const load3DError = ref("");
+let viewRequest = 0;
 const viewMode = ref<"2d" | "3d">("2d");
 const lastAttendeeName = ref("张伟");
 const theme = ref<"light" | "dark">("light");
@@ -91,7 +95,7 @@ const actionError = ref("");
 const statusMessage = ref("");
 
 const canvas2dMode = ref<"sdk" | "legacy">("sdk");
-const canvasRef = ref<InstanceType<typeof H5Canvas2D> | InstanceType<typeof H5SdkCanvas2D> | InstanceType<typeof H5Canvas3D>>();
+const canvasRef = ref<InstanceType<typeof H5Canvas2D> | InstanceType<typeof H5SdkCanvas2D> | InstanceType<typeof Canvas3D>>();
 
 function handleSdk2DFallback(reason: string) {
   canvas2dMode.value = "legacy";
@@ -179,6 +183,9 @@ function basicToken(user: string, pass: string): string {
 }
 
 function resetSessionData() {
+  viewRequest++;
+  load3DError.value = "";
+  loading3D.value = false;
   statusMessage.value = "";
   searchQuery.value = "";
   releases.value = [];
@@ -368,8 +375,28 @@ function pickRepresentativeSeat() {
   void nextTick().then(() => canvasRef.value?.fitRoom());
 }
 
+/**
+ * 首次请求立体视图才下载 Three.js。加载期间保留二维画布，
+ * 操作者切回二维或活动改变后，迟到的模块不能再接管当前视图。
+ */
 async function switchViewMode(next: "2d" | "3d") {
+  const request = ++viewRequest;
+  load3DError.value = "";
+  loading3D.value = false;
   if (viewMode.value === next) return;
+  if (next === "3d" && !H5Canvas3D.value) {
+    loading3D.value = true;
+    try {
+      const module = await import("./components/H5Canvas3D.vue");
+      if (request !== viewRequest) return;
+      H5Canvas3D.value = module.default;
+    } catch {
+      if (request === viewRequest) load3DError.value = "3D 加载失败，请刷新重试。";
+      return;
+    } finally {
+      if (request === viewRequest) loading3D.value = false;
+    }
+  }
   viewMode.value = next;
   await nextTick();
   const focusId = selectedSeatId.value ?? mySeatId.value;
@@ -837,14 +864,18 @@ async function confirmCreatePlan() {
   }
 }
 
-watch(eventId, async (next, prev) => {
-  if (signedIn.value && next && next !== prev) {
+/**
+ * 仅在用户选择会场时加载。登录与深链接各自等待数据返回后再定位，
+ * 避免监听同一 eventId 产生第二次请求并覆盖指定席位。
+ */
+async function onEventChange() {
+  if (signedIn.value && eventId.value) {
     await loadEventContext();
     if (roleMode.value === "attendee" && projection.value) {
       pickRepresentativeSeat();
     }
   }
-});
+}
 
 function applyHashDeepLink() {
   const deep = parseDeepLinkHash(window.location.hash);
@@ -874,6 +905,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  viewRequest++;
   window.removeEventListener("hashchange", applyHashDeepLink);
 });
 </script>
@@ -900,6 +932,7 @@ onUnmounted(() => {
           <div class="event-select">
             <ElSelect
               v-model="eventId"
+              @change="onEventChange"
               size="small"
               aria-label="当前会场"
               :disabled="busy"
@@ -1145,6 +1178,8 @@ onUnmounted(() => {
               <button
                 type="button"
                 :class="{ active: viewMode === '3d' }"
+                :disabled="loading3D"
+                :aria-busy="loading3D"
                 :aria-pressed="viewMode === '3d'"
                 @click="switchViewMode('3d')"
               >
@@ -1308,8 +1343,8 @@ onUnmounted(() => {
         />
       </main>
 
-      <footer v-if="statusMessage" class="h5-status" role="status">
-        <span class="status-text">{{ statusMessage }}</span>
+      <footer v-if="load3DError || statusMessage" class="h5-status" role="status">
+        <span class="status-text">{{ load3DError || statusMessage }}</span>
         <span v-if="roleMode === 'staff' && mode === 'plan' && planState && !statusMessage.includes('修订')" class="status-tag">r{{ planState.planRevision }}</span>
         <select
           v-else-if="roleMode === 'attendee' && releases.length > 1"

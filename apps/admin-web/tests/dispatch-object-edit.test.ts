@@ -2,6 +2,9 @@ import { it, expect, vi } from 'vitest';
 import { dispatchObjectEdit } from '../src/venue/dispatch-object-edit';
 import { useVenueDraft } from '../src/venue/useVenueDraft';
 import type { DraftState, VenueEntity } from '../src/venue/venue-draft-api';
+import { scopedComposable } from './scoped-composable';
+
+const createSession = scopedComposable(useVenueDraft);
 
 /**
  * 用实际用例层、HTTP 序列化和独立回执核对命令，不复用验证页的模拟历史。
@@ -49,7 +52,7 @@ async function setup(locked = false, canEdit = true) {
     )
     .mockResolvedValueOnce(Response.json([]))
     .mockResolvedValueOnce(Response.json(state));
-  const session = useVenueDraft(fetch);
+  const session = createSession(fetch);
   await session.signIn('demo', '');
   await session.chooseEvent('e');
   await session.openDraft('draft');

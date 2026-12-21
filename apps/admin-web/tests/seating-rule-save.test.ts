@@ -3,6 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useSeatingWorkspace } from '../src/seating/useSeatingWorkspace';
 import { createDefaultRuleSetV1 } from '../src/seating/seating-rules';
 import type { PlanState } from '../src/seating/seating-types';
+import { scopedComposable } from './scoped-composable';
+
+const createSession = scopedComposable(useSeatingWorkspace);
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), {status});
 const initial = createDefaultRuleSetV1();
@@ -19,7 +22,7 @@ it('同一草稿串行保存；迟到回包不覆盖新输入或另一方案', a
     .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}))
     .mockResolvedValueOnce(reply(revision(7)));
   vi.stubGlobal('fetch', transport);
-  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture', eventId:ref('event'),
+  const workspace = createSession({getAuth:()=>'local-fixture', eventId:ref('event'),
     canEdit:ref(true), active:ref(false)});
   workspace.activePlan.value = plan('A');
   await nextTick();
@@ -48,7 +51,7 @@ it('丢响应后以相同键和载荷重放，再保存更新后的内容', asyn
     .mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValueOnce(reply(revision(1)))
     .mockResolvedValueOnce(reply(revision(2)));
   vi.stubGlobal('fetch',transport);
-  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture', eventId:ref('event'),
+  const workspace = createSession({getAuth:()=>'local-fixture', eventId:ref('event'),
     canEdit:ref(true), active:ref(false)});
   workspace.activePlan.value = plan('A');
   await nextTick();
@@ -66,7 +69,7 @@ it('服务端空诊断与尚未校验分开，同方案换座后丢弃旧回包'
     .mockResolvedValueOnce(reply({issues:[]}))
     .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
   vi.stubGlobal('fetch',transport);
-  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture', eventId:ref('event'),
+  const workspace = createSession({getAuth:()=>'local-fixture', eventId:ref('event'),
     canEdit:ref(true), active:ref(false)});
   workspace.activePlan.value = plan('A');
   await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
@@ -84,7 +87,7 @@ it('模板切换活动期间不组合新活动与旧方案请求规则', async (
   const transport = vi.fn<typeof fetch>().mockImplementation(async () => reply(revision(1)));
   vi.stubGlobal('fetch',transport);
   const eventId = ref('source');
-  const workspace = useSeatingWorkspace({getAuth:()=>'local-fixture',eventId,canEdit:ref(true),active:ref(false)});
+  const workspace = createSession({getAuth:()=>'local-fixture',eventId,canEdit:ref(true),active:ref(false)});
   workspace.activePlan.value = plan('A');
   await nextTick();
   eventId.value = 'target';
@@ -102,7 +105,7 @@ it('组合升级加载期间切换方案，迟到的草稿和座次不能接管�
   const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(reply(revision(1)));
   vi.stubGlobal('fetch',transport);
   const accept = vi.fn();
-  const workspace = useSeatingWorkspace({getAuth:()=>'fixture',eventId:ref('event'),canEdit:ref(true),active:ref(false),
+  const workspace = createSession({getAuth:()=>'fixture',eventId:ref('event'),canEdit:ref(true),active:ref(false),
     canEnterMigration:()=>true,enterMigratedDraft:accept});
   workspace.activePlan.value = plan('A');
   await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
@@ -125,7 +128,7 @@ it('组合升级遇到未结束的会场编辑、规则未保存或权限变化�
   vi.stubGlobal('fetch',transport);
   const canEdit = ref(true);
   const available = ref(false);
-  const workspace = useSeatingWorkspace({getAuth:()=>'fixture',eventId:ref('event'),canEdit,active:ref(false),
+  const workspace = createSession({getAuth:()=>'fixture',eventId:ref('event'),canEdit,active:ref(false),
     canEnterMigration:()=>available.value});
   workspace.activePlan.value = plan('A');
   await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
@@ -150,7 +153,7 @@ it.each([true, false])('发布后读取版本失败，按活动隔离成功回�
     .mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
   vi.stubGlobal('fetch', transport);
   const eventId = ref('source');
-  const workspace = useSeatingWorkspace({getAuth:()=>'fixture',eventId,canEdit:ref(true),active:ref(false)});
+  const workspace = createSession({getAuth:()=>'fixture',eventId,canEdit:ref(true),active:ref(false)});
   workspace.activePlan.value = plan('A');
   await vi.waitFor(() => expect(workspace.ruleBaselineReady.value).toBe(true));
   const pending = workspace.publishCurrentPlan('第一次发布');

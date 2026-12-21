@@ -52,9 +52,12 @@ let viewer: ReturnType<typeof createCompactH5Viewer> | null = null;
 let unsubs: (() => void)[] = [];
 let disposed = false;
 /**
- * 保存上次标记身份，取消选择或换座时显式删除。内容去重由 SDK 执行。
+ * 深链接和视图切换可能在 WebGL 就绪前请求定位。
+ * 仅保留当前文档最后一次定位，切图或主动适应全场时清除。
  */
-/** 保留当前实例的标记快照，避免重复更新未变化的个人、来源和入口。 */
+let pendingFocus: (() => void) | undefined;
+let appearanceDirty = false;
+/** 保存当前实例的标记快照，取消选择或换座时显式删除。 */
 let appliedMarkers = new Map<string, VenueMarker>();
 let appliedOverlays = new Map<string, SeatOverlay>();
 let generation = 0;
@@ -187,6 +190,8 @@ function refreshLabels() {
 function cleanupViewer() {
   cursor.value = undefined;
   generation++;
+  pendingFocus = undefined;
+  appearanceDirty = false;
   appliedOverlays.clear();
   appliedMarkers.clear();
   for (const unsub of unsubs) unsub();
@@ -280,9 +285,13 @@ async function mountViewer() {
       return;
     }
     viewer = instance;
+    if (appearanceDirty) instance.patchAppearance(appearance());
     syncVisualStates(seatStates);
     syncRoutes();
-    instance.fit();
+    const focus = pendingFocus;
+    pendingFocus = undefined;
+    if (focus) focus();
+    else instance.fit();
     refreshLabels();
     ready.value = true;
   } catch (err) {
@@ -291,6 +300,7 @@ async function mountViewer() {
 }
 
 function fitRoom() {
+  pendingFocus = undefined;
   viewer?.fit();
   refreshLabels();
 }
@@ -300,11 +310,19 @@ function zoomBy(factor: number) {
 }
 
 function focusSeat(seatId: string) {
-  viewer?.focusSeat(seatId, { bottomInset: props.bottomInset });
+  if (!viewer) {
+    pendingFocus = () => focusSeat(seatId);
+    return;
+  }
+  if (viewer.getSeat(seatId)) viewer.focusSeat(seatId, { bottomInset: props.bottomInset });
+  else viewer.fit();
 }
 
 function focusZone(featureId: string) {
-  if (!viewer) return;
+  if (!viewer) {
+    pendingFocus = () => focusZone(featureId);
+    return;
+  }
   const feature = props.document.features.find((f) => f.featureId === featureId);
   if (feature) {
     viewer.focusBounds(
@@ -338,14 +356,16 @@ watch(() => props.showZones, refreshLabels);
  * 显隐变更保留路线与席位提示记录，切回时直接使用最新数据。
  */
 watch(() => [props.showRoutes, props.showSeatHints] as const, ([routes, overlays]) => {
-  viewer?.patchAppearance({ layers: { routes, overlays } });
+  if (!viewer) appearanceDirty = true;
+  else viewer.patchAppearance({ layers: { routes, overlays } });
   refreshLabels();
 });
 
 watch(
   () => props.theme,
   () => {
-    viewer?.patchAppearance(appearance());
+    if (!viewer) appearanceDirty = true;
+    else viewer.patchAppearance(appearance());
   },
 );
 

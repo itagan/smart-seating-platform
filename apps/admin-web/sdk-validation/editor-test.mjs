@@ -49,7 +49,17 @@ export async function exercise(page, url) {
   await expect(canvas).toHaveAttribute('data-venue-tool', 'meeting.probe');
   await drag(point(3, 5), point(4, 5), true);
   await expect(probe).toHaveText('取点');
-  await page.mouse.click(...point(9, 6));
+  /**
+   * 缩小画布且改变横纵比例，使用真实指针核对会场中心。
+   * 取点结束后恢复原尺寸，后续拖动继续沿用初始投影。
+   */
+  await canvas.evaluate((el) => { el.style.transform = 'scale(0.5, 0.75)'; });
+  try {
+    const box = await canvas.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  } finally {
+    await canvas.evaluate((el) => { el.style.transform = ''; });
+  }
   await expect(probe).toHaveText('9.0, 6.0 m');
   await expect(canvas).toHaveAttribute('data-venue-tool', 'select');
   await revision(1);

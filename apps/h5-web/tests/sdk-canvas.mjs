@@ -89,10 +89,15 @@ try {
     window.remount();
     await Promise.resolve();
     window.remount();
+    // Vue 已切换文档，WebGL 尚在初始化。模拟深链接在 nextTick 后定位。
+    await Promise.resolve();
+    window.focusFirst();
   });
   await expect(page.locator('[aria-busy="false"] canvas')).toHaveCount(1);
   await expect(page.locator("canvas")).toHaveCount(1);
   expect(await page.locator("body").getAttribute("data-failure")).toBeNull();
+  await page.locator("canvas").click();
+  await expect.poll(() => page.evaluate(() => window.picks)).toEqual(Array(4).fill("seat:s-1"));
   expect(errors).toEqual([]);
   console.log("H5 390×844 三种锚点、避让、点选、主题热更新、清除与连续切图通过");
 } finally {

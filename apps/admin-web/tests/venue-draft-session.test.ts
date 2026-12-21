@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useVenueDraft } from "../src/venue/useVenueDraft";
 import type { DraftState, ObjectPreset, RoomInput } from "../src/venue/venue-draft-api";
+import { scopedComposable } from './scoped-composable';
+
+const createSession = scopedComposable(useVenueDraft);
 
 const eventId = "venue-event-a";
 const room = (width = 18): RoomInput => ({
@@ -23,7 +26,7 @@ async function setup(canEdit = true, existing = false) {
     .mockResolvedValueOnce(response([{ eventId, name: "测试活动", canEdit }]))
     .mockResolvedValueOnce(response(existing ? [{ draftId: "draft-1", revision: 1, roomName: "测试房间" }] : []));
   vi.stubGlobal("fetch", fetch);
-  const session = useVenueDraft();
+  const session = createSession();
   await session.signIn("editor", "placeholder");
   await session.chooseEvent(eventId);
   return { fetch, session };
@@ -289,7 +292,7 @@ it('空账号重新检查时只加载当次登录的成员关系，保留服务�
     .mockResolvedValueOnce(response([]))
     .mockResolvedValueOnce(response(joined));
   vi.stubGlobal('fetch',fetch);
-  const session = useVenueDraft();
+  const session = createSession();
   await session.signIn('first','placeholder');
   const old = session.refreshEmptyAccount();
   session.signOut();
