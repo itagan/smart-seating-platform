@@ -91,6 +91,15 @@ const equipment: Equipment[] = [
   'RECEPTION_DESK',
 ];
 
+const equipmentKindMap: Record<string, VenueEntity['kind']> = {
+  STAGE: 'stage',
+  SCREEN: 'x-screen',
+  PODIUM: 'x-podium',
+  AV_BOOTH: 'x-av-desk',
+  CAMERA_SPOT: 'x-camera',
+  RECEPTION_DESK: 'x-reception',
+};
+
 const featureRoles: Record<string, VenueSpatialFeature['role']> = {
   ZONE: 'zone',
   ENTRANCE: 'entrance',
@@ -279,7 +288,7 @@ export function meetingDocumentWithStates(
   const doc: VenueDocument = {
     id: scene.sceneId,
     name: room.name,
-    schemaVersion: 1,
+    schemaVersion: 2,
     coordinates: {
       unit: 'm',
       up: 'Y',
@@ -317,37 +326,6 @@ export function meetingDocumentWithStates(
     seats: [],
   };
 
-  function boundary(id: string, name: string, r: Rect, styleId: string) {
-    doc.entities.push({
-      id,
-      floorId,
-      name,
-      kind: 'boundary',
-      styleId,
-      position: position(r.x, r.z),
-      width: r.width,
-      depth: r.depth,
-      height: 0,
-      rotation: 0,
-      spatial: { pickable: false },
-    });
-  }
-
-  boundary(
-    'room:' + floorId,
-    '',
-    {
-      x: room.width / 2,
-      z: room.depth / 2,
-      width: room.width,
-      depth: room.depth,
-    },
-    'room',
-  );
-  for (const f of scene.features) {
-    boundary(f.featureId, f.name, f, f.kind === 'ZONE' ? 'zone' : 'feature');
-  }
-
   const anchors = new Set<string>();
   const ids = new Set<string>();
   const seatStates = new Map<string, SeatVisualState>();
@@ -361,11 +339,17 @@ export function meetingDocumentWithStates(
     )
       throw new RangeError('未知物体或设备携带席位');
     const angle = yawRadToClockwiseDeg(e.rotationY);
+    const kind: VenueEntity['kind'] = device
+      ? (equipmentKindMap[e.kind] ?? 'stage')
+      : e.kind === 'THEATER'
+        ? 'rows'
+        : 'table';
+    const isCustomEquip = kind.startsWith('x-');
     const entity: VenueEntity = {
       id: e.entityId,
       floorId,
       name: e.name,
-      kind: device ? 'stage' : e.kind === 'THEATER' ? 'rows' : 'table',
+      kind,
       position: position(e.x, e.z),
       width: e.width,
       depth: e.depth,
@@ -377,6 +361,22 @@ export function meetingDocumentWithStates(
         parts: pieces(e),
         objectType: e.kind,
       },
+      ...(isCustomEquip
+        ? {
+            extension: {
+              type: 'meeting-equipment',
+              version: 1,
+              fields: {
+                objectType: e.kind,
+                dimensions: {
+                  width: e.width,
+                  depth: e.depth,
+                  height: e.height,
+                },
+              },
+            },
+          }
+        : {}),
     };
     doc.entities.push(entity);
     const cos = Math.cos(e.rotationY);
