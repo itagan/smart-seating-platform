@@ -84,10 +84,10 @@
 
 ## 3. 验收与回归检查清单
 
-- [ ] 前置：将 0.12 阶段未提交改动整理为清晰 commit
-- [ ] Task 1：通过 `npm run pack:all` 打包并升级双端三包至 `venue-engine@f67d33e`
-- [ ] Task 2：双端桥接层移除 `kind: "boundary"` 伪实体，改用原生 `doc.room` / `doc.features` 并清理全部反向过滤
-- [ ] Task 3：`VenuePixiCanvas.vue` 接入 `renderHooks.drawEntity` 与原生空间层，完成旧 2D 编辑画布收敛或输出精准剩余阻塞清单
-- [ ] Task 4：接入 `venue-three` `x-*` 资产槽、`extractRoutingLayout`，并完成框选评估
-- [ ] Task 5：同步更新 `docs/architecture/` 文档，并落盘 `venue-engine/docs/feedback-smart-seating-platform-0.14.md`
+- [x] 前置：将 0.12 阶段未提交改动整理为清晰 commit
+- [x] Task 1：通过 `npm run pack:all` 打包并升级双端三包至 `venue-engine@f67d33e`
+- [x] Task 2：双端桥接层移除 `kind: "boundary"` 伪实体，改用原生 `doc.room` / `doc.features` 并清理全部反向过滤
+- [x] Task 3：`VenuePixiCanvas.vue` 接入 `renderHooks.drawEntity` 与原生空间层，完成旧 2D 编辑画布收敛或输出精准剩余阻塞清单
+- [x] Task 4：接入 `venue-three` `x-*` 资产槽、`extractRoutingLayout`，并完成框选评估
+- [x] Task 5：同步更新 `docs/architecture/` 文档，并落盘 `venue-engine/docs/feedback-smart-seating-platform-0.14.md`
 - [ ] 跑通 `apps/admin-web`（`check`、`test`、`build`、`build:pixi`）与 `apps/h5-web`（`check`、`test`、`build`）全量验证
