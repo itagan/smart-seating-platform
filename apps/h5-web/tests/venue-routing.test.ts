@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { VenueDocument } from '@itagan/venue-engine';
-import { resolveEntranceGuideRoute } from '../src/lib/venue-routing';
+import {
+  getFloorRoutingLayout,
+  resolveEntranceGuideRoute,
+} from '../src/lib/venue-routing';
 
 function makeDoc(entities: VenueDocument['entities']): VenueDocument {
   return {
@@ -21,20 +24,8 @@ function makeDoc(entities: VenueDocument['entities']): VenueDocument {
 }
 
 describe('venue-routing', () => {
-  it('忽略 boundary 伪实体并绕开真实舞台障碍生成折线路径', () => {
+  it('通过原生 doc.room/doc.features 与 extractRoutingLayout 提取障碍并绕开真实舞台生成折线路径', () => {
     const doc = makeDoc([
-      {
-        id: 'room:room-1',
-        floorId: 'room-1',
-        name: '',
-        kind: 'boundary',
-        position: { x: 10, y: 0, z: 6 },
-        width: 20,
-        depth: 12,
-        height: 0,
-        rotation: 0,
-        spatial: { pickable: false },
-      },
       {
         id: 'stage-blocker',
         floorId: 'room-1',
@@ -47,6 +38,32 @@ describe('venue-routing', () => {
         rotation: 0,
       },
     ]);
+    doc.features = [
+      {
+        id: 'zone-1',
+        floorId: 'room-1',
+        role: 'zone',
+        name: '主宾区',
+        position: { x: 10, y: 0, z: 6 },
+        rotation: 0,
+        width: 14,
+        depth: 8,
+      },
+      {
+        id: 'corridor-1',
+        floorId: 'room-1',
+        role: 'corridor',
+        name: '主通道',
+        position: { x: 10, y: 0, z: 2.5 },
+        rotation: 0,
+        width: 16,
+        depth: 1.5,
+      },
+    ];
+
+    const layout = getFloorRoutingLayout(doc, 'room-1');
+    expect(layout.obstacles).toHaveLength(1);
+    expect(layout.corridors).toHaveLength(1);
 
     const res = resolveEntranceGuideRoute(doc, {
       entranceName: '主入口',

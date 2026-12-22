@@ -1,4 +1,10 @@
-import { findRoute, type RouteOptions } from '@itagan/venue-engine/routing';
+import {
+  extractRoutingLayout,
+  findRoute,
+  type FloorRoutingLayout,
+  type RouteOptions,
+  type RoutingLayoutOptions,
+} from '@itagan/venue-engine/routing';
 import type { VenueDocument } from '@itagan/venue-engine';
 import type { EntranceGuide } from './seating-projection';
 
@@ -9,20 +15,23 @@ export type ResolvedGuideRoute = {
 };
 
 /**
- * 过滤掉用于 2D 边界模拟的 `boundary` 伪实体及显式不占位实体，
- * 避免 `@itagan/venue-engine/routing` 将房间/分区外框误判为实体障碍。
+ * 基于 `@itagan/venue-engine/routing` 的 `extractRoutingLayout` 提取指定楼层的
+ * 障碍物、主通道与跨层连接件（自动忽略 `spatial.occupiesSpace === false` 与非物理边界）。
  */
-export function toRoutableDocument(doc: VenueDocument): VenueDocument {
-  return {
-    ...doc,
-    entities: doc.entities.filter(
-      (e) => e.kind !== 'boundary' && e.spatial?.occupiesSpace !== false,
-    ),
-  };
+export function getFloorRoutingLayout(
+  doc: VenueDocument,
+  floorId: string,
+  options: RoutingLayoutOptions = {},
+): FloorRoutingLayout {
+  return extractRoutingLayout(doc, floorId, {
+    excludeNonPickable: true,
+    ...options,
+  });
 }
 
 /**
  * 基于 `@itagan/venue-engine/routing` 计算入口到目标座位的避障折线引导路径。
+ * `findRoute` 已原生忽略 `doc.room` / `doc.features` 非障碍要素及 `occupiesSpace: false` 实体；
  * 仅在物理上无可行路径时回退为两点直线（routed: false），由调用方以虚线提示。
  */
 export function resolveEntranceGuideRoute(
@@ -47,7 +56,7 @@ export function resolveEntranceGuideRoute(
   if (!floorId) return fallback();
 
   const result = findRoute(
-    toRoutableDocument(doc),
+    doc,
     { floorId, x: guide.fromX, z: guide.fromZ },
     { floorId, x: guide.toX, z: guide.toZ },
     {

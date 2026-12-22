@@ -1,9 +1,13 @@
+import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import type { VenueDocument } from '@itagan/venue-engine';
 import {
+  createMeetingEquipmentAssets,
   createMeetingThreeEditor,
   createMeetingThreeVenue,
   createTransformHandles,
+  resolveEntityAssetKey,
+  type ThreeAsset,
 } from '../src/venue/meeting-sdk-three';
 
 function makeDoc(): VenueDocument {
@@ -103,6 +107,44 @@ describe('meeting-sdk-three', () => {
     expect(screenCenter.x).toBeCloseTo(10);
     venue.patch([['s-1', { colorKey: 'assigned' }]]);
     venue.dispose();
+  });
+
+  it('验证 resolveEntityAssetKey 4 级优先级与 x-* 资产槽注入', () => {
+    const dummy: ThreeAsset = { geometry: new T.BoxGeometry(1, 1, 1) };
+    const assets = new Map<string, ThreeAsset>([
+      ['custom-slot', dummy],
+      ['x-screen', dummy],
+      ['meeting-equipment', dummy],
+      ['大屏', dummy],
+    ]);
+    const entity = makeDoc().entities.find((e) => e.id === 'screen-1')!;
+    // 1. 显式 assetKey 优先
+    expect(resolveEntityAssetKey(entity, assets, () => 'custom-slot')).toBe('custom-slot');
+    // 2. entity.kind (x-*) 次之
+    expect(resolveEntityAssetKey(entity, assets)).toBe('x-screen');
+    // 3. entity.extension.type
+    assets.delete('x-screen');
+    expect(resolveEntityAssetKey(entity, assets)).toBe('meeting-equipment');
+    // 4. entity.appearance.objectType
+    assets.delete('meeting-equipment');
+    const entityWithObjType = {
+      ...entity,
+      appearance: { color: '#314d69', objectType: '大屏' },
+    };
+    expect(resolveEntityAssetKey(entityWithObjType, assets)).toBe('大屏');
+    // 未命中回退 undefined
+    assets.delete('大屏');
+    expect(resolveEntityAssetKey(entityWithObjType, assets)).toBeUndefined();
+    dummy.geometry.dispose();
+
+    const bundle = createMeetingEquipmentAssets();
+    const venue = createMeetingThreeVenue(makeDoc(), {
+      occlusion: true,
+      assets: bundle.assets,
+    });
+    expect(venue.group.children.length).toBeGreaterThan(0);
+    venue.dispose();
+    bundle.dispose();
   });
 
   it('支持 3D 编辑器与多目标变换手柄初始化', () => {
