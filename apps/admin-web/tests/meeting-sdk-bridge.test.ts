@@ -153,8 +153,25 @@ describe('meeting-sdk-bridge', () => {
     expect(document.entities.some((e) => e.id === 'hidden-1')).toBe(false);
 
     const boundaries = document.entities.filter((e) => e.kind === 'boundary');
-    expect(boundaries).toHaveLength(2);
-    expect(boundaries.every((b) => b.spatial?.pickable === false)).toBe(true);
+    expect(boundaries).toHaveLength(0);
+    expect(document.room).toEqual({
+      width: 20,
+      depth: 12,
+      height: 5,
+      origin: 'northwest-floor',
+    });
+    expect(document.features).toEqual([
+      {
+        id: 'zone-1',
+        floorId: 'venue:floor',
+        role: 'zone',
+        name: 'VIP 区',
+        position: { x: 10, y: 0, z: 6 },
+        rotation: 0,
+        width: 12,
+        depth: 8,
+      },
+    ]);
 
     const round = document.entities.find((e) => e.id === 'rt-1');
     expect(round?.appearance?.tableShape).toBe('circle');

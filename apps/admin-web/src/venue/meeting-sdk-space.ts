@@ -9,12 +9,10 @@ import {
   type VenueDocument,
 } from '@itagan/venue-engine/scene';
 
-/** 过滤非物理背景边界，仅保留参与空间碰撞与视线遮挡检查的实体。 */
+/** 过滤显式不占位的实体，仅保留参与空间碰撞与视线遮挡检查的物理实体。 */
 function physicalEntities(document: VenueDocument) {
   return document.entities.filter(
-    (entity) =>
-      entity.kind !== 'boundary' &&
-      entity.spatial?.occupiesSpace !== false,
+    (entity) => entity.spatial?.occupiesSpace !== false,
   );
 }
 

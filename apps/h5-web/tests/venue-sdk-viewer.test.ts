@@ -18,13 +18,14 @@ function makeMockGraphics() {
 }
 
 describe('venue-sdk-viewer', () => {
-  it('直出 v2 VenueDocument、x-* 设备语义、英文 tableShape、pickable: false 边界与四态映射', () => {
+  it('直出 v2 VenueDocument、x-* 设备语义、英文 tableShape、原生 room/features 与四态映射', () => {
     const { document, seatStates } = buildH5VenueDocument(scene, seats);
     expect(document.schemaVersion).toBe(2);
 
     const boundaries = document.entities.filter((e) => e.kind === 'boundary');
-    expect(boundaries).toHaveLength(2);
-    expect(boundaries.every((b) => b.spatial?.pickable === false)).toBe(true);
+    expect(boundaries).toHaveLength(0);
+    expect(document.room?.width).toBe(scene.room.width);
+    expect(document.features?.length).toBe(scene.features.length);
 
     const round = document.entities.find((e) => e.id === 'rt-1');
     const rect = document.entities.find((e) => e.id === 'lt-1');

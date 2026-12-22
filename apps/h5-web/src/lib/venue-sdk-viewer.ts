@@ -1,9 +1,10 @@
 import {
+  type EntityKind,
   type SeatVisualState,
   type VenueDocument,
   type VenueEntity,
+  type VenueSpatialFeature,
 } from '@itagan/venue-engine';
-import type { EntityKind } from '@itagan/venue-engine/scene';
 import { yawRadToClockwiseDeg } from '@itagan/venue-engine/geometry';
 import {
   createSceneViewer,
@@ -31,9 +32,18 @@ const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = {
   BARRIER: 'x-barrier',
 };
 
+const FEATURE_ROLE_MAP: Record<string, VenueSpatialFeature['role']> = {
+  ZONE: 'zone',
+  ENTRANCE: 'entrance',
+  EMERGENCY_EXIT: 'exit',
+  CHANNEL: 'corridor',
+  COLUMN: 'obstacle',
+  NO_PLACEMENT: 'obstacle',
+};
+
 /**
  * 将 H5 查座端米制场景与投影席位直出为 v2 VenueDocument 与四态 SeatVisualState 表。
- * 背景房间与空间特征边界显式标记 spatial.pickable = false；
+ * 房间外框与空间特征原生写入 `doc.room` 与 `doc.features`；
  * 非舞台设备使用 x-* 语义类型并结构化写入 extension.fields。
  */
 export function buildH5VenueDocument(
@@ -70,16 +80,7 @@ export function buildH5VenueDocument(
     features: scene.features.map((f) => ({
       id: f.featureId,
       floorId,
-      role:
-        f.kind === 'ZONE'
-          ? 'zone'
-          : f.kind === 'ENTRANCE'
-            ? 'entrance'
-            : f.kind === 'EMERGENCY_EXIT'
-              ? 'exit'
-              : f.kind === 'CHANNEL'
-                ? 'corridor'
-                : 'boundary',
+      role: FEATURE_ROLE_MAP[f.kind] ?? 'boundary',
       name: f.name,
       position: { x: f.x, y: 0, z: f.z },
       rotation: 0,
@@ -90,36 +91,6 @@ export function buildH5VenueDocument(
     entities: [],
     seats: [],
   };
-
-  doc.entities.push({
-    id: `room:${floorId}`,
-    floorId,
-    name: '',
-    kind: 'boundary',
-    styleId: 'room',
-    position: { x: scene.room.width / 2, y: 0, z: scene.room.depth / 2 },
-    width: scene.room.width,
-    depth: scene.room.depth,
-    height: 0,
-    rotation: 0,
-    spatial: { pickable: false },
-  });
-
-  for (const f of scene.features) {
-    doc.entities.push({
-      id: f.featureId,
-      floorId,
-      name: f.name,
-      kind: 'boundary',
-      styleId: f.kind === 'ZONE' ? 'zone' : 'feature',
-      position: { x: f.x, y: 0, z: f.z },
-      width: f.width,
-      depth: f.depth,
-      height: 0,
-      rotation: 0,
-      spatial: { pickable: false },
-    });
-  }
 
   for (const e of scene.entities) {
     const mappedEquip = EQUIPMENT_KIND_MAP[e.kind];

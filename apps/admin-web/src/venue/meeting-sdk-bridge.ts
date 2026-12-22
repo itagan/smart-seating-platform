@@ -4,7 +4,8 @@ import {
   type SeatVisualState,
   type VenueDocument,
   type VenueEntity,
-} from '@itagan/venue-engine/scene';
+  type VenueSpatialFeature,
+} from '@itagan/venue-engine';
 import type { VenueView } from './venue-view-projection';
 
 export const VENUE_SDK_COLORS = {
@@ -26,6 +27,15 @@ const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = {
   签到台: 'x-reception',
 };
 
+const FEATURE_ROLE_MAP: Record<string, VenueSpatialFeature['role']> = {
+  ZONE: 'zone',
+  ENTRANCE: 'entrance',
+  EMERGENCY_EXIT: 'exit',
+  CHANNEL: 'corridor',
+  COLUMN: 'obstacle',
+  NO_PLACEMENT: 'obstacle',
+};
+
 export type SeatStatusSets = {
   occupiedSeats?: readonly string[];
   disabledSeats?: readonly string[];
@@ -34,10 +44,10 @@ export type SeatStatusSets = {
 
 /**
  * 将工作台投影 VenueView 直出为 v2 VenueDocument 与动态席位四态表。
- * - 背景房间与空间特征边界显式标记 spatial.pickable = false；
+ * - 房间外框与空间特征原生写入 `doc.room` 与 `doc.features`；
  * - 非舞台设备使用 x-* 语义类型并结构化写入 extension.fields；
  * - tableShape 使用英文枚举 'circle' / 'rect'；
- * - 隐藏/移除中的实体不会进入 SDK 文档。
+ * - 隐藏/移除中的实体与特征不会进入 SDK 文档。
  */
 export function viewToVenueDocument(
   view: VenueView,
@@ -72,41 +82,22 @@ export function viewToVenueDocument(
       height: view.room.height,
       origin: 'northwest-floor',
     },
+    features: view.features
+      .filter((f) => !f.muted && !f.removing)
+      .map((f) => ({
+        id: f.businessId ?? f.renderKey,
+        floorId,
+        role: FEATURE_ROLE_MAP[f.kind] ?? 'boundary',
+        name: f.name,
+        position: { x: f.x, y: 0, z: f.z },
+        rotation: 0,
+        width: f.width,
+        depth: f.depth,
+      })),
     floors: [{ id: floorId, name: view.room.name, elevation: 0 }],
     entities: [],
     seats: [],
   };
-
-  doc.entities.push({
-    id: `room:${floorId}`,
-    floorId,
-    name: '',
-    kind: 'boundary',
-    styleId: 'room',
-    position: { x: view.room.width / 2, y: 0, z: view.room.depth / 2 },
-    width: view.room.width,
-    depth: view.room.depth,
-    height: 0,
-    rotation: 0,
-    spatial: { pickable: false },
-  });
-
-  for (const f of view.features) {
-    if (f.muted || f.removing) continue;
-    doc.entities.push({
-      id: f.businessId ?? f.renderKey,
-      floorId,
-      name: f.name,
-      kind: 'boundary',
-      styleId: f.kind === 'ZONE' ? 'zone' : 'feature',
-      position: { x: f.x, y: 0, z: f.z },
-      width: f.width,
-      depth: f.depth,
-      height: 0,
-      rotation: 0,
-      spatial: { pickable: false },
-    });
-  }
 
   const seatStates = new Map<string, SeatVisualState>();
 
