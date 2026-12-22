@@ -4,8 +4,7 @@ import { ElButton } from '../ep';
 import { IconCube, IconMap } from '@tabler/icons-vue';
 import type { SavedThreeCamera } from '../venue-display';
 import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
-import type { ThreePreferences, ThreeSelection, ThreeView, VenueThreeEngine } from './venue-three-engine';
-import type { SdkThreeEngine } from './venue-sdk-three-engine';
+import type { SdkThreeEngine, ThreePreferences, ThreeSelection, ThreeView } from './venue-sdk-three-engine';
 import VenueThreeToolbar from './VenueThreeToolbar.vue';
 import VenueThreeStatus from './VenueThreeStatus.vue';
 
@@ -29,10 +28,9 @@ const emit = defineEmits<{
   mode: [value: '2d' | '3d'];
 }>();
 const mode = ref<'2d' | '3d'>('2d');
-const threeRenderer = ref<'sdk' | 'legacy'>('sdk');
 const status = ref<'loading' | 'ready' | 'failed'>('loading');
 const host = ref<HTMLDivElement>();
-const engine = shallowRef<VenueThreeEngine | SdkThreeEngine>();
+const engine = shallowRef<SdkThreeEngine>();
 const cameraMode = ref<ThreeView>('room');
 /**
  * 工作台从完整房间开始观察，沿用原型的近侧墙默认值。
@@ -84,11 +82,10 @@ const hostButton = ref<InstanceType<typeof ElButton>>();
 function focusThreeTool() {
   hostButton.value?.ref?.focus({ preventScroll:true });
 }
-async function show3d(targetRenderer: 'sdk' | 'legacy' = threeRenderer.value) {
+async function show3d() {
   if (!props.view) return;
   release(); failure.value = ''; notice.value = ''; status.value = 'loading';
   backend.value = '正在读取图形后端'; softwareBackend.value = false;
-  threeRenderer.value = targetRenderer;
   mode.value = '3d'; emit('mode', '3d');
   const pending = ticket;
   try {
@@ -96,20 +93,11 @@ async function show3d(targetRenderer: 'sdk' | 'legacy' = threeRenderer.value) {
     if (ticket !== pending || mode.value !== '3d' || !host.value || !props.view) return;
     const callbacks = {
       select: (value: { entityId: string; seatId?: string } | { featureId: string }) => emit('select', value),
-      failed: (msg: string) => {
-        if (targetRenderer === 'sdk') {
-          notice.value = 'SDK 3D 已自动回退至经典 3D';
-          void show3d('legacy');
-        } else {
-          fail(msg);
-        }
-      },
+      failed: (msg: string) => fail(msg),
       mode: (value: ThreeView) => { cameraMode.value = value; },
       backend: (label: string, software: boolean) => { backend.value = label; softwareBackend.value = software; },
     };
-    const instance = targetRenderer === 'sdk'
-      ? new (await import('./venue-sdk-three-engine')).SdkThreeEngine(host.value, callbacks, preferences.value)
-      : new (await import('./venue-three-engine')).VenueThreeEngine(host.value, callbacks, preferences.value);
+    const instance = new (await import('./venue-sdk-three-engine')).SdkThreeEngine(host.value, callbacks, preferences.value);
     if (ticket !== pending || mode.value !== '3d') {
       instance.dispose();
       return;
@@ -120,16 +108,8 @@ async function show3d(targetRenderer: 'sdk' | 'legacy' = threeRenderer.value) {
     status.value = 'ready';
   } catch (error) {
     if (ticket !== pending) return;
-    if (targetRenderer === 'sdk') {
-      notice.value = 'SDK 3D 载入异常，已自动回退至经典 3D';
-      void show3d('legacy');
-      return;
-    }
     fail(error instanceof Error ? `3D无法载入：${error.message}` : '3D无法载入，请使用2D或重试。');
   }
-}
-function toggleThreeRenderer() {
-  void show3d(threeRenderer.value === 'sdk' ? 'legacy' : 'sdk');
 }
 function show2d() { release(); mode.value = '2d'; failure.value = ''; notice.value = ''; emit('mode', '2d'); }
 function locate(value: Exclude<ThreeView, 'free'>) {
@@ -165,9 +145,6 @@ defineExpose({ show2d, focusThreeTool });
       <div class="view-modes" role="group" aria-label="会场视图切换">
         <ElButton size="small" :aria-pressed="mode === '2d'" @click="show2d"><IconMap :size="16" aria-hidden="true" />2D</ElButton>
         <ElButton ref="hostButton" size="small" :aria-pressed="mode === '3d'" :disabled="!view" :title="!view ? '请先选择或创建会场草稿后切换到 3D' : undefined" @click="() => show3d()"><IconCube :size="16" aria-hidden="true" />3D</ElButton>
-        <ElButton v-if="mode === '3d'" size="small" :disabled="status === 'loading'" title="切换 SDK 3D 与经典 3D 渲染器" @click="toggleThreeRenderer">
-          {{ threeRenderer === 'sdk' ? 'SDK 3D' : '经典 3D' }}
-        </ElButton>
       </div>
       <span v-if="mode === '2d' && !$slots.observation" class="view-hint">{{ readonly ? '只读2D · 3D同步观察' : '2D编辑 · 3D同步观察' }}</span>
     </div>

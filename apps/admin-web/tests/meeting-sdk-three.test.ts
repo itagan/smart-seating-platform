@@ -10,7 +10,7 @@ function makeDoc(): VenueDocument {
   return {
     id: 'three-doc',
     name: '3D 测试厅',
-    schemaVersion: 1,
+    schemaVersion: 2,
     coordinates: {
       unit: 'm',
       up: 'Y',
@@ -30,6 +30,38 @@ function makeDoc(): VenueDocument {
         depth: 3,
         height: 0.6,
         rotation: 0,
+      },
+      {
+        id: 'screen-1',
+        floorId: 'f-1',
+        name: '主大屏',
+        kind: 'x-screen',
+        position: { x: 10, y: 0, z: 0.8 },
+        width: 6,
+        depth: 0.3,
+        height: 3,
+        rotation: 0,
+        extension: {
+          type: 'meeting-equipment',
+          version: 1,
+          fields: { objectType: '大屏', locked: false },
+        },
+      },
+      {
+        id: 'podium-1',
+        floorId: 'f-1',
+        name: '讲台',
+        kind: 'x-podium',
+        position: { x: 13, y: 0, z: 2.5 },
+        width: 0.8,
+        depth: 0.6,
+        height: 1.1,
+        rotation: 0,
+        extension: {
+          type: 'meeting-equipment',
+          version: 1,
+          fields: { objectType: '讲台', locked: false },
+        },
       },
       {
         id: 't-1',
@@ -62,11 +94,13 @@ function makeDoc(): VenueDocument {
 }
 
 describe('meeting-sdk-three', () => {
-  it('挂载只读 3D 场景并支持聚焦、状态增量更新与释放', () => {
+  it('挂载只读 3D 场景（含 x-* 自定义设备）并支持聚焦、状态增量更新与释放', () => {
     const venue = createMeetingThreeVenue(makeDoc(), { occlusion: true });
     expect(venue.group.children.length).toBeGreaterThan(0);
     const center = venue.focus('t-1');
     expect(center.x).toBeCloseTo(6);
+    const screenCenter = venue.focus('screen-1');
+    expect(screenCenter.x).toBeCloseTo(10);
     venue.patch([['s-1', { colorKey: 'assigned' }]]);
     venue.dispose();
   });

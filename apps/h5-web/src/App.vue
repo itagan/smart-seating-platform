@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
-import H5Canvas2D from "./components/H5Canvas2D.vue";
 import H5SdkCanvas2D from "./components/H5SdkCanvas2D.vue";
 import type Canvas3D from "./components/H5Canvas3D.vue";
 import H5LoginGate from "./components/H5LoginGate.vue";
@@ -94,12 +93,10 @@ const conflictNotice = ref("");
 const actionError = ref("");
 const statusMessage = ref("");
 
-const canvas2dMode = ref<"sdk" | "legacy">("sdk");
-const canvasRef = ref<InstanceType<typeof H5Canvas2D> | InstanceType<typeof H5SdkCanvas2D> | InstanceType<typeof Canvas3D>>();
+const canvasRef = ref<InstanceType<typeof H5SdkCanvas2D> | InstanceType<typeof Canvas3D>>();
 
 function handleSdk2DFallback(reason: string) {
-  canvas2dMode.value = "legacy";
-  actionError.value = `SDK 2D 渲染不可用（${reason}），已自动切回经典 2D 平面图。`;
+  actionError.value = `SDK 2D 渲染不可用（${reason}），请刷新重试或切换 3D 视图。`;
 }
 
 const api = computed(() => (authorization.value ? h5SeatingApi(authorization.value) : null));
@@ -1097,7 +1094,7 @@ onUnmounted(() => {
       <main class="h5-stage">
         <template v-if="activeDocument && projection">
           <H5SdkCanvas2D
-            v-if="viewMode === '2d' && canvas2dMode === 'sdk'"
+            v-if="viewMode === '2d'"
             ref="canvasRef"
             :document="activeDocument"
             :seats="projection.seats"
@@ -1115,25 +1112,6 @@ onUnmounted(() => {
             @select-seat="handleCanvasSelectSeat"
             @select-table="handleCanvasSelectTable"
             @fallback="handleSdk2DFallback"
-          />
-          <H5Canvas2D
-            v-else-if="viewMode === '2d'"
-            ref="canvasRef"
-            :document="activeDocument"
-            :seats="projection.seats"
-            :selected-seat-id="selectedSeatId"
-            :my-seat-id="mySeatId"
-            :peer-seat-ids="peerSeatIds"
-            :swap-source-seat-id="swapSourceSeatId"
-            :highlighted-seat-ids="highlightedSeatIds"
-            :active-zone-id="activeZoneId"
-            :entrance-guide="entranceGuide"
-            :theme="theme"
-            :show-zones="showZones"
-            :legend-filter="legendFilter"
-            :bottom-inset="sheetVisible ? 260 : 0"
-            @select-seat="handleCanvasSelectSeat"
-            @select-table="handleCanvasSelectTable"
           />
           <H5Canvas3D
             v-else
@@ -1165,15 +1143,6 @@ onUnmounted(() => {
                 @click="switchViewMode('2d')"
               >
                 2D
-              </button>
-              <button
-                v-if="viewMode === '2d'"
-                type="button"
-                class="engine-toggle-btn"
-                title="切换 SDK 紧凑 2D 与经典 2D 平面图"
-                @click="canvas2dMode = canvas2dMode === 'sdk' ? 'legacy' : 'sdk'"
-              >
-                {{ canvas2dMode === 'sdk' ? 'SDK' : '经典' }}
               </button>
               <button
                 type="button"

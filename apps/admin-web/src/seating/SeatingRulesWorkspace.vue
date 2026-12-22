@@ -7,7 +7,7 @@ import { ElButton, ElCheckbox, ElInput, ElInputNumber, ElOption, ElSelect, ElTag
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
-import type { ThreeSelection } from '../venue/venue-three-engine';
+import type { ThreeSelection } from '../venue/venue-sdk-three-engine';
 import RosterFieldDialog from './RosterFieldDialog.vue';
 import { ruleOverlaps } from './rule-overlap';
 import RuleOverlapReview from './RuleOverlapReview.vue';

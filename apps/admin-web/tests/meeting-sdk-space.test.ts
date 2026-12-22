@@ -113,4 +113,65 @@ describe('meeting-sdk-space', () => {
 
     expect(describeSdkError(new Error('plain'))).toBeNull();
   });
+
+  it('回归：2D 零高度元素与 2D/3D 同层混排的净距检查不漏判（a6b5b7b）', () => {
+    const zeroHeightDoc = makeDoc([
+      {
+        id: 'flat-a',
+        floorId: 'f-1',
+        name: '地贴A',
+        kind: 'x-barrier',
+        position: { x: 4, y: 0, z: 4 },
+        width: 2,
+        depth: 1,
+        height: 0,
+        rotation: 0,
+        extension: { type: 'meeting-equipment', version: 1, fields: {} },
+      },
+      {
+        id: 'flat-b',
+        floorId: 'f-1',
+        name: '地贴B',
+        kind: 'x-barrier',
+        position: { x: 6.2, y: 0, z: 4 },
+        width: 2,
+        depth: 1,
+        height: 0,
+        rotation: 0,
+        extension: { type: 'meeting-equipment', version: 1, fields: {} },
+      },
+    ]);
+    expect(checkMeetingClearance(zeroHeightDoc, 0.6)).toHaveLength(1);
+
+    const mixedDoc = makeDoc([
+      {
+        id: 'flat-zone',
+        floorId: 'f-1',
+        name: '隔离带',
+        kind: 'x-barrier',
+        position: { x: 4, y: 0, z: 4 },
+        width: 2,
+        depth: 1,
+        height: 0,
+        rotation: 0,
+        extension: { type: 'meeting-equipment', version: 1, fields: {} },
+      },
+      {
+        id: 'round-3d',
+        floorId: 'f-1',
+        name: '圆桌',
+        kind: 'table',
+        position: { x: 6.1, y: 0, z: 4 },
+        width: 1.8,
+        depth: 1.8,
+        height: 0.75,
+        rotation: 0,
+        appearance: { color: '#314d69', tableShape: 'circle' },
+      },
+    ]);
+    const mixedIssues = checkMeetingClearance(mixedDoc, 0.6);
+    expect(mixedIssues).toHaveLength(1);
+    expect(mixedIssues[0].aId).toBe('flat-zone');
+    expect(mixedIssues[0].bId).toBe('round-3d');
+  });
 });

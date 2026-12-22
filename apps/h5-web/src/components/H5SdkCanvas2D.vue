@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { diffMarkers, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
+import { resolveEntranceGuideRoute } from "../lib/venue-routing";
+import type { VenueDocument } from "@itagan/venue-engine";
 import type { EntranceGuide, LegendFilter, ProjectedSeat } from "../lib/seating-projection";
 import type { VenueSceneDocument } from "../types/seating";
 
@@ -49,6 +51,8 @@ const labels = ref<ProjectedLabel2D[]>([]);
 const showMinimap = false;
 
 let viewer: ReturnType<typeof createCompactH5Viewer> | null = null;
+let currentVenueDoc: VenueDocument | null = null;
+let lastRouteKey = "";
 let unsubs: (() => void)[] = [];
 let disposed = false;
 /**
@@ -146,21 +150,23 @@ function syncMarkers() {
 function syncRoutes() {
   if (!viewer) return;
   const g = props.entranceGuide;
-  if (!g) {
+  if (!g || !currentVenueDoc) {
+    lastRouteKey = "";
     viewer.setRouteOverlays([]);
     return;
   }
+  const key = `${currentVenueDoc.id}:${g.fromX},${g.fromZ}->${g.toX},${g.toZ}`;
+  if (key === lastRouteKey) return;
+  lastRouteKey = key;
+  const resolved = resolveEntranceGuideRoute(currentVenueDoc, g);
   viewer.setRouteOverlays([
     {
       id: "entrance-guide",
       floorId: props.document.room.roomId,
-      points: [
-        { x: g.fromX, z: g.fromZ },
-        { x: g.toX, z: g.toZ },
-      ],
-      color: "#1769ed",
+      points: resolved.points,
+      color: resolved.routed ? "#1769ed" : "#64748b",
       width: 2.5,
-      dashed: true,
+      dashed: !resolved.routed,
       startMarker: true,
       endMarker: true,
     },
@@ -194,6 +200,8 @@ function cleanupViewer() {
   appearanceDirty = false;
   appliedOverlays.clear();
   appliedMarkers.clear();
+  currentVenueDoc = null;
+  lastRouteKey = "";
   for (const unsub of unsubs) unsub();
   unsubs = [];
   labels.value = [];
@@ -285,6 +293,8 @@ async function mountViewer() {
       return;
     }
     viewer = instance;
+    currentVenueDoc = vDoc;
+    lastRouteKey = "";
     if (appearanceDirty) instance.patchAppearance(appearance());
     syncVisualStates(seatStates);
     syncRoutes();

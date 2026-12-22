@@ -4,10 +4,28 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { SavedThreeCamera } from '../venue-display';
 import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment';
 import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
-import type { ThreePreferences, ThreeSelection, ThreeView } from './venue-three-engine';
 import { viewToVenueDocument } from './meeting-sdk-bridge';
 import { createRoomShell } from '@itagan/venue-three';
 import { createMeetingThreeVenue } from './meeting-sdk-three';
+
+export type { ThreeTheme };
+export type ThreeView = SavedThreeCamera['mode'];
+export type ThreePreferences = {
+  quality: 'standard' | 'low';
+  hideNearWall: boolean;
+  hideSeatLabels: boolean;
+  theme?: ThreeTheme;
+};
+export type ThreeSelection = {
+  entityId?: string;
+  entityIds: readonly string[];
+  seatId?: string;
+  featureId?: string;
+  enabled: boolean;
+  occupiedSeats?: readonly string[];
+  disabledSeats?: readonly string[];
+  lockedSeats?: readonly string[];
+};
 
 type Callbacks = {
   select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
@@ -19,7 +37,7 @@ type Callbacks = {
 type SdkVenueInstance = ReturnType<typeof createMeetingThreeVenue>;
 
 /**
- * 基于 @itagan/venue-three 的只读 3D 会场渲染器，接口与 VenueThreeEngine 对齐。
+ * 基于 @itagan/venue-three 的只读 3D 会场渲染器。
  * 宿主仅管理 WebGLRenderer、相机、OrbitControls 与地板网格；
  * 场景模型、座椅实例化、射线拾取与四态增量更新全部委托 SDK。
  */
