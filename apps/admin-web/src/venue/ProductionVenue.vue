@@ -16,6 +16,7 @@ import { useVenueHistory } from './useVenueHistory';
 import { useVenuePanels } from "./useVenuePanels";
 import type { CanvasDraft, CanvasTools } from "./pixi-runtime";
 import VenuePixiCanvas from "./VenuePixiCanvas.vue";
+import { buildEditorPreviewShapes, buildEditorSpatialMarkers } from "./pixi-overlays";
 import { dispatchObjectEdit } from "./dispatch-object-edit";
 import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueSceneViewport from "./VenueSceneViewport.vue";
@@ -899,6 +900,32 @@ const pixiFrame = computed(() => state.value && pixiDocument.value && ({
   document: pixiDocument.value, draftId: state.value.draftId, revision: state.value.revision,
   selection: selectedIds.value,
 }));
+const pixiPreviews = computed(() => {
+  if (!pixiActive.value || !state.value) return [];
+  return buildEditorPreviewShapes({
+    floorId: state.value.document.room.roomId,
+    entities: visibleEntities.value,
+    selectedEntity: selectedEntity.value,
+    roomCandidate: roomCandidate.value,
+    placement: placementCandidate.value,
+    transform: transformCandidate.value,
+    unpreviewedPose: unpreviewedPose.value,
+    table: tableCandidate.value,
+    removingId: deleting.value?.entityId,
+    batch: batchCandidate.value,
+    meeting: meetingCandidate.value,
+    templateObjects: instancePreview.value?.objects ?? templateRoomCandidate.value?.objects,
+    templateFeatures: templateRoomCandidate.value?.features,
+    featurePreview: featurePreview.value,
+  });
+});
+const pixiMarkers = computed(() => {
+  if (!pixiActive.value || !state.value || !spatialMarkers.value.length) return [];
+  return buildEditorSpatialMarkers(spatialMarkers.value, state.value.document.room.roomId, {
+    stale: spatial.stale.value,
+    locatedIssueId: locatedIssueId.value,
+  });
+});
 watch([() => event.value?.eventId, () => state.value?.draftId], () => { preferPixi.value = false; });
 const pixiActive = computed(() => allowPixi && preferPixi.value && !!event.value?.canEdit
   && workspaceTab.value === 'venue' && !!pixiFrame.value && !creatingRoom.value
@@ -2020,7 +2047,9 @@ watch(featureForm, () => {
         </template>
         <template #default="{ active }">
         <VenuePixiCanvas v-if="active && pixiActive && pixiFrame" ref="pixiCanvas" :key="pixiFrame.draftId"
-                         :frame="pixiFrame" :enabled="pixiInput" :snap="pixiSnap" :tools="pixiTools" @draft="handlePixiDraft"
+                         :frame="pixiFrame" :enabled="pixiInput" :snap="pixiSnap" :tools="pixiTools"
+                         :previews="pixiPreviews" :markers="pixiMarkers"
+                         @draft="handlePixiDraft"
                          @select="selectMany" @commit="commitPixi" @fallback="fallbackToSvg" />
         <VenueRoomCanvas v-else toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
                          :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"

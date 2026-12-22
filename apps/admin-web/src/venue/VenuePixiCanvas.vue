@@ -6,6 +6,9 @@ import type {
   CanvasDraft,
   CanvasInstance,
   CanvasActions,
+  EditorMarker,
+  EditorPreviewShape,
+  ProjectedEditorMarker,
 } from './pixi-runtime';
 
 const props = defineProps<{
@@ -13,6 +16,8 @@ const props = defineProps<{
   enabled: boolean;
   snap: boolean;
   tools: CanvasTools;
+  previews?: readonly EditorPreviewShape[];
+  markers?: readonly EditorMarker[];
 }>();
 const emit = defineEmits<{
   select: [ids: string[]];
@@ -23,6 +28,7 @@ const emit = defineEmits<{
 }>();
 const host = ref<HTMLElement>();
 const ready = ref(false);
+const projectedMarkers = ref<ProjectedEditorMarker[]>([]);
 let editor: CanvasInstance | undefined;
 let disposed = false;
 
@@ -45,11 +51,29 @@ async function reportAndFallback(cause?: unknown) {
 function fallback() {
   if (!disposed) {
     ready.value = false;
+    projectedMarkers.value = [];
     emit('fallback');
   }
 }
 function enabled() {
   return !disposed && ready.value && props.enabled;
+}
+function applyPreviews() {
+  if (!editor || disposed) return;
+  try {
+    editor.setPreviewShapes(props.previews ?? []);
+  } catch (cause) {
+    void reportAndFallback(cause);
+  }
+}
+function applyMarkers() {
+  if (!editor || disposed) return;
+  try {
+    editor.setMarkers(props.markers ?? []);
+    projectedMarkers.value = editor.projectMarkers();
+  } catch (cause) {
+    void reportAndFallback(cause);
+  }
 }
 onMounted(async () => {
   try {
@@ -69,6 +93,9 @@ onMounted(async () => {
       commit: (intent) => {
         if (enabled()) emit('commit', intent);
       },
+      onMarkers: (items) => {
+        if (!disposed) projectedMarkers.value = items;
+      },
     });
     if (disposed) {
       instance.destroy();
@@ -81,6 +108,8 @@ onMounted(async () => {
     )
       editor.update(props.frame);
     editor.select(props.frame.selection);
+    applyPreviews();
+    applyMarkers();
     ready.value = true;
   } catch (cause) {
     void reportAndFallback(cause);
@@ -99,9 +128,10 @@ watch(
         frame.document !== previous.document ||
         frame.revision !== previous.revision ||
         frame.draftId !== previous.draftId
-      )
+      ) {
         editor.update(frame);
-      else {
+        projectedMarkers.value = editor.projectMarkers();
+      } else {
         editor.cancel();
         editor.select(frame.selection);
       }
@@ -110,6 +140,8 @@ watch(
     }
   },
 );
+watch(() => props.previews, applyPreviews);
+watch(() => props.markers, applyMarkers);
 watch(
   () => props.enabled,
   (enabled) => {
@@ -125,10 +157,25 @@ watch([() => props.tools, () => props.snap], () => editor?.syncTool(), {
 });
 onBeforeUnmount(() => {
   disposed = true;
+  projectedMarkers.value = [];
   editor?.destroy();
   editor = undefined;
 });
-defineExpose({ fit: () => editor?.fit() });
+defineExpose({
+  fit: () => editor?.fit(),
+  setPreviewShapes: (items: readonly EditorPreviewShape[]) => editor?.setPreviewShapes(items),
+  setMarkers: (items: readonly EditorMarker[]) => {
+    if (!editor) return;
+    editor.setMarkers(items);
+    projectedMarkers.value = editor.projectMarkers();
+  },
+  patchMarkers: (changes: Iterable<readonly [string, EditorMarker | null]>) => {
+    if (!editor) return;
+    editor.patchMarkers(changes);
+    projectedMarkers.value = editor.projectMarkers();
+  },
+  projectMarkers: () => editor?.projectMarkers() ?? [],
+});
 </script>
 <template>
   <section
@@ -143,7 +190,21 @@ defineExpose({ fit: () => editor?.fit() });
       class="pixi-host"
       :class="{ aiming: tools.measure || tools.draw || tools.preset }"
     ></div>
-    <span v-if="!ready" role="status">正在加载共享画布…</span>
+    <div v-if="projectedMarkers.length" class="pixi-markers" aria-hidden="true">
+      <span
+        v-for="marker in projectedMarkers"
+        :key="marker.id"
+        class="pixi-marker-badge"
+        :data-marker-id="marker.id"
+        :style="{
+          left: `${marker.x}px`,
+          top: `${marker.y}px`,
+          background: marker.background,
+          color: marker.color,
+        }"
+      >{{ marker.label }}</span>
+    </div>
+    <span v-if="!ready" class="pixi-status" role="status">正在加载共享画布…</span>
   </section>
 </template>
 <style scoped lang="less">
@@ -159,7 +220,24 @@ defineExpose({ fit: () => editor?.fit() });
     inset: 0;
     touch-action: none;
   }
-  span {
+  .pixi-markers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .pixi-marker-badge {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.2);
+  }
+  .pixi-status {
     position: absolute;
     top: 48%;
     width: 100%;

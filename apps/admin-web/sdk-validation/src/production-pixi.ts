@@ -3,6 +3,7 @@ import {
   type EntityRenderContext,
 } from '@itagan/venue-engine/objects';
 import { meetingDocument } from './meeting-sdk-document';
+import { EDITOR_MARKER_OPTIONS } from '../../src/venue/pixi-overlays';
 import type { CanvasFrame, MountCanvas } from '../../src/venue/pixi-runtime';
 
 /**
@@ -98,8 +99,23 @@ function snapshot({ document, draftId, revision, selection }: CanvasFrame) {
   };
 }
 export const mount: MountCanvas = async (host, frame, actions) => {
+  let active = true;
+  let lastMarkerSignature = '';
+  let editorRef: Awaited<ReturnType<typeof mountObjectEditor>> | undefined;
+  function syncMarkers() {
+    if (!active || !editorRef || !actions.onMarkers) return;
+    const projected = editorRef.projectMarkers();
+    const signature = projected
+      .map((m) => `${m.id}:${m.x.toFixed(1)},${m.y.toFixed(1)}:${m.label}:${m.background}`)
+      .join('|');
+    if (signature === lastMarkerSignature) return;
+    lastMarkerSignature = signature;
+    actions.onMarkers(projected);
+  }
   const editor = await mountObjectEditor(host, snapshot(frame), {
     ...actions,
+    markers: EDITOR_MARKER_OPTIONS,
+    onRender: () => syncMarkers(),
     showRoom: true,
     showFeatures: true,
     theme: {
@@ -115,5 +131,15 @@ export const mount: MountCanvas = async (host, frame, actions) => {
     renderHooks: { drawEntity: drawMeetingEquipment },
     cacheBudget: { overviewBytes: 16 * 1024 ** 2, rowBytes: 12 * 1024 ** 2, releaseInactive: true },
   });
-  return { ...editor, syncTool: editor.toolkit.sync, update: (next) => editor.update(snapshot(next)) };
+  editorRef = editor;
+  return {
+    ...editor,
+    syncTool: editor.toolkit.sync,
+    update: (next) => editor.update(snapshot(next)),
+    destroy: () => {
+      active = false;
+      editorRef = undefined;
+      editor.destroy();
+    },
+  };
 };

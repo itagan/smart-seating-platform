@@ -110,4 +110,36 @@ describe('venue-routing', () => {
     expect(res.points[0]).toEqual({ x: 2, z: 6 });
     expect(res.points[1]).toEqual({ x: 18, z: 6 });
   });
+
+  it('复用 extractRoutingLayout + findRoute({ layouts }) 与无缓存寻路结果一致', () => {
+    const doc = makeDoc([
+      {
+        id: 'stage-blocker',
+        floorId: 'room-1',
+        name: '舞台障碍',
+        kind: 'stage',
+        position: { x: 10, y: 0, z: 6 },
+        width: 2,
+        depth: 4,
+        height: 0.6,
+        rotation: 0,
+      },
+    ]);
+    const layout = getFloorRoutingLayout(doc, 'room-1');
+    const layouts = new Map([['room-1', layout]]);
+    const guide = {
+      entranceName: '主入口',
+      fromX: 4,
+      fromZ: 6,
+      toX: 16,
+      toZ: 6,
+      distanceMeters: 12,
+    };
+    const withoutCache = resolveEntranceGuideRoute(doc, guide);
+    const withCache = resolveEntranceGuideRoute(doc, guide, { layouts });
+
+    expect(withCache.routed).toBe(true);
+    expect(withCache.distance).toBeCloseTo(withoutCache.distance, 6);
+    expect(withCache.points).toEqual(withoutCache.points);
+  });
 });
