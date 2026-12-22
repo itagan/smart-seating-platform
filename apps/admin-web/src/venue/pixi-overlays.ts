@@ -40,6 +40,7 @@ export type EditorPreviewInput = {
  */
 export const EDITOR_MARKER_OPTIONS: MarkerOptions = {
   labelMode: 'external',
+  font: '600 11px system-ui, -apple-system, sans-serif',
   avoidOverlap: true,
   gap: 6,
   limit: 24,

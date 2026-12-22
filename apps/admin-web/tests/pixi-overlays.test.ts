@@ -189,6 +189,7 @@ describe('buildEditorSpatialMarkers', () => {
     );
 
     expect(EDITOR_MARKER_OPTIONS.labelMode).toBe('external');
+    expect(EDITOR_MARKER_OPTIONS.font).toBe('600 11px system-ui, -apple-system, sans-serif');
     expect(markers).toHaveLength(2);
     expect(markers[0]).toEqual({
       id: 'issue:iss-1',

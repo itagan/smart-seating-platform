@@ -100,22 +100,15 @@ function snapshot({ document, draftId, revision, selection }: CanvasFrame) {
 }
 export const mount: MountCanvas = async (host, frame, actions) => {
   let active = true;
-  let lastMarkerSignature = '';
   let editorRef: Awaited<ReturnType<typeof mountObjectEditor>> | undefined;
   function syncMarkers() {
     if (!active || !editorRef || !actions.onMarkers) return;
-    const projected = editorRef.projectMarkers();
-    const signature = projected
-      .map((m) => `${m.id}:${m.x.toFixed(1)},${m.y.toFixed(1)}:${m.label}:${m.background}`)
-      .join('|');
-    if (signature === lastMarkerSignature) return;
-    lastMarkerSignature = signature;
-    actions.onMarkers(projected);
+    actions.onMarkers(editorRef.projectMarkers());
   }
   const editor = await mountObjectEditor(host, snapshot(frame), {
     ...actions,
     markers: EDITOR_MARKER_OPTIONS,
-    onRender: () => syncMarkers(),
+    onViewChange: () => syncMarkers(),
     showRoom: true,
     showFeatures: true,
     theme: {
