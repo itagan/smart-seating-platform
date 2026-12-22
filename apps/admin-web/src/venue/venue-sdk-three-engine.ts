@@ -4,10 +4,31 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { SavedThreeCamera } from '../venue-display';
 import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment';
 import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
-import type { ThreePreferences, ThreeSelection, ThreeView } from './venue-three-engine';
 import { viewToVenueDocument } from './meeting-sdk-bridge';
 import { createRoomShell } from '@itagan/venue-three';
-import { createMeetingThreeVenue } from './meeting-sdk-three';
+import {
+  createMeetingEquipmentAssets,
+  createMeetingThreeVenue,
+} from './meeting-sdk-three';
+
+export type { ThreeTheme };
+export type ThreeView = SavedThreeCamera['mode'];
+export type ThreePreferences = {
+  quality: 'standard' | 'low';
+  hideNearWall: boolean;
+  hideSeatLabels: boolean;
+  theme?: ThreeTheme;
+};
+export type ThreeSelection = {
+  entityId?: string;
+  entityIds: readonly string[];
+  seatId?: string;
+  featureId?: string;
+  enabled: boolean;
+  occupiedSeats?: readonly string[];
+  disabledSeats?: readonly string[];
+  lockedSeats?: readonly string[];
+};
 
 type Callbacks = {
   select: (value: { entityId: string; seatId?: string } | { featureId: string }) => void;
@@ -19,7 +40,7 @@ type Callbacks = {
 type SdkVenueInstance = ReturnType<typeof createMeetingThreeVenue>;
 
 /**
- * 基于 @itagan/venue-three 的只读 3D 会场渲染器，接口与 VenueThreeEngine 对齐。
+ * 基于 @itagan/venue-three 的只读 3D 会场渲染器。
  * 宿主仅管理 WebGLRenderer、相机、OrbitControls 与地板网格；
  * 场景模型、座椅实例化、射线拾取与四态增量更新全部委托 SDK。
  */
@@ -36,6 +57,7 @@ export class SdkThreeEngine {
   private readonly keyLight = new T.DirectionalLight('#fffdf8', 1.35);
   private readonly screenGroup = new T.Group();
   private readonly screenTextures = new Map<string, { sig: string; mesh: T.Mesh; texture: T.CanvasTexture }>();
+  private readonly equipmentAssets = createMeetingEquipmentAssets();
   private readonly resize!: ResizeObserver;
   private roomShell?: ReturnType<typeof createRoomShell>;
   private venue?: SdkVenueInstance;
@@ -172,6 +194,7 @@ export class SdkThreeEngine {
     }
     this.floorKey = key;
     this.clearScreens();
+    this.equipmentAssets.dispose();
     if (this.roomShell) {
       this.scene.remove(this.roomShell.group);
       this.roomShell.dispose();
@@ -318,7 +341,10 @@ export class SdkThreeEngine {
         this.scene.remove(this.venue.group);
         this.venue.dispose();
       }
-      this.venue = createMeetingThreeVenue(document, { occlusion: true });
+      this.venue = createMeetingThreeVenue(document, {
+        occlusion: true,
+        assets: this.equipmentAssets.assets,
+      });
       /**
        * SDK 管理指针、键盘和射线检测，OrbitControls 仅处理相机。
        * 替换场景时 dispose 自动解除绑定，焦点提示属于当前宿主。
@@ -469,6 +495,7 @@ export class SdkThreeEngine {
     cancelAnimationFrame(this.frame);
     this.resize?.disconnect();
     this.clearScreens();
+    this.equipmentAssets.dispose();
     if (this.roomShell) {
       this.scene.remove(this.roomShell.group);
       this.roomShell.dispose();

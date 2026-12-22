@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { diffMarkers, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
+import { resolveEntranceGuideRoute } from "../lib/venue-routing";
+import type { VenueDocument } from "@itagan/venue-engine";
 import type { EntranceGuide, LegendFilter, ProjectedSeat } from "../lib/seating-projection";
 import type { VenueSceneDocument } from "../types/seating";
 
@@ -49,6 +51,8 @@ const labels = ref<ProjectedLabel2D[]>([]);
 const showMinimap = false;
 
 let viewer: ReturnType<typeof createCompactH5Viewer> | null = null;
+let currentVenueDoc: VenueDocument | null = null;
+let lastRouteKey = "";
 let unsubs: (() => void)[] = [];
 let disposed = false;
 /**
@@ -70,8 +74,28 @@ function appearance(): SceneAppearance {
   return {
     layers: { routes: props.showRoutes, overlays: props.showSeatHints },
     theme: dark
-      ? { background: "#0f172a", gridColor: "#243247" }
-      : { background: "#f8fafc", gridColor: "#dce5f2" },
+      ? {
+          background: "#0f172a",
+          gridColor: "#243247",
+          room: { stroke: "#475569", fill: "#1e293b", fillAlpha: 0.25 },
+          features: {
+            zone: { stroke: "#60a5fa", fill: "#1d4ed8", fillAlpha: 0.14 },
+            entrance: { stroke: "#f59e0b", fill: "#b45309", fillAlpha: 0.22 },
+            exit: { stroke: "#34d399", fill: "#047857", fillAlpha: 0.22 },
+            corridor: { stroke: "#fbbf24", fill: "#d97706", fillAlpha: 0.12 },
+          },
+        }
+      : {
+          background: "#f8fafc",
+          gridColor: "#dce5f2",
+          room: { stroke: "#99aabb", fill: "#ffffff", fillAlpha: 0.6 },
+          features: {
+            zone: { stroke: "#7096ce", fill: "#dbeafe", fillAlpha: 0.28 },
+            entrance: { stroke: "#d97706", fill: "#fef3c7", fillAlpha: 0.35 },
+            exit: { stroke: "#15803d", fill: "#dcfce7", fillAlpha: 0.35 },
+            corridor: { stroke: "#ca8a04", fill: "#fef08a", fillAlpha: 0.25 },
+          },
+        },
     markers: {
       labelMode: "external",
       styles: {
@@ -146,21 +170,23 @@ function syncMarkers() {
 function syncRoutes() {
   if (!viewer) return;
   const g = props.entranceGuide;
-  if (!g) {
+  if (!g || !currentVenueDoc) {
+    lastRouteKey = "";
     viewer.setRouteOverlays([]);
     return;
   }
+  const key = `${currentVenueDoc.id}:${g.fromX},${g.fromZ}->${g.toX},${g.toZ}`;
+  if (key === lastRouteKey) return;
+  lastRouteKey = key;
+  const resolved = resolveEntranceGuideRoute(currentVenueDoc, g);
   viewer.setRouteOverlays([
     {
       id: "entrance-guide",
       floorId: props.document.room.roomId,
-      points: [
-        { x: g.fromX, z: g.fromZ },
-        { x: g.toX, z: g.toZ },
-      ],
-      color: "#1769ed",
+      points: resolved.points,
+      color: resolved.routed ? "#1769ed" : "#64748b",
       width: 2.5,
-      dashed: true,
+      dashed: !resolved.routed,
       startMarker: true,
       endMarker: true,
     },
@@ -194,6 +220,8 @@ function cleanupViewer() {
   appearanceDirty = false;
   appliedOverlays.clear();
   appliedMarkers.clear();
+  currentVenueDoc = null;
+  lastRouteKey = "";
   for (const unsub of unsubs) unsub();
   unsubs = [];
   labels.value = [];
@@ -268,7 +296,7 @@ async function mountViewer() {
           if (hit.id === "personal" && hit.anchor.kind === "seat") emit("selectSeat", hit.anchor.id);
         } else if (hit.kind === "seat") {
           emit("selectSeat", hit.id);
-        } else if (hit.entityKind !== "boundary") {
+        } else {
           emit("selectTable", hit.id);
         }
       }),
@@ -285,6 +313,8 @@ async function mountViewer() {
       return;
     }
     viewer = instance;
+    currentVenueDoc = vDoc;
+    lastRouteKey = "";
     if (appearanceDirty) instance.patchAppearance(appearance());
     syncVisualStates(seatStates);
     syncRoutes();

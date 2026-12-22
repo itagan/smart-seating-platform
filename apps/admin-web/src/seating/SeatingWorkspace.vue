@@ -6,7 +6,7 @@ import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
-import type { ThreeSelection } from '../venue/venue-three-engine';
+import type { ThreeSelection } from '../venue/venue-sdk-three-engine';
 import { previewManualAssign, previewManualSwap, type ManualChangeImpact } from './manual-seating-preview';
 import { diffPlanChanges } from './seating-change-trace';
 import { conditionFields } from './person-fields';
