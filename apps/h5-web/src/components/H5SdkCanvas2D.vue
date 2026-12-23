@@ -153,7 +153,7 @@ function syncMarkers() {
   if (selected) {
     const table = props.document.entities.find(e => e.entityId === selected.entityId);
     if (table?.name.trim()) next.push({ id: "table", anchor: { kind: "entity", id: table.entityId },
-      label: table.name.replace(/\s+/g, " ").trim(), priority: 50, offset: { x: 0, y: 0 } });
+      label: table.name.replace(/\s+/g, " ").trim(), priority: 50, offset: { x: 0, y: -24 } });
   }
   const guide = props.entranceGuide;
   if (guide) next.push({ id: "entrance", style: "guide", priority: 70,

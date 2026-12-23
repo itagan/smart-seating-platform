@@ -477,6 +477,45 @@ async function copyShareLink() {
   min-width: 0;
 }
 
+.sheet-title :deep(.el-tag--warning) {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.sheet-title :deep(.el-tag--success) {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #166534;
+  font-weight: 600;
+}
+
+.sheet-title :deep(.el-tag--info) {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #334155;
+  font-weight: 600;
+}
+
+.h5-sheet.is-dark .sheet-title :deep(.el-tag--warning) {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fcd34d;
+}
+
+.h5-sheet.is-dark .sheet-title :deep(.el-tag--success) {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #86efac;
+}
+
+.h5-sheet.is-dark .sheet-title :deep(.el-tag--info) {
+  background: rgba(148, 163, 184, 0.18);
+  border-color: rgba(148, 163, 184, 0.4);
+  color: #e2e8f0;
+}
+
 .my-badge {
   padding: 2px 7px;
   border-radius: 999px;
