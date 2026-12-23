@@ -1608,11 +1608,11 @@ onUnmounted(() => {
 
 .lookup-dropdown {
   position: absolute;
-  top: 88px;
+  top: 126px;
   left: 10px;
   right: 10px;
   max-width: 480px;
-  z-index: 25;
+  z-index: 40;
   border-radius: 14px;
   border: 1px solid #dbe4f2;
   background: rgba(255, 255, 255, 0.98);
@@ -1803,6 +1803,20 @@ onUnmounted(() => {
   background: #2563eb;
   border-color: #2563eb;
   color: #ffffff;
+}
+
+@media (max-width: 639px) {
+  .fc-bar {
+    right: 6px;
+    top: 6px;
+    gap: 3px;
+  }
+  .fc-bar button {
+    min-width: 38px;
+    height: 28px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
 }
 
 .fc-bar button.my-fc-btn {
