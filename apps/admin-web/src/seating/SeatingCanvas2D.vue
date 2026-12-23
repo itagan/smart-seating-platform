@@ -139,7 +139,60 @@ function syncStatesAndOverlays() {
 
 function refreshLabels() {
   if (!viewer || disposed) return;
-  projectedLabels.value = viewer.projectLabels({ limit: 36 });
+  const raw = viewer.projectLabels({ limit: 80 });
+  const prioritySeatIds = new Set<string>(
+    [
+      props.selectedSeatId,
+      props.highlightedSeatId,
+      props.swapSourceSeatId,
+      dragOverSeatId.value,
+      dragSourceSeatId.value,
+    ].filter((id): id is string => Boolean(id)),
+  );
+  const showSeatNames = zoomPercent.value >= 150;
+  // 优先保留实体/分区与选中态座位标签，低缩放隐藏普通姓名标签并做屏幕空间避让防重叠。
+  const ordered = raw
+    .filter((item) => item.kind !== 'seat' || showSeatNames || prioritySeatIds.has(item.id))
+    .sort((a, b) => {
+      const rank = (item: ProjectedLabel2D) =>
+        item.kind === 'seat' && prioritySeatIds.has(item.id)
+          ? 0
+          : item.kind === 'entity'
+            ? 1
+            : item.kind === 'feature'
+              ? 2
+              : 3;
+      return rank(a) - rank(b);
+    });
+  const placed: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+  const accepted: ProjectedLabel2D[] = [];
+  for (const item of ordered) {
+    const halfW = Math.max(24, item.text.length * 5.8 + 8);
+    const halfH = item.kind === 'seat' ? 10 : 12;
+    const box = {
+      left: item.x - halfW,
+      right: item.x + halfW,
+      top: item.y - halfH,
+      bottom: item.y + halfH,
+    };
+    const isPriority = item.kind === 'seat' && prioritySeatIds.has(item.id);
+    if (
+      !isPriority &&
+      placed.some(
+        (p) =>
+          box.left < p.right + 4 &&
+          box.right > p.left - 4 &&
+          box.top < p.bottom + 3 &&
+          box.bottom > p.top - 3,
+      )
+    ) {
+      continue;
+    }
+    placed.push(box);
+    accepted.push(item);
+    if (accepted.length >= 36) break;
+  }
+  projectedLabels.value = accepted;
 }
 
 function drawHighlightLayer(layer: { removeChildren: () => unknown; addChild: (child: Graphics) => unknown }) {
