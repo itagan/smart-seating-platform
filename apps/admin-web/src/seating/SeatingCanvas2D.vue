@@ -268,6 +268,7 @@ async function mountViewer() {
       showFeatures: true,
       theme: MEETING_ROOM_THEME,
       renderHooks: { drawEntity: drawMeetingEquipment },
+      lod: { overlayLabelMinScale: Number.POSITIVE_INFINITY },
       cacheBudget: {
         overviewBytes: 16 * 1024 ** 2,
         rowBytes: 12 * 1024 ** 2,
