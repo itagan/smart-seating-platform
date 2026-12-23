@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { createPixiViewer } from '@itagan/venue-engine/viewer';
 import VenueSceneViewport from './VenueSceneViewport.vue';
-import VenueRoomCanvas from './VenueRoomCanvas.vue';
+import { meetingDocumentWithStates } from './meeting-sdk-document';
+import { drawMeetingEquipment, MEETING_ROOM_THEME } from './pixi-equipment';
 import { featureKinds, type FeatureKind } from './venue-features';
 import { projectVenueView } from './venue-view-projection';
 import type { ReviewDetail } from './venue-review-version';
@@ -11,43 +13,161 @@ const props = defineProps<{ detail: ReviewDetail }>();
 const selectedId = ref<string>();
 const selectedSeatId = ref<string>();
 const featureId = ref<string>();
+const host = ref<HTMLElement>();
+const ready = ref(false);
+const renderError = ref('');
+
+let viewer: ReturnType<typeof createPixiViewer> | undefined;
+let disposed = false;
+let mountToken = 0;
+
 const document = computed(() => props.detail.snapshot.document);
 const layers = Object.keys(featureKinds) as FeatureKind[];
-const view = computed(() => projectVenueView({ room: document.value.room,
-  entities: document.value.entities, features: document.value.features }));
-const selection = computed(() => ({ entityId: selectedId.value, entityIds: selectedId.value ? [selectedId.value] : [],
-  seatId: selectedSeatId.value, featureId: featureId.value, enabled: true }));
-const selected = computed(() => document.value.entities.find(item => item.entityId === selectedId.value));
-const seat = computed(() => selected.value?.anchors.find(item => item.seatId === selectedSeatId.value));
-const feature = computed(() => document.value.features.find(item => item.featureId === featureId.value));
-watch(() => props.detail.summary.reviewId, () => { selectedId.value = selectedSeatId.value = featureId.value = undefined; });
+const view = computed(() =>
+  projectVenueView({
+    room: document.value.room,
+    entities: document.value.entities,
+    features: document.value.features,
+  }),
+);
+const selection = computed(() => ({
+  entityId: selectedId.value,
+  entityIds: selectedId.value ? [selectedId.value] : [],
+  seatId: selectedSeatId.value,
+  featureId: featureId.value,
+  enabled: true,
+}));
+const selected = computed(() =>
+  document.value.entities.find((item) => item.entityId === selectedId.value),
+);
+const seat = computed(() =>
+  selected.value?.anchors.find((item) => item.seatId === selectedSeatId.value),
+);
+const feature = computed(() =>
+  document.value.features.find((item) => item.featureId === featureId.value),
+);
 
 function selectObject(id?: string) {
-  if (id && !document.value.entities.some(item => item.entityId === id)) return;
-  selectedId.value = id; selectedSeatId.value = featureId.value = undefined;
+  if (id && !document.value.entities.some((item) => item.entityId === id)) return;
+  selectedId.value = id;
+  selectedSeatId.value = featureId.value = undefined;
 }
 function selectFeature(id?: string) {
-  if (id && !document.value.features.some(item => item.featureId === id)) return;
-  featureId.value = id; selectedId.value = selectedSeatId.value = undefined;
+  if (id && !document.value.features.some((item) => item.featureId === id)) return;
+  featureId.value = id;
+  selectedId.value = selectedSeatId.value = undefined;
 }
 function selectThree(value: { entityId: string; seatId?: string } | { featureId: string }) {
   if ('featureId' in value) selectFeature(value.featureId);
   else {
     selectObject(value.entityId);
-    if (selected.value?.anchors.some(item => item.seatId === value.seatId)) selectedSeatId.value = value.seatId;
+    if (selected.value?.anchors.some((item) => item.seatId === value.seatId)) {
+      selectedSeatId.value = value.seatId;
+    }
   }
 }
+
+function teardownViewer() {
+  mountToken += 1;
+  ready.value = false;
+  viewer?.destroy();
+  viewer = undefined;
+}
+
+async function mountViewer() {
+  teardownViewer();
+  renderError.value = '';
+  if (!host.value || disposed) return;
+  const token = ++mountToken;
+  try {
+    const { document: sdkDoc, seatStates } = meetingDocumentWithStates(document.value, new Map());
+    const instance = createPixiViewer(sdkDoc, {
+      showRoom: true,
+      showFeatures: true,
+      theme: MEETING_ROOM_THEME,
+      renderHooks: { drawEntity: drawMeetingEquipment },
+    });
+    instance.onPick((pickedSeatId) => {
+      if (disposed || token !== mountToken) return;
+      const owner = document.value.entities.find((e) =>
+        e.anchors.some((a) => a.seatId === pickedSeatId),
+      );
+      if (owner) {
+        selectedId.value = owner.entityId;
+        selectedSeatId.value = pickedSeatId;
+        featureId.value = undefined;
+      }
+    });
+    instance.onPickEntity((pickedEntityId) => {
+      if (disposed || token !== mountToken) return;
+      selectObject(pickedEntityId);
+    });
+    instance.onRenderError((err) => {
+      if (disposed || token !== mountToken) return;
+      renderError.value = err instanceof Error ? err.message : '只读评审画布渲染异常';
+    });
+    await instance.mount(host.value);
+    if (disposed || token !== mountToken) {
+      instance.destroy();
+      return;
+    }
+    viewer = instance;
+    instance.setSeatStates(seatStates);
+    instance.fit();
+    ready.value = true;
+  } catch (err) {
+    if (token === mountToken && !disposed) {
+      renderError.value = err instanceof Error ? err.message : '只读评审画布加载失败';
+    }
+  }
+}
+
+watch(
+  () => props.detail.summary.reviewId,
+  () => {
+    selectedId.value = selectedSeatId.value = featureId.value = undefined;
+    void mountViewer();
+  },
+);
+
+watch(selectedSeatId, (seatId) => {
+  viewer?.select(seatId ? [seatId] : []);
+});
+
+onMounted(() => {
+  void mountViewer();
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  teardownViewer();
+});
 </script>
 
 <template>
   <section class="review-scene" aria-label="固定评审布局" :data-review-id="detail.summary.reviewId">
-    <VenueSceneViewport :view="view" :selection="selection" :visible-kinds="layers" :context-key="detail.summary.reviewId"
-      :revision="detail.summary.baseRevision" :source-label="document.room.source.detail" :readonly="true" @select="selectThree">
+    <VenueSceneViewport
+      :view="view"
+      :selection="selection"
+      :visible-kinds="layers"
+      :context-key="detail.summary.reviewId"
+      :revision="detail.summary.baseRevision"
+      :source-label="document.room.source.detail"
+      :readonly="true"
+      @select="selectThree"
+    >
       <template #default="{ active }">
-      <VenueRoomCanvas :inactive="!active" :confirmed="document.room" :entities="document.entities" :features="document.features"
-        :selected-id="selectedId" :selected-ids="selection.entityIds" :selected-feature-id="featureId"
-        :visible-feature-kinds="layers" :selectable="true" :feature-selectable="true" :editable="false"
-        :reviewable="false" :hide-review-tools="true" @select="selectObject" @select-feature="selectFeature" />
+        <div class="review-pixi-surface" :aria-busy="active && !ready && !renderError">
+          <div ref="host" class="review-pixi-host"></div>
+          <button
+            v-if="ready"
+            type="button"
+            class="review-fit-btn"
+            @click="viewer?.fit()"
+          >适应全场</button>
+          <p v-if="renderError" class="review-error" role="alert">{{ renderError }}</p>
+          <span v-else-if="!ready" class="review-status" role="status">正在加载只读布局…</span>
+        </div>
       </template>
     </VenueSceneViewport>
     <!-- 状态行预留固定高度，选择不会拉高画布；完整稳定身份可经 title 阅读。 -->
@@ -60,5 +180,11 @@ function selectThree(value: { entityId: string; seatId?: string } | { featureId:
 <style scoped>
 .review-scene { display:flex; flex-direction:column; flex:1; min-width:0; min-height:384px; }
 .review-scene :deep(.venue-viewport) { min-height:360px; }
+.review-pixi-surface { position:relative; flex:1; min-width:0; min-height:320px; background:#fff; overflow:hidden; }
+.review-pixi-host { position:absolute; inset:0; touch-action:none; }
+.review-fit-btn { position:absolute; top:8px; right:8px; z-index:4; padding:4px 10px; border:1px solid #cbd5e1; border-radius:6px; background:rgba(255,255,255,0.92); color:#1e293b; font-size:12px; cursor:pointer; }
+.review-fit-btn:hover { background:#f1f5f9; }
+.review-status, .review-error { position:absolute; top:48%; width:100%; margin:0; text-align:center; font-size:13px; color:#506982; }
+.review-error { color:#991b1b; }
 .selection { height:24px; margin:0; line-height:24px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#52617b; font-size:12px; }
 </style>
