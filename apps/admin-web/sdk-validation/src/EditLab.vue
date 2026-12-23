@@ -1,42 +1,40 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
-import { mountObjectEditor, type ObjectIntent } from '@itagan/venue-engine/objects';
-import { meetingDocument } from './meeting-sdk-document';
 import {
-  ElButton,
-  ElCheckbox,
-  ElOption,
-  ElSelect,
-  ElAlert,
-} from '../../src/ep';
-import VenueRoomCanvas from '../../src/venue/VenueRoomCanvas.vue';
+  mountObjectEditor,
+  type ObjectIntent,
+  type ProjectedMarker,
+} from '@itagan/venue-engine/objects';
+import { meetingDocument } from './meeting-sdk-document';
+import { ElButton, ElCheckbox, ElAlert } from '../../src/ep';
 import { useVenueDraft } from '../../src/venue/useVenueDraft';
 import { dispatchObjectEdit } from '../../src/venue/dispatch-object-edit';
+import { drawMeetingEquipment, MEETING_ROOM_THEME } from '../../src/venue/pixi-equipment';
+import { EDITOR_MARKER_OPTIONS } from '../../src/venue/pixi-overlays';
 import { fixture, localTransport } from './fixture';
 
 /**
- * 两种画布共享真实草稿会话，验证环境只替换服务传输，刷新丢弃本地历史。
+ * SDK 0.14 唯一 2D 编辑画布验证入口（已彻底下线旧 SVG VenueRoomCanvas）。
+ * 覆盖拖拽/旋转/框选/吸附/撤销重做/自定义工具，以及 0.14 `setPreviewShapes` 与 `setMarkers`/`projectMarkers`。
  */
 const large = new URLSearchParams(location.search).has('large');
 const session = useVenueDraft(localTransport(fixture(large)));
 const {
   state,
   selectedIds,
-  selectedId,
   lockedNavigation,
   error,
   runHistory,
-  selectObject,
   selectMany,
-  commitGesture,
-  commitBatchGesture,
 } = session;
-const renderer = ref<'svg' | 'sdk'>(large ? 'sdk' : 'svg');
 const host = ref<HTMLElement>();
 const snap = ref(true);
 const coordinate = ref('取点');
 const ready = ref(false);
 const notice = ref('');
+const previewOn = ref(false);
+const markersOn = ref(false);
+const projectedMarkers = ref<ProjectedMarker[]>([]);
 const seatCount = computed(() =>
   state.value?.document.entities.reduce((n, e) => n + e.anchors.length, 0),
 );
@@ -48,12 +46,10 @@ const chosen = computed(
 );
 let editor: Awaited<ReturnType<typeof mountObjectEditor>> | undefined;
 
-/**
- * 选择回调先于意图到达。重新核对修订，失败后显示确认态。
- */
 async function commit(intent: ObjectIntent) {
   notice.value = (await dispatchObjectEdit(session, intent)) ?? '';
 }
+
 function snapshot() {
   const draft = state.value!;
   return {
@@ -67,10 +63,72 @@ function snapshot() {
   };
 }
 
-/**
- * 切换渲染器不重建会话。慢初始化完成后检查挂载归属，
- * 避免切回 SVG 后旧实例继续处理事件。普通修订只更新图层。
- */
+function syncPreviewAndMarkers() {
+  if (!editor || !state.value) return;
+  const room = state.value.document.room;
+  if (previewOn.value) {
+    editor.setPreviewShapes([
+      {
+        kind: 'rect',
+        floorId: room.roomId,
+        x: room.width * 0.5,
+        z: room.depth * 0.5,
+        width: 2.4,
+        depth: 1.2,
+        fill: '#156bea',
+        fillAlpha: 0.18,
+        stroke: '#156bea',
+        strokeWidth: 2,
+        dash: [6, 4],
+      },
+      {
+        kind: 'circle',
+        floorId: room.roomId,
+        x: Math.min(room.width - 1.5, 4),
+        z: Math.min(room.depth - 1.5, 4),
+        radius: 0.9,
+        fill: '#059669',
+        fillAlpha: 0.14,
+        stroke: '#047857',
+        strokeWidth: 2,
+        dash: [5, 3],
+      },
+    ]);
+  } else {
+    editor.setPreviewShapes([]);
+  }
+
+  if (markersOn.value) {
+    const firstEntity = state.value.document.entities[0];
+    editor.setMarkers([
+      {
+        id: 'lab:point',
+        anchor: { kind: 'point', floorId: room.roomId, x: room.width * 0.5, z: 1.5 },
+        label: '通道核验',
+        style: 'fail',
+        priority: 80,
+        interactive: false,
+      },
+      ...(firstEntity
+        ? [
+            {
+              id: 'lab:entity',
+              anchor: { kind: 'entity' as const, id: firstEntity.entityId },
+              label: `${firstEntity.name} 标记`,
+              style: 'located',
+              priority: 100,
+              interactive: false,
+            },
+          ]
+        : []),
+    ]);
+    projectedMarkers.value = editor.projectMarkers();
+  } else {
+    editor.setMarkers([]);
+    projectedMarkers.value = [];
+  }
+}
+
 watch(
   host,
   async (el, _, cleanup) => {
@@ -79,16 +137,28 @@ watch(
     cleanup(() => {
       active = false;
       ready.value = false;
+      projectedMarkers.value = [];
       editor?.destroy();
       editor = undefined;
     });
     try {
       const start = snapshot();
       const instance = await mountObjectEditor(el, start, {
-        cacheBudget: { overviewBytes: 16 * 1024 ** 2, rowBytes: 12 * 1024 ** 2, releaseInactive: true },
-        /**
-         * 仅压测入口记录实际变换预览的 CPU 提交耗时。普通编辑无性能条目。
-         */
+        showRoom: true,
+        showFeatures: true,
+        theme: MEETING_ROOM_THEME,
+        renderHooks: { drawEntity: drawMeetingEquipment },
+        markers: EDITOR_MARKER_OPTIONS,
+        onViewChange: () => {
+          if (active && editor && markersOn.value) {
+            projectedMarkers.value = editor.projectMarkers();
+          }
+        },
+        cacheBudget: {
+          overviewBytes: 16 * 1024 ** 2,
+          rowBytes: 12 * 1024 ** 2,
+          releaseInactive: true,
+        },
         onRender: new URLSearchParams(location.search).has('bench')
           ? (duration, dragging) => {
               if (dragging)
@@ -107,9 +177,6 @@ watch(
         instance.destroy();
         return;
       }
-      /**
-       * 验证页只读取楼层米制坐标。取点不改变当前选择，也不写入草稿历史。
-       */
       instance.toolkit.register('meeting.probe', {
         end({ x, z }) {
           coordinate.value = x.toFixed(1) + ', ' + z.toFixed(1) + ' m';
@@ -119,20 +186,25 @@ watch(
       editor = instance;
       if (start.revision !== state.value?.revision) editor.update(snapshot());
       editor.select(selectedIds.value);
+      syncPreviewAndMarkers();
       ready.value = true;
     } catch {
       if (active) {
-        notice.value = '共享画布加载失败，已返回原画布';
-        renderer.value = 'svg';
+        notice.value = '共享画布加载失败';
       }
     }
   },
   { flush: 'post' },
 );
 watch(state, () => {
-  if (editor && state.value) editor.update(snapshot());
+  if (editor && state.value) {
+    editor.update(snapshot());
+    if (markersOn.value) projectedMarkers.value = editor.projectMarkers();
+  }
 });
 watch(selectedIds, (ids) => editor?.select(ids));
+watch([previewOn, markersOn], syncPreviewAndMarkers);
+
 async function history(undo: boolean) {
   editor?.cancel();
   notice.value = '';
@@ -163,21 +235,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
   <div class="lab">
     <div class="top">
       <h1>桌椅布局</h1>
-      <span>合成场景 · 本地模拟服务</span>
+      <span>合成场景 · 本地模拟服务 · SDK 0.14 PixiJS</span>
       <a :href="large ? '?edit' : '?edit&large'">{{
         large ? '小会场' : '万人场景'
       }}</a><a href="./">座位核对</a>
     </div>
     <div v-if="state" class="tools">
-      <ElSelect
-        v-model="renderer"
-        aria-label="二维渲染器"
-        style="width: 172px"
-        :disabled="lockedNavigation"
-        ><ElOption value="svg" label="原画布 · SVG" /><ElOption
-          value="sdk"
-          label="共享画布 · PixiJS"
-      /></ElSelect>
       <ElButton
         :disabled="lockedNavigation || !state.history?.undo"
         @click="history(true)"
@@ -188,11 +251,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
         @click="history(false)"
         >重做</ElButton
       >
-      <template v-if="renderer === 'sdk'"
-        ><ElCheckbox v-model="snap">自动吸附</ElCheckbox
-        ><ElButton aria-label="取点" @click="editor?.toolkit.activate('meeting.probe')">{{ coordinate }}</ElButton
-        ><ElButton @click="editor?.fit()">适应全场</ElButton></template
-      >
+      <ElCheckbox v-model="snap">自动吸附</ElCheckbox>
+      <ElButton aria-label="取点" @click="editor?.toolkit.activate('meeting.probe')">{{ coordinate }}</ElButton>
+      <ElButton @click="editor?.fit()">适应全场</ElButton>
+      <ElCheckbox v-model="previewOn">幽灵预览层</ElCheckbox>
+      <ElCheckbox v-model="markersOn">冲突标记投影</ElCheckbox>
       <span class="summary" :data-revision="state.revision"
         >{{ state.document.entities.length }} 件 · {{ seatCount }} 席 · 修订
         {{ state.revision }}</span
@@ -208,30 +271,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
       "
     />
     <div v-if="state" class="work">
-      <div
-        v-if="renderer === 'sdk'"
-        ref="host"
-        class="surface"
-        :data-ready="ready"
-      ></div>
-      <VenueRoomCanvas
-        v-else
-        :confirmed="state.document.room"
-        :entities="state.document.entities"
-        :features="state.document.features"
-        :draft-id="state.draftId"
-        :revision="state.revision"
-        :selected-ids="selectedIds"
-        :selected-id="selectedId"
-        :selectable="!lockedNavigation"
-        :editable="!lockedNavigation"
-        @select="selectObject"
-        @select-many="selectMany"
-        @commit="commitGesture"
-        @commit-batch="commitBatchGesture"
-        @rotate="session.rotateSelected"
-        @reject="notice = $event"
-      />
+      <div ref="host" class="surface" :data-ready="ready"></div>
+      <div v-if="projectedMarkers.length" class="lab-markers" aria-hidden="true">
+        <span
+          v-for="m in projectedMarkers"
+          :key="m.id"
+          class="lab-marker"
+          :data-marker-id="m.id"
+          :style="{ left: `${m.x}px`, top: `${m.y}px`, background: m.background, color: m.color }"
+        >{{ m.label }}</span>
+      </div>
     </div>
     <div class="bottom" v-if="state">
       <strong :data-count="chosen.length">选中 {{ chosen.length }} 件</strong>
@@ -239,9 +288,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
         >{{ chosen[0].name }} · X {{ chosen[0].x.toFixed(2) }} · Z
         {{ chosen[0].z.toFixed(2) }} ·
         {{ ((-chosen[0].rotationY * 180) / Math.PI).toFixed(1) }}°
-        {{ chosen.some((e) => e.locked) ? '含锁定对象' : '' }}</span
+        {{ chosen.some((e) => e.locked) ? '含锁定' : '' }}</span
       >
-      <span v-if="renderer === 'sdk'"
+      <span
         >空白处框选 · Shift 增减 · 拖圆点旋转 · 中键平移 · Alt 暂停吸附 · Esc
         取消</span
       >
@@ -296,6 +345,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
     margin: 0;
   }
   .work {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -310,6 +360,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
     min-height: 0;
     overflow: hidden;
     touch-action: none;
+  }
+  .lab-markers {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .lab-marker {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
   }
   .surface :deep(canvas:focus-visible) {
     outline: 2px solid #1769ed;

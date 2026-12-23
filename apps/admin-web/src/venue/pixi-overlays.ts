@@ -32,6 +32,11 @@ export type EditorPreviewInput = {
   templateObjects?: readonly LayoutGhost[];
   templateFeatures?: readonly TemplateFeature[];
   featurePreview?: FeaturePreview;
+  selectedSeat?: {
+    entity: Pick<VenueEntity, 'x' | 'z' | 'rotationY'>;
+    seat: { x: number; z: number };
+    radius: number;
+  };
 };
 
 /**
@@ -395,7 +400,47 @@ export function buildEditorPreviewShapes(
     );
   }
 
+  if (input.selectedSeat) {
+    const { entity, seat, radius } = input.selectedSeat;
+    const cos = Math.cos(entity.rotationY);
+    const sin = Math.sin(entity.rotationY);
+    const worldX = entity.x + seat.x * cos + seat.z * sin;
+    const worldZ = entity.z - seat.x * sin + seat.z * cos;
+    shapes.push({
+      kind: 'circle',
+      floorId,
+      x: worldX,
+      z: worldZ,
+      radius,
+      fill: null,
+      stroke: '#c35607',
+      strokeWidth: 3,
+      strokeAlpha: 0.95,
+    });
+  }
+
   return shapes;
+}
+
+/**
+ * 在 2D 放置/指针复制模式下，将鼠标实时落点转换为只读幽灵轮廓，
+ * 交给 `mountObjectEditor.setPreviewShapes` 原生预览层渲染。
+ */
+export function buildPlacementHoverPreview(
+  floorId: string,
+  placement: Pick<PlacementInput, 'preset' | 'rotationY'>,
+  point: { x: number; z: number },
+): ObjectPreviewShape {
+  return shapeForKind(
+    floorId,
+    placement.preset.kind,
+    point.x,
+    point.z,
+    placement.preset.width,
+    placement.preset.depth,
+    placement.rotationY ?? 0,
+    PREVIEW_STYLES.placement,
+  );
 }
 
 /**

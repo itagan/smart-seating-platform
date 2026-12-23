@@ -18,7 +18,6 @@ import type { CanvasDraft, CanvasTools } from "./pixi-runtime";
 import VenuePixiCanvas from "./VenuePixiCanvas.vue";
 import { buildEditorPreviewShapes, buildEditorSpatialMarkers } from "./pixi-overlays";
 import { dispatchObjectEdit } from "./dispatch-object-edit";
-import VenueRoomCanvas from "./VenueRoomCanvas.vue";
 import VenueSceneViewport from "./VenueSceneViewport.vue";
 import { captureClipboard, clipboardOffset, type ClipboardSnapshot } from "./venue-clipboard-snapshot";
 import { projectVenueView } from "./venue-view-projection";
@@ -46,7 +45,6 @@ import VenueShortcutDialog from './VenueShortcutDialog.vue';
 import VenueShowcaseDialog from './VenueShowcaseDialog.vue';
 import VenueH5PublishDialog from './VenueH5PublishDialog.vue';
 import VenueSceneInfoDialog from './VenueSceneInfoDialog.vue';
-import type { Viewport } from "../venue-viewport";
 import { featureBounds, intersects } from "../space-feature-rules";
 import { buildFeatureFormFromPreset, featureForm as buildFeatureFormFromFeature, featureKinds, zoneMembership, type FeatureKind, type SpaceFeaturePreset } from "./venue-features";
 import { useVenueDraft } from "./useVenueDraft";
@@ -593,22 +591,9 @@ async function refreshHistoryBaseline() {
 
 
 /**
- * 会议预览自动取景仅改变相机。关闭时核对草稿身份，再恢复预览前的视口。
- */
-let beforeMeetingViewport: { draftId: string; view: Viewport } | undefined;
-/**
  * 确认区替换表单时显式回焦，完成后回当前上下文。
  */
 watch(candidate, async (next, previous) => {
-  if (next && 'meeting' in next) {
-    const view = roomCanvas.value?.snapshotViewport();
-    if (view) beforeMeetingViewport = { draftId:next.draftId, view };
-  } else if (previous && 'meeting' in previous) {
-    if (beforeMeetingViewport && beforeMeetingViewport.draftId === state.value?.draftId) {
-      roomCanvas.value?.restoreViewport(beforeMeetingViewport.view);
-    }
-    beforeMeetingViewport = undefined;
-  }
   if (!next && !previous) return;
   await nextTick();
   if (next) {
@@ -656,7 +641,7 @@ async function fitObjectCandidate(announce = true) {
   if (inspectorMode.value === '3d') sceneViewport.value?.show2d();
   await nextTick();
   if (candidate.value !== pending || busy.value || !candidatePanel.value) return;
-  if (roomCanvas.value?.fitCandidate(candidatePanel.value.getBoundingClientRect().top) && announce) {
+  if (pixiCanvas.value?.fitCandidate(candidatePanel.value.getBoundingClientRect().top) && announce) {
     message.value = '已在 2D 适应候选范围，候选仍未确认。';
   }
 }
@@ -802,7 +787,7 @@ async function locateObjectZone() {
     const zb = featureBounds(zone);
     const padX = Math.max(1.2, (zb.maxX - zb.minX) * 0.12);
     const padZ = Math.max(1.2, (zb.maxZ - zb.minZ) * 0.12);
-    roomCanvas.value?.locateBounds({
+    pixiCanvas.value?.locateBounds({
       minX: zb.minX - padX,
       maxX: zb.maxX + padX,
       minZ: zb.minZ - padZ,
@@ -875,35 +860,57 @@ const canSelectObject = computed(() => !!state.value && !lockedNavigation.value 
 const canTransform = computed(() => canSelectObject.value && !!event.value?.canEdit && !selectionHidden.value);
 // 3D只观察父层的确认态/候选。此处不建立第二套草稿，临时网格键不进入业务命令。
 const sceneViewport = ref<InstanceType<typeof VenueSceneViewport>>();
-/**
- * 只使用画布公开的观察定位能力，不能访问或改写其内部手势状态。
- */
-const roomCanvas = ref<InstanceType<typeof VenueRoomCanvas>>();
 const selectedSeatId = ref<string>();
 const selectedSeat = computed(() => selectedEntity.value?.anchors.find(seat => seat.seatId === selectedSeatId.value));
 watch(() => [state.value?.draftId, selectedId.value, selectedSeat.value?.seatId], () => {
   if (!selectedSeat.value) selectedSeatId.value = undefined;
 });
 /**
- * 渲染器偏好仅属于当前草稿。默认 SVG，显式开启构建开关后仍需手动切换。
- * 桌椅放置、查席定位和候选核对回到原画布，保留其全部专用工具。
+ * 2D 搭建画布统一由 SDK 0.14 `mountObjectEditor` (PixiJS) 驱动，旧 SVG 画布已彻底下线。
  */
-const allowPixi = import.meta.env.VITE_VENUE_PIXI === '1';
-const preferPixi = ref(false);
 const pixiSnap = ref(true);
 const pixiCanvas = ref<InstanceType<typeof VenuePixiCanvas>>();
-const pixiDocument = computed(() => state.value && ({
-  ...state.value.document, entities: visibleEntities.value,
-  features: state.value.document.features.filter(item => featureLayers.value.includes(item.kind)),
-}));
-const pixiFrame = computed(() => state.value && pixiDocument.value && ({
-  document: pixiDocument.value, draftId: state.value.draftId, revision: state.value.revision,
-  selection: selectedIds.value,
-}));
+const pixiDocument = computed(() => {
+  if (creatingRoom.value) {
+    if (!roomCandidate.value) return undefined;
+    return {
+      schemaVersion: 2 as const,
+      sceneId: 'new-room',
+      coordinateSystem: 'Y_UP_METERS' as const,
+      origin: 'NORTHWEST_FLOOR' as const,
+      room: {
+        roomId: 'new-room',
+        name: roomCandidate.value.name,
+        width: roomCandidate.value.width,
+        depth: roomCandidate.value.depth,
+        height: roomCandidate.value.height,
+        source: roomCandidate.value.source,
+      },
+      entities: [],
+      features: [],
+    };
+  }
+  if (!state.value) return undefined;
+  return {
+    ...state.value.document,
+    entities: instancePreview.value ? [] : visibleEntities.value,
+    features: state.value.document.features.filter(item => featureLayers.value.includes(item.kind)),
+  };
+});
+const pixiFrame = computed(() => {
+  if (!pixiDocument.value) return undefined;
+  return {
+    document: pixiDocument.value,
+    draftId: creatingRoom.value ? 'new-room' : state.value!.draftId,
+    revision: creatingRoom.value ? 0 : state.value!.revision,
+    selection: creatingRoom.value ? [] : selectedIds.value,
+  };
+});
 const pixiPreviews = computed(() => {
-  if (!pixiActive.value || !state.value) return [];
+  if (!pixiFrame.value) return [];
+  const showSeatRing = !!(selectedSeat.value && selectedEntity.value && !selectionHidden.value && !lockedNavigation.value && !pointerCopy.value);
   return buildEditorPreviewShapes({
-    floorId: state.value.document.room.roomId,
+    floorId: pixiFrame.value.document.room.roomId,
     entities: visibleEntities.value,
     selectedEntity: selectedEntity.value,
     roomCandidate: roomCandidate.value,
@@ -917,27 +924,21 @@ const pixiPreviews = computed(() => {
     templateObjects: instancePreview.value?.objects ?? templateRoomCandidate.value?.objects,
     templateFeatures: templateRoomCandidate.value?.features,
     featurePreview: featurePreview.value,
+    selectedSeat: showSeatRing && selectedEntity.value && selectedSeat.value
+      ? { entity: selectedEntity.value, seat: selectedSeat.value, radius: SEAT_GLYPH_RADIUS + 0.06 }
+      : undefined,
   });
 });
 const pixiMarkers = computed(() => {
-  if (!pixiActive.value || !state.value || !spatialMarkers.value.length) return [];
-  return buildEditorSpatialMarkers(spatialMarkers.value, state.value.document.room.roomId, {
+  if (!pixiFrame.value || !state.value || creatingRoom.value || !spatialMarkers.value.length) return [];
+  return buildEditorSpatialMarkers(spatialMarkers.value, pixiFrame.value.document.room.roomId, {
     stale: spatial.stale.value,
     locatedIssueId: locatedIssueId.value,
   });
 });
-watch([() => event.value?.eventId, () => state.value?.draftId], () => { preferPixi.value = false; });
-const pixiActive = computed(() => allowPixi && preferPixi.value && !!event.value?.canEdit
-  && workspaceTab.value === 'venue' && !!pixiFrame.value && !creatingRoom.value
-  && !selectedSeat.value && !selectionHidden.value && !pointerCopy.value && !reportView.value
-  && !reviews.view.value && phase.value === 'ready'
-  && (!editMode.value || busy.value && !!candidate.value || pixiDrawing.value));
-const pixiEditable = computed(() => pixiActive.value && canTransform.value && !toolbarModalOpen.value
-  && !historyTimeline.visible.value && inspectorMode.value === '2d');
-function fallbackToSvg() {
-  preferPixi.value = false;
-  message.value = '共享画布不可用，已切回 SVG。';
-}
+const pixiActive = computed(() => workspaceTab.value === 'venue' && !!pixiFrame.value);
+const pixiEditable = computed(() => pixiActive.value && !creatingRoom.value && canTransform.value
+  && !toolbarModalOpen.value && !historyTimeline.visible.value && inspectorMode.value === '2d');
 /**
  * 原有会话是唯一写入者。重新核对当前权限、可见集合和稳定身份，
  * 防止指针松手与切草稿、切图层或历史操作交叉时误写。
@@ -1003,7 +1004,7 @@ async function locateVenueSeat(entityId:string, seatId:string) {
   if (selectionHidden.value) await revealSelection();
   else {
     await nextTick();
-    if (canSelectObject.value && selectedSeat.value?.seatId === seatId) roomCanvas.value?.locateSelection();
+    if (canSelectObject.value && selectedSeat.value?.seatId === seatId) pixiCanvas.value?.locateSelection();
   }
   if (fromInput && findSeat.value && selectedSeat.value?.seatId === seatId) objectInput.value?.focus();
 }
@@ -1042,7 +1043,7 @@ function changeLayer(kind: VenueLayer, visible: boolean) {
 async function revealSelection() {
   for (const entity of selectedObjects.value) changeLayer(entityDisplayLayer(entity), true);
   await nextTick();
-  roomCanvas.value?.locateSelection();
+  pixiCanvas.value?.locateSelection();
 }
 /**
  * 折叠状态通过既有面板控制恢复属性，等待真实 DOM 可见后回焦。
@@ -1257,7 +1258,7 @@ function cancelPointerCopy() {
   pointerCopy.value = undefined;
   error.value = '';
   message.value = '已取消放置副本。';
-  document.querySelector<HTMLElement>('.room-canvas')?.focus({ preventScroll:true });
+  pixiCanvas.value?.focusPlacement();
 }
 
 /**
@@ -1275,7 +1276,7 @@ async function startPointerCopy() {
     source:{ x, z, rotationY, preset:{ templateVersionId, kind, name, width, depth, height, slots:anchors } } };
   message.value = '移动指针选择副本落点，单击创建，Esc 取消。';
   await nextTick();
-  roomCanvas.value?.focusPlacement();
+  pixiCanvas.value?.focusPlacement();
 }
 
 /**
@@ -1344,7 +1345,7 @@ function workspaceKey(event: KeyboardEvent) {
         error.value = "\u590d\u5236\u6765\u6e90\u5206\u7c7b\u5df2\u9690\u85cf\uff0c\u8bf7\u5148\u663e\u793a\u6765\u6e90\u5206\u7c7b\u518d\u7c98\u8d34\u3002";
       } else {
         startBatch("copy", snapshot.sources.map(entity => entity.entityId), snapshot.revision);
-        if (batchForm.value) batchForm.value = { ...batchForm.value, ...clipboardOffset(snapshot, roomCanvas.value?.clipboardAnchor()) };
+        if (batchForm.value) batchForm.value = { ...batchForm.value, ...clipboardOffset(snapshot, pixiCanvas.value?.clipboardAnchor()) };
       }
       return;
     }
@@ -1404,7 +1405,7 @@ async function resumeNumericPlacement() {
   if (placementInLibrary.value || inspectorVisible.value) {
     document.getElementById('venue-placement-x')?.focus();
   } else {
-    roomCanvas.value?.focusPlacement();
+    pixiCanvas.value?.focusPlacement();
   }
 }
 /**
@@ -1529,7 +1530,7 @@ function revealTransformInput(panel: HTMLElement, input: HTMLInputElement) {
  */
 function locateInvalidTransform() {
   if (!visibleTransformProblem.value || !selectedEntity.value || selectionHidden.value) return;
-  roomCanvas.value?.locateSelection();
+  pixiCanvas.value?.locateSelection();
 }
 
 /**
@@ -1576,7 +1577,7 @@ async function rotateFromHandle(degrees: number) {
   await commitGesture(entity.entityId, draft.revision, { name: entity.name, x: entity.x, z: entity.z,
     rotationY: stepYaw(entity.rotationY, degrees) });
   await nextTick();
-  if (state.value?.draftId === draft.draftId && selectedId.value === entity.entityId) roomCanvas.value?.focusRotationHandle();
+  if (state.value?.draftId === draft.draftId && selectedId.value === entity.entityId) pixiCanvas.value?.focusRotationHandle();
 }
 
 /**
@@ -1659,7 +1660,7 @@ async function canvasPlacement(base: GestureBase, x: number, z: number) {
     }
   }
   if (state.value?.draftId === base.draftId && editMode.value === 'place' && phase.value === 'ready' && !error.value) {
-    roomCanvas.value?.focusPlacement();
+    pixiCanvas.value?.focusPlacement();
   }
 }
 
@@ -1689,18 +1690,22 @@ const pixiInput = computed(() => pixiEditable.value || (pixiActive.value && pixi
 watch([pixiActive, placingFeature, pixiDrawing], () => { pixiMeasure.value = false; });
 const wallOpening = (kind: string) => kind === 'ENTRANCE' || kind === 'EMERGENCY_EXIT';
 const pixiTools = computed<CanvasTools>(() => {
-  const doc = pixiDocument.value!;
+  const doc = pixiDocument.value;
   const preset = placingFeature.value;
   const locked = new Set(lockedFeatureIds.value);
   return {
-    ...canvasDisplay.value, rulers: canvasDisplay.value.scale, room: doc.room,
-    selected: selectedFeatureId.value, locked: spaceCanvasLocked.value,
-    features: doc.features.map(({ featureId, kind, width, depth, x, z }) => ({
+    ...canvasDisplay.value,
+    rulers: canvasDisplay.value.scale,
+    room: doc?.room ?? { width: 10, depth: 10 },
+    selected: selectedFeatureId.value,
+    locked: spaceCanvasLocked.value,
+    features: (doc?.features ?? []).map(({ featureId, kind, width, depth, x, z }) => ({
       id: featureId, width, depth, x, z, locked: locked.has(featureId),
       edgeOnly: kind === 'ZONE' || kind === 'NO_PLACEMENT', wall: wallOpening(kind),
     })),
     preset: preset && { width: preset.width, depth: preset.depth, wall: wallOpening(preset.kind) },
-    measure: pixiMeasure.value, draw: pixiDrawing.value,
+    measure: pixiMeasure.value,
+    draw: pixiDrawing.value,
   };
 });
 function handlePixiDraft(action: CanvasDraft) {
@@ -2028,11 +2033,6 @@ watch(featureForm, () => {
           </div>
         </template>
         <template #display="{ mode }">
-          <ElButton v-if="allowPixi && mode === '2d' && state && event?.canEdit && !creatingRoom"
-                    size="small" aria-label="使用 PixiJS 画布" :aria-pressed="preferPixi"
-                    :disabled="lockedNavigation || !!pointerCopy || toolbarModalOpen || (!preferPixi && (!!selectedSeat || selectionHidden || !!reportView))"
-                    :title="preferPixi ? '切回 SVG' : '使用 PixiJS 编辑桌椅与空间要素'"
-                    @click="preferPixi = !preferPixi">{{ pixiActive ? 'PixiJS' : 'SVG' }}</ElButton>
           <ElButton v-if="mode === '2d' && (room || roomCandidate) && event?.canEdit" size="small"
                     class="space-lock-toggle" :class="{ locked: spaceCanvasLocked }"
                     :aria-pressed="spaceCanvasLocked" :disabled="lockedNavigation"
@@ -2046,41 +2046,20 @@ watch(featureForm, () => {
             :disabled="lockedNavigation" @display="canvasDisplay = $event" @layer="changeLayer" />
         </template>
         <template #default="{ active }">
-        <VenuePixiCanvas v-if="active && pixiActive && pixiFrame" ref="pixiCanvas" :key="pixiFrame.draftId"
-                         :frame="pixiFrame" :enabled="pixiInput" :snap="pixiSnap" :tools="pixiTools"
+        <VenuePixiCanvas v-if="active" ref="pixiCanvas" :key="pixiFrame?.draftId ?? 'empty'"
+                         :frame="pixiFrame" :enabled="pixiInput" :selectable="active && canSelectObject && !toolbarModalOpen"
+                         :snap="pixiSnap" :tools="pixiTools"
+                         :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
+                         :placement-source="pointerCopy?.source ?? placement"
                          :previews="pixiPreviews" :markers="pixiMarkers"
                          @draft="handlePixiDraft"
-                         @select="selectMany" @commit="commitPixi" @fallback="fallbackToSvg" />
-        <VenueRoomCanvas v-else toolbar-target="#production-observation-tools" ref="roomCanvas" :inactive="!active" :confirmed="creatingRoom ? null : room" :candidate="roomCandidate"
-                         :entities="instancePreview ? [] : visibleEntities" :placement="placementCandidate" :placement-source="pointerCopy?.source ?? placement" :display="canvasDisplay" @display="canvasDisplay = $event"
-                         :selected-id="selectedId" :selected-ids="selectedIds" :draft-id="state?.draftId" :revision="state?.revision" :selectable="active && canSelectObject && !toolbarModalOpen"
-                         :editable="active && canTransform && !toolbarModalOpen" :transform="transformCandidate" :unpreviewed-pose="unpreviewedPose" :table="tableCandidate" :removing="deleting?.entityId"
-                         :batch="batchCandidate" :meeting="meetingCandidate"
-                         :template-objects="instancePreview?.objects ?? templateRoomCandidate?.objects"
-                         :template-features="templateRoomCandidate?.features"
-                         :features="creatingRoom ? [] : state?.document.features" :feature-preview="featurePreview"
-                         :selected-feature-id="selectedFeatureId"
-                         :feature-selectable="active && !lockedNavigation && !toolbarModalOpen && !spaceCanvasLocked"
-                         :locked-feature-ids="lockedFeatureIds"
-                         :visible-feature-kinds="featureLayers" :feature-placement="active ? placingFeature : undefined"
-                         :feature-draw-active="active && featureDrawActive && editMode === 'feature' && featureMode === 'create'"
-                         @select-feature="features.select" @place-feature="placeFeatureAtCanvas" @draw-feature-rect="applyDrawnFeatureRect" @commit-feature-move="commitFeatureMove"
-                         :reviewable="active && !!state && !lockedNavigation && !reportView && !toolbarModalOpen" :hide-help="floatingCandidate || !!visibleTransformProblem || !!pointerCopy || placementPaused" :issues="spatialMarkers" :report-stale="spatial.stale.value" :located-issue-id="locatedIssueId"
-                         :locating="active && (editMode === 'place' || !!pointerCopy) && !candidate && phase === 'ready' && !busy && !toolbarModalOpen"
-                         @place="canvasPlacement" @select="selectObject" @select-many="selectMany"
-                         @commit="commitGesture" @commit-batch="commitBatchGesture" @rotate="rotateFromHandle" @reject="handleCanvasReject">
-          <template #svg-overlay>
-            <!-- 圆环随已确认桌组旋转，不覆盖预览或拦截拖动。 -->
-            <circle v-if="selectedSeat && selectedEntity && !selectionHidden && !lockedNavigation && !pointerCopy"
-              :data-located-seat="selectedSeat.seatId" :cx="selectedSeat.x" :cy="selectedSeat.z" :r="SEAT_GLYPH_RADIUS + .06"
-              :transform="`translate(${selectedEntity.x} ${selectedEntity.z}) rotate(${-selectedEntity.rotationY * 180 / Math.PI})`"
-              fill="none" stroke="#c35607" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none" />
-          </template>
+                         @place="canvasPlacement"
+                         @select="selectMany" @commit="commitPixi">
           <template v-if="selectedObjects.length && (!lockedNavigation || showProtectedSelection) && !pointerCopy" #tools>
             <VenueSelectionShortcuts v-if="selectedEntity" :key="selectedEntity.entityId" :name="selectedEntity.name"
                 :editable="!!event?.canEdit" :locked="selectedEntity.locked" :all-locked="selectedAllLocked" :hidden="selectionHidden"
                 :pending-input="showProtectedSelection" :delete-issue="deleteIssue"
-                @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
+                @locate="selectionHidden ? revealSelection() : pixiCanvas?.locateSelection()"
                 @rotate="rotateSelected" @copy="startPointerCopy" @center="centerSelectedHorizontally"
                 @mirror="mirrorSelectedHorizontally"
                 @select-same="selectSameKindEntities" @array="openShortcutBatch('array')"
@@ -2090,7 +2069,7 @@ watch(featureForm, () => {
                 :name="`已选 ${selectedObjects.length} 件物品`" :editable="!!event?.canEdit"
                 :locked="selectedHasLocks" :all-locked="selectedAllLocked" :hidden="selectionHidden"
                 :delete-issue="batchDeleteIssue"
-                @locate="selectionHidden ? revealSelection() : roomCanvas?.locateSelection()"
+                @locate="selectionHidden ? revealSelection() : pixiCanvas?.locateSelection()"
                 @rotate="openShortcutBatch('move', $event)" @batch="openShortcutBatch"
                 @inspect="inspectSelection" />
           </template>
@@ -2130,7 +2109,7 @@ watch(featureForm, () => {
               </div>
             </div>
           </template>
-        </VenueRoomCanvas>
+        </VenuePixiCanvas>
         </template>
         <template #selection-shortcut="{ locate }">
           <!-- 观察快捷条只调用相机，沿用视口对可见选择和候选的保护。 -->

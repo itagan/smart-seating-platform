@@ -1,14 +1,26 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Graphics } from 'pixi.js';
+import {
+  createPixiViewer,
+  type ProjectedLabel2D,
+  type SeatOverlay,
+} from '@itagan/venue-engine/viewer';
+import { ElButton } from '../ep';
 import { seatStatusLabel } from './seat-lookup';
-import VenueRoomCanvas from '../venue/VenueRoomCanvas.vue';
+import {
+  meetingDocumentWithStates,
+  type MeetingStatus,
+} from '../venue/meeting-sdk-document';
+import { drawMeetingEquipment, MEETING_ROOM_THEME } from '../venue/pixi-equipment';
 import type { DraftState } from '../venue/venue-draft-api';
 import type { ProjectedSeat } from './seating-projection';
 
 /**
- * 新版 2D 交互分座画布：
- * 直接复用 VenueRoomCanvas 作为 2D 渲染底座（继承网格、标尺、实时坐标 HUD、
- * 80+ 物体视口裁剪、分区快跳条与鸟瞰小地图），通过 `#svg-overlay` 叠加四态席位，文字交给共享画布统一避让。
+ * 2D 交互分座画布：
+ * 直接基于 `@itagan/venue-engine/viewer`（`createPixiViewer`）渲染会场底图与四态席位，
+ * 使用 0.14 原生 `focusSeats` / `focusSelection` 完成席位群与选区聚焦，
+ * 并通过 `setSeatStates` / `setSeatOverlays` / `registerLayer` 实现零文档重建增量着色与高亮。
  */
 const props = defineProps<{
   document: DraftState['document'];
@@ -32,11 +44,24 @@ const emit = defineEmits<{
   dragSwap: [seatA: string, seatB: string];
 }>();
 
+const host = ref<HTMLElement>();
+const ready = ref(false);
+const renderError = ref('');
+const zoomPercent = ref(100);
+const showGrid = ref(true);
+const projectedLabels = ref<ProjectedLabel2D[]>([]);
 const hoveredSeatId = ref<string>();
 const dragOverSeatId = ref<string>();
 const dragSourceSeatId = ref<string>();
+
+let viewer: ReturnType<typeof createPixiViewer> | undefined;
+let highlightLayer: { invalidate(): void; dispose(): void } | undefined;
+let disposed = false;
+let mountToken = 0;
 let dragOrigin: { seatId: string; x: number; y: number; moved: boolean } | null = null;
 let suppressNextClick = false;
+
+const UNITS_PER_METER = 40; // 1 / metersPerUnit (0.025)
 
 /**
  * O(1) 席位索引映射，避免万席规模下指针悬停与拖拽命中触发线性扫描。
@@ -47,9 +72,213 @@ const seatById = computed(() => {
   return map;
 });
 
+const hoveredSeat = computed(() =>
+  hoveredSeatId.value ? seatById.value.get(hoveredSeatId.value) : undefined,
+);
+
+const zoneFeatures = computed(() =>
+  props.document.features.filter((f) => f.kind === 'ZONE'),
+);
+
+const highlightedZoneFeatures = computed(() => {
+  if (!props.highlightedZoneIds?.length) return [];
+  const set = new Set(props.highlightedZoneIds);
+  return props.document.features.filter((f) => f.kind === 'ZONE' && set.has(f.featureId));
+});
+
+const highlightedEntities = computed(() => {
+  if (!props.highlightedEntityIds?.length) return [];
+  const set = new Set(props.highlightedEntityIds);
+  return props.document.entities.filter((e) => set.has(e.entityId));
+});
+
+const conflictEntities = computed(() => {
+  if (!props.conflictEntityIds?.length) return [];
+  const set = new Set(props.conflictEntityIds);
+  return props.document.entities.filter((e) => set.has(e.entityId));
+});
+
+function buildStatusMap(): Map<string, MeetingStatus> {
+  const map = new Map<string, MeetingStatus>();
+  for (const seat of props.seats) {
+    map.set(seat.seatId, seat.status);
+  }
+  return map;
+}
+
+function buildSeatOverlays(): Map<string, SeatOverlay> {
+  const overlays = new Map<string, SeatOverlay>();
+  for (const seat of props.seats) {
+    const label = seat.person?.name || seat.code;
+    let ringColor: string | undefined;
+    if (seat.seatId === dragOverSeatId.value) ringColor = '#059669';
+    else if (seat.seatId === props.swapSourceSeatId || seat.seatId === dragSourceSeatId.value) ringColor = '#7c3aed';
+    else if (seat.seatId === props.selectedSeatId) ringColor = '#0f172a';
+    else if (seat.seatId === props.highlightedSeatId) ringColor = '#059669';
+    if (label || ringColor) {
+      overlays.set(seat.seatId, {
+        label,
+        ringColor,
+        badgeColor: seat.status === 'locked' ? '#f59e0b' : undefined,
+      });
+    }
+  }
+  return overlays;
+}
+
+function syncStatesAndOverlays() {
+  if (!viewer || disposed) return;
+  const states: Record<string, { colorKey: MeetingStatus }> = {};
+  for (const seat of props.seats) {
+    states[seat.seatId] = { colorKey: seat.status };
+  }
+  viewer.setSeatStates(states);
+  viewer.setSeatOverlays(buildSeatOverlays());
+  viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
+}
+
+function refreshLabels() {
+  if (!viewer || disposed) return;
+  projectedLabels.value = viewer.projectLabels({ limit: 36 });
+}
+
+function drawHighlightLayer(layer: { removeChildren: () => unknown; addChild: (child: Graphics) => unknown }) {
+  layer.removeChildren();
+  if (
+    !highlightedZoneFeatures.value.length &&
+    !highlightedEntities.value.length &&
+    !conflictEntities.value.length
+  ) {
+    return;
+  }
+  const g = new Graphics();
+  const s = UNITS_PER_METER;
+  for (const zone of highlightedZoneFeatures.value) {
+    g.rect(
+      (zone.x - zone.width / 2) * s,
+      (zone.z - zone.depth / 2) * s,
+      zone.width * s,
+      zone.depth * s,
+    );
+    g.fill({ color: 0x10b981, alpha: 0.08 });
+    g.stroke({ color: 0x059669, width: 2, pixelLine: true });
+  }
+  for (const entity of highlightedEntities.value) {
+    const pad = 0.16;
+    g.roundRect(
+      (entity.x - entity.width / 2 - pad) * s,
+      (entity.z - entity.depth / 2 - pad) * s,
+      (entity.width + pad * 2) * s,
+      (entity.depth + pad * 2) * s,
+      0.14 * s,
+    );
+    g.stroke({ color: 0x10b981, width: 2.2, pixelLine: true });
+  }
+  for (const entity of conflictEntities.value) {
+    const pad = 0.22;
+    g.roundRect(
+      (entity.x - entity.width / 2 - pad) * s,
+      (entity.z - entity.depth / 2 - pad) * s,
+      (entity.width + pad * 2) * s,
+      (entity.depth + pad * 2) * s,
+      0.16 * s,
+    );
+    g.fill({ color: 0xef4444, alpha: 0.08 });
+    g.stroke({ color: 0xdc2626, width: 2.4, pixelLine: true });
+  }
+  layer.addChild(g);
+}
+
+function teardownViewer() {
+  mountToken += 1;
+  ready.value = false;
+  projectedLabels.value = [];
+  highlightLayer?.dispose();
+  highlightLayer = undefined;
+  viewer?.destroy();
+  viewer = undefined;
+}
+
+async function mountViewer() {
+  teardownViewer();
+  renderError.value = '';
+  if (!host.value || disposed) return;
+  const token = ++mountToken;
+  try {
+    const { document: sdkDoc, seatStates } = meetingDocumentWithStates(
+      props.document,
+      buildStatusMap(),
+    );
+    const instance = createPixiViewer(sdkDoc, {
+      grid: showGrid.value,
+      showRoom: true,
+      showFeatures: true,
+      theme: MEETING_ROOM_THEME,
+      renderHooks: { drawEntity: drawMeetingEquipment },
+      cacheBudget: {
+        overviewBytes: 16 * 1024 ** 2,
+        rowBytes: 12 * 1024 ** 2,
+        releaseInactive: true,
+      },
+    });
+    instance.onPick((seatId) => {
+      if (disposed || token !== mountToken) return;
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      if (props.tablePickMode) {
+        const seat = seatById.value.get(seatId);
+        if (seat) {
+          emit('selectEntity', seat.entityId);
+          return;
+        }
+      }
+      emit('selectSeat', seatId);
+    });
+    instance.onPickEntity((entityId) => {
+      if (disposed || token !== mountToken) return;
+      if (props.tablePickMode) emit('selectEntity', entityId);
+    });
+    instance.onHover((seatId) => {
+      if (disposed || token !== mountToken) return;
+      hoveredSeatId.value = seatId;
+    });
+    instance.onViewportChange((vp) => {
+      if (disposed || token !== mountToken) return;
+      zoomPercent.value = Math.round(vp.zoom);
+      refreshLabels();
+    });
+    instance.onRenderError((err) => {
+      if (disposed || token !== mountToken) return;
+      renderError.value = err instanceof Error ? err.message : '2D 分座画布渲染异常';
+    });
+
+    await instance.mount(host.value);
+    if (disposed || token !== mountToken) {
+      instance.destroy();
+      return;
+    }
+    viewer = instance;
+    highlightLayer = instance.registerLayer('seating-highlights', {
+      before: 'overlays',
+      draw: (layer) => drawHighlightLayer(layer),
+    });
+    instance.setSeatStates(seatStates);
+    instance.setSeatOverlays(buildSeatOverlays());
+    instance.select(props.selectedSeatId ? [props.selectedSeatId] : []);
+    instance.fit();
+    refreshLabels();
+    ready.value = true;
+  } catch (err) {
+    if (token === mountToken && !disposed) {
+      renderError.value = err instanceof Error ? err.message : '2D 分座画布加载失败';
+    }
+  }
+}
+
 function seatAtPoint(clientX: number, clientY: number): string | undefined {
-  const el = document.elementFromPoint(clientX, clientY);
-  return el?.closest<HTMLElement | SVGElement>('[data-seat-id]')?.dataset.seatId;
+  return viewer?.pick({ clientX, clientY });
 }
 
 function onPersonDragOver(event: DragEvent) {
@@ -69,8 +298,12 @@ function onPersonDrop(event: DragEvent) {
   if (target?.status === 'available') emit('dropPerson', personId, targetId);
 }
 
-function onSeatPointerDown(event: PointerEvent, seat: ProjectedSeat) {
-  if (!props.canEdit || event.button !== 0 || seat.status !== 'assigned') return;
+function onHostPointerDown(event: PointerEvent) {
+  if (!props.canEdit || event.button !== 0 || props.tablePickMode) return;
+  const seatId = seatAtPoint(event.clientX, event.clientY);
+  if (!seatId) return;
+  const seat = seatById.value.get(seatId);
+  if (seat?.status !== 'assigned') return;
   dragOrigin = { seatId: seat.seatId, x: event.clientX, y: event.clientY, moved: false };
 }
 
@@ -82,9 +315,8 @@ function onHostPointerMove(event: PointerEvent) {
   }
   if (!dragOrigin.moved) return;
   const targetId = seatAtPoint(event.clientX, event.clientY);
-  const target = targetId && targetId !== dragOrigin.seatId
-    ? seatById.value.get(targetId)
-    : undefined;
+  const target =
+    targetId && targetId !== dragOrigin.seatId ? seatById.value.get(targetId) : undefined;
   dragOverSeatId.value = target && !target.disabled && !target.locked ? target.seatId : undefined;
 }
 
@@ -105,171 +337,149 @@ function onHostPointerUp(event: PointerEvent) {
   }
 }
 
-function onSeatClick(seatId: string) {
-  if (suppressNextClick) {
-    suppressNextClick = false;
+/** 使用 0.14 原生 `focusSelection` / `focusSeat` 定位当前选中或高亮席位。 */
+function locateSelection() {
+  if (!viewer) return;
+  if (props.selectedSeatId && viewer.focusSelection({ padding: 72, maxZoom: 2.6 })) return;
+  const targetId = props.selectedSeatId ?? props.highlightedSeatId;
+  if (targetId) {
+    viewer.focusSeat(targetId, { minScale: 1.6 });
     return;
   }
-  emit('selectSeat', seatId);
+  viewer.fit();
 }
 
-/**
- * 只传递可显示文字。空席使用席号，人员显示名不作为定位或提交身份。
- */
-const seatCaptions = computed(() => new Map(props.seats.map(seat => [seat.seatId, seat.person?.name || seat.code])));
-
-const seatRadius = computed(() =>
-  Math.max(0.16, Math.min(0.21, Math.min(props.document.room.width, props.document.room.depth) * 0.01)),
-);
-
-const hoveredSeat = computed(() =>
-  hoveredSeatId.value ? seatById.value.get(hoveredSeatId.value) : undefined,
-);
-
-const customSelectedBounds = computed(() => {
-  const targetId = props.selectedSeatId ?? props.highlightedSeatId;
-  const target = targetId ? seatById.value.get(targetId) : undefined;
-  if (!target) return undefined;
-  // 同桌席位使用投影后的世界坐标，旋转或改号也不影响定位。
-  // 对超长排椅只保留目标附近的范围，避免为了显示整排而缩小到看不清席号。
-  const bounds = {minX:target.x - 1, maxX:target.x + 1, minZ:target.z - 1, maxZ:target.z + 1};
-  for (const seat of props.seats) {
-    if (seat.entityId !== target.entityId || Math.abs(seat.x - target.x) > 4 || Math.abs(seat.z - target.z) > 4) continue;
-    bounds.minX = Math.min(bounds.minX,seat.x);
-    bounds.maxX = Math.max(bounds.maxX,seat.x);
-    bounds.minZ = Math.min(bounds.minZ,seat.z);
-    bounds.maxZ = Math.max(bounds.maxZ,seat.z);
+/** 使用 0.14 原生 `focusSeats` 一键聚焦全部有效桌席。 */
+function focusAllSeats() {
+  if (!viewer) return;
+  if (!props.seats.length) {
+    viewer.fit();
+    return;
   }
-  return bounds;
-});
+  const focused = viewer.focusSeats(
+    props.seats.map((s) => s.seatId),
+    { padding: 48, maxZoom: 2.4 },
+  );
+  if (!focused) viewer.fit();
+}
 
-/**
- * 大场视口裁剪：当总席位超过 150 个时仅渲染当前视口包围盒（外扩 1.5m）内的席位，
- * 并始终保留选中、高亮或正在互换拖拽的席位。
- */
-function visibleSeatsForBounds(bounds: { minX: number; maxX: number; minZ: number; maxZ: number }): readonly ProjectedSeat[] {
-  if (props.seats.length <= 150) return props.seats;
-  const margin = 1.5;
-  const minX = bounds.minX - margin;
-  const maxX = bounds.maxX + margin;
-  const minZ = bounds.minZ - margin;
-  const maxZ = bounds.maxZ + margin;
-  return props.seats.filter(seat =>
-    (seat.x >= minX && seat.x <= maxX && seat.z >= minZ && seat.z <= maxZ)
-    || seat.seatId === props.selectedSeatId
-    || seat.seatId === props.highlightedSeatId
-    || seat.seatId === props.swapSourceSeatId
-    || seat.seatId === dragSourceSeatId.value
-    || seat.seatId === dragOverSeatId.value,
+function focusZone(zone: DraftState['document']['features'][number]) {
+  if (!viewer) return;
+  viewer.focusBounds(
+    {
+      minX: zone.x - zone.width / 2,
+      maxX: zone.x + zone.width / 2,
+      minZ: zone.z - zone.depth / 2,
+      maxZ: zone.z + zone.depth / 2,
+    },
+    { padding: 48, maxZoom: 2.6 },
   );
 }
 
-/** 宿主只请求观察当前稳定席位，视口计算、缩放限制和渲染仍由会场画布负责。 */
-const roomCanvas = ref<InstanceType<typeof VenueRoomCanvas>>();
-defineExpose({locateSelection:() => roomCanvas.value?.locateSelection()});
+function zoomByFactor(factor: number) {
+  viewer?.scale(factor);
+}
 
-const highlightedZoneFeatures = computed(() => {
-  if (!props.highlightedZoneIds?.length) return [];
-  const set = new Set(props.highlightedZoneIds);
-  return props.document.features.filter(f => f.kind === 'ZONE' && set.has(f.featureId));
+function toggleGrid() {
+  showGrid.value = !showGrid.value;
+  viewer?.setGrid(showGrid.value);
+}
+
+watch([() => props.planId, () => props.revision, () => props.document], () => {
+  void mountViewer();
 });
 
-const highlightedEntities = computed(() => {
-  if (!props.highlightedEntityIds?.length) return [];
-  const set = new Set(props.highlightedEntityIds);
-  return props.document.entities.filter(e => set.has(e.entityId));
-});
-
-const conflictEntities = computed(() => {
-  if (!props.conflictEntityIds?.length) return [];
-  const set = new Set(props.conflictEntityIds);
-  return props.document.entities.filter(e => set.has(e.entityId));
-});
-
-const pickableTables = computed(() =>
-  props.tablePickMode ? props.document.entities.filter(e => e.anchors.length > 0) : [],
+watch(
+  [
+    () => props.seats,
+    () => props.selectedSeatId,
+    () => props.highlightedSeatId,
+    () => props.swapSourceSeatId,
+    dragSourceSeatId,
+    dragOverSeatId,
+  ],
+  () => {
+    syncStatesAndOverlays();
+  },
 );
 
-function tableTransform(entity: DraftState['document']['entities'][number]): string | undefined {
-  if (!entity.rotationY) return undefined;
-  const deg = (entity.rotationY * 180) / Math.PI;
-  return `rotate(${deg} ${entity.x} ${entity.z})`;
-}
+watch(
+  [() => props.highlightedZoneIds, () => props.highlightedEntityIds, () => props.conflictEntityIds],
+  () => {
+    highlightLayer?.invalidate();
+  },
+);
+
+onMounted(() => {
+  void mountViewer();
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  teardownViewer();
+});
+
+defineExpose({ locateSelection });
 </script>
 
 <template>
-  <div class="seating-canvas-host" aria-label="2D 分座画布"
-       @dragover.prevent="onPersonDragOver"
-       @dragleave="dragOverSeatId = undefined"
-       @drop.prevent="onPersonDrop"
-       @pointermove="onHostPointerMove"
-       @pointerup="onHostPointerUp"
-       @pointercancel="dragOrigin = null; dragSourceSeatId = undefined; dragOverSeatId = undefined">
-    <VenueRoomCanvas ref="roomCanvas"
-      :draft-id="`seating:${planId}`"
-      :revision="revision"
-      :confirmed="document.room"
-      :entities="document.entities"
-      :features="document.features"
-      :custom-selected-bounds="customSelectedBounds"
-      :seat-captions="seatCaptions"
-      show-seat-focus
-      hide-seats
-      hide-help
-      reviewable
-    >
-      <template #svg-overlay="{ bounds }">
-        <g class="seating-layer">
-          <rect v-for="zone in highlightedZoneFeatures" :key="`hz-${zone.featureId}`"
-                :x="zone.x - zone.width / 2" :y="zone.z - zone.depth / 2"
-                :width="zone.width" :height="zone.depth"
-                fill="#10b981" fill-opacity="0.08" stroke="#059669" stroke-width="2"
-                stroke-dasharray="6 4" vector-effect="non-scaling-stroke" pointer-events="none" />
-          <rect v-for="entity in highlightedEntities" :key="`he-${entity.entityId}`"
-                :x="entity.x - entity.width / 2 - 0.16" :y="entity.z - entity.depth / 2 - 0.16"
-                :width="entity.width + 0.32" :height="entity.depth + 0.32" rx="0.14"
-                fill="none" stroke="#10b981" stroke-width="2.2"
-                stroke-dasharray="5 3" vector-effect="non-scaling-stroke" pointer-events="none" />
-          <rect v-for="entity in conflictEntities" :key="`ce-${entity.entityId}`"
-                :x="entity.x - entity.width / 2 - 0.22" :y="entity.z - entity.depth / 2 - 0.22"
-                :width="entity.width + 0.44" :height="entity.depth + 0.44" rx="0.16"
-                fill="#ef4444" fill-opacity="0.08" stroke="#dc2626" stroke-width="2.4"
-                vector-effect="non-scaling-stroke" pointer-events="none" />
-          <rect v-for="entity in pickableTables" :key="`tp-${entity.entityId}`"
-                :data-pick-entity="entity.entityId"
-                :x="entity.x - entity.width / 2" :y="entity.z - entity.depth / 2"
-                :width="entity.width" :height="entity.depth" rx="0.12"
-                :transform="tableTransform(entity)"
-                fill="transparent" pointer-events="all" style="cursor: pointer"
-                @click.stop="emit('selectEntity', entity.entityId)" />
-          <g v-for="seat in visibleSeatsForBounds(bounds)" :key="seat.seatId" class="seat-node"
-             :data-seat-id="seat.seatId"
-             :class="[seat.status, {
-               selected: seat.seatId === selectedSeatId,
-               highlighted: seat.seatId === highlightedSeatId,
-               swapping: seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId,
-               'drag-target': seat.seatId === dragOverSeatId,
-             }]"
-             role="button" tabindex="-1"
-             :aria-label="`${seat.entityName} ${seat.code}号席 · ${seatStatusLabel(seat)}`"
-             @pointerdown="onSeatPointerDown($event, seat)"
-             @click.stop="onSeatClick(seat.seatId)"
-             @pointerenter="hoveredSeatId = seat.seatId"
-             @pointerleave="hoveredSeatId = undefined">
-            <circle :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.45" class="seat-hit" />
-            <circle :cx="seat.x" :cy="seat.z" :r="seatRadius" class="seat-dot" vector-effect="non-scaling-stroke" />
-            <circle v-if="seat.seatId === selectedSeatId || seat.seatId === highlightedSeatId || seat.seatId === swapSourceSeatId || seat.seatId === dragSourceSeatId || seat.seatId === dragOverSeatId"
-                    :cx="seat.x" :cy="seat.z" :r="seatRadius * 1.32" class="seat-ring" vector-effect="non-scaling-stroke" />
-            <text v-if="(bounds.maxX - bounds.minX) < 14"
-                  :x="seat.x" :y="seat.z + seatRadius * 1.55"
-                  text-anchor="middle" class="seat-zoom-label">
-              {{ seat.code }}
-            </text>
-            <title v-if="seats.length <= 300">{{ seat.entityName }} · {{ seat.code }}号席（{{ seatStatusLabel(seat) }}）</title>
-          </g>
-        </g>
-      </template>
-    </VenueRoomCanvas>
+  <div
+    class="seating-canvas-host"
+    aria-label="2D 分座画布"
+    @dragover.prevent="onPersonDragOver"
+    @dragleave="dragOverSeatId = undefined"
+    @drop.prevent="onPersonDrop"
+    @pointerdown="onHostPointerDown"
+    @pointermove="onHostPointerMove"
+    @pointerup="onHostPointerUp"
+    @pointercancel="dragOrigin = null; dragSourceSeatId = undefined; dragOverSeatId = undefined"
+  >
+    <div class="seating-toolbar" role="toolbar" aria-label="2D 分座视口工具">
+      <ElButton size="small" aria-label="缩小" @click="zoomByFactor(0.8)">-</ElButton>
+      <span class="zoom-value">{{ zoomPercent }}%</span>
+      <ElButton size="small" aria-label="放大" @click="zoomByFactor(1.25)">+</ElButton>
+      <ElButton size="small" @click="viewer?.fit()">适应全场</ElButton>
+      <ElButton size="small" @click="focusAllSeats">聚焦桌席</ElButton>
+      <ElButton
+        size="small"
+        aria-label="定位所选"
+        :disabled="!selectedSeatId && !highlightedSeatId"
+        @click="locateSelection"
+      >定位所选</ElButton>
+      <ElButton size="small" :aria-pressed="showGrid" @click="toggleGrid">网格</ElButton>
+    </div>
+
+    <div v-if="zoneFeatures.length" class="zone-jump-bar" role="navigation" aria-label="分区快跳">
+      <button
+        v-for="zone in zoneFeatures"
+        :key="zone.featureId"
+        type="button"
+        class="zone-jump-btn"
+        @click="focusZone(zone)"
+      >{{ zone.name }}</button>
+    </div>
+
+    <div class="seating-stage" :aria-busy="!ready && !renderError">
+      <div ref="host" class="seating-pixi-host" :class="{ 'table-pick': tablePickMode }"></div>
+      <div v-if="projectedLabels.length" class="seating-labels" aria-hidden="true">
+        <span
+          v-for="label in projectedLabels"
+          :key="label.id"
+          class="seating-label-pill"
+          :class="label.kind"
+          :style="{ left: `${label.x}px`, top: `${label.y}px` }"
+        >{{ label.text }}</span>
+      </div>
+      <div v-if="renderError" class="seating-error" role="alert">
+        <p>{{ renderError }}</p>
+        <ElButton size="small" type="primary" @click="mountViewer">重新加载画布</ElButton>
+      </div>
+      <span v-else-if="!ready" class="seating-status" role="status">正在加载 2D 分座画布…</span>
+    </div>
+
+    <div class="seating-caption">
+      {{ document.room.name }} · {{ document.room.width }} × {{ document.room.depth }} 米 · {{ seats.length }} 席
+    </div>
 
     <div v-if="hoveredSeat" class="seat-hover-tip" role="status">
       <strong>{{ hoveredSeat.entityName }} · {{ hoveredSeat.code }} 号席</strong>
@@ -282,73 +492,121 @@ function tableTransform(entity: DraftState['document']['entities'][number]): str
 <style scoped>
 .seating-canvas-host {
   position: relative;
-  container-type:inline-size;
+  container-type: inline-size;
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: #ffffff;
   overflow: hidden;
 }
-/* 排座与规则两处共享停靠布局。让工具和分区占用独立行，所有席位都在实际 SVG 视口内适配。 */
-.seating-canvas-host :deep(.room-canvas) {
-  grid-template-columns:minmax(0,1fr);
-  grid-template-rows:auto auto minmax(0,1fr) auto;
+.seating-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: #ffffff;
+  border-bottom: 1px solid #eef2f8;
+  overflow-x: auto;
 }
-.seating-canvas-host :deep(.room-canvas > svg) { grid-row:3; grid-column:1 / -1; }
-.seating-canvas-host :deep(.canvas-observation) {
-  grid-area:1/1; display:flex; align-items:center; background:white; min-width:0; overflow-x:auto;
+.seating-toolbar :deep(.el-button) {
+  margin: 0;
+  padding: 0 7px;
+  height: 28px;
+  min-height: 28px;
+  white-space: nowrap;
 }
-.seating-canvas-host :deep(.viewport-tools), .seating-canvas-host :deep(.review-tools),
-.seating-canvas-host :deep(.zone-jump-bar), .seating-canvas-host :deep(.room-caption) {
-  position:static; max-width:none; border:0; border-radius:0; box-shadow:none;
+.zoom-value {
+  min-width: 42px;
+  text-align: center;
+  font-size: 12px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
 }
-.seating-canvas-host :deep(.zone-jump-bar) { grid-area:2/1; min-width:0; background:white; border-top:1px solid #eef2f8; }
-.seating-canvas-host :deep(.room-caption) { grid-row:4; grid-column:1/-1; font-size:11px; background:white; padding:2px; }
-.seating-canvas-host :deep(.venue-viewport-toolbar) { flex-wrap:nowrap; border:0; padding:3px; }
-.seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 6px; height:28px; min-height:28px; white-space:nowrap; }
-/* 笔记本优先完整展示两个常用分区，更多分区沿用横向滚动和 Tab 聚焦。 */
-@container (max-width:660px) {
-  /* 保留完整的读屏名称和按钮提示，为聚焦桌席及分区入口留出空间。 */
-  .seating-canvas-host :deep(.pan-text),
-  .seating-canvas-host :deep(.measure-prefix) { display:none; }
+.zone-jump-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #ffffff;
+  border-bottom: 1px solid #eef2f8;
+  overflow-x: auto;
 }
-@container (max-width:720px) {
-  .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 4px; }
-  .seating-canvas-host :deep(.zone-jump-bar button) { padding:0 4px; }
-  .seating-canvas-host :deep(.viewport-tools [aria-label="定位所选"] span span) { display:none; }
+.zone-jump-btn {
+  padding: 2px 8px;
+  border: 1px solid #dbe2ee;
+  border-radius: 6px;
+  background: #f8fafd;
+  color: #334155;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
 }
-@container (max-width:560px) {
-  .seating-canvas-host :deep(.venue-viewport-toolbar),
-  .seating-canvas-host :deep(.review-tools),
-  .seating-canvas-host :deep(.zone-jump-bar) { gap:2px; padding:2px; }
-  .seating-canvas-host :deep(.zoom-value) { min-width:36px; }
-  .seating-canvas-host :deep(.canvas-observation .el-button) { padding:0 3px; }
+.zone-jump-btn:hover {
+  border-color: #9ebff0;
+  color: #156bea;
+  background: #eef5ff;
 }
-.seat-node { cursor: pointer; }
-/* Chromium 会对 SVG 鼠标焦点按世界坐标放大绘制原生 outline，必须显式抑制并改用屏幕像素环。 */
-.seat-node:focus { outline: none; }
-.seat-hit { fill: transparent; }
-.seat-dot { stroke-width: 1.5; transition: stroke-width 0.12s ease; }
-.seat-node:hover .seat-dot { stroke-width: 2.3; }
-.seat-node.available .seat-dot { fill: #ffffff; stroke: #2563eb; }
-.seat-node.assigned .seat-dot { fill: #2563eb; stroke: #1e40af; }
-.seat-node.locked .seat-dot { fill: #f59e0b; stroke: #b45309; }
-.seat-node.disabled .seat-dot { fill: #cbd5e1; stroke: #64748b; stroke-dasharray: 3 2; }
-.seat-ring { fill: none; stroke-width: 2.2; pointer-events: none; }
-.seat-node.highlighted .seat-ring { stroke: #059669; }
-.seat-node.selected .seat-ring { stroke: #0f172a; }
-.seat-node.swapping .seat-ring { stroke: #7c3aed; stroke-dasharray: 4 2; }
-.seat-node.drag-target .seat-ring { stroke: #059669; stroke-width: 2.8; }
-.seat-zoom-label {
-  font-size: 0.11px;
-  fill: #1e293b;
-  font-weight: 600;
-  paint-order: stroke;
-  stroke: rgba(255, 255, 255, 0.94);
-  stroke-width: 0.035px;
+.seating-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.seating-pixi-host {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.seating-pixi-host.table-pick {
+  cursor: pointer;
+}
+.seating-labels {
+  position: absolute;
+  inset: 0;
   pointer-events: none;
-  user-select: none;
+  overflow: hidden;
+  z-index: 3;
 }
-.seat-node:focus-visible .seat-ring { stroke: #1d4ed8; stroke-width: 2.5; }
+.seating-label-pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #1e293b;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+.seating-label-pill.feature {
+  color: #1d4ed8;
+  background: rgba(239, 246, 255, 0.9);
+}
+.seating-status,
+.seating-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #506982;
+  font-size: 13px;
+}
+.seating-error {
+  background: rgba(248, 250, 253, 0.94);
+  color: #991b1b;
+}
+.seating-caption {
+  padding: 2px 8px;
+  border-top: 1px solid #eef2f8;
+  background: #ffffff;
+  color: #64748b;
+  font-size: 11px;
+}
 .seat-hover-tip {
   position: absolute;
   top: 48px;

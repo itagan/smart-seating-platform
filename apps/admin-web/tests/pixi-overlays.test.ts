@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildEditorPreviewShapes,
   buildEditorSpatialMarkers,
+  buildPlacementHoverPreview,
   EDITOR_MARKER_OPTIONS,
 } from '../src/venue/pixi-overlays';
 import type { VenueEntity } from '../src/venue/venue-draft-api';
@@ -213,5 +214,83 @@ describe('buildEditorSpatialMarkers', () => {
     const markers = buildEditorSpatialMarkers([baseIssue], 'room-1', { stale: true });
     expect(markers[0].style).toBe('stale');
     expect(markers[0].label).toBe('SP02 · 上次位置');
+  });
+});
+
+describe('selectedSeat 与 buildPlacementHoverPreview', () => {
+  it('选中席位圆环按实体旋转角正确投影到世界坐标', () => {
+    const shapes = buildEditorPreviewShapes({
+      floorId: 'room-1',
+      entities: [longTable],
+      selectedSeat: {
+        entity: { x: 10, z: 3, rotationY: Math.PI / 2 },
+        seat: { x: 1, z: 0 },
+        radius: 0.24,
+      },
+    });
+    expect(shapes).toHaveLength(1);
+    expect(shapes[0]).toMatchObject({
+      kind: 'circle',
+      floorId: 'room-1',
+      radius: 0.24,
+      stroke: '#c35607',
+      strokeWidth: 3,
+    });
+    if (shapes[0].kind === 'circle') {
+      expect(shapes[0].x).toBeCloseTo(10, 5);
+      expect(shapes[0].z).toBeCloseTo(2, 5);
+    }
+  });
+
+  it('buildPlacementHoverPreview 对圆桌输出 circle、对长桌输出 rect', () => {
+    const circle = buildPlacementHoverPreview(
+      'room-1',
+      {
+        preset: {
+          templateVersionId: 't1',
+          kind: 'ROUND_TABLE',
+          name: '圆桌',
+          width: 1.8,
+          depth: 1.8,
+          height: 0.75,
+          slots: [],
+        },
+        rotationY: 0,
+      },
+      { x: 4.5, z: 6.2 },
+    );
+    expect(circle).toMatchObject({
+      kind: 'circle',
+      floorId: 'room-1',
+      x: 4.5,
+      z: 6.2,
+      radius: 0.9,
+    });
+
+    const rect = buildPlacementHoverPreview(
+      'room-1',
+      {
+        preset: {
+          templateVersionId: 't2',
+          kind: 'LONG_TABLE',
+          name: '长桌',
+          width: 4,
+          depth: 1.2,
+          height: 0.75,
+          slots: [],
+        },
+        rotationY: Math.PI / 2,
+      },
+      { x: 8, z: 5 },
+    );
+    expect(rect).toMatchObject({
+      kind: 'rect',
+      floorId: 'room-1',
+      x: 8,
+      z: 5,
+      width: 4,
+      depth: 1.2,
+      rotation: -90,
+    });
   });
 });
