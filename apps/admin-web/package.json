@@ -17,9 +17,9 @@
     "dev:pixi": "VITE_VENUE_PIXI=1 vite --force --host 127.0.0.1"
   },
   "dependencies": {
-    "@itagan/venue-engine": "file:../../../.sdk-local/0.15.0-alpha.0-aacd07d/itagan-venue-engine-0.15.0-alpha.0.tgz",
-    "@itagan/venue-seating": "file:../../../.sdk-local/0.15.0-alpha.0-aacd07d/itagan-venue-seating-0.15.0-alpha.0.tgz",
-    "@itagan/venue-three": "file:../../../.sdk-local/0.15.0-alpha.0-aacd07d/itagan-venue-three-0.15.0-alpha.0.tgz",
+    "@itagan/venue-engine": "0.15.0-alpha.0",
+    "@itagan/venue-seating": "0.15.0-alpha.0",
+    "@itagan/venue-three": "0.15.0-alpha.0",
     "@tabler/icons-vue": "^3.35.0",
     "element-plus": "^2.14.7",
     "pixi.js": "^8.14.0",
