@@ -38,7 +38,7 @@ const password = ref("");
 </script>
 
 <template>
-  <main class="h5-login">
+  <main class="h5-login" :class="{ 'is-dark': props.theme === 'dark' }">
     <div class="login-card">
       <header class="login-head">
         <div class="badge-row">
@@ -211,7 +211,7 @@ const password = ref("");
   }
 }
 
-:global(.is-dark) .login-card {
+.h5-login.is-dark .login-card {
   background: #171b24;
   border-color: #2a3040;
 }
@@ -245,7 +245,7 @@ const password = ref("");
   flex-shrink: 0;
 }
 
-:global(.is-dark) .icon-btn {
+.h5-login.is-dark .icon-btn {
   background: #232938;
   border-color: #333c4f;
   color: #e2e8f0;
@@ -263,7 +263,11 @@ const password = ref("");
   line-height: 1.5;
 }
 
-:global(.is-dark) .login-head p {
+.h5-login.is-dark .login-head h1 {
+  color: #f1f5f9;
+}
+
+.h5-login.is-dark .login-head p {
   color: #94a3b8;
 }
 
@@ -276,7 +280,7 @@ const password = ref("");
   background: #f1f5fa;
 }
 
-:global(.is-dark) .login-tabs {
+.h5-login.is-dark .login-tabs {
   background: #0e1320;
 }
 
@@ -297,7 +301,7 @@ const password = ref("");
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
-:global(.is-dark) .login-tabs button[aria-pressed="true"] {
+.h5-login.is-dark .login-tabs button[aria-pressed="true"] {
   background: #232938;
   color: #60a5fa;
 }
@@ -314,7 +318,7 @@ const password = ref("");
   font-weight: 600;
 }
 
-:global(.is-dark) .login-form label {
+.h5-login.is-dark .login-form label {
   color: #cbd5e1;
 }
 
@@ -355,10 +359,15 @@ const password = ref("");
   color: #1d4ed8;
 }
 
-:global(.is-dark) .demo-chip {
+.h5-login.is-dark .demo-chip {
   background: #232938;
   border-color: #333c4f;
   color: #e2e8f0;
+}
+
+.h5-login.is-dark .quick-demo-box {
+  border-top-color: #2a3040;
+  color: #94a3b8;
 }
 
 .demo-disclaimer {

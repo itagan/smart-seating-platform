@@ -54,6 +54,7 @@ const canAssign = computed(() => props.canEdit && props.selectedPerson && props.
   && !previousSeat.value?.locked && !props.workspace.swapSourceSeatId.value);
 const blocked = computed(() => props.workspace.busy.value || props.workspace.conflictNeedsReload.value
   || !!props.workspace.pendingCommandId.value);
+const plan = computed(() => props.workspace.activePlan.value);
 const assignImpact = computed(() =>
   canAssign.value && plan.value && props.projection && props.selectedPerson && props.selectedSeat
     ? previewManualAssign(
@@ -263,7 +264,6 @@ async function showBasis(id: string) {
  * 正式版属于活动，编辑修订属于方案。名称可能重复，只有稳定 ID 能判断是否换了方案。
  * 发布摘要不含规则修订，因此同一排座修订也不宣称规则与正式版完全一致。
  */
-const plan = computed(() => props.workspace.activePlan.value);
 const live = computed(() => props.workspace.releases.value.find(
   item => item.releaseId === props.workspace.activeReleaseId.value,
 ));
