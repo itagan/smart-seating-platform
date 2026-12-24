@@ -391,6 +391,8 @@ export function meetingDocumentWithStates(
         throw new RangeError('席位状态无效');
       doc.seats.push({
         id: a.seatId,
+        /** 以稳定锚点关联参数化重建结果，重排或改号后仍保留业务席位 ID。 */
+        anchorId: a.anchorId,
         entityId: e.entityId,
         floorId,
         position: position(

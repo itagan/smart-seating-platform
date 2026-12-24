@@ -123,6 +123,7 @@ watch(
           <ElOption
             v-for="s in projection.seats"
             :key="s.seatId"
+            :data-seat-id="s.seatId"
             :value="s.seatId"
             :label="s.entityName + ' · ' + s.code + ' 号'"
           />
@@ -142,7 +143,7 @@ watch(
       </div>
       <div class="panels">
         <div class="pane">
-          <div class="bar"><strong>会务原画布</strong><small>SVG</small></div>
+          <div class="bar"><strong>会务分座画布</strong><small>PixiJS</small></div>
           <SeatingCanvas2D
             v-if="!error"
             :document="plan.document"

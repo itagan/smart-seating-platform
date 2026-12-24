@@ -21,8 +21,8 @@ export async function exercise(page, url) {
     const b = await canvas.boundingBox();
     const unit = Math.min(
       60,
-      (b.width - 32) / (w + 0.08 * w),
-      (b.height - 74) / (h + 0.08 * w),
+      (b.width - 64) / w,
+      (b.height - 64) / h,
     );
     return (x, z) => [
       b.x + b.width / 2 + (x - w / 2) * unit,
@@ -65,8 +65,10 @@ export async function exercise(page, url) {
   // 2. 验证 0.14 幽灵预览层（setPreviewShapes）与冲突标记投影（setMarkers / projectMarkers / onViewChange）不污染修订与撤销栈
   const previewToggle = page.getByLabel('幽灵预览层');
   const markerToggle = page.getByLabel('冲突标记投影');
-  await previewToggle.check();
-  await markerToggle.check();
+  await page.getByText('幽灵预览层', {exact:true}).click();
+  await expect(previewToggle).toBeChecked();
+  await page.getByText('冲突标记投影', {exact:true}).click();
+  await expect(markerToggle).toBeChecked();
   const entityMarker = page.locator('[data-marker-id="lab:entity"]');
   const pointMarker = page.locator('[data-marker-id="lab:point"]');
   await expect(entityMarker).toBeVisible();
@@ -144,8 +146,10 @@ export async function exercise(page, url) {
   await expect(page.locator('.bottom')).not.toContainText('Z 5.00');
 
   // 清空预览与标记，验证清理干净且不影响修订
-  await previewToggle.uncheck();
-  await markerToggle.uncheck();
+  await page.getByText('幽灵预览层', {exact:true}).click();
+  await expect(previewToggle).not.toBeChecked();
+  await page.getByText('冲突标记投影', {exact:true}).click();
+  await expect(markerToggle).not.toBeChecked();
   await expect(page.locator('[data-marker-id]')).toHaveCount(0);
   await revision(5);
 
@@ -165,7 +169,7 @@ export async function exercise(page, url) {
   await page.keyboard.press('Control+Shift+z');
   await revision(8);
   console.log(
-    'SDK 0.14 PixiJS 预览层、标记投影、锁定、取消、吸附、多选、批量移动、框选、旋转与历史通过',
+    'SDK 0.17 PixiJS 预览层、标记投影、锁定、取消、吸附、多选、批量移动、框选、旋转与历史通过',
   );
 
   // 6. 万人场景性能压测

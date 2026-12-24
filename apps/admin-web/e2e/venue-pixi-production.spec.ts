@@ -2,13 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import { pickOption } from './helpers';
 import type { DraftState } from '../src/venue/venue-draft-api';
 
-test.skip(
-  process.env.VENUE_LIVE_E2E !== '1' || process.env.VITE_VENUE_PIXI !== '1',
-  '需要开启 PixiJS 的构建与隔离 Java/MySQL',
-);
+test.skip(process.env.VENUE_LIVE_E2E !== '1', '需要隔离 Java/MySQL');
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' });
-const toggle = (page: Page) => button(page, '使用 PixiJS 画布');
+
 const canvas = (page: Page) =>
   page.locator('.pixi-surface[aria-busy=false] canvas');
 const revision = (page: Page, n: number) =>
@@ -35,16 +32,15 @@ async function scene(page: Page) {
   await button(page, '预览房间').click();
   await button(page, '确认保存').click();
   await revision(page, 1);
-  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByLabel('二维场景对象', { exact: true })).toBeVisible();
-  await button(page, '物品库').click();
+  await expect(canvas(page)).toBeVisible();
   await button(page, '长桌 8 席').click();
+  await page.locator('#venue-placement-x').fill('9');
+  await page.locator('#venue-placement-z').fill('6.25');
   await button(page, '预览放置').click();
   const placed = response(page, 'PlaceObject');
   await button(page, '确认保存').click();
   await revision(page, 2);
   const state: DraftState = (await (await placed).json()).state;
-  await toggle(page).click();
   await expect(canvas(page)).toBeVisible({ timeout: 12000 });
   return { name, state };
 }
@@ -86,14 +82,12 @@ test('共享画布写入真实修订，跨渲染器撤销重做、检查点回�
   expect(moved.document.entities[0].x).toBeGreaterThan(start.x);
   expect(moved.document.entities[0].anchors).toEqual(start.anchors);
   await page.screenshot({ path: info.outputPath('pixi.png') });
-  await toggle(page).click();
-  await expect(page.locator('[data-venue-entity]')).toHaveAttribute(
-    'data-venue-entity',
-    start.entityId,
-  );
+  await button(page, '3D').click();
+  await expect(page.locator('.three-surface canvas').first()).toBeVisible();
+  await expect(button(page, '3D')).toHaveAttribute('aria-pressed', 'true');
   await button(page, /^撤销：/).click();
   await revision(page, 4);
-  await toggle(page).click();
+  await button(page, '2D').click();
   await expect(canvas(page)).toBeVisible();
   const redo = await step(
     page,
@@ -119,13 +113,16 @@ test('共享画布写入真实修订，跨渲染器撤销重做、检查点回�
   );
   expect(restored.document).toEqual(moved.document);
   await connect(page);
-  await button(page, name + ' 修订 7').click();
+  await button(page, new RegExp(name + ' 修订 7')).click();
   await revision(page, 7);
-  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('[data-venue-entity]')).toHaveAttribute(
-    'data-venue-entity',
-    start.entityId,
+  await expect(canvas(page)).toBeVisible();
+  const undone = await step(
+    page,
+    'UndoDraft',
+    () => button(page, /^撤销：/).click(),
+    8,
   );
+  expect(undone.document).toEqual(state.document);
 });
 
 test('两个工作台并发编辑，冲突后保留输入并显式重新预览', async ({
@@ -135,8 +132,7 @@ test('两个工作台并发编辑，冲突后保留输入并显式重新预览',
   const { name } = await scene(page);
   const peer = await context.newPage();
   await connect(peer);
-  await button(peer, name + ' 修订 2').click();
-  await toggle(peer).click();
+  await button(peer, new RegExp(name + ' 修订 2')).click();
   await expect(canvas(peer)).toBeVisible();
   await step(peer, 'TransformObject', () => drag(peer, -40), 3);
   const denied = response(page, 'TransformObject');
@@ -173,8 +169,9 @@ test('服务已落库但应答丢失时按原 ID 查回，不能再次拖动或�
     await route.abort('connectionfailed');
   });
   await drag(page);
-  await expect(toggle(page)).toBeDisabled();
-  await expect(canvas(page)).toHaveCount(0);
+  await expect(button(page, '查回命令结果')).toBeVisible();
+  await drag(page);
+  await revision(page, 2);
   const get = page.waitForResponse((r) =>
     r.url().endsWith('/commands/' + ids[0]),
   );
@@ -185,31 +182,43 @@ test('服务已落库但应答丢失时按原 ID 查回，不能再次拖动或�
   expect(ids).toHaveLength(1);
 });
 
-test('只读用户不获得编辑开关，独立模块加载失败退回 SVG', async ({
+test('只读用户不可编辑，WebGL 上下文丢失后重建画布', async ({
   page,
   context,
 }) => {
   const { name } = await scene(page);
   const viewer = await context.newPage();
   await connect(viewer, 'viewer');
-  await button(viewer, name + ' 修订 2').click();
-  await expect(toggle(viewer)).toHaveCount(0);
+  await button(viewer, new RegExp(name + ' 修订 2')).click();
+  await expect(canvas(viewer)).toBeVisible();
+  await expect(button(viewer, '物品库')).toHaveCount(0);
+  const writes: string[] = [];
+  viewer.on('request', (request) => {
+    if (request.url().endsWith('/commands') && request.method() === 'POST')
+      writes.push(request.url());
+  });
+  await drag(viewer);
+  await revision(viewer, 2);
+  expect(writes).toEqual([]);
   await viewer.close();
-  await page.route('**/production-pixi-*.js', (route) => route.abort());
-  await connect(page);
-  await button(page, name + ' 修订 2').click();
-  await toggle(page).click();
-  await expect(toggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('[data-venue-entity]')).toBeVisible();
+  // 主画布已常驻。通过真实浏览器事件入口验证资源重建，避免依赖旧版模块名。
+  await canvas(page).dispatchEvent('webglcontextlost');
+  await expect(
+    page.getByRole('alert').filter({ hasText: '上下文已丢失' }),
+  ).toBeVisible();
+  await button(page, '重新加载画布').click();
+  await expect(canvas(page)).toBeVisible();
   await revision(page, 2);
+  const recovered = await step(page, 'TransformObject', () => drag(page), 3);
+  expect(recovered.document.entities[0].x).toBeGreaterThan(9);
 });
 
-test('放置时回到 SVG，框选两桌后原子移动、同步旋转及整体回滚', async ({
+test('放置时保留共享画布，框选两桌后原子移动、同步旋转及整体回滚', async ({
   page,
 }) => {
   await scene(page);
   await button(page, '圆桌 10 席').click();
-  await expect(canvas(page)).toHaveCount(0);
+  await expect(canvas(page)).toBeVisible();
   await page.locator('#venue-placement-x').fill('4');
   await page.locator('#venue-placement-z').fill('6.25');
   await button(page, '预览放置').click();
@@ -301,8 +310,7 @@ test('历史面板打开后他人抢先写入，回滚拒绝旧检查点并重�
   const { name } = await scene(page);
   const peer = await context.newPage();
   await connect(peer);
-  await button(peer, name + ' 修订 2').click();
-  await toggle(peer).click();
+  await button(peer, new RegExp(name + ' 修订 2')).click();
   await expect(canvas(peer)).toBeVisible();
   await page.getByLabel('撤销历史', { exact: true }).click();
   const old = button(page, /^撤销 1 步：/);
@@ -470,7 +478,9 @@ test('制图工具的显示偏好跨画布共享，焦点离开取消微调', as
   await expect(c).toHaveAttribute('data-labels', '8');
   await menu.click();
   await button(page, '标尺').click();
-  await toggle(page).click();
-  await expect(page.locator('g.rulers')).toBeVisible();
+  await button(page, '3D').click();
+  await button(page, '2D').click();
+  await expect(button(page, '标尺')).toHaveAttribute('aria-pressed', 'true');
+  await expect(c).toHaveAttribute('data-labels', '8');
   await revision(page, 2);
 });

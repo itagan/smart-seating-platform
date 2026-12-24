@@ -35,6 +35,18 @@ try {
   await expect(pills).toHaveText(["我","原","东入口","1号圆桌"], {timeout:15000});
   await expect(page.getByText("1号圆桌", {exact:true})).toHaveCount(1);
   await page.screenshot({path:"../admin-web/test-results/sdk-h5-markers.png"});
+  // 标签与标记分开绘制，按最终 DOM 边界检查实际遮挡。
+  const collisions = await page.evaluate(() => {
+    const pills = [...document.querySelectorAll(".h5-sdk-pill")];
+    return pills.flatMap((pill, i) => {
+      const a = pill.getBoundingClientRect();
+      return pills.slice(i + 1).filter(other => {
+        const b = other.getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      }).map(other => [pill.textContent, other.textContent]);
+    });
+  });
+  expect(collisions).toEqual([]);
   const canvas = await page.locator("canvas").elementHandle();
   // 隐藏路线与座位提示后再恢复，校验实际画面、标记和画布身份。
   const snapshot = async (routes, overlays) => {

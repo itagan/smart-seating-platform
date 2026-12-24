@@ -50,6 +50,17 @@ async function commit(intent: ObjectIntent) {
   notice.value = (await dispatchObjectEdit(session, intent)) ?? '';
 }
 
+/**
+ * 按会场边界居中，避免以桌椅外接框作为房间中心。
+ */
+function fitRoom() {
+  const room = state.value?.document.room;
+  if (editor && room) editor.focusBounds(
+    { minX: 0, minZ: 0, maxX: room.width, maxZ: room.depth },
+    { padding: 32, maxZoom: 1.5 },
+  );
+}
+
 function snapshot() {
   const draft = state.value!;
   return {
@@ -99,7 +110,8 @@ function syncPreviewAndMarkers() {
   }
 
   if (markersOn.value) {
-    const firstEntity = state.value.document.entities[0];
+    /** 跟随可移动圆桌，不能用静止的锁定舞台检验撤销后的投影。 */
+    const firstEntity = state.value.document.entities.find(e => e.kind === 'ROUND_TABLE' && !e.locked);
     editor.setMarkers([
       {
         id: 'lab:point',
@@ -184,6 +196,7 @@ watch(
         },
       });
       editor = instance;
+      fitRoom();
       if (start.revision !== state.value?.revision) editor.update(snapshot());
       editor.select(selectedIds.value);
       syncPreviewAndMarkers();
@@ -253,7 +266,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', key));
       >
       <ElCheckbox v-model="snap">自动吸附</ElCheckbox>
       <ElButton aria-label="取点" @click="editor?.toolkit.activate('meeting.probe')">{{ coordinate }}</ElButton>
-      <ElButton @click="editor?.fit()">适应全场</ElButton>
+      <ElButton @click="fitRoom">适应全场</ElButton>
       <ElCheckbox v-model="previewOn">幽灵预览层</ElCheckbox>
       <ElCheckbox v-model="markersOn">冲突标记投影</ElCheckbox>
       <span class="summary" :data-revision="state.revision"

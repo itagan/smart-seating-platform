@@ -28,7 +28,12 @@ try {
   await expect(page.getByText('47 席核对通过')).toBeVisible({ timeout: 12000 });
   const canvas = page.locator('.viewer canvas');
   await expect(canvas).toBeVisible();
-  await expect(page.locator('.seat-node')).toHaveCount(47);
+  const original = page.locator('.seating-pixi-host canvas');
+  await expect(original).toBeVisible();
+  const search = page.getByRole('combobox', {name:'查找席位'});
+  await search.click();
+  await expect(page.locator('[data-seat-id]')).toHaveCount(47);
+  await page.keyboard.press('Escape');
   mkdirSync('test-results', { recursive: true });
   await page.screenshot({ path: 'test-results/sdk-comparison.png' });
   const out = page.locator('output[data-id]');
@@ -40,8 +45,13 @@ try {
     ['VIP_SOFA-A-2', '空闲'],
     ['CLASSROOM-B-1', '空闲'],
   ]) {
-    const original = page.locator('[data-seat-id="' + id + '"].seat-node');
-    await original.locator('.seat-dot').click({ timeout: 3000 });
+    await search.click();
+    await page.locator('[data-seat-id="'+id+'"]').click();
+    await page.getByRole('button',{name:'定位所选'}).click();
+    await expect(page.locator('.seating-label-pill.seat')).not.toHaveCount(0);
+    await page.getByRole('button',{name:'清除选择'}).click();
+    await expect(out).toHaveCount(0);
+    await original.click();
     await expect(out).toHaveAttribute('data-id', id);
     await expect(out).toContainText(state);
     const focus = page.getByRole('button', { name: '定位 SDK 席位' });
@@ -51,7 +61,7 @@ try {
     await expect(out).toHaveCount(0);
     await canvas.click();
     await expect(out).toHaveAttribute('data-id', id);
-    await expect(original).toHaveClass(/selected/);
+    await expect(page.getByRole('button',{name:'定位所选'})).toBeEnabled();
     await page.locator('.pane').last().getByText('适应全场').click();
   }
   await page.setViewportSize({ width: 1440, height: 900 });

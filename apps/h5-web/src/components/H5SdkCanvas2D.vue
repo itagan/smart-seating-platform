@@ -203,13 +203,22 @@ function refreshLabels() {
     ? props.document.features.find(f =>
         f.kind === "ENTRANCE" && f.x === guide.fromX && f.z === guide.fromZ)?.featureId
     : undefined;
-  labels.value = viewer.projectLabels({ limit: 100 }).filter(item => {
-    if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
-    if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
-    if (item.role === "entrance" && item.id === entranceId) return false;
-    return !markers.value.some(m =>
-      Math.abs(m.x - item.x) < m.width / 2 + item.text.length * 6 + 8 &&
-      Math.abs(m.y - item.y) < m.height / 2 + 12);
+  /**
+   * SDK 使用与胶囊相同的中心坐标和 CSS 像素。先排除已由标记呈现的语义，
+   * 让视口内其他入口和区域可以补位，避免二次过滤造成名额浪费。
+   */
+  labels.value = viewer.projectLabels({
+    limit: 100,
+    reservedAreas: markers.value,
+    avoidOverlap: true,
+    gap: 0,
+    priority: item => {
+      if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
+      if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
+      if (item.role === "entrance" && item.id === entranceId) return false;
+      return item.role === "entrance" ? 1 : 0;
+    },
+    measure: item => ({ width: item.text.length * 12 + 16, height: 24 }),
   });
 }
 
@@ -321,7 +330,7 @@ async function mountViewer() {
     const focus = pendingFocus;
     pendingFocus = undefined;
     if (focus) focus();
-    else instance.fit();
+    else fitRoom();
     refreshLabels();
     ready.value = true;
   } catch (err) {
@@ -331,7 +340,13 @@ async function mountViewer() {
 
 function fitRoom() {
   pendingFocus = undefined;
-  viewer?.fit();
+  /**
+   * 入口可能在最外侧桌椅之外。导航时按完整房间适配，保留入口锚点。
+   */
+  if (viewer && props.entranceGuide) {
+    const { width, depth } = props.document.room;
+    viewer.focusBounds({ minX: 0, minZ: 0, maxX: width, maxZ: depth }, { padding: 16, bottomInset: props.bottomInset });
+  } else viewer?.fit();
   refreshLabels();
 }
 

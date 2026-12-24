@@ -135,11 +135,11 @@ function syncStatesAndOverlays() {
   viewer.setSeatStates(states);
   viewer.setSeatOverlays(buildSeatOverlays());
   viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
+  refreshLabels();
 }
 
 function refreshLabels() {
   if (!viewer || disposed) return;
-  const raw = viewer.projectLabels({ limit: 80 });
   const prioritySeatIds = new Set<string>(
     [
       props.selectedSeatId,
@@ -150,49 +150,25 @@ function refreshLabels() {
     ].filter((id): id is string => Boolean(id)),
   );
   const showSeatNames = zoomPercent.value >= 150;
-  // 优先保留实体/分区与选中态座位标签，低缩放隐藏普通姓名标签并做屏幕空间避让防重叠。
-  const ordered = raw
-    .filter((item) => item.kind !== 'seat' || showSeatNames || prioritySeatIds.has(item.id))
-    .sort((a, b) => {
-      const rank = (item: ProjectedLabel2D) =>
-        item.kind === 'seat' && prioritySeatIds.has(item.id)
-          ? 0
-          : item.kind === 'entity'
-            ? 1
-            : item.kind === 'feature'
-              ? 2
-              : 3;
-      return rank(a) - rank(b);
-    });
-  const placed: Array<{ left: number; right: number; top: number; bottom: number }> = [];
-  const accepted: ProjectedLabel2D[] = [];
-  for (const item of ordered) {
-    const halfW = Math.max(24, item.text.length * 5.8 + 8);
-    const halfH = item.kind === 'seat' ? 10 : 12;
-    const box = {
-      left: item.x - halfW,
-      right: item.x + halfW,
-      top: item.y - halfH,
-      bottom: item.y + halfH,
-    };
-    const isPriority = item.kind === 'seat' && prioritySeatIds.has(item.id);
-    if (
-      !isPriority &&
-      placed.some(
-        (p) =>
-          box.left < p.right + 4 &&
-          box.right > p.left - 4 &&
-          box.top < p.bottom + 3 &&
-          box.bottom > p.top - 3,
-      )
-    ) {
-      continue;
-    }
-    placed.push(box);
-    accepted.push(item);
-    if (accepted.length >= 36) break;
-  }
-  projectedLabels.value = accepted;
+  /**
+   * 先在完整可见候选中保留交互目标，再由 SDK 排除冲突并补足名额。
+   * 低缩放隐藏普通姓名，选中席位仍可定位。业务状态不写入空间文档。
+   */
+  projectedLabels.value = viewer.projectLabels({
+    limit: 36,
+    avoidOverlap: true,
+    gap: 4,
+    priorityIds: [...prioritySeatIds],
+    priority: item => {
+      if (item.kind === 'entity') return 2;
+      if (item.kind === 'feature') return 1;
+      return showSeatNames || prioritySeatIds.has(item.id) ? 0 : false;
+    },
+    measure: item => ({
+      width: Math.max(48, item.text.length * 12 + 16),
+      height: item.kind === 'seat' ? 20 : 24,
+    }),
+  });
 }
 
 function drawHighlightLayer(layer: { removeChildren: () => unknown; addChild: (child: Graphics) => unknown }) {
@@ -268,7 +244,7 @@ async function mountViewer() {
       showFeatures: true,
       theme: MEETING_ROOM_THEME,
       renderHooks: { drawEntity: drawMeetingEquipment },
-      lod: { overlayLabelMinScale: Number.POSITIVE_INFINITY },
+      overlayLabelMode: 'external',
       cacheBudget: {
         overviewBytes: 16 * 1024 ** 2,
         rowBytes: 12 * 1024 ** 2,
