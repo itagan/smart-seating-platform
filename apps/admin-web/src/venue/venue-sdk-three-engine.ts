@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {
-  createMarkerSync,
   type VenueDocument,
   type VenueMarker,
 } from '@itagan/venue-engine/scene';
+import { createSceneSync } from '@itagan/venue-engine/profiles';
 import {
   mountThreeVenue,
   type LightingPalette,
@@ -76,8 +76,8 @@ function toRoomShellOptions(theme: ThreeTheme, hideNearWall: boolean): RoomShell
  * 宿主仅维护业务灯光主题、动态大屏 CanvasTexture、DOM 标记节点与键盘焦点环。
  */
 export class SdkThreeEngine {
-  /** 标记只跟踪当前实例的选择，不在两次模型重建之间复用。 */
-  private markerSync?: ReturnType<typeof createMarkerSync>;
+  /** 同步状态只跟踪当前实例的选择与着色，不在两次模型重建之间复用。 */
+  private sceneSync?: ReturnType<typeof createSceneSync>;
   /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
   private readonly pins: HTMLSpanElement[] = [];
   private readonly screenGroup = new T.Group();
@@ -150,9 +150,9 @@ export class SdkThreeEngine {
       },
     });
     mount.controls.addEventListener('change', this.onControlsChange);
-    mount.scene.add(this.screenGroup);
+    mount.overlayGroup.add(this.screenGroup);
     this.mount = mount;
-    this.markerSync = createMarkerSync(mount);
+    this.sceneSync = createSceneSync(mount);
     this.appliedTheme = theme;
     const info = mount.getRendererInfo();
     this.callbacks.backend(`${info.label} · SDK`, info.software);
@@ -329,7 +329,7 @@ export class SdkThreeEngine {
     if (hadMount && sig !== this.docSignature) {
       this.clearScreens();
       this.cursor.hidden = true;
-      this.markerSync?.reset();
+      this.sceneSync?.reset();
       mount.update(document);
     }
     if (!hadMount || sig !== this.docSignature) {
@@ -337,7 +337,6 @@ export class SdkThreeEngine {
       if (!hadMount) this.locate('room');
     }
 
-    mount.patchSeatStates(seatStates.entries());
     // 与选中定位使用同一可见对象集合，预览对象沿用文档实际采用的锚点 ID。
     const selected = visibleSelectionObjects(view, selection.entityIds);
     const next = new Map<string, VenueMarker>();
@@ -352,7 +351,7 @@ export class SdkThreeEngine {
         interactive: true,
       });
     }
-    this.markerSync?.update(next);
+    this.sceneSync?.update({ seatStates, markers: next });
     this.syncScreens(view, preferences.theme ?? 'daylight', eventTitle);
     mount.redraw();
   }
@@ -430,8 +429,8 @@ export class SdkThreeEngine {
   dispose() {
     if (this.dead) return;
     this.dead = true;
-    this.markerSync?.reset();
-    this.markerSync = undefined;
+    this.sceneSync?.reset();
+    this.sceneSync = undefined;
     for (const pin of this.pins.splice(0)) pin.remove();
     this.clearScreens();
     this.equipmentAssets.dispose();

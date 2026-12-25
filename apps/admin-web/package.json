@@ -17,9 +17,9 @@
     "dev:pixi": "VITE_VENUE_PIXI=1 vite --force --host 127.0.0.1"
   },
   "dependencies": {
-    "@itagan/venue-engine": "0.21.0-alpha.0",
-    "@itagan/venue-seating": "0.21.0-alpha.0",
-    "@itagan/venue-three": "0.21.0-alpha.0",
+    "@itagan/venue-engine": "0.24.0",
+    "@itagan/venue-seating": "0.24.0",
+    "@itagan/venue-three": "0.24.0",
     "@tabler/icons-vue": "^3.35.0",
     "element-plus": "^2.14.7",
     "pixi.js": "^8.14.0",

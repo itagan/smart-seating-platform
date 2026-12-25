@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { createMarkerSync, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
+import { createSceneSync, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
@@ -62,8 +62,7 @@ let disposed = false;
 let pendingFocus: (() => void) | undefined;
 let appearanceDirty = false;
 /** 保存当前实例的标记快照，取消选择或换座时显式删除。 */
-let markerSync: ReturnType<typeof createMarkerSync> | null = null;
-let appliedOverlays = new Map<string, SeatOverlay>();
+let sceneSync: ReturnType<typeof createSceneSync> | null = null;
 let generation = 0;
 
 /**
@@ -160,7 +159,7 @@ function syncMarkers() {
     anchor: { kind: "point", floorId: props.document.room.roomId, x: guide.fromX, z: guide.fromZ },
     label: guide.entranceName?.replace(/\s+/g, " ").trim() || "入口" });
   const snapshot = new Map(next.map(item => [item.id, item]));
-  markerSync?.update(snapshot);
+  sceneSync?.markers.update(snapshot);
 }
 
 function syncRoutes() {
@@ -223,9 +222,8 @@ function cleanupViewer() {
   generation++;
   pendingFocus = undefined;
   appearanceDirty = false;
-  appliedOverlays.clear();
-  markerSync?.reset();
-  markerSync = null;
+  sceneSync?.reset();
+  sceneSync = null;
   currentVenueDoc = null;
   lastRouteKey = "";
   for (const unsub of unsubs) unsub();
@@ -250,17 +248,9 @@ function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["
   if (seatStates) viewer.setSeatStates(seatStates);
   const next = buildOverlays();
   /**
-   * 高亮或同行人变化时只传递颜色实际改变的席位。
-   * 纯覆盖层变化不触发 SDK 重新选择和会场主体绘制。
+   * 高亮或同行人变化时只传递实际改变的席位覆盖层，避免触发主体重绘。
    */
-  const changes = new Map<string, SeatOverlay | null>();
-  for (const [id, item] of next) {
-    const old = appliedOverlays.get(id);
-    if (!old || item.badgeColor !== old.badgeColor || item.ringColor !== old.ringColor) changes.set(id, item);
-  }
-  for (const id of appliedOverlays.keys()) if (!next.has(id)) changes.set(id, null);
-  if (changes.size) viewer.patchSeatOverlays(changes);
-  appliedOverlays = next;
+  sceneSync?.seatOverlays?.update(next);
   syncMarkers();
   const selected = props.selectedSeatId || undefined;
   if (viewer.selection[0] !== selected) viewer.select(selected ? [selected] : []);
@@ -319,7 +309,7 @@ async function mountViewer() {
       return;
     }
     viewer = instance;
-    markerSync = createMarkerSync(instance);
+    sceneSync = createSceneSync(instance);
     currentVenueDoc = vDoc;
     lastRouteKey = "";
     if (appearanceDirty) instance.patchAppearance(appearance());
