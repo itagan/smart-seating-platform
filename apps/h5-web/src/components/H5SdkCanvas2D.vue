@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { diffMarkers, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
+import { createMarkerSync } from "@itagan/venue-engine/scene";
+import type { ProjectedMarker, SceneAppearance, VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
@@ -62,7 +63,7 @@ let disposed = false;
 let pendingFocus: (() => void) | undefined;
 let appearanceDirty = false;
 /** 保存当前实例的标记快照，取消选择或换座时显式删除。 */
-let appliedMarkers = new Map<string, VenueMarker>();
+let markerSync: ReturnType<typeof createMarkerSync> | null = null;
 let appliedOverlays = new Map<string, SeatOverlay>();
 let generation = 0;
 
@@ -160,11 +161,7 @@ function syncMarkers() {
     anchor: { kind: "point", floorId: props.document.room.roomId, x: guide.fromX, z: guide.fromZ },
     label: guide.entranceName?.replace(/\s+/g, " ").trim() || "入口" });
   const snapshot = new Map(next.map(item => [item.id, item]));
-  const changes = diffMarkers(appliedMarkers, snapshot);
-  if (changes.length) {
-    viewer.patchMarkers(changes);
-    appliedMarkers = snapshot;
-  }
+  markerSync?.update(snapshot);
 }
 
 function syncRoutes() {
@@ -228,7 +225,8 @@ function cleanupViewer() {
   pendingFocus = undefined;
   appearanceDirty = false;
   appliedOverlays.clear();
-  appliedMarkers.clear();
+  markerSync?.reset();
+  markerSync = null;
   currentVenueDoc = null;
   lastRouteKey = "";
   for (const unsub of unsubs) unsub();
@@ -322,6 +320,7 @@ async function mountViewer() {
       return;
     }
     viewer = instance;
+    markerSync = createMarkerSync(instance);
     currentVenueDoc = vDoc;
     lastRouteKey = "";
     if (appearanceDirty) instance.patchAppearance(appearance());

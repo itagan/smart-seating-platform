@@ -323,9 +323,7 @@ export class SdkThreeEngine {
     const hadMount = !!this.mount;
     const mount = this.ensureMount(document, preferences);
     this.applyTheme(preferences.theme ?? 'daylight');
-    mount.renderer.setPixelRatio(
-      Math.min(preferences.quality === 'low' ? 1 : window.devicePixelRatio || 1, 2),
-    );
+    mount.setMaxPixelRatio(preferences.quality === 'low' ? 1 : 2);
     this.rebuildFloor(view.room.width, view.room.depth, view.room.height, preferences);
 
     if (hadMount && sig !== this.docSignature) {
