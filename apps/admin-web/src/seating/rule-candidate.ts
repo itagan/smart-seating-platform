@@ -1,4 +1,8 @@
-import { adjustGroupCount as adjustCount } from '@itagan/venue-seating';
+import {
+  adjustGroupCount as adjustCount,
+  countSeatBlocks,
+  findGroupAvoidanceConflicts,
+} from '@itagan/venue-seating';
 import type { DraftState } from '../venue/venue-draft-api';
 import { isAutoAssignable, type ProjectedSeat, type SeatingProjection } from './seating-projection';
 import { enabledTrialRules, isVip, matchesSelector, orderedTablesFromProjection, resolveZoneEntityIds } from './rule-matching';
@@ -66,10 +70,17 @@ export function eligibilityIssue(person:PersonSummary) {
 
 /** 部门计数既包含原有座次，也包含本轮候选，底层委托 `@itagan/venue-seating` 的 `adjustGroupCount`。 */
 
-function avoids(rule:Extract<SeatingRule,{type:'AVOID_PAIRS'}>, person:PersonSummary, table:Table) {
-  const {deptA,deptB} = rule.params;
-  return (deptA === person.department && table.departments.has(deptB))
-    || (deptB === person.department && table.departments.has(deptA));
+function avoids(
+  rule: Extract<SeatingRule, { type: 'AVOID_PAIRS' }>,
+  person: PersonSummary,
+  table: Table,
+) {
+  if (!person.department) return false;
+  return (
+    findGroupAvoidanceConflicts([person.department], table.departments, [
+      { id: rule.id, tagA: rule.params.deptA, tagB: rule.params.deptB },
+    ]).length > 0
+  );
 }
 
 /**
@@ -185,14 +196,16 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
           {ruleId:rule?.id,ruleIds,tableIds:[...scoped]}));
       } else if (constraints.length) {
         const poolIds = new Set(pool.map(t => t.id));
-        const seatBlocks = {disabled:0,locked:0,occupied:0,reserved:0};
-        for (const seat of projection.seats) {
-          if (!poolIds.has(seat.entityId)) continue;
-          if (seat.disabled) seatBlocks.disabled++;
-          else if (seat.locked) seatBlocks.locked++;
-          else if (seat.person && !clearUnlocked) seatBlocks.occupied++;
-          else if (reserved.has(seat.seatId)) seatBlocks.reserved++;
-        }
+        const seatBlocks = countSeatBlocks(
+          projection.seats
+            .filter(seat => poolIds.has(seat.entityId))
+            .map(seat => ({
+              disabled: seat.disabled,
+              locked: seat.locked,
+              occupied: Boolean(seat.person && !clearUnlocked),
+              reserved: reserved.has(seat.seatId),
+            })),
+        );
         unseated.push(issue(person,'SCOPE_FULL',names + ' 范围内没有可用席位，请检查锁定、占用或扩大允许范围。',
           {ruleId:rule?.id,ruleIds,tableIds:[...poolIds],seatBlocks}));
       } else {
