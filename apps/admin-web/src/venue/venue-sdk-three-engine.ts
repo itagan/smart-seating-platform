@@ -106,11 +106,14 @@ export class SdkThreeEngine {
       this.fitSize();
       this.applyTheme(preferences.theme ?? 'daylight');
 
-      const gl = this.renderer.getContext();
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const label = ext
-        ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
-        : 'WebGL';
+      let label = 'WebGL';
+      try {
+        const gl = this.renderer.getContext();
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        if (ext) label = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+      } catch {
+        label = 'WebGL';
+      }
       const software = /swiftshader|llvmpipe|software/i.test(label);
       this.callbacks.backend(`${label} · SDK`, software);
     } catch (error) {
@@ -194,7 +197,6 @@ export class SdkThreeEngine {
     }
     this.floorKey = key;
     this.clearScreens();
-    this.equipmentAssets.dispose();
     if (this.roomShell) {
       this.scene.remove(this.roomShell.group);
       this.roomShell.dispose();
@@ -484,6 +486,10 @@ export class SdkThreeEngine {
 
   private lost = (event: Event) => {
     event.preventDefault();
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
     this.callbacks.failed('3D 图形上下文已丢失，正在回退。');
   };
 
