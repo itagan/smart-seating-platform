@@ -5,7 +5,7 @@ import { footprintBounds, selectionBounds, withinSelection, type RoomBounds, typ
 
 import { pickVenueEntity } from './venue-picking';
 import type { EntitySpatialGrid } from './venue-spatial-index';
-import { normalizeAngle, pointerRotation } from '../venue-rotation';
+import { normalizeAngle, pointerRotation } from "@itagan/venue-engine/geometry";
 import type { AlignmentGuideLine, DragSnapResult } from './venue-guides';
 
 /**
