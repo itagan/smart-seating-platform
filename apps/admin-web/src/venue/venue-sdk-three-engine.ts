@@ -150,7 +150,7 @@ export class SdkThreeEngine {
       },
     });
     mount.controls.addEventListener('change', this.onControlsChange);
-    mount.scene.add(this.screenGroup);
+    mount.overlayGroup.add(this.screenGroup);
     this.mount = mount;
     this.markerSync = createMarkerSync(mount);
     this.appliedTheme = theme;
