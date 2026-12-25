@@ -1,4 +1,4 @@
-import { createLookup } from '@itagan/venue-engine/seating';
+import { createLookup } from '@itagan/venue-seating';
 import type { ProjectedSeat } from './seating-projection';
 
 /** 运营可以直接粘贴全角席号，搜索只做文本归一化，始终用稳定 seatId 定位。 */
@@ -8,7 +8,7 @@ function normalize(value:string) {
 
 /**
  * 保留全部文字结果供方向键访问。精确席号、席号前缀优先，重号保留每个桌台的记录。
- * 底层精确与模糊检索委托 @itagan/venue-engine/seating 的 createLookup。
+ * 底层精确与模糊检索委托 @itagan/venue-seating 的 createLookup。
  */
 export function createSeatingSearch(seats: readonly ProjectedSeat[]) {
   const lookup = createLookup(seats, seat => [

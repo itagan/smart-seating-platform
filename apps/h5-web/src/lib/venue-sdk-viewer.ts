@@ -236,7 +236,7 @@ export function drawH5EquipmentEntity(ctx: EntityRenderContext): boolean {
 
 /**
  * 为 H5 移动端查座创建 Pixi Viewer：
- * 直接复用 venue-engine@a6b5b7b `preset: 'meeting'` 内置的显存预算（4MB/12MB/2MB）
+ * 直接复用 venue-engine `profile: 'compact'` 内置的显存预算（4MB/12MB/2MB）
  * 与默认 `onTexturePressure -> trimCaches()` 策略，并挂载 x-* 设备差异化绘制钩子。
  */
 export function createCompactH5Viewer(
@@ -244,7 +244,7 @@ export function createCompactH5Viewer(
   options: PixiViewerOptions = {},
 ) {
   return createSceneViewer(doc, {
-    preset: 'meeting',
+    profile: 'compact',
     ...options,
     renderHooks: {
       drawEntity: drawH5EquipmentEntity,
