@@ -5,9 +5,9 @@ import {
   type VenueMarker,
 } from '@itagan/venue-engine/scene';
 import {
-  createRoomShell,
   mountThreeVenue,
   type LightingPalette,
+  type RoomShellOptions,
   type ThreeVenueMount,
 } from '@itagan/venue-three';
 import type { SavedThreeCamera } from '../venue-display';
@@ -55,10 +55,25 @@ function toLightingPalette(theme: ThreeTheme): LightingPalette {
   };
 }
 
+function toRoomShellOptions(theme: ThreeTheme, hideNearWall: boolean): RoomShellOptions {
+  const palette = THREE_THEME_PALETTES[theme];
+  const isDay = theme === 'daylight';
+  return {
+    floorColor: isDay ? '#cbd8e8' : palette.floorColor,
+    gridColor: isDay ? '#9eb2cb' : palette.gridColor,
+    gridCenterColor: isDay ? '#6d87a8' : palette.edgeColor,
+    wallColor: isDay ? '#b4c6dc' : palette.wallNorthColor,
+    wallOpacity: isDay ? 0.55 : 0.72,
+    edgeColor: isDay ? '#7f95b2' : palette.edgeColor,
+    showEdges: true,
+    hideNearWall,
+  };
+}
+
 /**
  * 基于 @itagan/venue-three `mountThreeVenue` 的只读 3D 会场渲染器。
- * WebGLRenderer、相机、OrbitControls、灯光、ResizeObserver、阻尼清空与上下文丢失保护全部委托 SDK；
- * 宿主仅维护业务灯光主题、房间外壳配色、动态大屏 CanvasTexture、DOM 标记节点与键盘焦点环。
+ * WebGLRenderer、相机、OrbitControls、灯光、房间外壳、ResizeObserver、阻尼清空与上下文丢失保护全部委托 SDK；
+ * 宿主仅维护业务灯光主题、动态大屏 CanvasTexture、DOM 标记节点与键盘焦点环。
  */
 export class SdkThreeEngine {
   /** 标记只跟踪当前实例的选择，不在两次模型重建之间复用。 */
@@ -69,7 +84,6 @@ export class SdkThreeEngine {
   private readonly screenTextures = new Map<string, { sig: string; mesh: T.Mesh; texture: T.CanvasTexture }>();
   private readonly equipmentAssets = createMeetingEquipmentAssets();
   private mount?: ThreeVenueMount;
-  private roomShell?: ReturnType<typeof createRoomShell>;
   private view?: VenueView;
   private selection: ThreeSelection = { entityIds: [], enabled: false };
   private cameraMode: ThreeView = 'room';
@@ -99,7 +113,8 @@ export class SdkThreeEngine {
     const mount = mountThreeVenue(this.host, document, {
       antialias: preferences.quality !== 'low',
       maxPixelRatio: preferences.quality === 'low' ? 1 : 2,
-      showRoom: false,
+      showRoom: true,
+      roomShell: toRoomShellOptions(theme, preferences.hideNearWall),
       occlusion: true,
       assets: this.equipmentAssets.assets,
       lighting: toLightingPalette(theme),
@@ -131,7 +146,6 @@ export class SdkThreeEngine {
         }
       },
       onRender: () => {
-        if (this.mount) this.roomShell?.update(this.mount.camera);
         this.drawSelection();
       },
     });
@@ -184,32 +198,13 @@ export class SdkThreeEngine {
     if (!this.mount) return;
     const theme = preferences.theme ?? 'daylight';
     const key = `${width}x${depth}x${height}:${theme}`;
-    if (this.floorKey === key && this.roomShell) {
-      this.roomShell.setHideNearWall(preferences.hideNearWall);
+    if (this.floorKey === key) {
+      this.mount.setHideNearWall(preferences.hideNearWall);
       return;
     }
     this.floorKey = key;
     this.clearScreens();
-    if (this.roomShell) {
-      this.mount.scene.remove(this.roomShell.group);
-      this.roomShell.dispose();
-    }
-    const palette = THREE_THEME_PALETTES[theme];
-    const isDay = theme === 'daylight';
-    this.roomShell = createRoomShell(
-      { width, depth, height },
-      {
-        floorColor: isDay ? '#cbd8e8' : palette.floorColor,
-        gridColor: isDay ? '#9eb2cb' : palette.gridColor,
-        gridCenterColor: isDay ? '#6d87a8' : palette.edgeColor,
-        wallColor: isDay ? '#b4c6dc' : palette.wallNorthColor,
-        wallOpacity: isDay ? 0.55 : 0.72,
-        edgeColor: isDay ? '#7f95b2' : palette.edgeColor,
-        showEdges: true,
-        hideNearWall: preferences.hideNearWall,
-      },
-    );
-    this.mount.scene.add(this.roomShell.group);
+    this.mount.setRoomShellOptions(toRoomShellOptions(theme, preferences.hideNearWall));
   }
 
   private buildSignature(view: VenueView) {
@@ -444,11 +439,6 @@ export class SdkThreeEngine {
     for (const pin of this.pins.splice(0)) pin.remove();
     this.clearScreens();
     this.equipmentAssets.dispose();
-    if (this.roomShell && this.mount) {
-      this.mount.scene.remove(this.roomShell.group);
-      this.roomShell.dispose();
-      this.roomShell = undefined;
-    }
     if (this.mount) {
       this.mount.controls.removeEventListener('change', this.onControlsChange);
       this.mount.dispose();
