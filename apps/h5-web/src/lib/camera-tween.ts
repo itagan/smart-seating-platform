@@ -1,8 +1,9 @@
-/**
- * 2D 相机状态与指数阻尼/缓动插值工具函数。
- * 采用世界视口中心 + 对数尺度缩放插值，确保 2D 缩放聚焦轨迹平直不飘移；
- * 3D 相机按帧时间指数阻尼趋近目标并在阈值内精确收敛。
- */
+import {
+  easeOutCubic,
+  interpolateCamera2D as sdkInterpolateCamera2D,
+} from "@itagan/venue-engine/viewer";
+
+export { easeOutCubic };
 
 export type CameraState2D = Readonly<{
   x: number;
@@ -16,14 +17,8 @@ export type Vec3 = Readonly<{
   z: number;
 }>;
 
-export function easeOutCubic(t: number): number {
-  const clamped = Math.max(0, Math.min(1, t));
-  return 1 - Math.pow(1 - clamped, 3);
-}
-
 /**
- * 在两个 2D 视口相机状态间进行平滑插值，按世界视口中心与对数尺度过渡，
- * 避免从全局缩小到局部席位时画面产生弧线偏移。
+ * 在两个 2D 视口相机状态间进行平滑插值，委托 `@itagan/venue-engine/viewer` 的 `interpolateCamera2D`。
  */
 export function interpolateCamera2D(
   from: CameraState2D,
@@ -32,29 +27,14 @@ export function interpolateCamera2D(
   viewportWidth: number,
   viewportHeight: number,
 ): CameraState2D {
-  const eased = easeOutCubic(progress);
-  if (eased >= 1) return { ...to };
-  if (eased <= 0) return { ...from };
-
-  const safeFromScale = Math.max(0.01, from.scale);
-  const safeToScale = Math.max(0.01, to.scale);
-  const nextScale = Math.exp(
-    Math.log(safeFromScale) + (Math.log(safeToScale) - Math.log(safeFromScale)) * eased,
+  const next = sdkInterpolateCamera2D(
+    { x: from.x, y: from.z, scale: from.scale },
+    { x: to.x, y: to.z, scale: to.scale },
+    progress,
+    viewportWidth,
+    viewportHeight,
   );
-
-  const fromCx = from.x + viewportWidth / (2 * safeFromScale);
-  const fromCz = from.z + viewportHeight / (2 * safeFromScale);
-  const toCx = to.x + viewportWidth / (2 * safeToScale);
-  const toCz = to.z + viewportHeight / (2 * safeToScale);
-
-  const nextCx = fromCx + (toCx - fromCx) * eased;
-  const nextCz = fromCz + (toCz - fromCz) * eased;
-
-  return {
-    x: nextCx - viewportWidth / (2 * nextScale),
-    z: nextCz - viewportHeight / (2 * nextScale),
-    scale: nextScale,
-  };
+  return { x: next.x, z: next.y, scale: next.scale };
 }
 
 /**
