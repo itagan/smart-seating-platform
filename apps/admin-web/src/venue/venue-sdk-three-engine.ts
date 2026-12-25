@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {
   createMarkerSync,
+  createSeatStateSync,
   type VenueDocument,
   type VenueMarker,
 } from '@itagan/venue-engine/scene';
@@ -78,6 +79,7 @@ function toRoomShellOptions(theme: ThreeTheme, hideNearWall: boolean): RoomShell
 export class SdkThreeEngine {
   /** 标记只跟踪当前实例的选择，不在两次模型重建之间复用。 */
   private markerSync?: ReturnType<typeof createMarkerSync>;
+  private seatStateSync?: ReturnType<typeof createSeatStateSync>;
   /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
   private readonly pins: HTMLSpanElement[] = [];
   private readonly screenGroup = new T.Group();
@@ -153,6 +155,7 @@ export class SdkThreeEngine {
     mount.overlayGroup.add(this.screenGroup);
     this.mount = mount;
     this.markerSync = createMarkerSync(mount);
+    this.seatStateSync = createSeatStateSync(mount);
     this.appliedTheme = theme;
     const info = mount.getRendererInfo();
     this.callbacks.backend(`${info.label} · SDK`, info.software);
@@ -330,6 +333,7 @@ export class SdkThreeEngine {
       this.clearScreens();
       this.cursor.hidden = true;
       this.markerSync?.reset();
+      this.seatStateSync?.reset();
       mount.update(document);
     }
     if (!hadMount || sig !== this.docSignature) {
@@ -337,7 +341,7 @@ export class SdkThreeEngine {
       if (!hadMount) this.locate('room');
     }
 
-    mount.patchSeatStates(seatStates.entries());
+    this.seatStateSync?.update(seatStates);
     // 与选中定位使用同一可见对象集合，预览对象沿用文档实际采用的锚点 ID。
     const selected = visibleSelectionObjects(view, selection.entityIds);
     const next = new Map<string, VenueMarker>();
@@ -432,6 +436,8 @@ export class SdkThreeEngine {
     this.dead = true;
     this.markerSync?.reset();
     this.markerSync = undefined;
+    this.seatStateSync?.reset();
+    this.seatStateSync = undefined;
     for (const pin of this.pins.splice(0)) pin.remove();
     this.clearScreens();
     this.equipmentAssets.dispose();
