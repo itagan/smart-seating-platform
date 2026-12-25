@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { createMarkerSync, createSeatOverlaySync, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
+import { createSceneSync, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
@@ -62,8 +62,7 @@ let disposed = false;
 let pendingFocus: (() => void) | undefined;
 let appearanceDirty = false;
 /** 保存当前实例的标记快照，取消选择或换座时显式删除。 */
-let markerSync: ReturnType<typeof createMarkerSync> | null = null;
-let overlaySync: ReturnType<typeof createSeatOverlaySync> | null = null;
+let sceneSync: ReturnType<typeof createSceneSync> | null = null;
 let generation = 0;
 
 /**
@@ -160,7 +159,7 @@ function syncMarkers() {
     anchor: { kind: "point", floorId: props.document.room.roomId, x: guide.fromX, z: guide.fromZ },
     label: guide.entranceName?.replace(/\s+/g, " ").trim() || "入口" });
   const snapshot = new Map(next.map(item => [item.id, item]));
-  markerSync?.update(snapshot);
+  sceneSync?.markers.update(snapshot);
 }
 
 function syncRoutes() {
@@ -223,10 +222,8 @@ function cleanupViewer() {
   generation++;
   pendingFocus = undefined;
   appearanceDirty = false;
-  overlaySync?.reset();
-  overlaySync = null;
-  markerSync?.reset();
-  markerSync = null;
+  sceneSync?.reset();
+  sceneSync = null;
   currentVenueDoc = null;
   lastRouteKey = "";
   for (const unsub of unsubs) unsub();
@@ -253,7 +250,7 @@ function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["
   /**
    * 高亮或同行人变化时只传递实际改变的席位覆盖层，避免触发主体重绘。
    */
-  overlaySync?.update(next);
+  sceneSync?.seatOverlays?.update(next);
   syncMarkers();
   const selected = props.selectedSeatId || undefined;
   if (viewer.selection[0] !== selected) viewer.select(selected ? [selected] : []);
@@ -312,8 +309,7 @@ async function mountViewer() {
       return;
     }
     viewer = instance;
-    markerSync = createMarkerSync(instance);
-    overlaySync = createSeatOverlaySync(instance);
+    sceneSync = createSceneSync(instance);
     currentVenueDoc = vDoc;
     lastRouteKey = "";
     if (appearanceDirty) instance.patchAppearance(appearance());
