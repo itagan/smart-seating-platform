@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {
-  diffMarkers,
+  createMarkerSync,
   type VenueDocument,
   type VenueMarker,
 } from '@itagan/venue-engine/scene';
@@ -77,7 +77,7 @@ function toRoomShellOptions(theme: ThreeTheme, hideNearWall: boolean): RoomShell
  */
 export class SdkThreeEngine {
   /** 标记只跟踪当前实例的选择，不在两次模型重建之间复用。 */
-  private appliedMarkers = new Map<string, VenueMarker>();
+  private markerSync?: ReturnType<typeof createMarkerSync>;
   /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
   private readonly pins: HTMLSpanElement[] = [];
   private readonly screenGroup = new T.Group();
@@ -152,6 +152,7 @@ export class SdkThreeEngine {
     mount.controls.addEventListener('change', this.onControlsChange);
     mount.scene.add(this.screenGroup);
     this.mount = mount;
+    this.markerSync = createMarkerSync(mount);
     this.appliedTheme = theme;
     const info = mount.getRendererInfo();
     this.callbacks.backend(`${info.label} · SDK`, info.software);
@@ -330,7 +331,7 @@ export class SdkThreeEngine {
     if (hadMount && sig !== this.docSignature) {
       this.clearScreens();
       this.cursor.hidden = true;
-      this.appliedMarkers.clear();
+      this.markerSync?.reset();
       mount.update(document);
     }
     if (!hadMount || sig !== this.docSignature) {
@@ -353,11 +354,7 @@ export class SdkThreeEngine {
         interactive: true,
       });
     }
-    const changes = diffMarkers(this.appliedMarkers, next);
-    if (changes.length) {
-      mount.patchMarkers(changes);
-      this.appliedMarkers = next;
-    }
+    this.markerSync?.update(next);
     this.syncScreens(view, preferences.theme ?? 'daylight', eventTitle);
     mount.redraw();
   }
@@ -435,7 +432,8 @@ export class SdkThreeEngine {
   dispose() {
     if (this.dead) return;
     this.dead = true;
-    this.appliedMarkers.clear();
+    this.markerSync?.reset();
+    this.markerSync = undefined;
     for (const pin of this.pins.splice(0)) pin.remove();
     this.clearScreens();
     this.equipmentAssets.dispose();
