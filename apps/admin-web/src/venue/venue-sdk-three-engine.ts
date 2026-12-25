@@ -1,15 +1,20 @@
 import * as T from 'three';
-import { diffMarkers, type VenueMarker } from '@itagan/venue-engine/scene';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {
+  diffMarkers,
+  type VenueDocument,
+  type VenueMarker,
+} from '@itagan/venue-engine/scene';
+import {
+  createRoomShell,
+  mountThreeVenue,
+  type LightingPalette,
+  type ThreeVenueMount,
+} from '@itagan/venue-three';
 import type { SavedThreeCamera } from '../venue-display';
 import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment';
 import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
 import { viewToVenueDocument } from './meeting-sdk-bridge';
-import { createRoomShell } from '@itagan/venue-three';
-import {
-  createMeetingEquipmentAssets,
-  createMeetingThreeVenue,
-} from './meeting-sdk-three';
+import { createMeetingEquipmentAssets } from './meeting-sdk-three';
 
 export type { ThreeTheme };
 export type ThreeView = SavedThreeCamera['mode'];
@@ -37,89 +42,106 @@ type Callbacks = {
   backend: (label: string, software: boolean) => void;
 };
 
-type SdkVenueInstance = ReturnType<typeof createMeetingThreeVenue>;
+function toLightingPalette(theme: ThreeTheme): LightingPalette {
+  const palette = THREE_THEME_PALETTES[theme];
+  const isDay = theme === 'daylight';
+  return {
+    background: palette.clearColor,
+    hemiSky: '#ffffff',
+    hemiGround: '#94a3b8',
+    hemiIntensity: isDay ? Math.min(palette.hemiIntensity, 0.85) : palette.hemiIntensity,
+    keyColor: '#fffdf8',
+    keyIntensity: isDay ? Math.min(palette.keyIntensity, 0.95) : palette.keyIntensity,
+  };
+}
 
 /**
- * 基于 @itagan/venue-three 的只读 3D 会场渲染器。
- * 宿主仅管理 WebGLRenderer、相机、OrbitControls 与地板网格；
- * 场景模型、座椅实例化、射线拾取与四态增量更新全部委托 SDK。
+ * 基于 @itagan/venue-three `mountThreeVenue` 的只读 3D 会场渲染器。
+ * WebGLRenderer、相机、OrbitControls、灯光、ResizeObserver、阻尼清空与上下文丢失保护全部委托 SDK；
+ * 宿主仅维护业务灯光主题、房间外壳配色、动态大屏 CanvasTexture、DOM 标记节点与键盘焦点环。
  */
 export class SdkThreeEngine {
-  private readonly renderer!: T.WebGLRenderer;
   /** 标记只跟踪当前实例的选择，不在两次模型重建之间复用。 */
   private appliedMarkers = new Map<string, VenueMarker>();
   /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
   private readonly pins: HTMLSpanElement[] = [];
-  private readonly scene = new T.Scene();
-  private readonly camera = new T.PerspectiveCamera(45, 1, 0.05, 10000);
-  private readonly controls!: OrbitControls;
-  private readonly hemiLight = new T.HemisphereLight('#ffffff', '#94a3b8', 1.2);
-  private readonly keyLight = new T.DirectionalLight('#fffdf8', 1.35);
   private readonly screenGroup = new T.Group();
   private readonly screenTextures = new Map<string, { sig: string; mesh: T.Mesh; texture: T.CanvasTexture }>();
   private readonly equipmentAssets = createMeetingEquipmentAssets();
-  private readonly resize!: ResizeObserver;
+  private mount?: ThreeVenueMount;
   private roomShell?: ReturnType<typeof createRoomShell>;
-  private venue?: SdkVenueInstance;
   private view?: VenueView;
   private selection: ThreeSelection = { entityIds: [], enabled: false };
   private cameraMode: ThreeView = 'room';
   private floorKey = '';
   private docSignature = '';
-  private frame = 0;
   private dead = false;
   private readonly cursor = document.createElement('span');
   private appliedTheme?: ThreeTheme;
+  private readonly onControlsChange = () => {
+    if (!this.cursor.hidden) this.mount?.resetInput();
+  };
 
   constructor(
     private host: HTMLElement,
     private callbacks: Callbacks,
-    preferences: ThreePreferences,
+    private preferences: ThreePreferences,
   ) {
-    try {
-      this.renderer = new T.WebGLRenderer({ antialias: preferences.quality !== 'low' });
-      this.renderer.setClearColor('#f3f6fb');
-      this.renderer.outputColorSpace = T.SRGBColorSpace;
-      this.cursor.className = 'keyboard-cursor';
-      this.cursor.hidden = true;
-      this.cursor.style.cssText = 'position:absolute;z-index:5;pointer-events:none;width:24px;height:24px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid #12365d;box-shadow:0 0 0 2px white';
-      this.host.append(this.renderer.domElement, this.cursor);
-      this.renderer.domElement.setAttribute('aria-label', '3D 会场视图（SDK）');
+    this.cursor.className = 'keyboard-cursor';
+    this.cursor.hidden = true;
+    this.cursor.style.cssText = 'position:absolute;z-index:5;pointer-events:none;width:24px;height:24px;transform:translate(-50%,-50%);border-radius:50%;border:3px solid #12365d;box-shadow:0 0 0 2px white';
+    this.host.append(this.cursor);
+  }
 
-      this.hemiLight.position.set(0, 50, 0);
-      this.keyLight.position.set(18, 32, 22);
-      this.scene.add(this.hemiLight, this.keyLight, this.screenGroup);
-
-      this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-      this.controls.enableDamping = true;
-      this.controls.maxPolarAngle = Math.PI / 2 - 0.03;
-      this.controls.addEventListener('start', () => this.setMode('free'));
-      this.controls.addEventListener('change', () => {
-        if (!this.cursor.hidden) this.venue?.resetInput();
-        this.schedule();
-      });
-
-      this.renderer.domElement.addEventListener('webglcontextlost', this.lost);
-
-      this.resize = new ResizeObserver(() => this.fitSize());
-      this.resize.observe(this.host);
-      this.fitSize();
-      this.applyTheme(preferences.theme ?? 'daylight');
-
-      let label = 'WebGL';
-      try {
-        const gl = this.renderer.getContext();
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        if (ext) label = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
-      } catch {
-        label = 'WebGL';
-      }
-      const software = /swiftshader|llvmpipe|software/i.test(label);
-      this.callbacks.backend(`${label} · SDK`, software);
-    } catch (error) {
-      this.dispose();
-      throw error;
-    }
+  private ensureMount(document: VenueDocument, preferences: ThreePreferences): ThreeVenueMount {
+    if (this.mount) return this.mount;
+    const theme = preferences.theme ?? this.preferences.theme ?? 'daylight';
+    const mount = mountThreeVenue(this.host, document, {
+      antialias: preferences.quality !== 'low',
+      maxPixelRatio: preferences.quality === 'low' ? 1 : 2,
+      showRoom: false,
+      occlusion: true,
+      assets: this.equipmentAssets.assets,
+      lighting: toLightingPalette(theme),
+      ariaLabel: '3D 会场视图（SDK）',
+      input: {
+        enabled: () => !this.dead && this.selection.enabled,
+        mouseTapSlop: 5,
+      },
+      onControlsStart: () => this.setMode('free'),
+      onContextLost: () => {
+        this.callbacks.failed('3D 图形上下文已丢失，正在回退。');
+      },
+      onFocus: ({ x, y, target }) => {
+        this.cursor.hidden = !target;
+        this.cursor.style.left = x + 'px';
+        this.cursor.style.top = y + 'px';
+      },
+      onPickTarget: (hit) => {
+        if (hit.kind === 'marker') {
+          const anchor = hit.anchor;
+          if (anchor.kind !== 'entity') return;
+          const item = this.view?.objects.find((o) => (o.businessId ?? o.entityId) === anchor.id);
+          const entityId = item?.businessId ?? item?.sourceEntityId;
+          if (entityId) this.callbacks.select({ entityId });
+        } else if (hit.kind === 'seat') {
+          this.callbacks.select({ entityId: hit.entityId, seatId: hit.id });
+        } else {
+          this.callbacks.select({ entityId: hit.id });
+        }
+      },
+      onRender: () => {
+        if (this.mount) this.roomShell?.update(this.mount.camera);
+        this.drawSelection();
+      },
+    });
+    mount.controls.addEventListener('change', this.onControlsChange);
+    mount.scene.add(this.screenGroup);
+    this.mount = mount;
+    this.appliedTheme = theme;
+    const info = mount.getRendererInfo();
+    this.callbacks.backend(`${info.label} · SDK`, info.software);
+    return mount;
   }
 
   private setMode(next: ThreeView) {
@@ -132,42 +154,12 @@ export class SdkThreeEngine {
   private applyTheme(theme: ThreeTheme) {
     if (this.appliedTheme === theme) return;
     this.appliedTheme = theme;
-    const palette = THREE_THEME_PALETTES[theme];
-    this.scene.background = new T.Color(palette.clearColor);
-    this.renderer.setClearColor(palette.clearColor);
-    this.hemiLight.intensity = theme === 'daylight' ? Math.min(palette.hemiIntensity, 0.85) : palette.hemiIntensity;
-    this.keyLight.intensity = theme === 'daylight' ? Math.min(palette.keyIntensity, 0.95) : palette.keyIntensity;
-  }
-
-  private fitSize() {
-    if (this.dead) return;
-    const width = Math.max(1, this.host.clientWidth);
-    const height = Math.max(1, this.host.clientHeight);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height, false);
-    this.schedule();
-  }
-
-  private schedule() {
-    if (this.dead || this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      if (this.dead) return;
-      this.controls.update();
-      this.roomShell?.update(this.camera);
-      this.renderer.render(this.scene, this.camera);
-      this.drawSelection();
-    });
+    this.mount?.setLighting(toLightingPalette(theme));
   }
 
   /** 用 CSS 像素对齐相机投影。节点不接收指针，仍由下层画布处理拾取和拖拽。 */
   private drawSelection() {
-    const width = this.host.clientWidth;
-    const height = this.host.clientHeight;
-    const items = this.venue && width && height
-      ? this.venue.projectMarkers(this.camera, width, height, { limit: 20 })
-      : [];
+    const items = this.mount ? this.mount.projectMarkers(20) : [];
     while (this.pins.length > items.length) this.pins.pop()?.remove();
     items.forEach((item, i) => {
       let pin = this.pins[i];
@@ -189,6 +181,7 @@ export class SdkThreeEngine {
   }
 
   private rebuildFloor(width: number, depth: number, height: number, preferences: ThreePreferences) {
+    if (!this.mount) return;
     const theme = preferences.theme ?? 'daylight';
     const key = `${width}x${depth}x${height}:${theme}`;
     if (this.floorKey === key && this.roomShell) {
@@ -198,7 +191,7 @@ export class SdkThreeEngine {
     this.floorKey = key;
     this.clearScreens();
     if (this.roomShell) {
-      this.scene.remove(this.roomShell.group);
+      this.mount.scene.remove(this.roomShell.group);
       this.roomShell.dispose();
     }
     const palette = THREE_THEME_PALETTES[theme];
@@ -216,7 +209,7 @@ export class SdkThreeEngine {
         hideNearWall: preferences.hideNearWall,
       },
     );
-    this.scene.add(this.roomShell.group);
+    this.mount.scene.add(this.roomShell.group);
   }
 
   private buildSignature(view: VenueView) {
@@ -320,13 +313,9 @@ export class SdkThreeEngine {
   ) {
     if (this.dead) return;
     this.view = view;
-    if (!selection.enabled) this.venue?.resetInput();
+    this.preferences = preferences;
+    if (!selection.enabled) this.mount?.resetInput();
     this.selection = selection;
-    this.applyTheme(preferences.theme ?? 'daylight');
-    this.renderer.setPixelRatio(
-      Math.min(preferences.quality === 'low' ? 1 : window.devicePixelRatio || 1, 2),
-    );
-    this.rebuildFloor(view.room.width, view.room.depth, view.room.height, preferences);
 
     const sig = this.buildSignature(view);
     const { document, seatStates } = viewToVenueDocument(view, {
@@ -335,56 +324,26 @@ export class SdkThreeEngine {
       lockedSeats: selection.lockedSeats,
     });
 
-    if (!this.venue || sig !== this.docSignature) {
-      const hadVenue = !!this.venue;
+    const hadMount = !!this.mount;
+    const mount = this.ensureMount(document, preferences);
+    this.applyTheme(preferences.theme ?? 'daylight');
+    mount.renderer.setPixelRatio(
+      Math.min(preferences.quality === 'low' ? 1 : window.devicePixelRatio || 1, 2),
+    );
+    this.rebuildFloor(view.room.width, view.room.depth, view.room.height, preferences);
+
+    if (hadMount && sig !== this.docSignature) {
       this.clearScreens();
-      // 房间外壳由 rebuildFloor 独立维护，替换场景实体时保留地板。
-      if (this.venue) {
-        this.scene.remove(this.venue.group);
-        this.venue.dispose();
-      }
-      this.venue = createMeetingThreeVenue(document, {
-        occlusion: true,
-        assets: this.equipmentAssets.assets,
-      });
-      /**
-       * SDK 管理指针、键盘和射线检测，OrbitControls 仅处理相机。
-       * 替换场景时 dispose 自动解除绑定，焦点提示属于当前宿主。
-       */
       this.cursor.hidden = true;
-      this.venue.bindInput(this.renderer.domElement, this.camera, {
-        enabled: () => !this.dead && this.selection.enabled,
-        mouseTapSlop: 5,
-      });
-      this.venue.onInteraction('focus', ({ x, y, target }) => {
-        this.cursor.hidden = !target;
-        this.cursor.style.left = x + 'px';
-        this.cursor.style.top = y + 'px';
-      });
       this.appliedMarkers.clear();
-      /**
-       * 点击标记时使用 SDK 解析的实体锚点。预览对象映射回业务对象，
-       * 不向上层提交用于绘制的临时编号。
-       */
-      this.venue.onPickTarget(hit => {
-        if (hit.kind === 'marker') {
-          const anchor = hit.anchor;
-          if (anchor.kind !== 'entity') return;
-          const item = this.view?.objects.find(o => (o.businessId ?? o.entityId) === anchor.id);
-          const entityId = item?.businessId ?? item?.sourceEntityId;
-          if (entityId) this.callbacks.select({ entityId });
-        } else if (hit.kind === 'seat') {
-          this.callbacks.select({ entityId: hit.entityId, seatId: hit.id });
-        } else {
-          this.callbacks.select({ entityId: hit.id });
-        }
-      });
-      this.scene.add(this.venue.group);
+      mount.update(document);
+    }
+    if (!hadMount || sig !== this.docSignature) {
       this.docSignature = sig;
-      if (!hadVenue) this.locate('room');
+      if (!hadMount) this.locate('room');
     }
 
-    this.venue.patch(seatStates.entries());
+    mount.patchSeatStates(seatStates.entries());
     // 与选中定位使用同一可见对象集合，预览对象沿用文档实际采用的锚点 ID。
     const selected = visibleSelectionObjects(view, selection.entityIds);
     const next = new Map<string, VenueMarker>();
@@ -401,121 +360,100 @@ export class SdkThreeEngine {
     }
     const changes = diffMarkers(this.appliedMarkers, next);
     if (changes.length) {
-      this.venue.patchMarkers(changes);
+      mount.patchMarkers(changes);
       this.appliedMarkers = next;
     }
     this.syncScreens(view, preferences.theme ?? 'daylight', eventTitle);
-    this.schedule();
+    mount.redraw();
   }
 
   locate(viewMode: Exclude<ThreeView, 'free'>): boolean {
-    if (!this.view) return false;
+    if (!this.view || !this.mount) return false;
     const { width, depth } = this.view.room;
     const span = Math.max(width, depth, 6);
     if (viewMode === 'selected') {
       const objects = visibleSelectionObjects(this.view, this.selection.entityIds);
       const id = objects[0]?.businessId ?? objects[0]?.entityId;
-      if (!id || !this.venue) return false;
-      const center = this.venue.focus(id);
-      this.controls.target.copy(center);
-      this.camera.position.set(center.x, center.y + 6, center.z + 7);
+      if (!id) return false;
+      const ok = this.mount.focus(id, false);
+      if (!ok) return false;
+      this.setMode(viewMode);
+      return true;
     } else if (viewMode === 'stage') {
       const stage = this.view.objects.find(
         (o) => !o.muted && !o.removing && o.entity?.kind === '舞台',
       );
       if (!stage?.entity) return false;
-      this.controls.target.set(stage.entity.x, 1.2, stage.entity.z);
-      this.camera.position.set(stage.entity.x, 3.8, Math.min(depth + 2, stage.entity.z + span * 0.45));
+      this.mount.setCamera(
+        { x: stage.entity.x, y: 3.8, z: Math.min(depth + 2, stage.entity.z + span * 0.45) },
+        { x: stage.entity.x, y: 1.2, z: stage.entity.z },
+        false,
+      );
     } else if (viewMode === 'eye') {
       const entrance = this.view.features.find(
         (f) => !f.muted && !f.removing && f.kind === 'ENTRANCE',
       );
       if (!entrance) return false;
-      this.camera.position.set(entrance.x, 1.65, entrance.z);
-      this.controls.target.set(width / 2, 1.2, depth * 0.25);
+      this.mount.setCamera(
+        { x: entrance.x, y: 1.65, z: entrance.z },
+        { x: width / 2, y: 1.2, z: depth * 0.25 },
+        false,
+      );
     } else {
-      this.controls.target.set(width / 2, 0.6, depth / 2);
-      this.camera.position.set(width * 0.5, span * 0.88, depth * 1.52);
+      this.mount.setCamera(
+        { x: width * 0.5, y: span * 0.88, z: depth * 1.52 },
+        { x: width / 2, y: 0.6, z: depth / 2 },
+        false,
+      );
     }
-    this.applyCameraPose();
     this.setMode(viewMode);
-    this.schedule();
     return true;
   }
 
-  /**
-   * 切换预设或恢复镜头时清空上次拖动残留的惯性。
-   * OrbitControls 关闭阻尼后第一次更新仍会应用剩余位移，
-   * 因此先保留指定姿态，再恢复它，避免后续帧继续移动并清掉键盘焦点。
-   */
-  private applyCameraPose() {
-    const position = this.camera.position.clone();
-    const target = this.controls.target.clone();
-    const damping = this.controls.enableDamping;
-    this.controls.enableDamping = false;
-    try {
-      this.controls.update();
-    } finally {
-      this.controls.enableDamping = damping;
-      this.camera.position.copy(position);
-      this.controls.target.copy(target);
-    }
-    this.controls.update();
-  }
-
   snapshot(): SavedThreeCamera {
+    const mount = this.mount;
+    if (!mount) {
+      return { position: [0, 0, 0], target: [0, 0, 0], mode: this.cameraMode, near: 0.05, far: 10000 };
+    }
     return {
-      position: [this.camera.position.x, this.camera.position.y, this.camera.position.z],
-      target: [this.controls.target.x, this.controls.target.y, this.controls.target.z],
+      position: [mount.camera.position.x, mount.camera.position.y, mount.camera.position.z],
+      target: [mount.controls.target.x, mount.controls.target.y, mount.controls.target.z],
       mode: this.cameraMode,
-      near: this.camera.near,
-      far: this.camera.far,
+      near: mount.camera.near,
+      far: mount.camera.far,
     };
   }
 
   restore(saved: SavedThreeCamera) {
-    this.camera.near = saved.near;
-    this.camera.far = saved.far;
-    this.camera.updateProjectionMatrix();
-    this.camera.position.set(...saved.position);
-    this.controls.target.set(...saved.target);
-    this.applyCameraPose();
+    if (!this.mount) return;
+    this.mount.camera.near = saved.near;
+    this.mount.camera.far = saved.far;
+    this.mount.camera.updateProjectionMatrix();
+    this.mount.setCamera(
+      { x: saved.position[0], y: saved.position[1], z: saved.position[2] },
+      { x: saved.target[0], y: saved.target[1], z: saved.target[2] },
+      false,
+    );
     this.setMode(saved.mode);
-    this.schedule();
   }
-
-  private lost = (event: Event) => {
-    event.preventDefault();
-    if (this.frame) {
-      cancelAnimationFrame(this.frame);
-      this.frame = 0;
-    }
-    this.callbacks.failed('3D 图形上下文已丢失，正在回退。');
-  };
 
   dispose() {
     if (this.dead) return;
     this.dead = true;
     this.appliedMarkers.clear();
     for (const pin of this.pins.splice(0)) pin.remove();
-    cancelAnimationFrame(this.frame);
-    this.resize?.disconnect();
     this.clearScreens();
     this.equipmentAssets.dispose();
-    if (this.roomShell) {
-      this.scene.remove(this.roomShell.group);
+    if (this.roomShell && this.mount) {
+      this.mount.scene.remove(this.roomShell.group);
       this.roomShell.dispose();
       this.roomShell = undefined;
     }
-    if (this.venue) {
-      this.scene.remove(this.venue.group);
-      this.venue.dispose();
-      this.venue = undefined;
+    if (this.mount) {
+      this.mount.controls.removeEventListener('change', this.onControlsChange);
+      this.mount.dispose();
+      this.mount = undefined;
     }
-    this.renderer?.domElement?.removeEventListener('webglcontextlost', this.lost);
-    this.controls?.dispose();
-    this.renderer?.dispose();
     this.cursor.remove();
-    this.renderer?.domElement?.remove();
   }
 }
