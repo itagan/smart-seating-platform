@@ -1,6 +1,13 @@
+import {
+  snapBoxTranslation,
+  type AlignmentGuide,
+} from "@itagan/venue-engine/geometry";
 import type { VenueEntity } from "./venue-draft-api";
 import { footprintBounds, type RoomBounds } from "./venue-footprint";
-import { buildEntitySpatialGrid, queryEntityAxisWindow, type EntitySpatialGrid } from "./venue-spatial-index";
+import {
+  buildEntitySpatialGrid,
+  type EntitySpatialGrid,
+} from "./venue-spatial-index";
 
 /**
  * 2D 搭建辅助对齐参考线（仅用于画布视觉引导，不写入草稿或修订）。
@@ -28,129 +35,68 @@ export type PointSnapResult = Readonly<{
   guides: readonly AlignmentGuideLine[];
 }>;
 
-type AxisTarget = Readonly<{
-  value: number;
-  kind: AlignmentGuideLine["kind"];
-  label: string;
-  minSpan: number;
-  maxSpan: number;
-}>;
-
-type AxisResolution = Readonly<{
-  delta: number;
-  guide?: AlignmentGuideLine;
-}>;
-
 const roundMm = (value: number) => Math.round(value * 1000) / 1000;
 
-/**
- * 在单一坐标轴（X 或 Z）上寻找最优对齐目标及参考线。
- *
- * - 当开启磁吸（snapEnabled）时：优先吸附到距离最近的会场中线、邻近物体中心或外缘；
- *   若邻近物体未命中则按网格步长（默认 0.5 米）对齐，保证桌距工整。
- * - 当关闭磁吸时：严格保留原始指针偏移，仅在接近对齐目标时绘制参考线。
- */
-function resolveAxisAlignment(
+function movingEdgeLabel(
   axis: "x" | "z",
-  movingAnchors: readonly { value: number; edgeLabel: string }[],
-  movingOrthoMin: number,
-  movingOrthoMax: number,
-  targets: readonly AxisTarget[],
-  rawDelta: number,
-  snapEnabled: boolean,
-  gridStepMeters: number,
-  snapTolerance: number,
-  displayTolerance: number,
-): AxisResolution {
-  let bestTarget: { deltaOffset: number; target: AxisTarget; matchLabel: string } | undefined;
-  let bestAbs = Infinity;
-
-  for (const anchor of movingAnchors) {
-    const movedAnchor = anchor.value + rawDelta;
-    for (const target of targets) {
-      const diff = target.value - movedAnchor;
-      const absDiff = Math.abs(diff);
-      if (absDiff < bestAbs) {
-        bestAbs = absDiff;
-        bestTarget = {
-          deltaOffset: diff,
-          target,
-          matchLabel: target.kind === "room-center" ? target.label : `${anchor.edgeLabel}${target.label}`,
-        };
-      }
-    }
+  edge?: "min" | "center" | "max",
+): string {
+  if (axis === "x") {
+    if (edge === "min") return "左";
+    if (edge === "max") return "右";
+    return "中线";
   }
-
-  let appliedDelta = rawDelta;
-  if (snapEnabled) {
-    if (bestTarget && bestAbs <= snapTolerance) {
-      appliedDelta = roundMm(rawDelta + bestTarget.deltaOffset);
-    } else if (gridStepMeters > 0) {
-      const center = movingAnchors[0]!.value;
-      const snappedCenter = Math.round((center + rawDelta) / gridStepMeters) * gridStepMeters;
-      if (Math.abs(snappedCenter - (center + rawDelta)) <= snapTolerance * 0.7) {
-        appliedDelta = roundMm(snappedCenter - center);
-      }
-    }
-  }
-
-  const effectiveTolerance = snapEnabled ? Math.min(displayTolerance, 0.08) : displayTolerance;
-  let activeGuide: AlignmentGuideLine | undefined;
-  let closestRemaining = Infinity;
-
-  for (const anchor of movingAnchors) {
-    const finalAnchor = anchor.value + appliedDelta;
-    for (const target of targets) {
-      const remaining = Math.abs(target.value - finalAnchor);
-      if (remaining <= effectiveTolerance && remaining < closestRemaining) {
-        closestRemaining = remaining;
-        activeGuide = {
-          axis,
-          position: roundMm(target.value),
-          from: roundMm(Math.min(movingOrthoMin, target.minSpan)),
-          to: roundMm(Math.max(movingOrthoMax, target.maxSpan)),
-          kind: target.kind,
-          label: target.kind === "room-center" ? target.label : `${anchor.edgeLabel}${target.label}`,
-        };
-      }
-    }
-  }
-
-  return { delta: appliedDelta, guide: activeGuide };
+  if (edge === "min") return "前";
+  if (edge === "max") return "后";
+  return "中轴";
 }
 
-function collectAxisTargets(
+function targetEdgeLabel(
   axis: "x" | "z",
-  roomSpan: number,
-  orthoRoomSpan: number,
-  stationary: readonly { bounds: RoomBounds; entity: VenueEntity }[],
-): AxisTarget[] {
-  const targets: AxisTarget[] = [
-    {
-      value: roomSpan / 2,
+  edge?: "min" | "center" | "max",
+  name = "",
+): string {
+  if (axis === "x") {
+    if (edge === "min") return `齐${name}左缘`;
+    if (edge === "max") return `齐${name}右缘`;
+    return `对齐${name}中线`;
+  }
+  if (edge === "min") return `齐${name}前缘`;
+  if (edge === "max") return `齐${name}后缘`;
+  return `对齐${name}中轴`;
+}
+
+function toGuideLine(
+  guide: AlignmentGuide,
+  names: ReadonlyMap<string, string>,
+): AlignmentGuideLine {
+  const axis: "x" | "z" = guide.axis === "x" ? "x" : "z";
+  if (guide.kind === "bounds-center") {
+    return {
+      axis,
+      position: guide.position,
+      from: guide.from,
+      to: guide.to,
       kind: "room-center",
-      label: axis === "x" ? "水平居中" : "进深居中",
-      minSpan: 0,
-      maxSpan: orthoRoomSpan,
-    },
-  ];
-  for (const item of stationary) {
-    const minOrtho = axis === "x" ? item.bounds.minZ : item.bounds.minX;
-    const maxOrtho = axis === "x" ? item.bounds.maxZ : item.bounds.maxX;
-    const minAxis = axis === "x" ? item.bounds.minX : item.bounds.minZ;
-    const maxAxis = axis === "x" ? item.bounds.maxX : item.bounds.maxZ;
-    const centerAxis = axis === "x" ? item.entity.x : item.entity.z;
-    targets.push(
-      { value: centerAxis, kind: "entity-center", label: "中心对齐", minSpan: minOrtho, maxSpan: maxOrtho },
-      { value: minAxis, kind: "entity-edge", label: "齐边", minSpan: minOrtho, maxSpan: maxOrtho },
-      { value: maxAxis, kind: "entity-edge", label: "齐边", minSpan: minOrtho, maxSpan: maxOrtho },
-    );
+      label: axis === "x" ? "会场中线" : "会场横中线",
+    };
   }
-  return targets;
+  const name = guide.targetId ? (names.get(guide.targetId) ?? "") : "";
+  return {
+    axis,
+    position: guide.position,
+    from: guide.from,
+    to: guide.to,
+    kind: guide.kind === "target-center" ? "entity-center" : "entity-edge",
+    label:
+      movingEdgeLabel(axis, guide.movingEdge) +
+      targetEdgeLabel(axis, guide.targetEdge, name),
+  };
 }
 
 /**
- * 为 2D 拖拽（移动或 Alt 复制）计算可选磁吸偏移与动态辅助参考线。
+ * 为 2D 拖拽移动计算可选磁吸偏移与辅助对齐参考线。
+ * 底层对齐与空间索引委托 `@itagan/venue-engine/geometry` 的 `snapBoxTranslation`。
  */
 export function computeDragSnapAndGuides(params: {
   roomWidth: number;
@@ -167,65 +113,40 @@ export function computeDragSnapAndGuides(params: {
   snapToleranceMeters?: number;
   guideToleranceMeters?: number;
 }): DragSnapResult {
-  const gridStep = params.gridStepMeters ?? 0.5;
-  const snapTol = params.snapToleranceMeters ?? 0.25;
-  const guideTol = params.guideToleranceMeters ?? 0.12;
-  const searchMargin = snapTol * 2 + guideTol + 0.05;
-
-  const grid = params.entityGrid ?? buildEntitySpatialGrid(params.stationaryEntities ?? []);
-
-  const xAnchors = [
-    { value: params.movingCenter.x, edgeLabel: "中线" },
-    { value: params.movingBounds.minX, edgeLabel: "左" },
-    { value: params.movingBounds.maxX, edgeLabel: "右" },
-  ];
-  const zAnchors = [
-    { value: params.movingCenter.z, edgeLabel: "中轴" },
-    { value: params.movingBounds.minZ, edgeLabel: "前" },
-    { value: params.movingBounds.maxZ, edgeLabel: "后" },
-  ];
-
-  const xWindowMin = Math.min(params.movingCenter.x, params.movingBounds.minX) + params.rawDx - searchMargin;
-  const xWindowMax = Math.max(params.movingCenter.x, params.movingBounds.maxX) + params.rawDx + searchMargin;
-  const zWindowMin = Math.min(params.movingCenter.z, params.movingBounds.minZ) + params.rawDz - searchMargin;
-  const zWindowMax = Math.max(params.movingCenter.z, params.movingBounds.maxZ) + params.rawDz + searchMargin;
-
-  const xStationary = queryEntityAxisWindow(grid, "x", xWindowMin, xWindowMax, params.excludeIds);
-  const zStationary = queryEntityAxisWindow(grid, "z", zWindowMin, zWindowMax, params.excludeIds);
-
-  const xTargets = collectAxisTargets("x", params.roomWidth, params.roomDepth, xStationary);
-  const zTargets = collectAxisTargets("z", params.roomDepth, params.roomWidth, zStationary);
-
-  const resolvedX = resolveAxisAlignment(
-    "x",
-    xAnchors,
-    params.movingBounds.minZ + params.rawDz,
-    params.movingBounds.maxZ + params.rawDz,
-    xTargets,
+  const grid =
+    params.entityGrid ?? buildEntitySpatialGrid(params.stationaryEntities ?? []);
+  const names = new Map(
+    grid.entries.map((entry) => [entry.entity.entityId, entry.entity.name]),
+  );
+  const res = snapBoxTranslation(
+    {
+      minX: params.movingBounds.minX,
+      maxX: params.movingBounds.maxX,
+      minY: params.movingBounds.minZ,
+      maxY: params.movingBounds.maxZ,
+    },
     params.rawDx,
-    params.snapEnabled,
-    gridStep,
-    snapTol,
-    guideTol,
-  );
-  const resolvedZ = resolveAxisAlignment(
-    "z",
-    zAnchors,
-    params.movingBounds.minX + resolvedX.delta,
-    params.movingBounds.maxX + resolvedX.delta,
-    zTargets,
     params.rawDz,
-    params.snapEnabled,
-    gridStep,
-    snapTol,
-    guideTol,
+    grid.alignment,
+    {
+      snap: params.snapEnabled,
+      gridStep: params.gridStepMeters ?? 0.5,
+      snapTolerance: params.snapToleranceMeters ?? 0.25,
+      displayTolerance: params.guideToleranceMeters ?? 0.12,
+      bounds: {
+        minX: 0,
+        maxX: params.roomWidth,
+        minY: 0,
+        maxY: params.roomDepth,
+      },
+      excludeIds: params.excludeIds,
+    },
   );
-
-  const guides: AlignmentGuideLine[] = [];
-  if (resolvedX.guide) guides.push(resolvedX.guide);
-  if (resolvedZ.guide) guides.push(resolvedZ.guide);
-
-  return { dx: resolvedX.delta, dz: resolvedZ.delta, guides };
+  return {
+    dx: res.dx,
+    dz: res.dy,
+    guides: res.guides.map((g) => toGuideLine(g, names)),
+  };
 }
 
 /**
@@ -234,7 +155,9 @@ export function computeDragSnapAndGuides(params: {
 export function computePointSnapAndGuides(params: {
   roomWidth: number;
   roomDepth: number;
-  footprint: Pick<VenueEntity, "width" | "depth"> & { slots?: readonly { x: number; z: number }[] };
+  footprint: Pick<VenueEntity, "width" | "depth"> & {
+    slots?: readonly { x: number; z: number }[];
+  };
   rawX: number;
   rawZ: number;
   rotationY?: number;

@@ -1,3 +1,4 @@
+import { adjustGroupCount as adjustCount } from '@itagan/venue-seating';
 import type { DraftState } from '../venue/venue-draft-api';
 import { isAutoAssignable, type ProjectedSeat, type SeatingProjection } from './seating-projection';
 import { enabledTrialRules, isVip, matchesSelector, orderedTablesFromProjection, resolveZoneEntityIds } from './rule-matching';
@@ -63,12 +64,7 @@ export function eligibilityIssue(person:PersonSummary) {
     ? '已标记缺席，请核对参会状态。' : '已取消参会，请核对参会状态。';
 }
 
-/** 部门计数既包含原有座次，也包含本轮候选，换位时不能误删仍在桌上的其他同事。 */
-function adjustCount(counts:Map<string,number>, id:string, delta:number) {
-  const count = (counts.get(id) ?? 0) + delta;
-  if (count) counts.set(id, count);
-  else counts.delete(id);
-}
+/** 部门计数既包含原有座次，也包含本轮候选，底层委托 `@itagan/venue-seating` 的 `adjustGroupCount`。 */
 
 function avoids(rule:Extract<SeatingRule,{type:'AVOID_PAIRS'}>, person:PersonSummary, table:Table) {
   const {deptA,deptB} = rule.params;

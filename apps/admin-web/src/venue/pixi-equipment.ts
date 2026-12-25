@@ -1,4 +1,7 @@
-import type { EntityRenderContext } from '@itagan/venue-engine/objects';
+import {
+  createEntityRegistry,
+  type EntityRenderContext,
+} from '@itagan/venue-engine/objects';
 import type { ViewerTheme } from '@itagan/venue-engine/viewer';
 
 export const MEETING_ROOM_THEME: Pick<ViewerTheme, 'room' | 'features'> = {
@@ -13,16 +16,14 @@ export const MEETING_ROOM_THEME: Pick<ViewerTheme, 'room' | 'features'> = {
 };
 
 /**
- * 与 H5 2D 查看器同构的 x-* 自定义设备绘制钩子。
- * 返回 true 表示接管绘制，其余内置实体继续走 SDK 默认渲染。
+ * 基于 SDK `createEntityRegistry` 的声明式 x-* 自定义设备注册表。
+ * 与 H5 2D 查看器共享同构绘制语义；其余内置实体继续走 SDK 默认渲染。
  */
-export function drawMeetingEquipment(ctx: EntityRenderContext): boolean {
-  const { entity, width: w, height: h, graphics: g } = ctx;
-  const hw = w / 2;
-  const hh = h / 2;
-
-  switch (entity.kind) {
-    case 'x-screen': {
+export const meetingEntityRegistry = createEntityRegistry({
+  'x-screen': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      const hw = w / 2;
+      const hh = h / 2;
       g.rect(-hw, -hh, w, h)
         .fill({ color: '#0f172a', alpha: 0.92 })
         .stroke({ color: '#38bdf8', width: 2 });
@@ -34,8 +35,12 @@ export function drawMeetingEquipment(ctx: EntityRenderContext): boolean {
         Math.max(2, h - inset * 2),
       ).fill({ color: '#1e3a8a', alpha: 0.65 });
       return true;
-    }
-    case 'x-podium': {
+    },
+  },
+  'x-podium': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      const hw = w / 2;
+      const hh = h / 2;
       g.roundRect(-hw, -hh, w, h, Math.min(6, w * 0.2, h * 0.2))
         .fill({ color: '#78350f', alpha: 0.9 })
         .stroke({ color: '#f59e0b', width: 1.5 });
@@ -44,8 +49,12 @@ export function drawMeetingEquipment(ctx: EntityRenderContext): boolean {
         alpha: 0.95,
       });
       return true;
-    }
-    case 'x-av-desk': {
+    },
+  },
+  'x-av-desk': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      const hw = w / 2;
+      const hh = h / 2;
       g.roundRect(-hw, -hh, w, h, 3)
         .fill({ color: '#1e293b', alpha: 0.9 })
         .stroke({ color: '#94a3b8', width: 1.5 });
@@ -58,35 +67,46 @@ export function drawMeetingEquipment(ctx: EntityRenderContext): boolean {
         });
       }
       return true;
-    }
-    case 'x-camera': {
-      const r = Math.max(3, Math.min(hw, hh) * 0.8);
+    },
+  },
+  'x-camera': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      const r = Math.max(3, Math.min(w / 2, h / 2) * 0.8);
       g.circle(0, 0, r)
         .fill({ color: '#334155', alpha: 0.92 })
         .stroke({ color: '#cbd5e1', width: 1.5 });
       g.circle(0, 0, r * 0.45).fill({ color: '#0ea5e9', alpha: 0.9 });
       return true;
-    }
-    case 'x-light': {
-      const r = Math.max(3, Math.min(hw, hh) * 0.75);
+    },
+  },
+  'x-light': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      const r = Math.max(3, Math.min(w / 2, h / 2) * 0.75);
       g.circle(0, 0, r)
         .fill({ color: '#fef08a', alpha: 0.75 })
         .stroke({ color: '#eab308', width: 1.5 });
       return true;
-    }
-    case 'x-barrier': {
-      g.rect(-hw, -hh, w, h)
+    },
+  },
+  'x-barrier': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      g.rect(-w / 2, -h / 2, w, h)
         .fill({ color: '#475569', alpha: 0.82 })
         .stroke({ color: '#f97316', width: 1.5 });
       return true;
-    }
-    case 'x-reception': {
-      g.roundRect(-hw, -hh, w, h, Math.min(6, h * 0.35))
+    },
+  },
+  'x-reception': {
+    draw2D({ width: w, height: h, graphics: g }: EntityRenderContext) {
+      g.roundRect(-w / 2, -h / 2, w, h, Math.min(6, h * 0.35))
         .fill({ color: '#0f766e', alpha: 0.88 })
         .stroke({ color: '#5eead4', width: 1.5 });
       return true;
-    }
-    default:
-      return false;
-  }
+    },
+  },
+});
+
+/** 兼容现有直接调用：委托至声明式 `meetingEntityRegistry`。 */
+export function drawMeetingEquipment(ctx: EntityRenderContext): boolean {
+  return meetingEntityRegistry.get(ctx.entity.kind)?.draw2D?.(ctx) === true;
 }

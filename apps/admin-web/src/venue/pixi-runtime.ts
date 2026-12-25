@@ -8,7 +8,10 @@ import {
 import type { DraftState } from './venue-draft-api';
 import type { dispatchObjectEdit } from './dispatch-object-edit';
 import { meetingDocument } from './meeting-sdk-document';
-import { drawMeetingEquipment, MEETING_ROOM_THEME } from './pixi-equipment';
+import {
+  MEETING_ROOM_THEME,
+  meetingEntityRegistry,
+} from './pixi-equipment';
 import { EDITOR_MARKER_OPTIONS } from './pixi-overlays';
 
 /**
@@ -113,7 +116,7 @@ export const mount: MountCanvas = async (host, frame, actions) => {
     showRoom: true,
     showFeatures: true,
     theme: MEETING_ROOM_THEME,
-    renderHooks: { drawEntity: drawMeetingEquipment },
+    entityRegistry: meetingEntityRegistry,
     cacheBudget: {
       overviewBytes: 16 * 1024 ** 2,
       rowBytes: 12 * 1024 ** 2,
