@@ -20,10 +20,16 @@ class VenueDraftRepository {
 
     List<EventSummary> eventsFor(String actor) {
         return jdbc.query("""
-                SELECT e.event_id, e.name, m.can_edit
-                FROM venue_event e JOIN event_member m ON m.event_id = e.event_id
-                WHERE m.actor = ? ORDER BY e.event_id
-                """, (row, index) -> new EventSummary(row.getString(1), row.getString(2), row.getBoolean(3)), actor);
+                SELECT e.event_id, e.name, COALESCE(m.can_edit, FALSE)
+                FROM venue_event e
+                LEFT JOIN event_member m ON m.event_id = e.event_id AND m.actor = ?
+                WHERE m.actor = ?
+                   OR (? = 'viewer' AND EXISTS (
+                       SELECT 1 FROM event_release_pointer p WHERE p.event_id = e.event_id
+                   ))
+                ORDER BY e.event_id
+                """, (row, index) -> new EventSummary(row.getString(1), row.getString(2), row.getBoolean(3)),
+                actor, actor, actor);
     }
 
     /** Keep permission stable until a write finishes without locking or upgrading the event row. */

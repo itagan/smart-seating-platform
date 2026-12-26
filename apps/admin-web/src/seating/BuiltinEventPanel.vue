@@ -161,8 +161,8 @@ async function adjust(text: NonNullable<typeof draft.value>) {
     </div>
     <div class="fields" :inert="busy" @input="error=''" @change="error=''">
       <p v-if="first" class="wide">首场使用内置布局和规则。预览后填写活动名称和名单，确认创建才会使用本次授权。</p>
-      <label v-else class="wide">创建权限所在活动
-        <ElSelect v-model="sourceId" filterable aria-label="创建权限所在活动" placeholder="选择一个有权限的活动">
+      <label v-else class="wide">归属工作空间（仅校验权限）
+        <ElSelect v-model="sourceId" filterable aria-label="归属工作空间" placeholder="选择一个有权限的活动">
           <ElOption v-for="event in sourceOptions" :key="event.eventId" :label="event.name" :value="event.eventId"/>
         </ElSelect>
       </label>

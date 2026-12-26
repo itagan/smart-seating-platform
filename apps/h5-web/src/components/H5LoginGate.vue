@@ -96,7 +96,8 @@ const password = ref("");
         <label for="att-event">选择会场案例</label>
         <ElSelect
           id="att-event"
-          :model-value="props.eventChoice"
+          :model-value="DEMO_EVENT_PRESETS.some(p => p.eventId === props.eventChoice) ? props.eventChoice : ''"
+          placeholder="请选择活动"
           :disabled="busy"
           :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
           @update:model-value="emit('update:eventChoice', String($event))"

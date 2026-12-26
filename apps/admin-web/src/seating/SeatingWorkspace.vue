@@ -669,7 +669,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
                     @click="selectPerson(person.personId,$event)">
               <span class="person-main">
                 <strong>{{ person.name }}<small v-if="person.externalId" class="person-ext"> · {{ person.externalId }}</small></strong>
-                <small v-if="person.vipLevel && person.vipLevel !== 'NONE'" class="vip-tag">{{ person.vipLevel }}</small>
+                <small v-if="person.vipLevel && person.vipLevel !== 'NONE'" class="vip-tag">{{ person.vipLevel === 'STANDARD' ? '普通' : person.vipLevel }}</small>
               </span>
               <span class="person-sub-row">
                 <small class="person-meta">{{ person.department || '未分部门' }} · {{ person.title || '参会人' }}</small>
@@ -1014,7 +1014,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
     >
       <div class="temp-person-form">
         <p class="hint" style="margin: 0">
-          支持上传 CSV 文件或直接粘贴多行名单，格式：<code>姓名,编号,部门,职务,等级(STANDARD/VIP)</code>
+          支持上传 CSV 文件或直接粘贴多行名单，格式：<code>姓名,编号,部门,职务,等级(普通/VIP)</code>
         </p>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <input ref="batchCsvInputRef" type="file" accept=".csv,.txt,text/csv" style="display: none" @change="onBatchCsvSelected" />
@@ -1025,7 +1025,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
           v-model="batchImportText"
           rows="6"
           :disabled="batchImporting"
-          placeholder="姓名,编号,部门,职务,等级&#10;张三,P-001,研发中心,工程师,STANDARD&#10;李四,P-002,市场部,总监,VIP"
+          placeholder="姓名,编号,部门,职务,等级&#10;张三,P-001,研发中心,工程师,普通&#10;李四,P-002,市场部,总监,VIP"
           style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: inherit;"
         />
         <p v-if="parsedBatchPeople.length" class="hint" style="margin: 0">
@@ -1235,12 +1235,15 @@ async function handleDragSwap(seatA: string, seatB: string) {
   z-index: 30;
   display: grid;
   gap: 4px;
-  min-width: 130px;
+  min-width: 132px;
   padding: 6px;
   border: 1px solid #dbe2ee;
   border-radius: 8px;
   background: #ffffff;
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+@media (max-width: 1400px) {
+  .more-menu-panel { left: 0; right: auto; }
 }
 .more-menu-panel :deep(.el-button) { margin-left: 0; justify-content: flex-start; width: 100%; }
 .seating-center :deep(.venue-viewport) { min-height:0; }

@@ -17,6 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 const onlyAssigned = ref(true);
+const hideEmptySeats = ref(false);
 const filterText = ref('');
 
 const visibleGroups = computed(() => {
@@ -41,6 +42,7 @@ function printCards() {
             width="min(92vw, 820px)" append-to-body @close="emit('close')">
     <div class="table-cards-toolbar">
       <ElCheckbox v-model="onlyAssigned">仅显示已有人员入座的桌组</ElCheckbox>
+      <ElCheckbox v-model="hideEmptySeats">隐藏空席（桌卡模式）</ElCheckbox>
       <ElInput v-model="filterText" size="small" class="table-cards-search" placeholder="筛选桌名 / 嘉宾 / 部门…" clearable />
       <span class="hint">共 {{ visibleGroups.length }} / {{ groups.length }} 个桌组</span>
     </div>
@@ -52,7 +54,7 @@ function printCards() {
           <small>{{ group.assignedCount }} / {{ group.totalSeats }} 席</small>
         </header>
         <ul>
-          <li v-for="seat in group.seats" :key="seat.seatId" :class="{ empty: !seat.person }">
+          <li v-for="seat in (hideEmptySeats ? group.seats.filter(s => !!s.person) : group.seats)" :key="seat.seatId" :class="{ empty: !seat.person }">
             <span class="seat-code">{{ seat.code }}</span>
             <span class="seat-person">{{ seat.person ? seat.person.name : (seat.disabled ? '不可用' : '空席') }}</span>
             <small v-if="seat.person?.department">{{ seat.person.department }}</small>

@@ -139,7 +139,7 @@ const seatingWorkspace = useSeatingWorkspace({
     if (state.value?.draftId !== result.draftId) throw new Error('会场已创建，请重试读取');
     firstEntering.value = false;
     firstWriting.value = false;
-    workspaceTab.value = 'rules';
+    workspaceTab.value = 'venue';
   },
   eventId: computed(() => event.value?.eventId),
   canEdit: computed(() => !!event.value?.canEdit),

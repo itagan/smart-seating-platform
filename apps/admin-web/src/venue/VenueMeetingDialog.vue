@@ -93,6 +93,7 @@ const MEETING_SCALE_PRESETS: readonly MeetingScalePreset[] = [
   { label: "阶梯教室 (120)", kind: "CLASSROOM", attendance: 120, includeStage: true },
   { label: "错列晚宴 (120)", kind: "CRESCENT", attendance: 120, includeStage: true },
   { label: "百人宴会 (120)", kind: "BANQUET", attendance: 120, includeStage: true },
+  { label: "大型圆桌 (240)", kind: "BANQUET", attendance: 240, includeStage: true },
   { label: "学术报告 (240)", kind: "THEATER", attendance: 240, includeStage: true },
   { label: "千人峰会 (1,000)", kind: "THEATER", attendance: 1000, includeStage: true },
   { label: "万人大会 (10,000)", kind: "THEATER", attendance: 10000, includeStage: true },

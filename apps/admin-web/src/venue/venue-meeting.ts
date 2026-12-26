@@ -50,7 +50,7 @@ export type MeetingProposal = Readonly<{
 export type MeetingOptions = Readonly<{ baseRevision: number; proposals: readonly MeetingProposal[] }>;
 
 export const newMeetingInput = (): MeetingInput => ({
-  version: "standard-meeting-v1", kind: "THEATER", targetAttendance: 48, includeStage: false,
+  version: "standard-meeting-v1", kind: "THEATER", targetAttendance: 48, includeStage: true,
   unitSeatCount: null, workshopTableKind: null, direction: "AUTO", targetFeatureId: null,
 });
 export const allowsStage = (kind: MeetingKind) => kind !== "BOARDROOM" && kind !== "U_SHAPE";
