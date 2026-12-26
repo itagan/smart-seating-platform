@@ -14,7 +14,7 @@ import VenueHistoryMenu from "./VenueHistoryMenu.vue";
 import VenuePlacementMode from "./VenuePlacementMode.vue";
 import { useVenueHistory } from './useVenueHistory';
 import { useVenuePanels } from "./useVenuePanels";
-import type { CanvasDraft, CanvasTools } from "./pixi-runtime";
+import type { CanvasDraft, CanvasTools, GestureBase } from "./pixi-runtime";
 import VenuePixiCanvas from "./VenuePixiCanvas.vue";
 import { buildEditorPreviewShapes, buildEditorSpatialMarkers } from "./pixi-overlays";
 import { dispatchObjectEdit } from "./dispatch-object-edit";
@@ -51,7 +51,6 @@ import { useVenueDraft } from "./useVenueDraft";
 import { newBatchForm, type BatchForm } from "./venue-batch";
 import { VENUE_MAX_OBJECTS } from "./venue-scale";
 import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
-import type { GestureBase } from './useVenuePointer';
 import { inventoryCounts } from './venue-inventory';
 
 import { angleLabel, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
@@ -903,7 +902,7 @@ const pixiFrame = computed(() => {
     document: pixiDocument.value,
     draftId: creatingRoom.value ? 'new-room' : state.value!.draftId,
     revision: creatingRoom.value ? 0 : state.value!.revision,
-    selection: creatingRoom.value ? [] : selectedIds.value,
+    selection: (creatingRoom.value || editMode.value === 'place' || !!placementCandidate.value) ? [] : selectedIds.value,
   };
 });
 const pixiPreviews = computed(() => {
@@ -2028,7 +2027,7 @@ watch(featureForm, () => {
               <ElButton size="small" :aria-pressed="pixiMeasure" :disabled="!pixiEditable || !!placingFeature"
                         title="依次单击起点和终点，Esc 退出" @click="pixiMeasure = !pixiMeasure">{{ pixiMeasure ? '退出测量' : '测量' }}</ElButton>
               <ElButton size="small" :aria-pressed="canvasDisplay.scale" @click="canvasDisplay.scale = !canvasDisplay.scale">标尺</ElButton>
-              <ElButton size="small" :aria-pressed="pixiSnap" @click="pixiSnap = !pixiSnap">{{ pixiSnap ? '吸附开' : '吸附关' }}</ElButton>
+              <ElButton size="small" :aria-pressed="pixiSnap" :disabled="!pixiEditable" @click="pixiSnap = !pixiSnap">{{ pixiSnap ? '吸附开' : '吸附关' }}</ElButton>
               <ElButton size="small" @click="pixiCanvas?.fit()">适应全场</ElButton>
             </template>
           </div>
@@ -2312,8 +2311,8 @@ watch(featureForm, () => {
             <div v-if="placementCandidate"><dt>候选席位</dt><dd>{{ placementCandidate.preset.slots.length }} 席</dd></div>
           </dl>
           <template v-if="inspectorMode === '2d'">
-            <p v-if="selectedEntity && !transformCandidate" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
-            <p v-else-if="selectedObjects.length > 1" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
+            <p v-if="selectedEntity && !transformCandidate && !placementCandidate && !featurePreview" class="hint">{{ selectedEntity.anchors.length }} 个已确认业务席位</p>
+            <p v-else-if="selectedObjects.length > 1 && !placementCandidate && !featurePreview" class="hint">已选 {{ selectedObjects.length }} 件物品</p>
           </template>
         </template>
         <template v-else-if="candidate"></template>

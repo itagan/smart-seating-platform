@@ -1472,10 +1472,15 @@ onUnmounted(() => {
   background: #0e1320;
 }
 
+.is-dark .mode-pills button {
+  color: #cbd5e1;
+}
+
 .mode-pills button {
   border: 0;
   border-radius: 7px;
-  padding: 4px 9px;
+  min-height: 32px;
+  padding: 5px 10px;
   font-size: 12px;
   color: #475569;
   background: transparent;
@@ -1551,6 +1556,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  box-sizing: border-box;
+  padding-right: 4px;
+  scrollbar-width: none;
   overflow-x: auto;
   scrollbar-width: none;
 }

@@ -19,10 +19,11 @@ import type { ProjectedSeat } from './seating-projection';
 type PixiViewerOptions = NonNullable<Parameters<typeof createSceneViewer>[1]>;
 
 export const h5SeatColors = {
-  available: '#0f9a78',
-  assigned: '#2265dc',
-  locked: '#b7790c',
-  disabled: '#788492',
+  available: '#ffffff',
+  assigned: '#10b981',
+  vip: '#3b82f6',
+  locked: '#f59e0b',
+  disabled: '#94a3b8',
 } as const;
 
 const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = equipmentKinds;
@@ -148,8 +149,14 @@ export function buildH5VenueDocument(
       companion: false,
       aisleBefore: false,
     });
-    const colorKey =
-      seat.status === 'occupied' ? 'assigned' : seat.status;
+    const isVip =
+      seat.status === 'occupied' &&
+      Boolean(seat.person?.vipLevel && seat.person.vipLevel !== 'NORMAL' && seat.person.vipLevel !== 'STANDARD');
+    const colorKey = isVip
+      ? 'vip'
+      : seat.status === 'occupied'
+        ? 'assigned'
+        : seat.status;
     seatStates.set(seat.seatId, { colorKey });
   }
 

@@ -463,6 +463,11 @@ async function copyShareLink() {
 }
 
 .sheet-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: inherit;
+  padding-bottom: 6px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;

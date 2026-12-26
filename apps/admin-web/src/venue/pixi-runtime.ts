@@ -18,6 +18,8 @@ import { EDITOR_MARKER_OPTIONS } from './pixi-overlays';
 /**
  * 工作台只交付可见场景和草稿基线。SDK 不接收鉴权、名单或历史写入能力。
  */
+export type GestureBase = Readonly<{ draftId: string; revision: number; copy?: boolean }>;
+
 export type CanvasFrame = Pick<
   DraftState,
   'draftId' | 'revision' | 'document'
@@ -76,6 +78,7 @@ export type CanvasInstance = {
    */
   syncTool: () => void;
   setPlacingMode: (active: boolean) => void;
+  worldPointFromClient: (clientX: number, clientY: number) => { x: number; z: number } | undefined;
   setPreviewShapes: (items: readonly EditorPreviewShape[]) => void;
   setMarkers: (items: readonly EditorMarker[]) => void;
   patchMarkers: (changes: Iterable<readonly [string, EditorMarker | null]>) => void;
@@ -133,12 +136,8 @@ export const mount: MountCanvas = async (host, frame, actions) => {
       if (!active || !placingMode) return;
       actions.onPlaceHover?.({ x, z });
     },
-    end({ x, z }) {
-      if (!active || !placingMode) return;
-      actions.onPlaceClick?.({
-        x: Math.round(x * 100) / 100,
-        z: Math.round(z * 100) / 100,
-      });
+    end() {
+      // 点击落位由宿主容器 click + worldPointFromClient 统一派发，此处仅占位以抑制默认框选/拖拽。
     },
     leave() {
       actions.onPlaceHover?.(undefined);
@@ -165,6 +164,23 @@ export const mount: MountCanvas = async (host, frame, actions) => {
         actions.onPlaceHover?.(undefined);
         editor.toolkit.sync();
       }
+    },
+    worldPointFromClient: (clientX: number, clientY: number) => {
+      if (!active) return undefined;
+      const canvasEl = host.querySelector('canvas');
+      const rect = (canvasEl ?? host).getBoundingClientRect();
+      if (!rect.width || !rect.height) return undefined;
+      const p0 = editor.screenPoint(0, 0);
+      const p1 = editor.screenPoint(1, 1);
+      const sx = p1.x - p0.x;
+      const sz = p1.y - p0.y;
+      if (!Number.isFinite(sx) || !Number.isFinite(sz) || Math.abs(sx) < 1e-6 || Math.abs(sz) < 1e-6) {
+        return undefined;
+      }
+      return {
+        x: Math.round(((clientX - rect.left - p0.x) / sx) * 100) / 100,
+        z: Math.round(((clientY - rect.top - p0.y) / sz) * 100) / 100,
+      };
     },
     update: (next) => editor.update(snapshot(next)),
     destroy: () => {

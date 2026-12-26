@@ -17,7 +17,7 @@ import { useVenueTemplates } from "./useVenueTemplates";
 import { useVenueFeatures } from "./useVenueFeatures";
 import { useVenueSpatialReview } from "./useVenueSpatialReview";
 import { useVenueReviewVersions } from './useVenueReviewVersions';
-import type { GestureBase } from "./useVenuePointer";
+import type { GestureBase } from "./pixi-runtime";
 import { VENUE_MAX_OBJECTS, VENUE_MAX_ROOM_HEIGHT, VENUE_MAX_ROOM_METERS } from "./venue-scale";
 
 const blankRoom = (): RoomInput => ({
@@ -371,6 +371,8 @@ export function useVenueDraft(transport?: typeof fetch) {
         || (editMode.value && editMode.value !== "place")) return;
     placement.value = { preset, x: room.width / 2, z: room.depth / 2 };
     editMode.value = "place";
+    selectedIds.value = [];
+    features.selectedId.value = undefined;
     error.value = "";
     message.value = "移动指针查看预览，单击画布创建；输入坐标后预览确认。";
   }

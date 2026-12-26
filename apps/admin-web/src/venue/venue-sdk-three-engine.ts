@@ -348,7 +348,11 @@ export class SdkThreeEngine {
     const span = Math.max(width, depth, 6);
     if (viewMode === 'selected') {
       const objects = visibleSelectionObjects(this.view, this.selection.entityIds);
-      const id = objects[0]?.businessId ?? objects[0]?.entityId;
+      const primary = this.selection.entityId
+        ? objects.find((o) => o.entityId === this.selection.entityId || o.businessId === this.selection.entityId)
+        : undefined;
+      const target = primary ?? objects[0];
+      const id = target?.businessId ?? target?.entityId;
       if (!id) return false;
       const ok = this.mount.focus(id, false);
       if (!ok) return false;

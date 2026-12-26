@@ -832,7 +832,7 @@ export function evaluateRuleSetConflicts(
             seatId: seat.seatId,
             personId: seat.person.personId,
             message: `${seat.entityName}（${seat.code}）中的「${seat.person.name}」不在规则「${rule.name}」允许的区域/桌台内`,
-            suggestion: '点击「定位该桌」调整该人员席位，或使用「一键按规则试排」。',
+            suggestion: '点击「画布定位」调整该人员席位，或使用「试排预览」。',
           });
         }
       }
@@ -879,7 +879,7 @@ export function evaluateRuleSetConflicts(
             severity: rule.strength === 'HARD' ? 'ERROR' : 'WARN',
             entityId: table.entityId,
             message: `${table.entityName} 同时包含避让部门「${rule.params.deptA}」与「${rule.params.deptB}」`,
-            suggestion: '定位该桌并将其中一方部门成员调至其他空桌。',
+            suggestion: '点击「画布定位」并将其中一方部门成员调至其他空桌。',
           });
         }
       }

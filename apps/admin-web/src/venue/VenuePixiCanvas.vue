@@ -2,7 +2,6 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElButton } from '../ep';
 import type { PlacementInput } from './venue-draft-api';
-import type { GestureBase } from './useVenuePointer';
 import { buildPlacementHoverPreview } from './pixi-overlays';
 import type {
   CanvasFrame,
@@ -12,6 +11,7 @@ import type {
   CanvasActions,
   EditorMarker,
   EditorPreviewShape,
+  GestureBase,
   ProjectedEditorMarker,
 } from './pixi-runtime';
 
@@ -68,6 +68,32 @@ function onSurfaceContextMenu(event: MouseEvent) {
   const x = Math.max(8, Math.min(event.clientX - rect.left, Math.max(8, rect.width - menuW)));
   const y = Math.max(8, Math.min(event.clientY - rect.top, Math.max(8, rect.height - menuH)));
   contextMenu.value = { x, y };
+}
+
+function onHostPointerMove(event: PointerEvent) {
+  if (!props.locating || !editor || !ready.value) return;
+  const pt = editor.worldPointFromClient(event.clientX, event.clientY);
+  if (!pt) return;
+  hoverPoint.value = pt;
+  applyPreviews();
+}
+
+function onHostPointerLeave() {
+  if (!hoverPoint.value) return;
+  hoverPoint.value = undefined;
+  applyPreviews();
+}
+
+function onHostClick(event: MouseEvent) {
+  if (!props.locating || !editor || !ready.value || !props.frame || event.button !== 0) return;
+  const pt = editor.worldPointFromClient(event.clientX, event.clientY);
+  if (!pt) return;
+  emit(
+    'place',
+    { draftId: props.frame.draftId, revision: props.frame.revision },
+    pt.x,
+    pt.z,
+  );
 }
 
 function onWindowPointerDown(event: PointerEvent) {
@@ -343,6 +369,9 @@ defineExpose({
         ref="host"
         class="pixi-host"
         :class="{ aiming: locating || tools.measure || tools.draw || tools.preset }"
+        @pointermove="onHostPointerMove"
+        @pointerleave="onHostPointerLeave"
+        @click="onHostClick"
       ></div>
       <div v-if="projectedMarkers.length" class="pixi-markers" aria-hidden="true">
         <span
