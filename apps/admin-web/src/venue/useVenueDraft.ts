@@ -11,7 +11,7 @@ import { fitsVenueRoom, samePose, stepYaw, suggestInsideRoom } from "./venue-foo
 import { canConfigureTable, tableInputIssue, tableInputs } from "./venue-table-form";
 import { batchBoundary } from "./venue-batch-bounds";
 import { batchInput, batchIssue, newBatchForm, type BatchForm, type BatchPreview } from "./venue-batch";
-import { meetingInputIssue, newMeetingInput, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
+import { meetingInputIssue, newMeetingInput, summarizeMeetingClearTargets, type MeetingDensity, type MeetingInput, type MeetingOptions, type MeetingProposal } from "./venue-meeting";
 import { templateRoomInput, type TemplateInstance, type TemplateInstancePreview, type TemplateReconciliation } from "./venue-templates";
 import { useVenueTemplates } from "./useVenueTemplates";
 import { useVenueFeatures } from "./useVenueFeatures";
@@ -91,6 +91,8 @@ export function useVenueDraft(transport?: typeof fetch) {
   const meetingForm = shallowRef(newMeetingInput());
   const meetingOptions = shallowRef<MeetingOptions>();
   const meetingCandidate = shallowRef<MeetingProposal>();
+  const clearingMeeting = ref(false);
+  const meetingClearSummary = computed(() => summarizeMeetingClearTargets(state.value?.document.entities ?? []));
   let meetingRequest: PendingMeeting | undefined;
   const instanceSources = shallowRef<TemplateInstance[]>([]);
   const instancePreview = shallowRef<TemplateInstancePreview>();
@@ -689,6 +691,48 @@ export function useVenueDraft(transport?: typeof fetch) {
   }
 
   /**
+   * 清空当前草稿内未锁定物品（优先仅清空桌椅以复用舞台/屏幕等设备），
+   * 保留用户当前会议参数并立即重新比选三档方案；清空本身作为独立可撤销批次提交。
+   */
+  async function clearAndCompareMeeting(scope: "furniture" | "all") {
+    if (editMode.value !== "meeting" || phase.value !== "ready" || candidate.value || busy.value
+        || !event.value?.canEdit || !state.value || !client) return;
+    const summary = meetingClearSummary.value;
+    const ids = scope === "furniture" ? summary.furnitureClearableIds : summary.allClearableIds;
+    if (!ids.length) return;
+    const clearPending: PendingBatch = {
+      eventId: event.value.eventId,
+      draftId: state.value.draftId,
+      baseRevision: state.value.revision,
+      commandId: crypto.randomUUID(),
+      batch: batchInput(newBatchForm("delete"), ids),
+    };
+    clearMeetingOptions();
+    clearingMeeting.value = true;
+    let cleared = false;
+    try {
+      await run(async () => {
+        try {
+          const next = (await client!.commit(clearPending)).state;
+          state.value = next;
+          selectedIds.value = selectedIds.value.filter(id => next.document.entities.some(entity => entity.entityId === id));
+          const skipped = summary.lockedCount > 0 ? `（跳过 ${summary.lockedCount} 件已锁定）` : "";
+          message.value = `已清空 ${ids.length} 件物品${skipped}，修订 ${next.revision}；可在历史记录中撤销。`;
+          cleared = true;
+        } catch (cause) {
+          if (cause instanceof VenueHttpError && cause.code === "REVISION_CONFLICT") phase.value = "conflict";
+          throw cause;
+        }
+      });
+    } finally {
+      clearingMeeting.value = false;
+    }
+    if (cleared && !meetingInputIssue(meetingForm.value)) {
+      await compareMeeting();
+    }
+  }
+
+  /**
    * 一次有效松手对应一个批量回执。复制包括单件，来源修订固定为按下时的确认态。
    * 冲突或结果未知时保留原命令和偏移，不能把重试切换成普通移动或重分配身份。
    */
@@ -1087,7 +1131,8 @@ export function useVenueDraft(transport?: typeof fetch) {
     tableForm, tableCandidate, startTable, previewTable,
     deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo,
     batchForm, batchCandidate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
-    meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
+    meetingForm, meetingOptions, meetingCandidate, meetingClearSummary, clearingMeeting,
+    startMeeting, updateMeeting, compareMeeting, chooseMeeting, clearAndCompareMeeting,
     templates, templateRoomCandidate, useTemplate,
     features, spatial, reviews,
     /**

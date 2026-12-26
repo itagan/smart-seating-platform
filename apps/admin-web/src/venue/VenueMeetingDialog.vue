@@ -1,29 +1,77 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
 import { ElButton, ElCheckbox, ElInputNumber, ElOption, ElSelect } from "../ep";
 import {
   allowsStage, changeMeetingKind, directionSources, hasSeatGroups, meetingDensities,
   meetingDirections, meetingInputIssue, meetingKindDescriptions, meetingKinds,
-  type MeetingDensity, type MeetingInput, type MeetingOptions,
+  type MeetingClearSummary, type MeetingDensity, type MeetingInput, type MeetingOptions,
 } from "./venue-meeting";
 
 const props = defineProps<{
   input: MeetingInput; options?: MeetingOptions; busy: boolean; conflict: boolean; error: string;
   zones: readonly { id: string; name: string }[];
+  clearSummary?: MeetingClearSummary;
+  clearing?: boolean;
 }>();
 const emit = defineEmits<{
-  update: [input: MeetingInput]; compare: []; choose: [density: MeetingDensity]; close: []; reload: [];
+  update: [input: MeetingInput]; compare: []; choose: [density: MeetingDensity];
+  clearAndCompare: [scope: "furniture" | "all"];
+  close: []; reload: [];
 }>();
 const disabled = computed(() => props.busy || props.conflict);
 const missingZone = computed(() => !!props.input.targetFeatureId && !props.zones.some(zone => zone.id === props.input.targetFeatureId));
 const issue = computed(() => meetingInputIssue(props.input) || (missingZone.value ? "原分区已不存在，请重新选择目标区域。" : ""));
 const isClassroomGroup = computed(() => props.input.workshopTableKind === "CLASSROOM");
+const confirmScope = ref<"furniture" | "all" | null>(null);
+const resultsRef = ref<HTMLElement>();
+
+const existingBlocked = computed(() => Boolean(props.options?.proposals.some(
+  item => !item.canGenerate && item.risks.some(risk => risk.startsWith("既有") || risk.startsWith("当前形式不需要既有") || risk.startsWith("同类设备超过")),
+)));
+const equipmentBlocked = computed(() => Boolean(props.options?.proposals.some(
+  item => !item.canGenerate && item.risks.some(risk => risk.startsWith("既有设备不可复用") || risk.startsWith("当前形式不需要既有") || risk.startsWith("同类设备超过")),
+)));
+const showClearBanner = computed(() => {
+  const s = props.clearSummary;
+  if (!s || s.totalCount === 0) return false;
+  return s.furnitureCount > 0 || existingBlocked.value;
+});
+const canClearFurniture = computed(() => (props.clearSummary?.furnitureClearableIds.length ?? 0) > 0);
+const canClearAll = computed(() => (props.clearSummary?.allClearableIds.length ?? 0) > 0 && (equipmentBlocked.value || !canClearFurniture.value));
+const clearActionCount = computed(() => {
+  if (!confirmScope.value || !props.clearSummary) return 0;
+  return confirmScope.value === "furniture"
+    ? props.clearSummary.furnitureClearableIds.length
+    : props.clearSummary.allClearableIds.length;
+});
+
+watch(() => props.options, async next => {
+  if (next) {
+    await nextTick();
+    resultsRef.value?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+});
+
+watch(() => props.clearSummary?.totalCount, () => {
+  confirmScope.value = null;
+});
 
 /** 表单每次输出完整副本，父层可以立刻作废与旧参数对应的方案。 */
 function update(patch: Partial<MeetingInput>) {
   emit("update", { ...props.input, ...patch });
+}
+
+function requestClear(scope: "furniture" | "all") {
+  confirmScope.value = scope;
+}
+
+function executeClear() {
+  if (!confirmScope.value || disabled.value) return;
+  const scope = confirmScope.value;
+  confirmScope.value = null;
+  emit("clearAndCompare", scope);
 }
 
 type MeetingScalePreset = {
@@ -50,6 +98,14 @@ const MEETING_SCALE_PRESETS: readonly MeetingScalePreset[] = [
   { label: "万人大会 (10,000)", kind: "THEATER", attendance: 10000, includeStage: true },
 ];
 
+function isActivePreset(preset: MeetingScalePreset) {
+  return props.input.kind === preset.kind
+    && props.input.targetAttendance === preset.attendance
+    && props.input.includeStage === preset.includeStage
+    && (!preset.workshopTableKind || props.input.workshopTableKind === preset.workshopTableKind)
+    && (preset.unitSeatCount === undefined || props.input.unitSeatCount === preset.unitSeatCount);
+}
+
 function applyMeetingPreset(preset: MeetingScalePreset) {
   const next = changeMeetingKind(props.input, preset.kind);
   emit("update", {
@@ -68,6 +124,29 @@ function applyMeetingPreset(preset: MeetingScalePreset) {
             :show-close="!busy" @update:model-value="value => { if (!value) emit('close'); }">
     <div class="meeting-body">
       <p class="intro">按目标人数比选三档间距。选定后先在画布预览，确认才写入草稿。</p>
+      <div v-if="showClearBanner && clearSummary" class="existing-banner" role="region" aria-label="现有物品处理">
+        <div class="existing-text">
+          <strong>当前房间已有 {{ clearSummary.totalCount }} 件物品</strong><span>（桌椅 {{ clearSummary.furnitureCount }} 件<template v-if="clearSummary.equipmentCount"> · 舞台/设备 {{ clearSummary.equipmentCount }} 件</template><template v-if="clearSummary.lockedCount"> · 已锁定 {{ clearSummary.lockedCount }} 件将跳过</template>）。生成标准布局前需先清空冲突桌椅，清空后可在历史记录中撤销。</span>
+          <span v-if="clearSummary.lockedFurnitureCount > 0" class="locked-warn">
+            其中 {{ clearSummary.lockedFurnitureCount }} 件桌椅已锁定（或含锁定席位），无法自动清空；清空其余桌椅后仍需回到画布解锁处理才能生成新布局。
+          </span>
+        </div>
+        <div v-if="!confirmScope" class="existing-actions">
+          <ElButton v-if="canClearFurniture" size="small" :disabled="disabled || !!issue" @click="requestClear('furniture')">
+            {{ clearing ? '正在清空…' : `清空桌椅并比选（${clearSummary.furnitureClearableIds.length}）` }}
+          </ElButton>
+          <ElButton v-if="canClearAll" size="small" type="warning" plain :disabled="disabled || !!issue" @click="requestClear('all')">
+            {{ clearing ? '正在清空…' : `清空全部未锁定并比选（${clearSummary.allClearableIds.length}）` }}
+          </ElButton>
+        </div>
+        <div v-else class="existing-confirm">
+          <span>
+            确认清空 <b>{{ clearActionCount }}</b> 件未锁定{{ confirmScope === 'furniture' ? '桌椅（保留舞台/屏幕等设备）' : '物品（含设备）' }}并立即重新比选？
+          </span>
+          <ElButton size="small" type="danger" :disabled="disabled" @click="executeClear">确认清空并比选</ElButton>
+          <ElButton size="small" :disabled="disabled" @click="confirmScope = null">取消</ElButton>
+        </div>
+      </div>
       <div class="meeting-scale-row" aria-label="多规模人数预设">
         <span>规模快填</span>
         <button
@@ -75,6 +154,8 @@ function applyMeetingPreset(preset: MeetingScalePreset) {
           :key="preset.label"
           type="button"
           class="meeting-scale-chip"
+          :class="{ active: isActivePreset(preset) }"
+          :aria-pressed="isActivePreset(preset)"
           :disabled="disabled"
           @click="applyMeetingPreset(preset)"
         >
@@ -128,14 +209,14 @@ function applyMeetingPreset(preset: MeetingScalePreset) {
         <ElCheckbox v-if="allowsStage(input.kind)" :model-value="input.includeStage" :disabled="disabled"
                     @change="value => update({ includeStage: value === true })">加入舞台</ElCheckbox>
         <ElButton class="compare" native-type="submit" type="primary" :disabled="disabled || !!issue">
-          {{ busy ? '正在比选…' : '比选三档方案' }}
+          {{ busy && !clearing ? '正在比选…' : '比选三档方案' }}
         </ElButton>
       </form>
       <p class="kind-description">{{ meetingKindDescriptions[input.kind] }}</p>
       <p v-if="issue" class="issue" role="status">{{ issue }}</p>
       <p v-if="error" class="issue" role="alert">{{ error }}</p>
       <ElButton v-if="conflict" :disabled="busy" @click="emit('reload')">加载最新修订并保留输入</ElButton>
-      <section v-if="options" class="results" aria-label="三档候选方案">
+      <section v-if="options" ref="resultsRef" class="results" aria-label="三档候选方案">
         <article v-for="item in options.proposals" :key="item.density" class="proposal">
           <header><h3>{{ meetingDensities[item.density] }}</h3><span :class="{ issue: !item.canGenerate }">
             {{ item.canGenerate ? '可预览' : '不可生成' }}
@@ -167,9 +248,15 @@ function applyMeetingPreset(preset: MeetingScalePreset) {
 .intro, .notice, .issue, .seats { margin:0; }
 .intro, .notice, .kind-description { color:#52617b; }
 .kind-description { margin:0; font-size:12px; }
+.existing-banner { display:grid; gap:8px; padding:10px 12px; border:1px solid #f59e0b; border-radius:8px; background:#fffbeb; color:#78350f; font-size:12px; line-height:1.5; }
+.existing-text strong { color:#92400e; }
+.locked-warn { display:block; margin-top:4px; color:#b45309; font-weight:500; }
+.existing-actions, .existing-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.existing-actions :deep(.el-button + .el-button), .existing-confirm :deep(.el-button + .el-button) { margin-left:0; }
 .meeting-scale-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px; color:#52617b; }
-.meeting-scale-chip { padding:3px 9px; border-radius:999px; border:1px solid #d4dfef; background:#f4f7fd; color:#2b4682; font-size:12px; cursor:pointer; }
+.meeting-scale-chip { min-height:28px; padding:3px 9px; border-radius:999px; border:1px solid #d4dfef; background:#f4f7fd; color:#2b4682; font-size:12px; cursor:pointer; }
 .meeting-scale-chip:hover:not(:disabled) { border-color:#8fb2ef; background:#e9f1ff; }
+.meeting-scale-chip.active { border-color:#1769ed; background:#1769ed; color:#ffffff; font-weight:600; }
 .parameters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); align-items:end; gap:10px 14px; }
 .field { display:grid; gap:5px; min-width:0; }
 .field :deep(.el-input-number) { width:100%; }

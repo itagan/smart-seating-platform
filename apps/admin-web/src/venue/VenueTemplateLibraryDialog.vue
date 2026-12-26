@@ -6,10 +6,11 @@ import { validTemplateName, type TemplateDetail, type TemplateKind, type Templat
 
 const props = defineProps<{
   list: readonly TemplateSummary[]; choice?: TemplateSummary; detail?: TemplateDetail; error: string; busy: boolean;
-  canEdit: boolean; hasRoom: boolean; canSaveTable: boolean; roomName: string;
+  canEdit: boolean; hasRoom: boolean; canSaveTable: boolean; roomName: string; hasTemplateBindings?: boolean;
 }>();
 const emit = defineEmits<{
-  select: [templateId: string, version?: number]; save: [kind: TemplateKind]; use: [roomName: string]; close: [];
+  select: [templateId: string, version?: number]; save: [kind: TemplateKind]; use: [roomName: string];
+  openSources: []; close: [];
   "update:roomName": [name: string];
 }>();
 const kindLabel = { ROOM: "场馆模板", TABLE: "桌型模板" } as const;
@@ -21,10 +22,11 @@ const kindLabel = { ROOM: "场馆模板", TABLE: "桌型模板" } as const;
             @update:model-value="value => { if (!value) emit('close'); }">
     <div class="library-body">
       <p class="intro">活动内共享。每次使用一个固定版本，保存新版不会改变已有草稿。</p>
-      <div v-if="canEdit && hasRoom" class="save-actions">
-        <ElButton :disabled="busy" @click="emit('save', 'ROOM')">保存场馆模板</ElButton>
-        <ElButton :disabled="busy || !canSaveTable" @click="emit('save', 'TABLE')">保存桌型模板</ElButton>
-        <span v-if="!canSaveTable" class="hint">保存桌型前，请在画布选择一个桌组。</span>
+      <div v-if="(canEdit && hasRoom) || hasTemplateBindings" class="save-actions">
+        <ElButton v-if="canEdit && hasRoom" :disabled="busy" @click="emit('save', 'ROOM')">保存场馆模板</ElButton>
+        <ElButton v-if="canEdit && hasRoom" :disabled="busy || !canSaveTable" @click="emit('save', 'TABLE')">保存桌型模板</ElButton>
+        <ElButton v-if="hasTemplateBindings" :disabled="busy" @click="emit('openSources')">模板来源</ElButton>
+        <span v-if="canEdit && hasRoom && !canSaveTable" class="hint">保存桌型前，请在画布选择一个桌组。</span>
       </div>
       <p v-if="error" class="issue" role="alert">{{ error }}</p>
       <div v-if="list.length" class="library-grid">
