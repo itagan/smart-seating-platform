@@ -163,7 +163,7 @@ const swapSourceSeat = computed(() =>
 
 const entranceGuide = computed(() => {
   if (mode.value !== "release" || !selectedSeat.value || !activeDocument.value) return null;
-  return nearestEntranceGuide(selectedSeat.value, activeDocument.value.features);
+  return nearestEntranceGuide(selectedSeat.value, activeDocument.value.features, activeDocument.value.entities);
 });
 
 const legendCounts = computed(() =>
@@ -463,6 +463,19 @@ function handle3DFailed(reason: string) {
   actionError.value = `当前设备暂不支持 3D WebGL 渲染（${reason}），已自动切回 2D 平面图。`;
 }
 
+function rankLookupMatches(matches: readonly SeatLookupMatch[], query: string): SeatLookupMatch[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...matches];
+  return [...matches].sort((a, b) => {
+    const aTableHit = a.entityName.toLowerCase().includes(q) ? 1 : 0;
+    const bTableHit = b.entityName.toLowerCase().includes(q) ? 1 : 0;
+    if (aTableHit !== bTableHit) return bTableHit - aTableHit;
+    const aPersonHit = a.name?.toLowerCase().includes(q) ? 1 : 0;
+    const bPersonHit = b.name?.toLowerCase().includes(q) ? 1 : 0;
+    return bPersonHit - aPersonHit;
+  });
+}
+
 async function runAttendeeLookup(q: string) {
   if (!api.value || !eventId.value) return;
   if (!selectedReleaseId.value && !activeReleaseId.value) {
@@ -481,7 +494,7 @@ async function runAttendeeLookup(q: string) {
       truncated = localMatches.length >= 50;
     }
   }
-  lookupMatches.value = matches;
+  lookupMatches.value = rankLookupMatches(matches, q);
   lookupMeta.value = {
     total,
     truncated,
@@ -633,7 +646,7 @@ async function runSearch() {
             truncated = localMatches.length >= 50;
           }
         }
-        lookupMatches.value = matches;
+        lookupMatches.value = rankLookupMatches(matches, q);
         lookupMeta.value = { total, truncated, releaseName: reply.releaseName };
         lookupOpen.value = true;
         if (matches.length === 1) {
@@ -647,7 +660,7 @@ async function runSearch() {
     }
   } else if (projection.value) {
     const matches = searchPlanProjection(projection.value, q, 50);
-    lookupMatches.value = matches;
+    lookupMatches.value = rankLookupMatches(matches, q);
     lookupMeta.value = {
       total: matches.length,
       truncated: matches.length >= 50,

@@ -19,7 +19,7 @@ import type { ProjectedSeat } from './seating-projection';
 type PixiViewerOptions = NonNullable<Parameters<typeof createSceneViewer>[1]>;
 
 export const h5SeatColors = {
-  available: '#ffffff',
+  available: '#e2e8f0',
   assigned: '#10b981',
   vip: '#3b82f6',
   locked: '#f59e0b',
