@@ -558,14 +558,17 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
             <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
           </div>
         </template>
-        <div v-for="(item, idx) in (showAllWarnings ? preflight.warnings : preflight.warnings.slice(0, 5))" :key="'w-' + idx" class="preflight-warn">
-          <span>提醒：{{ item.message }}</span>
-          <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
-          <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
-        </div>
-        <ElButton v-if="preflight.warnings.length > 5" link type="primary" size="small" @click="showAllWarnings = !showAllWarnings">
-          {{ showAllWarnings ? '收起提醒' : `展开全部提醒（共 ${preflight.warnings.length} 项）` }}
-        </ElButton>
+        <details v-if="preflight.warnings.length" class="preflight-warnings-details" :open="preflight.blockers.length > 0 || undefined">
+          <summary>核对提醒（{{ preflight.warnings.length }} 项）</summary>
+          <div v-for="(item, idx) in (showAllWarnings ? preflight.warnings : preflight.warnings.slice(0, 5))" :key="'w-' + idx" class="preflight-warn">
+            <span>{{ item.message }}</span>
+            <ElButton v-if="item.seatId" link type="primary" size="small" @click="emit('locateSeat', item.seatId)">定位席位</ElButton>
+            <ElButton v-else-if="item.ruleId" link type="primary" size="small" @click="emit('openRules')">前往规则</ElButton>
+          </div>
+          <ElButton v-if="preflight.warnings.length > 5" link type="primary" size="small" @click="showAllWarnings = !showAllWarnings">
+            {{ showAllWarnings ? '收起提醒' : `展开全部提醒（共 ${preflight.warnings.length} 项）` }}
+          </ElButton>
+        </details>
       </section>
       <div v-if="canEdit && activePlan" class="publish-box">
         <div v-if="workspace.pendingPublish.value" class="publish-review" role="alert" aria-label="待查回发布结果">
@@ -773,6 +776,9 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
   line-height:1.5; overflow-wrap:anywhere; background:#eff6ff; color:#1e40af;
 }
 .release-context.switching { background:#fff7ed; color:#92400e; }
+.preflight-warnings-details { font-size: 12px; color: #92400e; }
+.preflight-warnings-details summary { cursor: pointer; user-select: none; font-weight: 500; padding: 2px 0; }
+.preflight-warnings-details .preflight-warn { margin-top: 4px; }
 .publish-review:focus { outline:2px solid #2563eb; }
 .publish-review > div { display:flex; flex-wrap:wrap; gap:4px; }
 .publish-review :deep(.el-button) { margin-left:0; }

@@ -60,26 +60,28 @@ defineExpose({ locateUniqueSeat });
 <template>
   <h2>场景对象 · {{ entities.length }}</h2>
   <div v-if="!findSeat || objectZones.length" class="resource-search object-zone-filter">
-    <label for="venue-object-zone">分区筛选</label>
-    <ElSelect
-      id="venue-object-zone"
-      :model-value="objectZoneId"
-      aria-label="对象分区筛选"
-      placeholder="全部分区"
-      :disabled="!objectZones.length"
-      @update:model-value="emit('update:objectZoneId', String($event ?? ''))"
-    >
-      <ElOption value="" label="全部分区" />
-      <ElOption
-        v-for="zone in objectZones"
-        :key="zone.featureId"
-        :value="zone.featureId"
-        :label="`${zone.name}（${objectZoneMatches.get(zone.featureId)?.size ?? 0} 件）`"
-      />
-    </ElSelect>
-    <ElButton size="small" :disabled="!objectZone || !canSelectObject" @click="emit('locateObjectZone')">
-      定位所选分区
-    </ElButton>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;">
+      <ElSelect
+        id="venue-object-zone"
+        size="small"
+        :model-value="objectZoneId"
+        aria-label="对象分区筛选"
+        placeholder="全部分区"
+        :disabled="!objectZones.length"
+        @update:model-value="emit('update:objectZoneId', String($event ?? ''))"
+      >
+        <ElOption value="" label="全部分区" />
+        <ElOption
+          v-for="zone in objectZones"
+          :key="zone.featureId"
+          :value="zone.featureId"
+          :label="`${zone.name}（${objectZoneMatches.get(zone.featureId)?.size ?? 0} 件）`"
+        />
+      </ElSelect>
+      <ElButton size="small" :disabled="!objectZone || !canSelectObject" @click="emit('locateObjectZone')">
+        定位
+      </ElButton>
+    </div>
   </div>
   <VenueSeatFinder
     v-if="findSeat"

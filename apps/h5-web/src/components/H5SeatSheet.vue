@@ -235,7 +235,7 @@ async function copyShareLink() {
         <div class="swap-card">
           <small>目标席位 · {{ seat?.code ?? "请点选席位" }}</small>
           <strong>{{ seat ? (seat.person?.name ?? "空座") : "等待选择…" }}</strong>
-          <span>{{ seat ? (seat.person?.department ?? seat.entityName) : "点击任意未锁定可用席位" }}</span>
+          <span>{{ seat ? (seat.person?.department ?? seat.entityName) : "点击画布席位，或用顶部搜索框选席" }}</span>
         </div>
       </div>
       <p v-if="seat && swapValidationError" class="guard-note">{{ swapValidationError }}</p>
@@ -368,6 +368,8 @@ async function copyShareLink() {
           </ElButton>
           <ElButton
             v-if="seat.person && !seat.locked"
+            type="danger"
+            plain
             size="small"
             :disabled="busy || !!pendingRecovery"
             @click="emit('unassign', seat.seatId)"
@@ -383,6 +385,8 @@ async function copyShareLink() {
           </ElButton>
           <ElButton
             v-if="!seat.person && !seat.locked"
+            type="warning"
+            plain
             size="small"
             :disabled="busy || !!pendingRecovery"
             @click="emit('setDisabled', seat.seatId, !seat.disabled)"
@@ -696,6 +700,13 @@ async function copyShareLink() {
 .attendee-actions {
   display: grid;
   gap: 8px;
+}
+
+.plan-controls :deep(.sheet-actions .el-button),
+.table-batch-btns :deep(.el-button),
+.attendee-actions :deep(.sheet-actions .el-button) {
+  min-height: 34px;
+  padding: 0 11px;
 }
 
 .table-batch-strip {
