@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from "vue";
 import { ElButton, ElInput } from "../ep";
 import type { ObjectPose } from "./venue-draft-api";
-import { angleLabel, type RoomPoint } from "./venue-footprint";
+import { angleLabel, formatAngleDisplay, formatCoord, type RoomPoint } from "./venue-footprint";
 
 const pose = defineModel<ObjectPose>({ required: true });
 const props = defineProps<{
@@ -44,16 +44,19 @@ const emit = defineEmits<{ preview: [] }>();
  * 角度仅在表单显示时换算，编辑其他字段时保留确认态的弧度精度。
  */
 const yaw = computed({
-  get: () => Number.isFinite(pose.value.rotationY) ? angleLabel(pose.value.rotationY) : "",
+  get: () => Number.isFinite(pose.value.rotationY) ? formatAngleDisplay(pose.value.rotationY) : "",
   set: (value: number | "") => {
-    if (value === angleLabel(pose.value.rotationY)) return;
+    if (value === formatAngleDisplay(pose.value.rotationY) || value === angleLabel(pose.value.rotationY)) return;
     pose.value = { ...pose.value, rotationY: typeof value === "number" ? value * Math.PI / 180 : NaN };
   },
 });
 function coordinate(axis: "x" | "z") {
   return computed({
-    get: () => Number.isFinite(pose.value[axis]) ? pose.value[axis] : "",
-    set: (value: number | "") => { pose.value = { ...pose.value, [axis]: typeof value === "number" ? value : NaN }; },
+    get: () => Number.isFinite(pose.value[axis]) ? formatCoord(pose.value[axis], 3) : "",
+    set: (value: number | "") => {
+      if (typeof value === "number" && value === formatCoord(pose.value[axis], 3)) return;
+      pose.value = { ...pose.value, [axis]: typeof value === "number" ? value : NaN };
+    },
   });
 }
 const x = coordinate("x");

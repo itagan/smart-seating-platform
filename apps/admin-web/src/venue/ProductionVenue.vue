@@ -53,7 +53,7 @@ import { VENUE_MAX_OBJECTS } from "./venue-scale";
 import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api";
 import { inventoryCounts } from './venue-inventory';
 
-import { angleLabel, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
+import { angleLabel, formatCoord, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
 import { findBatchOverlaps, selectionZoneRect } from "./venue-batch-bounds";
 import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-form";
 import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
@@ -2479,7 +2479,7 @@ watch(featureForm, () => {
           </div>
           <dl v-if="selectedEntity">
             <div><dt>物品尺寸</dt><dd>{{ selectedDimensions }}</dd></div>
-            <div><dt>中心坐标</dt><dd style="white-space: nowrap">X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+            <div><dt>中心坐标</dt><dd>X {{ formatCoord(selectedEntity.x, 2) }} 米 · Z {{ formatCoord(selectedEntity.z, 2) }} 米</dd></div>
             <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
           <p v-if="transformForm || tableForm" class="hint">已保留未保存的属性输入，返回后可继续修改。</p>
@@ -2522,7 +2522,7 @@ watch(featureForm, () => {
             <ElButton v-if="selectionHidden" @click="revealSelection">显示所选物品分类</ElButton>
             <dl v-if="!inspectorPose">
               <div v-if="!inspectorPose"><dt>物品尺寸</dt><dd>{{ selectedDimensions }}</dd></div>
-              <div v-if="!inspectorPose"><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+              <div v-if="!inspectorPose"><dt>中心坐标</dt><dd>X {{ formatCoord(selectedEntity.x, 2) }} 米 · Z {{ formatCoord(selectedEntity.z, 2) }} 米</dd></div>
               <div v-if="!inspectorPose"><dt>朝向</dt><dd>{{ angleLabel(selectedEntity.rotationY) }}°</dd></div>
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>

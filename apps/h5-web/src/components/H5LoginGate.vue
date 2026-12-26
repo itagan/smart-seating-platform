@@ -304,6 +304,11 @@ const password = ref("");
   background: #f1f5fa;
 }
 
+.h5-login.is-dark .login-head .badge {
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+}
+
 .h5-login.is-dark .login-tabs {
   background: #0e1320;
 }
@@ -318,6 +323,10 @@ const password = ref("");
   cursor: pointer;
 }
 
+.h5-login.is-dark .login-tabs button {
+  color: #94a3b8;
+}
+
 .login-tabs button[aria-pressed="true"] {
   background: #ffffff;
   color: #1d4ed8;
@@ -328,6 +337,14 @@ const password = ref("");
 .h5-login.is-dark .login-tabs button[aria-pressed="true"] {
   background: #232938;
   color: #60a5fa;
+}
+
+.h5-login.is-dark :deep(.el-button--primary.is-disabled),
+.h5-login.is-dark :deep(.el-button--primary.is-disabled:hover) {
+  background: #1e293b;
+  border-color: #334155;
+  color: #64748b;
+  opacity: 0.72;
 }
 
 .login-form {
@@ -402,6 +419,13 @@ const password = ref("");
   background: #232938;
   border-color: #333c4f;
   color: #e2e8f0;
+}
+
+.h5-login.is-dark .demo-chip:disabled {
+  background: #131823;
+  border-color: #232938;
+  color: #52617b;
+  opacity: 0.52;
 }
 
 .h5-login.is-dark .quick-demo-box {

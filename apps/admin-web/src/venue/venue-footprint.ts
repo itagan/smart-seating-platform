@@ -68,6 +68,18 @@ export function angleLabel(radians: number) {
   return Math.round(radians * (180 / Math.PI) * 1_000_000) / 1_000_000;
 }
 
+/** 界面展示与输入框回显用的坐标/角度格式化，去除 IEEE-754 浮点尾差。 */
+export function formatCoord(value: number, digits = 3) {
+  if (!Number.isFinite(value)) return value;
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+export function formatAngleDisplay(radians: number) {
+  if (!Number.isFinite(radians)) return radians;
+  return Math.round(radians * (180 / Math.PI) * 10) / 10;
+}
+
 export function samePose(a: ObjectPose, b: ObjectPose) {
   return a.name === b.name && a.x === b.x && a.z === b.z && a.rotationY === b.rotationY;
 }
