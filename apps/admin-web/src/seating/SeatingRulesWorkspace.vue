@@ -60,6 +60,7 @@ const previewTrigger = ref<InstanceType<typeof ElButton>>();
 const ruleList = ref<HTMLElement>();
 /** 短屏仅折叠说明，六种添加入口始终可用，不参与规则草稿或试排基线。 */
 const templateHelp = ref(false);
+const templateDrawerOpen = ref(false);
 const templateGrid = ref<HTMLElement>();
 const parameterRail = ref<HTMLElement>();
 const domainPanel = ref<InstanceType<typeof RuleDomainCapacity>>();
@@ -125,6 +126,9 @@ const draftOutdated = computed(() =>
   props.currentDraftRevision > activePlan.value.draftRevision,
 );
 const ruleSet = computed(() => props.workspace.ruleSetV1.value);
+watch(() => ruleSet.value.rules.length, len => {
+  if (len === 0) templateDrawerOpen.value = true;
+}, { immediate: true });
 const ruleSyncStatus = computed(() => props.workspace.ruleSyncStatus.value);
 /**
  * 建场后方案与规则分别返回。规则未就绪时不展示占位建议或允许按其试排。
@@ -817,7 +821,7 @@ async function onImportFileChange(event: Event) {
         <ElCheckbox v-model="clearUnlockedOnTrial" size="small" :disabled="!activePlan || !canEdit || workspace.busy.value">
           清空未锁定重排
         </ElCheckbox>
-        <ElButton ref="previewTrigger" size="small" type="primary" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
+        <ElButton ref="previewTrigger" size="small" type="primary" style="padding-inline: 14px; font-weight: 600" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
           试排预览
         </ElButton>
         <ElButton size="small" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handleServerSolve">
@@ -893,11 +897,16 @@ async function onImportFileChange(event: Event) {
         <div class="rail-section">
           <div class="rail-title template-title">
             <span>{{ canEdit ? '规则模板库（点击添加）' : '规则模板库（只读）' }}</span>
-            <button type="button" :aria-expanded="templateHelp" aria-controls="rule-templates" @click="templateHelp = !templateHelp">
-              {{ templateHelp ? '收起说明' : '展开说明' }}
-            </button>
+            <span style="display:inline-flex;gap:8px;align-items:center;">
+              <button v-if="templateDrawerOpen" type="button" :aria-expanded="templateHelp" aria-controls="rule-templates" @click="templateHelp = !templateHelp">
+                {{ templateHelp ? '收起说明' : '展开说明' }}
+              </button>
+              <button type="button" :aria-expanded="templateDrawerOpen" aria-controls="rule-templates" @click="templateDrawerOpen = !templateDrawerOpen">
+                {{ templateDrawerOpen ? '收起模板' : `展开模板 (${RULE_TEMPLATES.length})` }}
+              </button>
+            </span>
           </div>
-          <div id="rule-templates" ref="templateGrid" class="template-grid" :class="{ expanded:templateHelp }">
+          <div v-show="templateDrawerOpen" id="rule-templates" ref="templateGrid" class="template-grid" :class="{ expanded:templateHelp }">
             <button
               v-for="tpl in RULE_TEMPLATES"
               :key="tpl.type"
@@ -1559,7 +1568,8 @@ async function onImportFileChange(event: Event) {
 .rules-left-rail .rail-batch-ops button,
 .rule-card-ops button { min-height:28px; min-width:26px; }
 .template-title { display:flex; align-items:center; justify-content:space-between; }
-.template-title button { display:none; }
+.template-title button { display:inline-flex; align-items:center; min-height:24px; padding:0 4px; color:#1d4ed8; font-size:12px; border:0; background:transparent; cursor:pointer; }
+.template-title button:hover { text-decoration:underline; }
 @media (max-height: 800px) {
   .rules-left-rail > .rail-section { padding:7px 10px; }
   .rules-left-rail .rule-list { gap:6px; }

@@ -637,14 +637,16 @@ async function handleDragSwap(seatA: string, seatB: string) {
       <section class="seating-card people-card">
         <div class="card-head">
           <h2>人员 · {{ filteredPeople.length }}</h2>
-          <div class="filter-pills" role="group" aria-label="人员状态筛选">
-            <ElButton v-if="canEdit && activePlan" size="small" :disabled="workspace.busy.value" @click="openAddPerson">临时补人</ElButton>
-            <ElButton v-if="canEdit && activePlan" size="small" :disabled="workspace.busy.value" @click="openBatchImport">批量导入</ElButton>
-            <ElButton size="small" :aria-pressed="peopleFilter === 'all'" @click="peopleFilter = 'all'">全部</ElButton>
-            <ElButton size="small" :aria-pressed="peopleFilter === 'unassigned'" @click="peopleFilter = 'unassigned'">未排</ElButton>
-            <ElButton size="small" :aria-pressed="peopleFilter === 'assigned'" @click="peopleFilter = 'assigned'">已排</ElButton>
-            <ElButton size="small" :aria-pressed="compactPeople" @click="compactPeople = !compactPeople">紧凑</ElButton>
+          <div v-if="canEdit && activePlan" class="people-action-row">
+            <ElButton size="small" :disabled="workspace.busy.value" @click="openAddPerson">临时补人</ElButton>
+            <ElButton size="small" :disabled="workspace.busy.value" @click="openBatchImport">批量导入</ElButton>
           </div>
+        </div>
+        <div class="filter-pills" role="group" aria-label="人员状态筛选">
+          <ElButton size="small" :aria-pressed="peopleFilter === 'all'" @click="peopleFilter = 'all'">全部</ElButton>
+          <ElButton size="small" :aria-pressed="peopleFilter === 'unassigned'" @click="peopleFilter = 'unassigned'">未排</ElButton>
+          <ElButton size="small" :aria-pressed="peopleFilter === 'assigned'" @click="peopleFilter = 'assigned'">已排</ElButton>
+          <ElButton size="small" :aria-pressed="compactPeople" @click="compactPeople = !compactPeople">紧凑</ElButton>
         </div>
         <ElInput ref="peopleSearch" v-model="peopleQuery" size="small" aria-label="查找人员"
           placeholder="姓名、编号、部门 · ↓ 选人" clearable @keydown.down="focusFirstPerson" />
@@ -669,12 +671,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
                 <strong>{{ person.name }}<small v-if="person.externalId" class="person-ext"> · {{ person.externalId }}</small></strong>
                 <small v-if="person.vipLevel && person.vipLevel !== 'NONE'" class="vip-tag">{{ person.vipLevel }}</small>
               </span>
-              <small class="person-meta">{{ person.department || '未分部门' }} · {{ person.title || '参会人' }}</small>
-              <small class="person-seat" :class="{ assigned: projection?.seatByPersonId.has(person.personId) }">
-                {{ projection?.seatByPersonId.get(person.personId)
-                  ? `${projection.seatByPersonId.get(person.personId)!.entityName} · ${projection.seatByPersonId.get(person.personId)!.code}号`
-                  : '未排座' }}
-              </small>
+              <span class="person-sub-row">
+                <small class="person-meta">{{ person.department || '未分部门' }} · {{ person.title || '参会人' }}</small>
+                <small class="person-seat" :class="{ assigned: projection?.seatByPersonId.has(person.personId) }">
+                  {{ projection?.seatByPersonId.get(person.personId)
+                    ? `${projection.seatByPersonId.get(person.personId)!.entityName} · ${projection.seatByPersonId.get(person.personId)!.code}`
+                    : '未排' }}
+                </small>
+              </span>
             </button>
           </li>
           <li v-if="remainingPeopleCount > 0" class="people-more-row">
@@ -1052,7 +1056,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
   box-sizing: border-box;
   min-height: 0;
   display: grid;
-  grid-template-columns: 268px minmax(0, 1fr) 268px;
+  grid-template-columns: 286px minmax(0, 1fr) 286px;
   gap: 8px;
   padding: 8px 10px;
   background: #f1f5f9;
@@ -1091,8 +1095,10 @@ async function handleDragSwap(seatA: string, seatB: string) {
   color: #1e293b;
   white-space: nowrap;
 }
-.filter-pills { display: flex; flex-wrap: wrap; gap: 2px; }
-.filter-pills :deep(.el-button) { margin: 0; padding: 0 7px; height: 24px; min-height: 24px; }
+.people-action-row { display: flex; gap: 4px; }
+.people-action-row :deep(.el-button) { margin: 0; padding: 0 7px; height: 24px; min-height: 24px; }
+.filter-pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.filter-pills :deep(.el-button) { margin: 0; padding: 0 8px; height: 24px; min-height: 24px; }
 .filter-pills :deep(.el-button[aria-pressed="true"]) { background: #eef5ff; color: #1d4ed8; border-color: #93c5fd; }
 .dept-progress-bar {
   display: flex;
@@ -1136,13 +1142,19 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .person-row {
   width: 100%;
   min-width: 0;
+  min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  justify-content: stretch;
   gap: 2px;
   padding: 6px 8px;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   background: #ffffff;
   text-align: left;
+  white-space: normal;
+  line-height: 1.35;
   cursor: pointer;
 }
 .person-row:hover { border-color: #93c5fd; background: #f8fbff; }
@@ -1186,10 +1198,12 @@ async function handleDragSwap(seatA: string, seatB: string) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.person-main { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: #0f172a; }
-.vip-tag { padding: 1px 5px; border-radius: 4px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 600; }
-.person-meta { font-size: 11px; color: #64748b; }
-.person-seat { font-size: 11px; color: #94a3b8; }
+.person-main { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; width: 100%; font-size: 13px; color: #0f172a; min-width: 0; }
+.person-main strong { flex: 1 1 auto; font-size: 13px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.person-sub-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; }
+.vip-tag { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 600; }
+.person-meta { font-size: 11px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.person-seat { flex-shrink: 0; font-size: 11px; color: #94a3b8; white-space: nowrap; }
 .person-seat.assigned { color: #1d4ed8; font-weight: 500; }
 .people-more-row { display: flex; justify-content: center; padding: 6px 0 2px; }
 .advanced-plan-details { font-size: 12px; color: #475569; }

@@ -2509,7 +2509,7 @@ watch(featureForm, () => {
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
-          <details v-if="inspectorTable" :key="selectedId" class="inline-table" open>
+          <details v-if="inspectorTable" :key="selectedId" class="inline-table">
             <summary>{{ isEquipmentKind(selectedEntity?.kind) ? '设备尺寸配置' : '桌型、席位与编号' }}</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
@@ -2527,12 +2527,14 @@ watch(featureForm, () => {
             </dl>
             <p v-if="selectedEntity.locked" class="hint">物品已锁定。</p>
             <p v-else-if="!event?.canEdit" class="hint">当前活动只读。</p>
-            <ElButton v-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="saveSelectedAsCustomPreset">存为常用物品</ElButton>
-            <ElButton v-if="event?.canEdit" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
-            <ElButton v-if="event?.canEdit && selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
-            <ElButton v-else-if="event?.canEdit && !selectedEntity.locked" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
-            <ElButton v-if="event?.canEdit && !selectedEntity.locked" data-remove-object type="danger" plain
-                      :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">删除预览</ElButton>
+            <div v-if="event?.canEdit" class="object-action-grid">
+              <ElButton v-if="!selectedEntity.locked" size="small" :disabled="selectionHidden" @click="saveSelectedAsCustomPreset">存为常用物品</ElButton>
+              <ElButton size="small" data-start-batch :disabled="selectionHidden" @click="startBatch(selectedEntity.locked ? 'copy' : 'array')">{{ selectedEntity.locked ? '按偏移复制' : '复制与阵列' }}</ElButton>
+              <ElButton v-if="selectedEntity.locked" size="small" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
+              <ElButton v-else size="small" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
+              <ElButton v-if="!selectedEntity.locked" size="small" data-remove-object type="danger" plain
+                        :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">删除预览</ElButton>
+            </div>
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>
@@ -2691,13 +2693,14 @@ watch(featureForm, () => {
 .product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
 .header-actions :deep(.el-button) { border-radius:8px; }
 .workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
-.local-badge,.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
+.local-badge { color:#586a84; background:transparent; border:1px dashed #cbd5e1; border-radius:999px; padding:2px 8px; font-size:11px; }
+.revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
 .readonly-badge { color:#92400e; background:#fef3c7; border-radius:6px; padding:4px 8px; font-size:12px; font-weight:600; }
 /*
  * 正式编辑器独立分配顶栏以外的全部高度；显式清除旧原型同名类的min/max约束。
  * 底栏固定占一行，输入、选择和候选变化不会挤压绘图区或覆盖操作反馈。
  */
-.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 28px; grid-template-areas:"library canvas inspector"; column-gap:8px; row-gap:6px; padding:6px 8px 0; box-sizing:border-box; background:#f3f6fb; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
+.workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 32px; grid-template-areas:"library canvas inspector"; column-gap:8px; row-gap:6px; padding:6px 8px 0; box-sizing:border-box; background:#f3f6fb; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
 .draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:14px; background:#ffffff; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.05); height:100%; min-height:0; box-sizing:border-box; overflow:auto; }
 .library-nav { display:flex; flex-wrap:wrap; gap:8px; }
 .draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; padding-inline-end:4px; }
@@ -2757,10 +2760,12 @@ watch(featureForm, () => {
 .editor-status { grid-column:1 / -1; grid-row:2; margin:0 -8px; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 14px; border-top:1px solid #dce5f2; background:rgba(255,255,255,0.96); color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .editor-status-left { display:flex; align-items:center; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .editor-status-left > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.status-undo-btn { flex:none; min-height:22px; height:22px; padding:0 8px; border:1px solid #cbdcf4; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-size:11px; cursor:pointer; }
+.status-undo-btn { flex:none; min-height:24px; height:24px; padding:0 9px; border:1px solid #cbdcf4; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-size:11px; cursor:pointer; }
 .status-undo-btn:hover { background:#dbeafe; border-color:#93c5fd; }
 .feature-footer-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; padding-top:8px; border-top:1px solid #eef2f8; }
 .feature-footer-actions :deep(.el-button) { flex:1 1 auto; min-width:0; margin:0; }
+.object-action-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
+.object-action-grid :deep(.el-button) { width:100%; margin:0; padding-inline:6px; }
 .go-rules-btn { margin-left:auto; flex-shrink:0; }
 .preview-badge { flex-shrink:0; color:#755515; font-size:12px; }
 .history-actions { display:flex; flex-shrink:0; gap:6px; }
