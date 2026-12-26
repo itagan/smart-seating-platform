@@ -231,7 +231,11 @@ function cleanupViewer() {
   labels.value = [];
   markers.value = [];
   if (viewer) {
-    viewer.destroy();
+    try {
+      viewer.destroy();
+    } catch {
+      // 忽略 PixiJS ResizePlugin 在快速卸载时可能触发的 _cancelResize 空引用
+    }
     viewer = null;
   }
 }
@@ -262,22 +266,24 @@ async function mountViewer() {
   ready.value = false;
   cleanupViewer();
   const current = generation;
+  let instance: ReturnType<typeof createCompactH5Viewer> | null = null;
   try {
     const { document: vDoc, seatStates } = buildH5VenueDocument(props.document, props.seats);
-    const instance = createCompactH5Viewer(vDoc, {
+    instance = createCompactH5Viewer(vDoc, {
       config: appearance(),
     });
     /**
      * 长按只定位，抬手由 SDK 抑制选择。焦点提示与业务选中状态分离，
      * 确认操作仍由 onPickTarget 统一处理。
      */
-    unsubs.push(instance.onInteraction("longPress", ({ target }) => {
+    const sdk = instance;
+    unsubs.push(sdk.onInteraction("longPress", ({ target }) => {
       const anchor = target?.kind === "marker" ? target.anchor : target;
       if (anchor?.kind === "seat") focusSeat(anchor.id);
     }));
-    unsubs.push(instance.onInteraction("focus", ({ x, y, target }) => {
+    unsubs.push(sdk.onInteraction("focus", ({ x, y, target }) => {
       const anchor = target?.kind === "marker" ? target.anchor : target;
-      const seat = anchor?.kind === "seat" ? instance.getSeat(anchor.id) : undefined;
+      const seat = anchor?.kind === "seat" ? sdk.getSeat(anchor.id) : undefined;
       const label = seat ? [seat.rowLabel, seat.seatLabel].join(" ") : target?.id;
       cursor.value = label ? { x, y, label } : undefined;
     }));
@@ -305,7 +311,11 @@ async function mountViewer() {
     );
     await instance.mount(host.value);
     if (disposed || current !== generation) {
-      instance.destroy();
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略竞态销毁时的 PixiJS ResizePlugin 异常
+      }
       return;
     }
     viewer = instance;
@@ -322,6 +332,13 @@ async function mountViewer() {
     refreshLabels();
     ready.value = true;
   } catch (err) {
+    if (instance) {
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略挂载失败后的清理异常
+      }
+    }
     if (current === generation) triggerFallback(err);
   }
 }
