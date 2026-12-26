@@ -47,7 +47,7 @@ const emit = defineEmits<{
         {{ projection.totals.totalSeats }} 席 · 空闲可排 {{ projection.totals.availableSeats }} · 锁定
         {{ projection.totals.lockedSeats }} · 停用 {{ projection.totals.disabledSeats }}）
       </p>
-      <ul class="stats-zone-list">
+      <ul v-if="projection.zones.length || unzonedSummary" class="stats-zone-list">
         <li v-for="zone in projection.zones" :key="zone.featureId">
           <button type="button" class="stats-zone-btn" @click="emit('selectZone', zone.featureId)">
             <div class="stats-zone-row">
@@ -61,6 +61,7 @@ const emit = defineEmits<{
             <div class="stats-bar">
               <div
                 class="stats-bar-fill"
+                :class="{ 'is-full': zone.totalSeats > 0 && zone.occupiedSeats >= zone.totalSeats }"
                 :style="{
                   width: `${zone.totalSeats ? Math.round((zone.occupiedSeats / zone.totalSeats) * 100) : 0}%`,
                 }"
@@ -81,6 +82,7 @@ const emit = defineEmits<{
             <div class="stats-bar">
               <div
                 class="stats-bar-fill"
+                :class="{ 'is-full': unzonedSummary.occupiedSeats >= unzonedSummary.totalSeats }"
                 :style="{
                   width: `${Math.round((unzonedSummary.occupiedSeats / unzonedSummary.totalSeats) * 100)}%`,
                 }"
@@ -89,6 +91,7 @@ const emit = defineEmits<{
           </div>
         </li>
       </ul>
+      <p v-else class="stats-empty">当前方案暂无席位数据。</p>
     </div>
     <template #footer>
       <ElButton @click="emit('update:open', false)">关闭</ElButton>
@@ -131,6 +134,26 @@ const emit = defineEmits<{
   cursor: pointer;
 }
 
+.stats-zone-btn:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.stats-unzoned {
+  cursor: default;
+}
+
+.stats-unzoned:hover {
+  border-color: #e2e8f0;
+  background: #f8fafc;
+}
+
+.stats-empty {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
 .stats-zone-row {
   display: flex;
   justify-content: space-between;
@@ -149,5 +172,9 @@ const emit = defineEmits<{
   height: 100%;
   background: #2563eb;
   border-radius: 999px;
+}
+
+.stats-bar-fill.is-full {
+  background: #087a48;
 }
 </style>
