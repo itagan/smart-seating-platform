@@ -73,7 +73,7 @@ watch(
         )
           throw new Error('席位投影不一致 ' + s.id);
       }
-      viewer = createPixiViewer(doc);
+      viewer = createPixiViewer(doc, { minHitRadiusPx: 10 });
       viewer.setSeatStates(seatStates);
       viewer.onPick(select);
       await viewer.mount(el);
