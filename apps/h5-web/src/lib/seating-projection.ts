@@ -417,15 +417,22 @@ export function searchPlanProjection(projection: SeatingProjection, rawQuery: st
 /**
  * 计算从最近场馆入口到目标席位的直线导览示意线（仅供现场方向指引，不代表合规净距认证）。
  */
-export function nearestEntranceGuide(seat: ProjectedSeat, features: readonly VenueFeature[]): EntranceGuide | null {
+export function nearestEntranceGuide(
+  seat: ProjectedSeat,
+  features: readonly VenueFeature[],
+  entities: readonly VenueEntity[] = [],
+): EntranceGuide | null {
   const entrances = features.filter(feature => feature.kind === "ENTRANCE");
-  if (!entrances.length) return null;
-  let best = entrances[0];
+  const candidates: readonly { name: string; x: number; z: number }[] = entrances.length
+    ? entrances
+    : entities.filter(entity => entity.kind === "RECEPTION_DESK");
+  if (!candidates.length) return null;
+  let best = candidates[0];
   let bestDist = Math.hypot(seat.x - best.x, seat.z - best.z);
-  for (const entrance of entrances.slice(1)) {
-    const dist = Math.hypot(seat.x - entrance.x, seat.z - entrance.z);
+  for (const candidate of candidates.slice(1)) {
+    const dist = Math.hypot(seat.x - candidate.x, seat.z - candidate.z);
     if (dist < bestDist) {
-      best = entrance;
+      best = candidate;
       bestDist = dist;
     }
   }

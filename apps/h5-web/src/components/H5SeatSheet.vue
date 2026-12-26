@@ -276,6 +276,9 @@ async function copyShareLink() {
         <p v-else class="person-empty">
           {{ seat.disabled ? "该席位已标记为不可用" : "当前为空座" }}
         </p>
+        <p v-if="seat.locked" class="guard-note">
+          该席位已锁定保护，如需调整请先解除锁定或联系主会务。
+        </p>
 
         <!-- 普通参会人友好的入场导览与步行距离提示 -->
         <p class="route-summary">
@@ -428,9 +431,6 @@ async function copyShareLink() {
           </div>
         </div>
 
-        <p v-if="seat.locked" class="guard-note">
-          该席位已锁定保护，如需调整请先解除锁定或联系主会务。
-        </p>
         <div v-if="pickingPerson" ref="personPickerRef" class="person-picker">
           <ElInput
             v-model="personKeyword"
