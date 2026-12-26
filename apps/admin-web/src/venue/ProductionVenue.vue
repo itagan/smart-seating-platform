@@ -54,6 +54,7 @@ import type { ObjectPose, ObjectPreset, PlacementInput } from "./venue-draft-api
 import { inventoryCounts } from './venue-inventory';
 
 import { angleLabel, formatCoord, stepYaw, footprintBounds, SEAT_GLYPH_RADIUS } from "./venue-footprint";
+import { projectNudge } from "./venue-nudge";
 import { findBatchOverlaps, selectionZoneRect } from "./venue-batch-bounds";
 import { canConfigureTable, isEquipmentKind, tableInputs } from "./venue-table-form";
 import { buildCustomPresetFromEntity, loadCustomPresets, persistCustomPresets, type CustomObjectPreset } from "./venue-custom-presets";
@@ -1299,6 +1300,37 @@ function workspaceKey(event: KeyboardEvent) {
   } else if (command === "delete" && canTransform.value && selectedEntity.value && !deleteIssue.value) {
     event.preventDefault();
     previewDelete();
+  } else if (
+    !event.metaKey && !event.ctrlKey
+    && (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight")
+    && inspectorMode.value === "2d"
+    && !editMode.value && !candidate.value && !busy.value && phase.value === "ready"
+    && canTransform.value && state.value && selectedObjects.value.length > 0
+  ) {
+    event.preventDefault();
+    if (selectedHasLocks.value) {
+      error.value = "所选物品包含已锁定对象，无法方向键微调。";
+      return;
+    }
+    if (selectionHidden.value) {
+      error.value = "所选分类已隐藏，请先显示后再微调。";
+      return;
+    }
+    const step = event.shiftKey ? 1 : 0.1;
+    const draft = state.value;
+    const { dx, dz, ghosts } = projectNudge(selectedObjects.value, event.key, step, 1);
+    error.value = "";
+    if (ghosts.length === 1) {
+      void commitGesture(ghosts[0].entity.entityId, draft.revision, ghosts[0].pose);
+    } else {
+      void commitBatchGesture(
+        { draftId: draft.draftId, revision: draft.revision },
+        selectedIds.value,
+        dx,
+        dz,
+        0,
+      );
+    }
   } else if (command === "selectAll" && !lockedNavigation.value && room.value && !creatingRoom.value && !candidate.value && entities.value.length) {
     const visibleIds = entities.value.filter(entity => entityDisplayed(entity, displayLayers.value)).map(entity => entity.entityId);
     if (!visibleIds.length) return;

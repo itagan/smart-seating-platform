@@ -48,10 +48,99 @@ const renderError = ref<string>();
 const projectedMarkers = ref<ProjectedEditorMarker[]>([]);
 const hoverPoint = ref<{ x: number; z: number }>();
 const contextMenu = ref<{ x: number; y: number }>();
+const spaceHeld = ref(false);
+const spaceGrabbing = ref(false);
 
 let editor: CanvasInstance | undefined;
 let disposed = false;
 let mountToken = 0;
+let panSession:
+  | {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      centerX: number;
+      centerZ: number;
+      scaleX: number;
+      scaleZ: number;
+    }
+  | undefined;
+
+function isEditableOrControlTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest('input, textarea, select, [contenteditable="true"], [role="combobox"], button, a, summary')
+  );
+}
+
+function endSpacePan() {
+  if (panSession && host.value?.hasPointerCapture?.(panSession.pointerId)) {
+    try {
+      host.value.releasePointerCapture(panSession.pointerId);
+    } catch {
+      // 忽略已释放的指针捕获
+    }
+  }
+  panSession = undefined;
+  spaceGrabbing.value = false;
+}
+
+function clearSpaceState() {
+  endSpacePan();
+  spaceHeld.value = false;
+}
+
+function onHostPointerDownCapture(event: PointerEvent) {
+  if (!spaceHeld.value || event.button !== 0 || !editor || !ready.value || !host.value) return;
+  const p0 = editor.screenPoint(0, 0);
+  const p1 = editor.screenPoint(1, 1);
+  const scaleX = p1.x - p0.x;
+  const scaleZ = p1.y - p0.y;
+  if (!Number.isFinite(scaleX) || !Number.isFinite(scaleZ) || Math.abs(scaleX) < 1e-6 || Math.abs(scaleZ) < 1e-6) {
+    return;
+  }
+  const viewport = editor.getViewport();
+  event.preventDefault();
+  event.stopPropagation();
+  panSession = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    centerX: viewport.center.x,
+    centerZ: viewport.center.z,
+    scaleX,
+    scaleZ,
+  };
+  spaceGrabbing.value = true;
+  if (event.isTrusted) {
+    try {
+      host.value.setPointerCapture(event.pointerId);
+    } catch {
+      // 忽略不支持捕获的合成事件
+    }
+  }
+}
+
+function onHostPointerMoveCapture(event: PointerEvent) {
+  if (!panSession || panSession.pointerId !== event.pointerId || !editor || !ready.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const dxMeters = (event.clientX - panSession.startX) / panSession.scaleX;
+  const dzMeters = (event.clientY - panSession.startY) / panSession.scaleZ;
+  editor.setViewport({
+    center: {
+      x: panSession.centerX - dxMeters,
+      z: panSession.centerZ - dzMeters,
+    },
+  });
+}
+
+function onHostPointerEndCapture(event: PointerEvent) {
+  if (!panSession || panSession.pointerId !== event.pointerId) return;
+  event.preventDefault();
+  event.stopPropagation();
+  endSpacePan();
+}
 
 function closeContextMenu() {
   contextMenu.value = undefined;
@@ -103,9 +192,26 @@ function onWindowPointerDown(event: PointerEvent) {
 }
 
 function onWindowKeyDown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && contextMenu.value) {
-    closeContextMenu();
+  if (event.key === 'Escape') {
+    if (contextMenu.value) closeContextMenu();
+    if (spaceHeld.value || panSession) clearSpaceState();
+    return;
   }
+  if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+  if (!ready.value || !editor || document.querySelector('.el-overlay:not([style*="display: none"])')) return;
+  if (isEditableOrControlTarget(event.target)) return;
+  event.preventDefault();
+  spaceHeld.value = true;
+}
+
+function onWindowKeyUp(event: KeyboardEvent) {
+  if (event.code === 'Space') {
+    clearSpaceState();
+  }
+}
+
+function onWindowBlur() {
+  clearSpaceState();
 }
 
 async function reportRenderError(cause?: unknown, fallbackMessage = '共享画布渲染失败，可点击重试恢复。') {
@@ -174,6 +280,7 @@ function teardownEditor() {
   ready.value = false;
   projectedMarkers.value = [];
   hoverPoint.value = undefined;
+  clearSpaceState();
   closeContextMenu();
   editor?.destroy();
   editor = undefined;
@@ -247,6 +354,8 @@ async function mountEditor() {
 onMounted(() => {
   window.addEventListener('pointerdown', onWindowPointerDown);
   window.addEventListener('keydown', onWindowKeyDown);
+  window.addEventListener('keyup', onWindowKeyUp);
+  window.addEventListener('blur', onWindowBlur);
   if (props.frame) void mountEditor();
 });
 
@@ -310,8 +419,11 @@ watch([() => props.tools, () => props.snap], () => editor?.syncTool(), {
 
 onBeforeUnmount(() => {
   disposed = true;
+  clearSpaceState();
   window.removeEventListener('pointerdown', onWindowPointerDown);
   window.removeEventListener('keydown', onWindowKeyDown);
+  window.removeEventListener('keyup', onWindowKeyUp);
+  window.removeEventListener('blur', onWindowBlur);
   teardownEditor();
 });
 
@@ -368,7 +480,12 @@ defineExpose({
       <div
         ref="host"
         class="pixi-host"
-        :class="{ aiming: locating || tools.measure || tools.draw || tools.preset }"
+        :class="{ aiming: !spaceHeld && (locating || tools.measure || tools.draw || tools.preset), 'space-panning': spaceHeld && !spaceGrabbing, 'space-grabbing': spaceGrabbing }"
+        @pointerdown.capture="onHostPointerDownCapture"
+        @pointermove.capture="onHostPointerMoveCapture"
+        @pointerup.capture="onHostPointerEndCapture"
+        @pointercancel.capture="onHostPointerEndCapture"
+        @lostpointercapture.capture="onHostPointerEndCapture"
         @pointermove="onHostPointerMove"
         @pointerleave="onHostPointerLeave"
         @click="onHostClick"
@@ -488,6 +605,14 @@ defineExpose({
   }
   .aiming {
     cursor: crosshair;
+  }
+  .space-panning,
+  .space-panning :deep(canvas) {
+    cursor: grab;
+  }
+  .space-grabbing,
+  .space-grabbing :deep(canvas) {
+    cursor: grabbing;
   }
   :deep(canvas:focus-visible) {
     outline: 2px solid #1769ed;
