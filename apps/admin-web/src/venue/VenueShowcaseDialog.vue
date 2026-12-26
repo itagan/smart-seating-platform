@@ -34,7 +34,7 @@ const emit = defineEmits<{
     @close="emit('close')"
   >
     <div class="showcase-grid">
-      <p class="hint">可切换至预置百人至万人示例活动直接观察与检视，也可将对应规模结构生成到当前活动下作为新草稿编辑。</p>
+      <p class="hint">可将对应百人至万人规模结构生成到当前活动下作为新草稿编辑；若当前账号已存在对应示例活动，也可直接打开检视。</p>
       <article v-for="item in cases" :key="item.caseKey" class="showcase-card">
         <header>
           <strong>{{ item.title }}</strong>

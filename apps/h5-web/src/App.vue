@@ -48,6 +48,14 @@ const events = ref<EventSummary[]>([]);
 const eventId = ref("");
 const currentEvent = computed(() => events.value.find(item => item.eventId === eventId.value) ?? null);
 const canEdit = computed(() => roleMode.value === "staff" && Boolean(currentEvent.value?.canEdit));
+const activeRelease = computed(() => releases.value.find(r => r.releaseId === activeReleaseId.value) ?? null);
+const hasUnpublishedChanges = computed(() => Boolean(
+  roleMode.value === "staff" &&
+  planState.value &&
+  (!activeRelease.value ||
+    activeRelease.value.planId !== planState.value.planId ||
+    activeRelease.value.planRevision !== planState.value.planRevision),
+));
 
 const mode = ref<"release" | "plan">("release");
 const releases = ref<SeatingReleaseSummary[]>([]);
@@ -424,20 +432,31 @@ async function runAttendeeLookup(q: string) {
     return;
   }
   const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
-  lookupMatches.value = reply.matches;
+  let matches = reply.matches;
+  let total = reply.totalMatches;
+  let truncated = reply.truncated;
+  if (!matches.length && projection.value) {
+    const localMatches = searchPlanProjection(projection.value, q, 50);
+    if (localMatches.length) {
+      matches = localMatches;
+      total = localMatches.length;
+      truncated = localMatches.length >= 50;
+    }
+  }
+  lookupMatches.value = matches;
   lookupMeta.value = {
-    total: reply.totalMatches,
-    truncated: reply.truncated,
+    total,
+    truncated,
     releaseName: reply.releaseName,
-    promptPickMe: reply.matches.length > 1,
+    promptPickMe: matches.length > 1,
   };
-  if (reply.matches.length === 1) {
-    await setMySeatAndFocus(reply.matches[0].seatId);
+  if (matches.length === 1) {
+    await setMySeatAndFocus(matches[0].seatId);
   } else {
     lookupOpen.value = true;
-    statusMessage.value = reply.matches.length
-      ? `查到 ${reply.totalMatches} 位同名或相近参会人，请点选您的信息`
-      : "未查到该姓名或票号，请核对关键词";
+    statusMessage.value = matches.length
+      ? `查到 ${total} 处匹配（可点选具体座位）`
+      : "未查到该姓名、票号或桌名，请核对关键词或联系现场签到台协助";
   }
 }
 
@@ -559,11 +578,22 @@ async function runSearch() {
         await runAttendeeLookup(q);
       } else {
         const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
-        lookupMatches.value = reply.matches;
-        lookupMeta.value = { total: reply.totalMatches, truncated: reply.truncated, releaseName: reply.releaseName };
+        let matches = reply.matches;
+        let total = reply.totalMatches;
+        let truncated = reply.truncated;
+        if (!matches.length && projection.value) {
+          const localMatches = searchPlanProjection(projection.value, q, 50);
+          if (localMatches.length) {
+            matches = localMatches;
+            total = localMatches.length;
+            truncated = localMatches.length >= 50;
+          }
+        }
+        lookupMatches.value = matches;
+        lookupMeta.value = { total, truncated, releaseName: reply.releaseName };
         lookupOpen.value = true;
-        if (reply.matches.length === 1) {
-          await focusMatch(reply.matches[0]);
+        if (matches.length === 1) {
+          await focusMatch(matches[0]);
         }
       }
     } catch (error) {
@@ -1044,11 +1074,11 @@ onUnmounted(() => {
             <ElButton
               v-if="canEdit && planState"
               size="small"
-              type="primary"
+              :type="hasUnpublishedChanges ? 'warning' : 'primary'"
               :disabled="busy"
               @click="openPublishDialog"
             >
-              发布新版
+              {{ hasUnpublishedChanges ? "发布新版 · 待同步" : "发布新版" }}
             </ElButton>
           </div>
         </div>
@@ -1330,9 +1360,12 @@ onUnmounted(() => {
 
       <footer v-if="load3DError || statusMessage" class="h5-status" role="status">
         <span class="status-text">{{ load3DError || statusMessage }}</span>
+        <span v-if="roleMode === 'staff' && hasUnpublishedChanges" class="status-tag status-tag-warn">
+          有未发布调整
+        </span>
         <span v-if="roleMode === 'staff' && mode === 'plan' && planState && !statusMessage.includes('修订')" class="status-tag">r{{ planState.planRevision }}</span>
         <select
-          v-else-if="roleMode === 'attendee' && releases.length > 1"
+          v-else-if="roleMode === 'staff' && mode === 'release' && releases.length > 1"
           class="release-switch"
           aria-label="切换发布快照版本"
           :value="selectedReleaseId"
@@ -2071,6 +2104,30 @@ onUnmounted(() => {
   color: #475569;
   line-height: 1.5;
 }
+.status-tag-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+.is-dark .status-tag-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.5);
+}
+
+:global(.el-overlay) {
+  z-index: 3000 !important;
+}
+
+:global(.el-dialog) {
+  background: #ffffff !important;
+}
+
+:global(.dialog-fade-enter-active),
+:global(.dialog-fade-enter-active .el-overlay-dialog) {
+  animation-duration: 0.08s !important;
+}
 </style>
 
 <style>
@@ -2107,5 +2164,29 @@ body,
 .h5-dark-popper .el-popper__arrow::before {
   background: #1a2234 !important;
   border-color: #334155 !important;
+}
+.status-tag-warn {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+.is-dark .status-tag-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.5);
+}
+
+:global(.el-overlay) {
+  z-index: 3000 !important;
+}
+
+:global(.el-dialog) {
+  background: #ffffff !important;
+}
+
+:global(.dialog-fade-enter-active),
+:global(.dialog-fade-enter-active .el-overlay-dialog) {
+  animation-duration: 0.08s !important;
 }
 </style>
