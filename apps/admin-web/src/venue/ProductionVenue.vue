@@ -80,7 +80,8 @@ const {
   tableForm, tableCandidate, startTable, previewTable,
   deleting, deleteIssue, previewDelete, historyCandidate, runHistory, runHistoryTo, historyApi, authHeader, refreshEmptyAccount,
   batchForm, batchCandidate, batchBounds, batchEstimate, batchTargets, batchSourceRevision, startBatch, previewBatch, commitBatchGesture,
-  meetingForm, meetingOptions, meetingCandidate, startMeeting, updateMeeting, compareMeeting, chooseMeeting,
+  meetingForm, meetingOptions, meetingCandidate, meetingClearSummary, clearingMeeting,
+  startMeeting, updateMeeting, compareMeeting, chooseMeeting, clearAndCompareMeeting,
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
@@ -696,6 +697,11 @@ async function closeTemplates() {
   templates.close();
   await nextTick();
   if (!templateView.value) templateButton.value?.ref?.focus();
+}
+async function openTemplateSourcesFromLibrary() {
+  templates.close();
+  await nextTick();
+  await startTemplateInstance();
 }
 async function closeInstance() {
   cancelEdit();
@@ -1891,7 +1897,7 @@ watch(featureForm, () => {
           <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
                     @click="showDraftList">草稿</ElButton>
           <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
-                    @click="startTemplateInstance">模板来源</ElButton>
+                    @click="closeSceneManagement(false); startTemplateInstance()">模板来源</ElButton>
         <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
         <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
@@ -2522,7 +2528,9 @@ watch(featureForm, () => {
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
                           :conflict="phase === 'conflict'" :zones="zones"
+                          :clear-summary="meetingClearSummary" :clearing="clearingMeeting"
                           @update="updateMeeting" @compare="compareMeeting" @choose="chooseMeeting"
+                          @clear-and-compare="clearAndCompareMeeting"
                           @close="closeMeeting" @reload="reloadForReview" />
       <VenueTemplateInstanceDialog v-if="editMode === 'template-instance' && !candidate"
                                    :sources="instanceSources" :intent="instanceIntent" :busy="busy" :error="error"
@@ -2533,9 +2541,11 @@ watch(featureForm, () => {
       <VenueTemplateLibraryDialog v-if="templateView === 'library'" :list="templateList" :choice="templateChoice"
                                   :detail="templateDetail" :error="templateError" :busy="templateBusy"
                                   :can-edit="!!event?.canEdit" :has-room="!!room"
+                                  :has-template-bindings="!!state?.document.templateBindings?.length"
                                   :can-save-table="!!selectedEntity && selectedEntity.anchors.length > 0"
                                   v-model:room-name="templateRoomName"
-                                  @select="templates.select" @save="templates.startSave" @use="useTemplate" @close="closeTemplates" />
+                                  @select="templates.select" @save="templates.startSave" @use="useTemplate"
+                                  @open-sources="openTemplateSourcesFromLibrary" @close="closeTemplates" />
       <VenueTemplateSaveDialog v-else-if="templateView === 'save'" :input="templateInput"
                                :choices="templateList.filter(item => item.kind === templateSaveKind)"
                                :kind="templateSaveKind" :preview="templateSavePreview" :busy="templateBusy"

@@ -1,4 +1,5 @@
-import type { EntityKind, PresetSlot } from "./venue-draft-api";
+import type { EntityKind, PresetSlot, VenueEntity } from "./venue-draft-api";
+import { isEquipmentKind } from "./venue-table-form";
 import { VENUE_MAX_ATTENDANCE } from "./venue-scale";
 
 export const meetingKinds = {
@@ -65,6 +66,51 @@ export function changeMeetingKind(input: MeetingInput, kind: MeetingKind): Meeti
 export function meetingInputIssue({ targetAttendance }: MeetingInput) {
   return targetAttendance === undefined || !Number.isInteger(targetAttendance) || targetAttendance < 2 || targetAttendance > VENUE_MAX_ATTENDANCE
     ? `目标人数须为 2–${VENUE_MAX_ATTENDANCE} 的整数。` : "";
+}
+
+export type MeetingClearSummary = Readonly<{
+  totalCount: number;
+  furnitureCount: number;
+  equipmentCount: number;
+  lockedCount: number;
+  lockedFurnitureCount: number;
+  furnitureClearableIds: readonly string[];
+  allClearableIds: readonly string[];
+}>;
+
+/**
+ * 统计标准会议布局前可安全清空的未锁定物品（排除对象锁定及含锁定席位的桌组）。
+ * 默认区分桌椅与设备，优先保留可原位复用的舞台/屏幕/讲台。
+ */
+export function summarizeMeetingClearTargets(entities: readonly VenueEntity[]): MeetingClearSummary {
+  const furnitureClearableIds: string[] = [];
+  const allClearableIds: string[] = [];
+  let furnitureCount = 0;
+  let equipmentCount = 0;
+  let lockedCount = 0;
+  let lockedFurnitureCount = 0;
+  for (const entity of entities) {
+    const equipment = isEquipmentKind(entity.kind);
+    if (equipment) equipmentCount += 1;
+    else furnitureCount += 1;
+    const locked = Boolean(entity.locked) || entity.anchors.some(anchor => anchor.locked);
+    if (locked) {
+      lockedCount += 1;
+      if (!equipment) lockedFurnitureCount += 1;
+      continue;
+    }
+    allClearableIds.push(entity.entityId);
+    if (!equipment) furnitureClearableIds.push(entity.entityId);
+  }
+  return {
+    totalCount: entities.length,
+    furnitureCount,
+    equipmentCount,
+    lockedCount,
+    lockedFurnitureCount,
+    furnitureClearableIds,
+    allClearableIds,
+  };
 }
 
 /** 场景接口已保留空间要素；等空间编辑上线后，分区会直接出现在这里。 */
