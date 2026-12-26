@@ -47,6 +47,7 @@ const ready = ref(false);
 const renderError = ref<string>();
 const projectedMarkers = ref<ProjectedEditorMarker[]>([]);
 const hoverPoint = ref<{ x: number; z: number }>();
+const lastPointerWorld = ref<{ x: number; z: number }>();
 const contextMenu = ref<{ x: number; y: number }>();
 const spaceHeld = ref(false);
 const spaceGrabbing = ref(false);
@@ -91,6 +92,11 @@ function clearSpaceState() {
 }
 
 function onHostPointerDownCapture(event: PointerEvent) {
+  if (event.button === 2 && !spaceHeld.value) {
+    // 阻止右键事件传入 Pixi 触发空白处清空选择，但保留原生 contextmenu 事件打开右键菜单。
+    event.stopPropagation();
+    return;
+  }
   if (!spaceHeld.value || event.button !== 0 || !editor || !ready.value || !host.value) return;
   const p0 = editor.screenPoint(0, 0);
   const p1 = editor.screenPoint(1, 1);
@@ -152,22 +158,32 @@ function onSurfaceContextMenu(event: MouseEvent) {
     return;
   }
   const rect = surface.value.getBoundingClientRect();
-  const menuW = 190;
-  const menuH = 260;
-  const x = Math.max(8, Math.min(event.clientX - rect.left, Math.max(8, rect.width - menuW)));
-  const y = Math.max(8, Math.min(event.clientY - rect.top, Math.max(8, rect.height - menuH)));
+  const menuW = 196;
+  const menuH = 290;
+  const toolsEl = surface.value.querySelector<HTMLElement>('.canvas-tools');
+  const bottomReserve = toolsEl ? toolsEl.offsetHeight + 24 : 16;
+  const maxX = Math.max(8, rect.width - menuW - 8);
+  const maxY = Math.max(8, rect.height - bottomReserve - menuH);
+  const relX = event.clientX - rect.left;
+  const relY = event.clientY - rect.top;
+  const x = Math.max(8, Math.min(relX, maxX));
+  const rawY = relY + menuH > rect.height - bottomReserve ? relY - menuH : relY;
+  const y = Math.max(8, Math.min(rawY, maxY));
   contextMenu.value = { x, y };
 }
 
 function onHostPointerMove(event: PointerEvent) {
-  if (!props.locating || !editor || !ready.value) return;
+  if (!editor || !ready.value) return;
   const pt = editor.worldPointFromClient(event.clientX, event.clientY);
   if (!pt) return;
+  lastPointerWorld.value = pt;
+  if (!props.locating) return;
   hoverPoint.value = pt;
   applyPreviews();
 }
 
 function onHostPointerLeave() {
+  lastPointerWorld.value = undefined;
   if (!hoverPoint.value) return;
   hoverPoint.value = undefined;
   applyPreviews();
@@ -432,10 +448,64 @@ function onContextLost() {
   void reportRenderError(undefined, 'WebGL 渲染上下文已丢失，可点击重新加载恢复画布。');
 }
 
+function isValidBounds(value: unknown): value is { minX: number; maxX: number; minZ: number; maxZ: number } {
+  if (!value || typeof value !== 'object') return false;
+  const b = value as Record<string, unknown>;
+  return (
+    typeof b.minX === 'number' && Number.isFinite(b.minX) &&
+    typeof b.maxX === 'number' && Number.isFinite(b.maxX) &&
+    typeof b.minZ === 'number' && Number.isFinite(b.minZ) &&
+    typeof b.maxZ === 'number' && Number.isFinite(b.maxZ)
+  );
+}
+
+function selectionBounds() {
+  const frame = props.frame;
+  if (!frame?.selection.length) return undefined;
+  const selected = new Set(frame.selection);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const entity of frame.document.entities) {
+    if (!selected.has(entity.entityId)) continue;
+    const rad = ((entity.rotationY ?? 0) * Math.PI) / 180;
+    const c = Math.abs(Math.cos(rad));
+    const s = Math.abs(Math.sin(rad));
+    const hx = (entity.width * c + entity.depth * s) / 2;
+    const hz = (entity.width * s + entity.depth * c) / 2;
+    minX = Math.min(minX, entity.x - hx);
+    maxX = Math.max(maxX, entity.x + hx);
+    minZ = Math.min(minZ, entity.z - hz);
+    maxZ = Math.max(maxZ, entity.z + hz);
+  }
+  return Number.isFinite(minX) ? { minX, maxX, minZ, maxZ } : undefined;
+}
+
 defineExpose({
   fit: () => editor?.fit(),
-  locateSelection: () => editor?.fit(),
-  locateBounds: (_bounds?: unknown) => editor?.fit(),
+  locateSelection: () => {
+    if (!editor) return;
+    const ids = props.frame?.selection ?? [];
+    if (ids.length === 1) {
+      editor.focusEntity(ids[0], { padding: 56 });
+      return;
+    }
+    const bounds = selectionBounds();
+    if (bounds) {
+      editor.focusBounds(bounds, { padding: 56 });
+      return;
+    }
+    editor.fit();
+  },
+  locateBounds: (bounds?: unknown) => {
+    if (!editor) return;
+    if (isValidBounds(bounds)) {
+      editor.focusBounds(bounds, { padding: 56 });
+      return;
+    }
+    editor.fit();
+  },
   fitCandidate: (_bottom?: number) => {
     if (!editor) return false;
     editor.fit();
@@ -445,9 +515,19 @@ defineExpose({
     host.value?.querySelector<HTMLElement>('canvas')?.focus();
   },
   focusRotationHandle: () => {},
-  clipboardAnchor: () => undefined as { x: number; z: number } | undefined,
-  snapshotViewport: () => undefined as unknown,
-  restoreViewport: (_view?: unknown) => {},
+  clipboardAnchor: () => lastPointerWorld.value,
+  snapshotViewport: () => editor?.getViewport(),
+  restoreViewport: (view?: unknown) => {
+    if (!editor || !view || typeof view !== 'object') return;
+    const v = view as { scale?: unknown; center?: { x?: unknown; z?: unknown } };
+    if (
+      typeof v.scale === 'number' && Number.isFinite(v.scale) &&
+      v.center && typeof v.center.x === 'number' && Number.isFinite(v.center.x) &&
+      typeof v.center.z === 'number' && Number.isFinite(v.center.z)
+    ) {
+      editor.setViewport({ scale: v.scale, center: { x: v.center.x, z: v.center.z } });
+    }
+  },
   setPreviewShapes: (items: readonly EditorPreviewShape[]) => editor?.setPreviewShapes(items),
   setMarkers: (items: readonly EditorMarker[]) => {
     if (!editor) return;
@@ -576,7 +656,13 @@ defineExpose({
   }
   .pixi-context-menu {
     position: absolute;
-    z-index: 15;
+    z-index: 20;
+    min-width: 172px;
+    padding: 4px;
+    background: #fff;
+    border: 1px solid #dbe4f2;
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
   }
   .pixi-error {
     position: absolute;

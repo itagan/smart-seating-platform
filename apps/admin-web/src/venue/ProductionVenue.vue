@@ -147,6 +147,9 @@ const seatingWorkspace = useSeatingWorkspace({
 });
 watch(workspaceTab, (tab, prev) => {
   closeSceneManagement(false);
+  if (prev && prev !== tab && !seatingWorkspace.pendingCommandId.value && !seatingWorkspace.conflictNeedsReload.value) {
+    seatingWorkspace.error.value = '';
+  }
   if (tab === 'venue' && (prev === 'rules' || prev === 'seating') && !state.value?.draftId && !creatingRoom.value && drafts.value.length > 0 && !lockedNavigation.value) {
     const preferred = seatingWorkspace.activePlan.value?.draftId;
     const target = drafts.value.find(item => item.draftId === preferred)?.draftId ?? drafts.value[0]?.draftId;
@@ -1100,6 +1103,9 @@ const placingFeature = ref<SpaceFeaturePreset>();
 async function selectFeaturePreset(preset: SpaceFeaturePreset) {
   if (inspectorMode.value === "3d" || busy.value || candidate.value || phase.value !== "ready") return;
   if (editMode.value && editMode.value !== "feature") cancelEdit();
+  pointerCopy.value = undefined;
+  selectObject();
+  features.select();
   setSpaceCanvasLocked(false);
   placingFeature.value = preset;
   featureLayers.value = [...new Set([...featureLayers.value, preset.kind])];
@@ -1509,6 +1515,9 @@ async function previewArrangement(
   if (!batchForm.value) return;
   batchForm.value = { ...batchForm.value, ...direction };
   await savePreviewDirectly();
+  if (!candidate.value && editMode.value === 'batch' && phase.value === 'ready') {
+    cancelEdit();
+  }
 }
 /**
  * 字段错误只在无候选的 2D 编辑态浮现，服务拒绝仍沿用现有恢复入口。
@@ -1745,7 +1754,23 @@ watch(editMode, mode => {
   if (mode && ['meeting', 'template-create', 'template-instance'].includes(mode)) displayLayers.value = { ...DEFAULT_VENUE_LAYERS };
 });
 watch(() => state.value?.draftId, () => { clipboard.value = undefined; });
-watch(() => state.value?.draftId, () => { reportView.value = false; locatedIssueId.value = undefined; });
+let preloadedSpatialKey = '';
+watch(
+  [() => state.value?.draftId, phase, busy],
+  ([draftId, currentPhase, isBusy], [prevDraftId]) => {
+    if (draftId !== prevDraftId) {
+      reportView.value = false;
+      locatedIssueId.value = undefined;
+      preloadedSpatialKey = '';
+    }
+    const key = draftId && event.value?.eventId ? `${event.value.eventId}/${draftId}` : '';
+    if (key && key !== preloadedSpatialKey && currentPhase === 'ready' && !isBusy) {
+      preloadedSpatialKey = key;
+      void spatial.load();
+    }
+  },
+  { immediate: true },
+);
 const featureDrawActive = ref(false);
 watch([editMode, featureMode], ([mode, fMode]) => {
   if (mode !== 'feature' || fMode !== 'create') featureDrawActive.value = false;
@@ -2223,6 +2248,12 @@ watch(featureForm, () => {
             </div>
             <ElButton size="small" @click="cancelPointerCopy">取消放置副本</ElButton>
           </div>
+          <div v-if="placingFeature" class="floating-candidate pointer-copy-bar">
+            <div class="candidate-content">
+              <span role="status">放置空间要素 · {{ placingFeature.label }}（{{ placingFeature.width }}×{{ placingFeature.depth }} 米）· 单击画布落位</span>
+            </div>
+            <ElButton size="small" @click="placingFeature = undefined; message = ''">取消放置</ElButton>
+          </div>
         </template>
         </VenueSceneViewport>
 
@@ -2398,7 +2429,7 @@ watch(featureForm, () => {
           <p v-if="previewIssue && featureMode !== 'delete'" class="hint" role="status">{{ previewIssue }}</p>
           <VenueFeatureForm v-if="featureMode !== 'delete'" v-model="featureForm" :disabled="busy || phase !== 'ready'"
                             :can-preview="canPreview" :dirty="true" :expand-source-by-default="true"
-                            preview-label="创建并保存"
+                            preview-label="创建并保存" cancel-label="取消"
                             :can-draw-rect="true" :drawing-rect="featureDrawActive"
                             @toggle-draw-rect="featureDrawActive = !featureDrawActive"
                             @preview="saveFeatureDirectly" @cancel="cancelEdit" />
@@ -2481,6 +2512,7 @@ watch(featureForm, () => {
           <p class="hint">{{ featureKinds[selectedFeature.kind] }} · 空间要素{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
           <p v-if="featureMembership" class="hint">分区内 {{ featureMembership.objects }} 件物品 · {{ featureMembership.seats }} 席</p>
           <p v-if="selectedFeatureLocked" class="hint">位置已锁定，解锁后可拖拽或编辑。</p>
+          <p v-else-if="spaceCanvasLocked" class="hint">底图已锁：画布不可拖拽，仍可在此微调属性，或点右上「底图已锁」解锁。</p>
           <ElButton v-if="phase === 'conflict' && editMode === 'feature'" size="small" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue && editMode === 'feature'" class="hint" role="status">{{ previewIssue }}</p>
           <ElButton v-if="selectedFeatureHidden" size="small" @click="toggleFeatureLayer(selectedFeature.kind, true)">显示所选要素分类</ElButton>

@@ -8,6 +8,7 @@ defineProps<{
   disabled: boolean;
   canPreview: boolean;
   previewLabel: string;
+  cancelLabel?: string;
   dirty?: boolean;
   canDrawRect?: boolean;
   drawingRect?: boolean;
@@ -86,7 +87,7 @@ const minimumWidth = coordinate("minimumWidth");
     </details>
     <div class="actions">
       <ElButton native-type="submit" type="primary" :disabled="disabled || !canPreview">{{ previewLabel }}</ElButton>
-      <ElButton v-if="dirty" :disabled="disabled" @click="emit('cancel')">还原</ElButton>
+      <ElButton v-if="dirty" :disabled="disabled" @click="emit('cancel')">{{ cancelLabel ?? '还原' }}</ElButton>
     </div>
     <slot name="footer-actions" />
   </form>

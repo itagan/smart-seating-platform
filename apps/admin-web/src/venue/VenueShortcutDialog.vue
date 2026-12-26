@@ -30,9 +30,7 @@ const sections: readonly ShortcutSection[] = [
   {
     id: 'rotation', heading: '旋转手柄', entries: [
       { id: 'rotate-drag', chords: ['拖动旋转手柄', 'Shift+拖动旋转手柄'], editOnly: true,
-        detail: '可编辑单选物品显示旋转手柄；自由旋转精确到0.1度，Shift将目标角度吸附到15度。按住只预览，松手一次保存、一次撤销；Esc或撤销快捷键取消当前手势，失焦/尺寸/选择/视图变化也取消。' },
-      { id: 'rotate-key', chords: ['手柄焦点+Enter', '手柄焦点+空格'], editOnly: true,
-        detail: '旋转+15度，长按不重复提交；多选、锁定、隐藏、只读、测量、平移或候选状态不提供手柄。旋转后的物品与席位占地仍须通过服务校验。' },
+        detail: '可编辑单选物品显示旋转手柄；自由旋转精确到0.1度，Shift将目标角度吸附到15度。按住只预览，松手一次保存、一次撤销；Esc或撤销快捷键取消当前手势，失焦/尺寸/选择/视图变化也取消。多选、锁定、隐藏、只读、测量或候选状态不提供手柄，旋转后的物品与席位占地仍须通过服务校验。' },
     ],
   },
   {
@@ -102,7 +100,7 @@ const sections: readonly ShortcutSection[] = [
       { id: 'cut', chords: ['Ctrl/⌘+X'], editOnly: true,
         detail: '先保留快照，再打开删除候选；取消或删除失败仍可粘贴。包含锁定物品时不剪切。' },
       { id: 'duplicate', chords: ['Ctrl/⌘+D'], editOnly: true,
-        detail: '以半米偏移打开当前选择的复制参数，不覆盖已有剪贴板。' },
+        detail: '单选 2D 物品时进入指针放置副本模式（单击画布落位，Esc 取消）；多选或无有效指针时以半米偏移打开复制参数，不覆盖已有剪贴板。' },
     ],
   },
   {
@@ -139,7 +137,7 @@ const sections: readonly ShortcutSection[] = [
       },
       {
         id: 'view-2d-pan', chords: ['空格+拖动', '中键拖动'], editOnly: false,
-        detail: '焦点在 2D 画布时按住空格拖动，或使用中键、平移工具拖动；只改变观察位置，Esc 取消当前平移并返回选择。输入框内的空格仍用于文字。',
+        detail: '焦点在 2D 画布时按住空格拖动，或使用鼠标中键拖动平移画布；只改变观察位置，松开空格或按 Esc 结束平移。输入框内的空格仍用于输入文字。',
       },
       {
         id: 'drag-2d',
