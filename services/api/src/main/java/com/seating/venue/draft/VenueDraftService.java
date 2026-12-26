@@ -699,13 +699,27 @@ class VenueDraftService {
                     "R" + nextRevision + "-" + slot.code(), slot.x(), slot.z(), false));
         }
         List<VenueSceneDocument.Entity> entities = new ArrayList<>(before.entities());
-        entities.add(new VenueSceneDocument.Entity(entityId, preset.kind(), preset.name() + " " + entityId.substring(0, 6),
+        String displayName = nextEntityName(before.entities(), preset.name());
+        entities.add(new VenueSceneDocument.Entity(entityId, preset.kind(), displayName,
                 command.x(), command.z(), 0, preset.width(), preset.depth(), preset.height(),
                 preset.templateVersionId(), null, false, anchors, null));
         VenueSceneDocument after = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
                 before.origin(), before.room(), entities, before.features());
         VenueSceneValidator.validate(after);
         return after;
+    }
+
+    /** 为手动放置的新对象分配可读递增名称（如「签到台 1」），避免暴露随机 UUID 前缀。 */
+    private static String nextEntityName(List<VenueSceneDocument.Entity> existing, String baseName) {
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (VenueSceneDocument.Entity item : existing) {
+            used.add(item.name());
+        }
+        int seq = 1;
+        while (used.contains(baseName + " " + seq)) {
+            seq++;
+        }
+        return baseName + " " + seq;
     }
 
     /** Under the draft lock, patch only the chosen object and retain its exact seat/anchor facts. */
