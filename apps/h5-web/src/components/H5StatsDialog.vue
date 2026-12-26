@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { ElButton, ElDialog } from "../lib/ep";
 import type { SeatingProjection } from "../lib/seating-projection";
 
@@ -6,11 +7,25 @@ import type { SeatingProjection } from "../lib/seating-projection";
  * 工作人员全场上座率按分区统计弹窗：
  * 展示总上座率、空闲可排、锁定与停用席位，并支持点击分区行快速聚焦画布。
  */
-defineProps<{
+const props = defineProps<{
   open: boolean;
   overallOccupancyPct: number;
   projection: SeatingProjection | null;
 }>();
+
+const unzonedSummary = computed(() => {
+  const proj = props.projection;
+  if (!proj) return null;
+  let totalSeats = 0;
+  let occupiedSeats = 0;
+  for (const s of proj.seats) {
+    if (!s.zoneId) {
+      totalSeats += 1;
+      if (s.person) occupiedSeats += 1;
+    }
+  }
+  return totalSeats > 0 ? { totalSeats, occupiedSeats } : null;
+});
 
 const emit = defineEmits<{
   "update:open": [value: boolean];
@@ -23,6 +38,7 @@ const emit = defineEmits<{
     :model-value="open"
     title="全场上座率统计"
     width="min(92vw, 420px)"
+    append-to-body
     @update:model-value="emit('update:open', Boolean($event))"
   >
     <div v-if="projection" class="stats-dialog">
@@ -51,6 +67,26 @@ const emit = defineEmits<{
               />
             </div>
           </button>
+        </li>
+        <li v-if="unzonedSummary" class="stats-unzoned-item">
+          <div class="stats-zone-btn stats-unzoned">
+            <div class="stats-zone-row">
+              <strong>未分区桌台</strong>
+              <span>
+                {{ unzonedSummary.occupiedSeats }}/{{ unzonedSummary.totalSeats }} ({{
+                  Math.round((unzonedSummary.occupiedSeats / unzonedSummary.totalSeats) * 100)
+                }}%)
+              </span>
+            </div>
+            <div class="stats-bar">
+              <div
+                class="stats-bar-fill"
+                :style="{
+                  width: `${Math.round((unzonedSummary.occupiedSeats / unzonedSummary.totalSeats) * 100)}%`,
+                }"
+              />
+            </div>
+          </div>
         </li>
       </ul>
     </div>
@@ -84,6 +120,7 @@ const emit = defineEmits<{
 
 .stats-zone-btn {
   width: 100%;
+  box-sizing: border-box;
   display: grid;
   gap: 5px;
   padding: 8px 10px;

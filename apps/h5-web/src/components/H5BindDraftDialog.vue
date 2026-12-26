@@ -27,6 +27,7 @@ const emit = defineEmits<{
     :model-value="open"
     title="从会场草稿创建排座方案"
     width="min(92vw, 380px)"
+    append-to-body
     @update:model-value="emit('update:open', Boolean($event))"
   >
     <div class="dialog-stack">
