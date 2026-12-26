@@ -316,6 +316,17 @@ const canvasProjection = computed(() => {
   return projectSeatingState({ ...plan, assignments: merged });
 });
 
+const trialBlockingConflictCount = computed(() => {
+  if (!canvasProjection.value || !activePlan.value || !trialPreview.value || trialPreview.value.timedOut) return 0;
+  return evaluateRuleSetConflicts(canvasProjection.value, ruleSet.value, activePlan.value.document)
+    .filter(c => c.severity === 'ERROR').length;
+});
+
+function clearAndRetryTrial() {
+  clearUnlockedOnTrial.value = true;
+  void nextTick().then(() => handlePreviewAssign());
+}
+
 const hardCount = computed(() => ruleSet.value.rules.filter(r => r.enabled && r.strength === 'HARD').length);
 const softCount = computed(() => ruleSet.value.rules.filter(r => r.enabled && r.strength === 'SOFT').length);
 
@@ -970,10 +981,10 @@ async function onImportFileChange(event: Event) {
       <!-- 中栏：2D/3D 规则命中与冲突预览画布 -->
       <main class="rules-canvas-stage">
         <RuleTrialReview v-if="trialPreview && projection && activePlan"
-          :trial="trialPreview" :overlap-count="overlaps.length" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
+          :trial="trialPreview" :overlap-count="overlaps.length" :blocking-conflict-count="trialBlockingConflictCount" :projection="projection" :people="activePlan.people" :clear="clearUnlockedOnTrial"
           :busy="workspace.busy.value || !canEdit" :delta="trialDelta" :solver-meta="solverMeta"
           :rules="ruleSet.rules" :comparison="trialComparison"
-          @confirm="handleConfirmTrial" @cancel="cancelTrial" @locate="locateTrialRule"
+          @confirm="handleConfirmTrial" @cancel="cancelTrial" @clear-and-retry="clearAndRetryTrial" @locate="locateTrialRule"
           @locate-table="locateTrialTable" @locate-seat="locateSeat" />
         <div v-else class="canvas-stage-bar">
           <span class="stage-tip">{{ canvasGuidance }}</span>

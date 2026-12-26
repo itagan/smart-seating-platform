@@ -2279,6 +2279,10 @@ watch(featureForm, () => {
             <ElButton @click="returnToObjectEditor">返回 2D</ElButton>
           </div>
           <p v-else class="hint">{{ candidateWriteStatus ?? '候选待确认 · 属性暂不可修改' }}</p>
+          <div v-if="inspectorMode === '2d' && (transformCandidate || tableCandidate || placementCandidate || roomCandidate)" class="inline-candidate" style="display:flex;gap:8px;margin-bottom:8px;">
+            <ElButton v-if="phase !== 'unknown'" type="primary" size="small" :disabled="busy" @click="submit">确认保存</ElButton>
+            <ElButton v-if="phase !== 'unknown'" size="small" :disabled="busy" @click="handleCancelPreview">取消预览</ElButton>
+          </div>
           <dl v-if="meetingCandidate && room">
             <div><dt>房间尺寸</dt><dd>{{ room.width }} × {{ room.depth }} × {{ room.height }} 米</dd></div>
             <div><dt>来源</dt><dd>{{ room.source.detail }}</dd></div>

@@ -160,7 +160,8 @@ function refreshLabels() {
     gap: 4,
     priorityIds: [...prioritySeatIds],
     priority: item => {
-      if (item.kind === 'entity') return 2;
+      // 放大状态下由 PixiJS 原生文本绘制桌台名，避免高倍缩放时 DOM 浮标与画布文本双重重叠。
+      if (item.kind === 'entity') return zoomPercent.value < 150 ? 2 : false;
       if (item.kind === 'feature') return 1;
       return showSeatNames || prioritySeatIds.has(item.id) ? 0 : false;
     },

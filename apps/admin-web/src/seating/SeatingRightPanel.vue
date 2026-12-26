@@ -212,12 +212,31 @@ watch(() => props.selectedSeat?.entityId, () => {
 
 function locateNextAvailableSeat() {
   const seats = props.projection?.seats;
-  if (!seats?.length) return;
+  const proj = props.projection;
+  const currentPlan = plan.value;
+  if (!seats?.length || !proj) return;
   const currentId = props.workspace.selectedSeatId.value;
   const idx = currentId ? seats.findIndex(s => s.seatId === currentId) : -1;
   const ordered = idx >= 0 ? [...seats.slice(idx + 1), ...seats.slice(0, idx + 1)] : seats;
-  const next = ordered.find(s => s.status === 'available');
-  if (next) emit('locateSeat', next.seatId);
+  const person = props.selectedPerson;
+  const next = ordered.find((s) => {
+    if (s.status !== 'available') return false;
+    if (!person || !currentPlan) return true;
+    const impact = previewManualAssign(
+      currentPlan,
+      proj,
+      props.workspace.ruleSetV1.value,
+      person.personId,
+      s.seatId,
+    );
+    return !impact.blockedReason;
+  });
+  if (next) {
+    props.workspace.error.value = '';
+    emit('locateSeat', next.seatId);
+  } else if (person) {
+    props.workspace.error.value = `「${person.name}」在当前规则允许的桌台下暂无可用空席，请调整规则或先空出对应席位。`;
+  }
 }
 
 async function executeTableTransfer() {
