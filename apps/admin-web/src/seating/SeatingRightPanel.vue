@@ -737,6 +737,11 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  flex-wrap: wrap;
+}
+.card-head h2 {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .h5-link {
   font-size: 12px;

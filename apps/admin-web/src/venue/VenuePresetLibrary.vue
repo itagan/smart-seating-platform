@@ -262,15 +262,15 @@ function choose(preset: ObjectPreset) {
 }
 .custom-card-wrap .preset-card {
   height: 100%;
-  padding-top: 14px;
+  padding-top: 24px;
 }
 .custom-remove-btn {
-  position: absolute; top: 3px; right: 3px; z-index: 2;
-  width: 18px; height: 18px; padding: 0; border: 1px solid #dce5f2; border-radius: 999px;
-  background: #ffffff; color: #64748b; font-size: 12px; line-height: 1;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+  position: absolute; top: 4px; right: 5px; z-index: 2;
+  width: 17px; height: 17px; padding: 0; border: 1px solid #dce5f2; border-radius: 999px;
+  background: #ffffff; color: #64748b; font-size: 11px; line-height: 1;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   cursor: pointer; display: grid; place-items: center;
-  opacity: 0.85;
+  opacity: 0.9;
   transition: opacity .15s ease, background .15s ease, color .15s ease, border-color .15s ease;
 }
 .custom-card-wrap:hover .custom-remove-btn,
@@ -376,6 +376,13 @@ function choose(preset: ObjectPreset) {
   width: 100%;
   min-width: 0;
   align-content: start;
+}
+.preset-card strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
 }
 
 /* 俯视几何缩略图：与 2D 画布一致的桌面+席位线稿风格，随卡宽自适应。 */
