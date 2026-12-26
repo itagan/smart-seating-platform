@@ -630,8 +630,8 @@ watch(candidate, async (next, previous) => {
     previous && "remove" in previous ? "[data-remove-object]" : ".object-title")?.focus();
   else workspaceHeading.value?.focus();
 });
-watch([busy, phase], async ([working, current]) => {
-  if (!floatingCandidate.value || (!working && current !== 'unknown')) return;
+watch([busy, phase], async ([_working, current]) => {
+  if (!floatingCandidate.value || current !== 'unknown') return;
   await nextTick();
   if (floatingCandidate.value) candidateHeading.value?.focus({ preventScroll:true });
 });
@@ -654,10 +654,38 @@ async function fitObjectCandidate(announce = true) {
  * 客户端尚未读到回执时，确认修订仍是本地最后收到的事实。
  * 对在途和未知候选统一描述写入状态，避免误导操作者重复创建。
  */
+/**
+ * 常规在途保存超过 300ms 才展示轻量「保存中…」，避免拖拽/微调松手后底部浮层一闪而过与抢焦点。
+ * 未知结果、冲突或错误仍立即展开完整浮条供查回与重试。
+ */
+const slowSaving = ref(false);
+let slowSaveTimer: ReturnType<typeof setTimeout> | undefined;
+watch([busy, candidate, phase, error], ([working, pending, current, err]) => {
+  if (slowSaveTimer) {
+    clearTimeout(slowSaveTimer);
+    slowSaveTimer = undefined;
+  }
+  if (working && pending && current === 'ready' && !err) {
+    slowSaveTimer = setTimeout(() => {
+      if (busy.value && candidate.value && phase.value === 'ready' && !error.value) {
+        slowSaving.value = true;
+      }
+    }, 300);
+  } else {
+    slowSaving.value = false;
+  }
+});
+onBeforeUnmount(() => {
+  if (slowSaveTimer) clearTimeout(slowSaveTimer);
+});
+const suppressSilentSaveOverlay = computed(
+  () => busy.value && !!candidate.value && phase.value === 'ready' && !error.value,
+);
 const candidateWriteStatus = computed(() => {
   if (!candidate.value) return undefined;
-  if (busy.value) return '等待服务端返回结果';
   if (phase.value === 'unknown') return '保存结果待查回';
+  if (busy.value && slowSaving.value) return '保存中…';
+  return undefined;
 });
 
 /**
@@ -2068,7 +2096,7 @@ watch(featureForm, () => {
       </aside>
 
       <main class="workspace">
-        <VenueSceneViewport ref="sceneViewport" compact-observation :floating-candidate="floatingCandidate" :candidate-write-status="candidateWriteStatus" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
+        <VenueSceneViewport ref="sceneViewport" compact-observation :floating-candidate="floatingCandidate && !suppressSilentSaveOverlay" :candidate-write-status="candidateWriteStatus" :view="displayedSceneView" :selection="threeSelection" :visible-kinds="featureLayers"
                             :context-key="`${event?.eventId ?? ''}:${creatingRoom ? 'new-room' : state?.draftId ?? ''}`"
                             :revision="state?.revision ?? 0" :source-label="roomCandidate?.source.detail ?? room?.source.detail ?? ''"
                             :event-title="event?.name"
@@ -2103,7 +2131,8 @@ watch(featureForm, () => {
         <template #summary="{ mode }">
           <div class="workspace-heading">
           <h1 ref="workspaceHeading" tabindex="-1" :title="creatingRoom ? '新建会场' : room?.name || '会场搭建'">{{ creatingRoom ? '新建会场' : room?.name || '会场搭建' }}</h1>
-          <span v-if="candidate && (!floatingCandidate || candidateWriteStatus)" class="preview-badge">{{ candidateWriteStatus ?? '预览 · 尚未保存' }}</span>
+          <span v-if="candidate && !suppressSilentSaveOverlay && (!floatingCandidate || candidateWriteStatus)" class="preview-badge">{{ candidateWriteStatus ?? '预览 · 尚未保存' }}</span>
+          <span v-else-if="suppressSilentSaveOverlay && slowSaving" class="preview-badge" role="status">保存中…</span>
           <span v-else-if="!candidate && editMode === 'place' && mode === '3d'" class="preview-badge" role="status">放置已暂停 · 返回2D继续</span>
           <span v-if="state && !creatingRoom" class="revision">已确认 · 修订 {{ state.revision }}</span>
           <div v-if="state && !creatingRoom" class="confirmed-inventory">
@@ -2269,7 +2298,7 @@ watch(featureForm, () => {
       </main>
 
       <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || (!!candidate && !floatingCandidate)" class="inspector" aria-label="房间属性">
-        <Teleport v-if="candidate" to="#venue-candidate-overlay" :disabled="!floatingCandidate">
+        <Teleport v-if="candidate && !suppressSilentSaveOverlay" to="#venue-candidate-overlay" :disabled="!floatingCandidate">
           <section ref="candidatePanel" :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
                    :aria-label="floatingCandidate ? '画布候选确认' : undefined">
           <div :class="[floatingCandidate ? 'candidate-content' : 'inline-candidate',
