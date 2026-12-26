@@ -349,6 +349,7 @@ async function loadEventContext() {
       return;
     }
 
+    const keepPlanMode = roleMode.value === "staff" && mode.value === "plan";
     const [releaseList, planList, draftList] = await Promise.all([
       api.value.listReleases(eventId.value),
       api.value.listPlans(eventId.value),
@@ -377,7 +378,7 @@ async function loadEventContext() {
       planState.value = await api.value.getPlan(eventId.value, selectedPlanId.value);
     }
 
-    if (!releaseDetail.value && planState.value && canEdit.value) {
+    if ((!releaseDetail.value || keepPlanMode) && planState.value && canEdit.value) {
       mode.value = "plan";
     } else {
       mode.value = "release";
@@ -451,11 +452,31 @@ async function switchViewMode(next: "2d" | "3d") {
   }
 }
 
+const stageViewActive = ref(false);
+watch([viewMode, selectedSeatId], () => { stageViewActive.value = false; });
+
 function triggerStageView() {
   const canvas = canvasRef.value;
-  if (canvas && "stageView" in canvas) {
-    canvas.stageView(selectedSeatId.value ?? mySeatId.value);
+  if (!canvas || !("stageView" in canvas)) return;
+  const focusId = selectedSeatId.value ?? mySeatId.value;
+  if (stageViewActive.value) {
+    stageViewActive.value = false;
+    if (focusId) canvas.focusSeat(focusId);
+    else canvas.fitRoom();
+    statusMessage.value = "已返回座位全景视角";
+  } else {
+    stageViewActive.value = true;
+    canvas.stageView(focusId);
+    statusMessage.value = "已切至从座位望向舞台视角（再点可返回）";
   }
+}
+
+function handleZoneToggleClick() {
+  if (viewMode.value === "3d") {
+    statusMessage.value = "分区叠层仅支持 2D 平面视图，点击「2D」即可查看。";
+    return;
+  }
+  showZones.value = !showZones.value;
 }
 
 function handle3DFailed(reason: string) {
@@ -964,7 +985,7 @@ async function confirmPublishRelease() {
     releaseDetail.value = detail;
     noReleaseNotice.value = "";
     publishOpen.value = false;
-    statusMessage.value = `已发布不可变版本「${detail.summary.name}」并切换为当前生效查座版本`;
+    statusMessage.value = `已发布版本「${detail.summary.name}」并切换为当前生效查座版本`;
   } catch (error) {
     actionError.value = error instanceof Error ? error.message : "发布版本失败";
   } finally {
@@ -1062,10 +1083,10 @@ onMounted(() => {
 watch(
   [signedIn, roleMode, eventId, selectedSeatId],
   ([authed, role, evId, seatId]) => {
-    if (!authed || role !== "attendee" || !evId) return;
+    if (!authed || !evId) return;
     const params = new URLSearchParams();
     params.set("event", evId);
-    if (seatId) params.set("seat", seatId);
+    if (role === "attendee" && seatId) params.set("seat", seatId);
     const nextHash = `#${params.toString()}`;
     if (window.location.hash !== nextHash) {
       history.replaceState(null, "", nextHash);
@@ -1341,19 +1362,21 @@ onUnmounted(() => {
             <button
               v-if="viewMode === '3d' && (selectedSeat || mySeat)"
               type="button"
+              :class="{ active: stageViewActive }"
+              :aria-pressed="stageViewActive"
               aria-label="从当前席位看舞台视角"
-              title="从座位望向舞台"
+              :title="stageViewActive ? '返回座位全景视角' : '从座位望向舞台'"
               @click="triggerStageView"
             >
               🎭视角
             </button>
             <button
               type="button"
-              :class="{ active: showZones && viewMode === '2d' }"
-              :disabled="viewMode === '3d'"
+              :class="{ active: showZones && viewMode === '2d', 'is-muted-hint': viewMode === '3d' }"
+              :aria-disabled="viewMode === '3d'"
               :title="viewMode === '3d' ? '仅 2D 视图支持分区叠层' : '切换分区背景'"
               :aria-label="viewMode === '3d' ? '分区背景（仅 2D 视图支持）' : '切换分区背景'"
-              @click="showZones = !showZones"
+              @click="handleZoneToggleClick"
             >
               分区
             </button>
@@ -1501,7 +1524,15 @@ onUnmounted(() => {
         >
           撤销
         </ElButton>
-        <span v-if="roleMode === 'staff' && hasUnpublishedChanges" class="status-tag status-tag-warn">
+        <button
+          v-if="roleMode === 'staff' && hasUnpublishedChanges && mode === 'release' && canEdit"
+          type="button"
+          class="status-tag status-tag-warn status-tag-btn"
+          @click="switchMode('plan')"
+        >
+          有未发布调整 · 去同步
+        </button>
+        <span v-else-if="roleMode === 'staff' && hasUnpublishedChanges" class="status-tag status-tag-warn">
           有未发布调整
         </span>
         <span v-if="roleMode === 'staff' && mode === 'plan' && planState && !statusMessage.includes('修订')" class="status-tag">r{{ planState.planRevision }}</span>
@@ -2039,9 +2070,15 @@ onUnmounted(() => {
   color: #ffffff;
 }
 
-.fc-bar button:disabled {
+.fc-bar button:disabled,
+.fc-bar button.is-muted-hint {
   opacity: 0.42;
   cursor: not-allowed;
+}
+.status-tag-btn {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .search-form :deep(.el-input__clear) {
