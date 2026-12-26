@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { createPixiViewer } from '@itagan/venue-engine/viewer';
 import VenueSceneViewport from './VenueSceneViewport.vue';
 import { meetingDocumentWithStates } from './meeting-sdk-document';
-import { drawMeetingEquipment, MEETING_ROOM_THEME } from './pixi-equipment';
+import { MEETING_ROOM_THEME, meetingEntityRegistry } from './pixi-equipment';
 import { featureKinds, type FeatureKind } from './venue-features';
 import { projectVenueView } from './venue-view-projection';
 import type { ReviewDetail } from './venue-review-version';
@@ -70,8 +70,14 @@ function selectThree(value: { entityId: string; seatId?: string } | { featureId:
 function teardownViewer() {
   mountToken += 1;
   ready.value = false;
-  viewer?.destroy();
-  viewer = undefined;
+  if (viewer) {
+    try {
+      viewer.destroy();
+    } catch {
+      // 忽略 PixiJS ResizePlugin 快速卸载异常
+    }
+    viewer = undefined;
+  }
 }
 
 async function mountViewer() {
@@ -79,13 +85,14 @@ async function mountViewer() {
   renderError.value = '';
   if (!host.value || disposed) return;
   const token = ++mountToken;
+  let instance: ReturnType<typeof createPixiViewer> | undefined;
   try {
     const { document: sdkDoc, seatStates } = meetingDocumentWithStates(document.value, new Map());
-    const instance = createPixiViewer(sdkDoc, {
+    instance = createPixiViewer(sdkDoc, {
       showRoom: true,
       showFeatures: true,
       theme: MEETING_ROOM_THEME,
-      renderHooks: { drawEntity: drawMeetingEquipment },
+      entityRegistry: meetingEntityRegistry,
     });
     instance.onPick((pickedSeatId) => {
       if (disposed || token !== mountToken) return;
@@ -108,7 +115,11 @@ async function mountViewer() {
     });
     await instance.mount(host.value);
     if (disposed || token !== mountToken) {
-      instance.destroy();
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略竞态卸载异常
+      }
       return;
     }
     viewer = instance;
@@ -116,6 +127,13 @@ async function mountViewer() {
     instance.fit();
     ready.value = true;
   } catch (err) {
+    if (instance) {
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略挂载失败清理异常
+      }
+    }
     if (token === mountToken && !disposed) {
       renderError.value = err instanceof Error ? err.message : '只读评审画布加载失败';
     }

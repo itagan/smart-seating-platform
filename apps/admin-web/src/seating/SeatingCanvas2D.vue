@@ -12,7 +12,7 @@ import {
   meetingDocumentWithStates,
   type MeetingStatus,
 } from '../venue/meeting-sdk-document';
-import { drawMeetingEquipment, MEETING_ROOM_THEME } from '../venue/pixi-equipment';
+import { MEETING_ROOM_THEME, meetingEntityRegistry } from '../venue/pixi-equipment';
 import type { DraftState } from '../venue/venue-draft-api';
 import type { ProjectedSeat } from './seating-projection';
 
@@ -224,8 +224,14 @@ function teardownViewer() {
   projectedLabels.value = [];
   highlightLayer?.dispose();
   highlightLayer = undefined;
-  viewer?.destroy();
-  viewer = undefined;
+  if (viewer) {
+    try {
+      viewer.destroy();
+    } catch {
+      // 忽略 PixiJS ResizePlugin 快速卸载异常
+    }
+    viewer = undefined;
+  }
 }
 
 async function mountViewer() {
@@ -233,17 +239,18 @@ async function mountViewer() {
   renderError.value = '';
   if (!host.value || disposed) return;
   const token = ++mountToken;
+  let instance: ReturnType<typeof createPixiViewer> | undefined;
   try {
     const { document: sdkDoc, seatStates } = meetingDocumentWithStates(
       props.document,
       buildStatusMap(),
     );
-    const instance = createPixiViewer(sdkDoc, {
+    instance = createPixiViewer(sdkDoc, {
       grid: showGrid.value,
       showRoom: true,
       showFeatures: true,
       theme: MEETING_ROOM_THEME,
-      renderHooks: { drawEntity: drawMeetingEquipment },
+      entityRegistry: meetingEntityRegistry,
       overlayLabelMode: 'external',
       cacheBudget: {
         overviewBytes: 16 * 1024 ** 2,
@@ -286,7 +293,11 @@ async function mountViewer() {
 
     await instance.mount(host.value);
     if (disposed || token !== mountToken) {
-      instance.destroy();
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略竞态卸载异常
+      }
       return;
     }
     viewer = instance;
@@ -301,6 +312,13 @@ async function mountViewer() {
     refreshLabels();
     ready.value = true;
   } catch (err) {
+    if (instance) {
+      try {
+        instance.destroy();
+      } catch {
+        // 忽略挂载失败清理异常
+      }
+    }
     if (token === mountToken && !disposed) {
       renderError.value = err instanceof Error ? err.message : '2D 分座画布加载失败';
     }
@@ -415,7 +433,7 @@ function toggleGrid() {
   viewer?.setGrid(showGrid.value);
 }
 
-watch([() => props.planId, () => props.revision, () => props.document], () => {
+watch([() => props.planId, () => props.document], () => {
   void mountViewer();
 });
 
