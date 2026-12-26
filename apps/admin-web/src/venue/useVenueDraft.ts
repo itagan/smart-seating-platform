@@ -1124,6 +1124,39 @@ export function useVenueDraft(transport?: typeof fetch) {
     return reply;
   }
 
+  /**
+   * 常规可撤销编辑一步直存：先复用既有预览/冻结校验，仅当生成合法候选且非破坏性操作时立即提交。
+   * 删除、批量删除、整场标准会议布局与模板升级仍保留显式两步确认。
+   */
+  async function savePreviewDirectly() {
+    if (!canPreview.value || !editMode.value || !event.value) return;
+    if (editMode.value === "meeting" || editMode.value === "template-create" || editMode.value === "template-instance" || editMode.value === "delete") return;
+    if (editMode.value === "batch" && batchForm.value?.mode === "delete") {
+      await previewBatch();
+      return;
+    }
+    if (editMode.value === "feature") {
+      await features.compare(false);
+    } else if (editMode.value === "table") {
+      await previewTable();
+    } else if (editMode.value === "batch") {
+      await previewBatch();
+    } else {
+      await preview();
+    }
+    if (candidate.value && phase.value === "ready") {
+      await submit();
+    }
+  }
+
+  async function saveFeatureDirectly() {
+    if (editMode.value !== "feature") return;
+    await features.compare(false);
+    if (candidate.value && phase.value === "ready") {
+      await submit();
+    }
+  }
+
   return {
     signedIn, events, drafts, event, state, form, editMode, candidate, phase, busy, error, message,
     presets, placement, continuousPlacement, setContinuousPlacement, roomCandidate, placementCandidate, openLibrary, startPlacement, locatePlacement, placeOnCanvas,
@@ -1141,7 +1174,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     historyApi: () => client,
     authHeader: () => activeAuth, refreshEmptyAccount,
     instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
-    canPreview, previewIssue, batchBounds, batchEstimate, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
+    canPreview, previewIssue, batchBounds, batchEstimate, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, savePreviewDirectly, saveFeatureDirectly, cancelPreview,
     cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
   };
 }

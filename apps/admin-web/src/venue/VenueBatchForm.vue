@@ -256,7 +256,9 @@ function submitForm() {
                 @click="mode = option.value">{{ option.label }}</ElButton>
     </div>
     <div class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">{{ pristine ? "预览整体移动" : "预览批量操作" }}</ElButton>
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">
+        {{ model.mode === 'delete' ? '预览删除' : pristine ? '应用移动' : '应用批量操作' }}
+      </ElButton>
       <!-- 取消不随 disabled 禁用:输入被锁时仍可退出;父级如需阻止应自行拦截 cancel。 -->
       <ElButton v-if="!pristine" native-type="button" @click="emit('cancel')">取消</ElButton>
     </div>

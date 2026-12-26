@@ -5,7 +5,7 @@ import type { RoomInput } from "./venue-draft-api";
 
 // 纯展示表单：只编辑模型并发出 preview/cancel，不做取数、校验或就绪判断（由父组件负责）。
 const room = defineModel<RoomInput>({ required: true });
-const props = defineProps<{ disabled: boolean; canPreview: boolean }>();
+const props = defineProps<{ disabled: boolean; canPreview: boolean; submitLabel?: string }>();
 const emit = defineEmits<{ preview: []; cancel: [] }>();
 
 const formId = useId();
@@ -171,7 +171,7 @@ function submitForm() {
       />
     </div>
     <div class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">预览房间</ElButton>
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">{{ submitLabel || '预览房间' }}</ElButton>
       <ElButton native-type="button" :disabled="disabled" @click="emit('cancel')">
         取消编辑
       </ElButton>

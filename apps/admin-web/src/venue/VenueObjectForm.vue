@@ -85,7 +85,7 @@ const name = computed({
     <ElButton v-if="repair && !frozen" size="small" plain type="primary" native-type="button"
               :disabled="disabled" @click="repairCoordinates">填入 {{ repairLabel }} 米</ElButton>
     <ElButton v-if="!frozen" class="preview-action" native-type="submit" type="primary"
-              :disabled="!canPreview">预览修改</ElButton>
+              :disabled="!canPreview">应用保存</ElButton>
   </form>
 </template>
 

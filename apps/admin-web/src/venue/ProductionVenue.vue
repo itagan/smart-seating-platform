@@ -85,7 +85,7 @@ const {
   templates, templateRoomCandidate, useTemplate,
   instanceSources, instancePreview, instanceIntent, startTemplateInstance, updateInstanceIntent, previewInstance, reloadTemplateInstance,
   features, spatial, reviews,
-  canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, cancelPreview,
+  canPreview, previewIssue, transformInputProblem, lockedNavigation, signIn, signOut, chooseEvent, openDraft, enterMigratedDraft, start, preview, savePreviewDirectly, saveFeatureDirectly, cancelPreview,
   cancelEdit, submit, lookup, reloadForReview, reloadForHistory, loadShowcaseCases, createShowcaseDraft, publishCurrentDraftToH5,
 } = draftSession;
 const {
@@ -1468,7 +1468,7 @@ const showBatchSelection = computed(() => selectedObjects.value.length > 1 &&
  * 默认多选属性上的排列按钮直接生成候选；已有编辑会话时保留当前输入。
  * 目标 ID、修订与失败恢复沿用批量命令，候选仍需显式保存。
  */
-function previewArrangement(
+async function previewArrangement(
   direction: { mode: "align"; edge: BatchForm["edge"] } | { mode: "distribute"; axis: BatchForm["axis"] },
 ) {
   if (editMode.value || !canTransform.value || selectedHasLocks.value || inspectorMode.value !== '2d'
@@ -1476,7 +1476,7 @@ function previewArrangement(
   startBatch(direction.mode);
   if (!batchForm.value) return;
   batchForm.value = { ...batchForm.value, ...direction };
-  preview();
+  await savePreviewDirectly();
 }
 /**
  * 字段错误只在无候选的 2D 编辑态浮现，服务拒绝仍沿用现有恢复入口。
@@ -1611,6 +1611,37 @@ const inspectorTable = computed({
     if (editMode.value === 'table') tableForm.value = input;
   },
 });
+
+/**
+ * 空间要素选中即编辑：未进入编辑态时从已确认要素投影表单，
+ * 首次改动自动开启 feature 更新会话，避免先点击「编辑空间要素」才能修改。
+ */
+const inspectorFeature = computed({
+  get() {
+    if (editMode.value === 'feature' && featureMode.value !== 'delete') return featureForm.value;
+    if (selectedFeature.value) return buildFeatureFormFromFeature(selectedFeature.value);
+    return undefined;
+  },
+  set(input) {
+    if (!input || busy.value || candidate.value || phase.value !== 'ready') return;
+    if (editMode.value !== 'feature') {
+      if (!selectedFeature.value || selectedFeatureHidden.value || selectedFeatureLocked.value || !event.value?.canEdit) return;
+      features.beginUpdateWith(input);
+      return;
+    }
+    featureForm.value = input;
+  },
+});
+
+async function submitInspectorFeature() {
+  if (busy.value || candidate.value || phase.value !== 'ready' || !event.value?.canEdit) return;
+  if (editMode.value !== 'feature') {
+    if (!selectedFeature.value || selectedFeatureHidden.value || selectedFeatureLocked.value) return;
+    features.beginUpdateWith(buildFeatureFormFromFeature(selectedFeature.value));
+    await nextTick();
+  }
+  await saveFeatureDirectly();
+}
 
 /**
  * 位置候选只改位姿，桌型从确认物品投影。席位候选则冻结本次配置输入，
@@ -1882,30 +1913,26 @@ watch(featureForm, () => {
             @keydown.esc.stop.prevent="objectSearch = ''" />
         </div>
         <div v-if="event" class="resource-actions">
-          <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="start('configure')">房间尺寸</ElButton>
-          <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="templates.open">模板库</ElButton>
-          <!-- 会议布局会生成内容，不是视图工具：从画布工具行移到资源动作区，腾出画布上方空间。 -->
-          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" data-start-meeting
+          <!-- 缩略卡上方只保留核心生成入口与「更多」菜单，释放左栏垂直空间。 -->
+          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" type="primary" plain data-start-meeting
                     :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
-          <ElButton v-if="state && room && !creatingRoom" size="small" type="primary" plain
-                    :disabled="lockedNavigation" @click="workspaceTab = 'rules'">
-            规则编排 →
-          </ElButton>
-        <details v-if="room" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
-          <summary>会场管理<IconChevronDown :size="14" aria-hidden="true" /></summary>
-          <div class="management-menu">
-          <ElButton size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
-                    @click="showDraftList">草稿</ElButton>
-          <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
-                    @click="closeSceneManagement(false); startTemplateInstance()">模板来源</ElButton>
-        <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
-        <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
-        <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
-                  @click="openH5PublishDialog">发布 H5 查座版</ElButton>
-        <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
-                  @click="exportFloorplan">导出 2D 平面图</ElButton>
-          </div>
-        </details>
+          <details v-if="room || event.canEdit" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
+            <summary>更多<IconChevronDown :size="14" aria-hidden="true" /></summary>
+            <div class="management-menu">
+              <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(false); start('configure')">房间尺寸</ElButton>
+              <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(false); templates.open()">模板库</ElButton>
+              <ElButton v-if="room" size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
+                        @click="showDraftList">草稿</ElButton>
+              <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
+                        @click="closeSceneManagement(false); startTemplateInstance()">模板来源</ElButton>
+              <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
+              <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
+              <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
+                        @click="openH5PublishDialog">发布 H5 查座版</ElButton>
+              <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
+                        @click="exportFloorplan">导出 2D 平面图</ElButton>
+            </div>
+          </details>
         </div>
         <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
                           :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :locked-ids="lockedFeatureIds"
@@ -2028,6 +2055,10 @@ watch(featureForm, () => {
           </div>
           <ElButton v-if="state && !creatingRoom" class="workspace-check-status" size="small"
                     :title="`空间检查：${spatialSummary}`" :aria-label="`空间检查：${spatialSummary}`" :disabled="lockedNavigation" @click="openReport">空间检查：{{ spatialBadge }}</ElButton>
+          <ElButton v-if="state && room && !creatingRoom" size="small" type="primary" plain class="go-rules-btn"
+                    :disabled="lockedNavigation" @click="workspaceTab = 'rules'">
+            规则编排 →
+          </ElButton>
           </div>
         </template>
         <template #observation="{ mode }">
@@ -2285,10 +2316,6 @@ watch(featureForm, () => {
             <ElButton @click="returnToObjectEditor">返回 2D</ElButton>
           </div>
           <p v-else class="hint">{{ candidateWriteStatus ?? '候选待确认 · 属性暂不可修改' }}</p>
-          <div v-if="inspectorMode === '2d' && (transformCandidate || tableCandidate || placementCandidate || roomCandidate)" class="inline-candidate" style="display:flex;gap:8px;margin-bottom:8px;">
-            <ElButton v-if="phase !== 'unknown'" type="primary" size="small" :disabled="busy" @click="submit">确认保存</ElButton>
-            <ElButton v-if="phase !== 'unknown'" size="small" :disabled="busy" @click="handleCancelPreview">取消预览</ElButton>
-          </div>
           <dl v-if="meetingCandidate && room">
             <div><dt>房间尺寸</dt><dd>{{ room.width }} × {{ room.depth }} × {{ room.height }} 米</dd></div>
             <div><dt>来源</dt><dd>{{ room.source.detail }}</dd></div>
@@ -2333,15 +2360,16 @@ watch(featureForm, () => {
           <h2 class="object-title">{{ pointerCopy.source.preset.name }}</h2>
           <p class="hint">放置副本时保留原件。副本继承尺寸、朝向和 {{ pointerCopy.source.preset.slots.length }} 个席位。</p>
         </template>
-        <template v-else-if="editMode === 'feature'">
-          <h2>{{ featureMode === 'delete' ? '删除空间要素' : featureMode === 'create' ? '新增空间要素' : '编辑空间要素' }}</h2>
+        <template v-else-if="editMode === 'feature' && featureMode !== 'update'">
+          <h2>{{ featureMode === 'delete' ? '删除空间要素' : '新增空间要素' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue && featureMode !== 'delete'" class="hint" role="status">{{ previewIssue }}</p>
           <VenueFeatureForm v-if="featureMode !== 'delete'" v-model="featureForm" :disabled="busy || phase !== 'ready'"
-                            :can-preview="canPreview" :preview-label="featureMode === 'create' ? '预览新增要素' : '预览修改要素'"
-                            :can-draw-rect="featureMode === 'create'" :drawing-rect="featureDrawActive"
+                            :can-preview="canPreview" :dirty="true" :expand-source-by-default="true"
+                            preview-label="创建并保存"
+                            :can-draw-rect="true" :drawing-rect="featureDrawActive"
                             @toggle-draw-rect="featureDrawActive = !featureDrawActive"
-                            @preview="previewFeature" @cancel="cancelEdit" />
+                            @preview="saveFeatureDirectly" @cancel="cancelEdit" />
           <ElButton v-else :disabled="busy" @click="cancelEdit">结束删除</ElButton>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束要素编辑</ElButton>
         </template>
@@ -2357,7 +2385,7 @@ watch(featureForm, () => {
                           :disabled="busy || phase === 'conflict'" :pristine="editMode !== 'batch'"
                           :copy-only="batchSourceRevision !== undefined || selectedHasLocks" :snapshot-copy="batchSourceRevision !== undefined"
                           :can-preview="editMode === 'batch' && canPreview"
-                          @preview="preview" @cancel="cancelEdit"
+                          @preview="savePreviewDirectly" @cancel="cancelEdit"
                           @align="previewArrangement({ mode: 'align', edge: $event })"
                           @distribute="previewArrangement({ mode: 'distribute', axis: $event })" />
           <ElButton v-if="editMode !== 'batch' && event?.canEdit && !selectionHidden" :disabled="busy" @click="createZoneFromSelection">以所选划定分区</ElButton>
@@ -2394,7 +2422,7 @@ watch(featureForm, () => {
                 <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
                 <VenuePlacementForm :placement="placement" :disabled="busy || phase === 'conflict'" :can-preview="canPreview"
                                     :hide-cancel="placementInLibrary"
-                                    @locate="locatePlacement" @preview="preview" @cancel="cancelEdit" />
+                                    @locate="locatePlacement" @preview="savePreviewDirectly" @cancel="cancelEdit" />
                 <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="cancelEdit">结束放置</ElButton>
               </details>
             </div>
@@ -2412,23 +2440,34 @@ watch(featureForm, () => {
           <h2>{{ editMode === 'create' ? '房间尺寸与来源' : '调整房间' }}</h2>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint form-issue" role="status">{{ previewIssue }}</p>
-          <VenueRoomForm v-model="form" :disabled="busy" :can-preview="canPreview" @preview="preview" @cancel="cancelEdit" />
+          <VenueRoomForm v-model="form" :disabled="busy" :can-preview="canPreview"
+                         :submit-label="editMode === 'configure' ? '应用保存' : '预览创建房间'"
+                         @preview="editMode === 'configure' ? savePreviewDirectly() : preview()" @cancel="cancelEdit" />
         </template>
-        <template v-else-if="selectedFeature">
+        <template v-else-if="selectedFeature && inspectorFeature">
           <h2 class="object-title">{{ selectedFeature.name }}</h2>
           <p class="hint">{{ featureKinds[selectedFeature.kind] }} · 空间要素{{ selectedFeatureLocked ? ' · 已锁定' : '' }}{{ selectedFeatureHidden ? ' · 已隐藏' : '' }}</p>
-          <dl><div><dt>中心</dt><dd>X {{ selectedFeature.x }} / Z {{ selectedFeature.z }} 米</dd></div>
-            <div><dt>宽深</dt><dd>{{ selectedFeature.width }} × {{ selectedFeature.depth }} 米</dd></div>
-            <div><dt>来源</dt><dd>{{ selectedFeature.source.detail }}</dd></div></dl>
           <p v-if="featureMembership" class="hint">分区内 {{ featureMembership.objects }} 件物品 · {{ featureMembership.seats }} 席</p>
-          <p v-if="selectedFeature.channelThreshold" class="hint">阈值 {{ selectedFeature.channelThreshold.minimumWidth }} 米 · {{ selectedFeature.channelThreshold.sourceDetail }}</p>
           <p v-if="selectedFeatureLocked" class="hint">位置已锁定，解锁后可拖拽或编辑。</p>
-          <ElButton v-if="selectedFeatureHidden" @click="toggleFeatureLayer(selectedFeature.kind, true)">显示所选要素分类</ElButton>
-          <ElButton v-if="event?.canEdit" @click="toggleFeatureLock(selectedFeature.featureId)">{{ selectedFeatureLocked ? '解锁位置' : '锁定位置' }}</ElButton>
-          <ElButton v-if="event?.canEdit" type="primary" :disabled="selectedFeatureHidden || selectedFeatureLocked" @click="startFeature(false)">编辑空间要素</ElButton>
-          <ElButton v-if="event?.canEdit" type="danger" plain :disabled="selectedFeatureHidden || selectedFeatureLocked" @click="features.compare(true)">预览删除要素</ElButton>
-          <p class="hint">空间检查：{{ spatialSummary }}。</p>
-          <ElButton @click="features.select()">返回房间属性</ElButton>
+          <ElButton v-if="phase === 'conflict' && editMode === 'feature'" size="small" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
+          <p v-if="previewIssue && editMode === 'feature'" class="hint" role="status">{{ previewIssue }}</p>
+          <ElButton v-if="selectedFeatureHidden" size="small" @click="toggleFeatureLayer(selectedFeature.kind, true)">显示所选要素分类</ElButton>
+          <VenueFeatureForm :key="selectedFeature.featureId" v-model="inspectorFeature"
+                            :disabled="busy || phase !== 'ready' || !event?.canEdit || selectedFeatureHidden || selectedFeatureLocked"
+                            :can-preview="editMode === 'feature' && canPreview"
+                            :dirty="editMode === 'feature'"
+                            preview-label="应用保存"
+                            @preview="submitInspectorFeature"
+                            @cancel="cancelEdit">
+            <template #footer-actions>
+              <div class="feature-footer-actions">
+                <ElButton v-if="event?.canEdit" size="small" @click="toggleFeatureLock(selectedFeature.featureId)">{{ selectedFeatureLocked ? '解锁位置' : '锁定位置' }}</ElButton>
+                <ElButton v-if="event?.canEdit" size="small" type="danger" plain :disabled="selectedFeatureHidden || selectedFeatureLocked || editMode === 'feature'" @click="features.compare(true)">删除要素</ElButton>
+                <ElButton size="small" @click="editMode === 'feature' ? cancelEdit() : features.select()">{{ editMode === 'feature' ? '放弃修改' : '返回房间' }}</ElButton>
+              </div>
+              <p class="hint">空间检查：{{ spatialSummary }}。</p>
+            </template>
+          </VenueFeatureForm>
         </template>
         <template v-else-if="inspectorMode === '3d' && (selectedEntity || selectedObjects.length > 1 || inspectorPose || tableForm)">
           <h2>{{ selectedEntity?.name ?? (selectedObjects.length > 1 ? `已选 ${selectedObjects.length} 件物品` : '物品属性') }}</h2>
@@ -2465,7 +2504,7 @@ watch(featureForm, () => {
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
                            :repair="visibleTransformProblem?.repair?.changes"
                            :field-issue="visibleTransformProblem?.message" :invalid-fields="visibleTransformProblem?.fields" @update:model-value="inspectorPose = $event"
-                           @preview="preview">
+                           @preview="savePreviewDirectly">
             <template v-if="selectedEntity" #dimensions>
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
@@ -2476,7 +2515,7 @@ watch(featureForm, () => {
                             :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
                             :busy="busy" :disabled="busy || phase !== 'ready' || editMode === 'transform' || !selectedEntity || selectedEntity.locked"
                             :dirty="editMode === 'table'" :can-preview="editMode === 'table' && canPreview"
-                            @update:model-value="inspectorTable = $event" @preview="preview" @cancel="cancelEdit" />
+                            @update:model-value="inspectorTable = $event" @preview="savePreviewDirectly" @cancel="cancelEdit" />
           </details>
           <template v-if="selectedEntity && !editMode">
             <p v-if="selectionHidden" class="hint">所选分类已隐藏，选择与业务席位保留；先显示再编辑。</p>
@@ -2522,8 +2561,19 @@ watch(featureForm, () => {
         </template>
       </aside>
         <footer class="editor-status" role="status">
-          <span v-if="focused && event && !event.canEdit" class="focused-readonly">当前活动只读</span>
-          <span :title="editorStatus">{{ editorStatus }}</span>
+          <div class="editor-status-left">
+            <span v-if="focused && event && !event.canEdit" class="focused-readonly">当前活动只读</span>
+            <span :title="editorStatus">{{ editorStatus }}</span>
+          </div>
+          <button
+            v-if="state?.history?.undo && event?.canEdit && !creatingRoom && !candidate && !busy"
+            type="button"
+            class="status-undo-btn"
+            :title="`撤销：${state.history.undo.label}`"
+            @click="runHistory(true)"
+          >
+            撤销：{{ state.history.undo.label }}
+          </button>
         </footer>
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
@@ -2704,9 +2754,14 @@ watch(featureForm, () => {
  * 面板、快捷键和历史保持一个左对齐操作组，避免视线横跨整行。
  */
 .editor-action-row > .history-menu { flex-shrink:0; }
-.editor-status { grid-column:1 / -1; grid-row:2; margin:0 -8px; min-width:0; display:flex; align-items:center; padding:0 14px; border-top:1px solid #dce5f2; background:rgba(255,255,255,0.96); color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.editor-status .focused-readonly { flex:none; margin-right:10px; font-weight:600; }
-.editor-status > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.editor-status { grid-column:1 / -1; grid-row:2; margin:0 -8px; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 14px; border-top:1px solid #dce5f2; background:rgba(255,255,255,0.96); color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.editor-status-left { display:flex; align-items:center; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.editor-status-left > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.status-undo-btn { flex:none; min-height:22px; height:22px; padding:0 8px; border:1px solid #cbdcf4; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-size:11px; cursor:pointer; }
+.status-undo-btn:hover { background:#dbeafe; border-color:#93c5fd; }
+.feature-footer-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; padding-top:8px; border-top:1px solid #eef2f8; }
+.feature-footer-actions :deep(.el-button) { flex:1 1 auto; min-width:0; margin:0; }
+.go-rules-btn { margin-left:auto; flex-shrink:0; }
 .preview-badge { flex-shrink:0; color:#755515; font-size:12px; }
 .history-actions { display:flex; flex-shrink:0; gap:6px; }
 .history-actions :deep(.el-button) { max-width:144px; }
@@ -2823,13 +2878,13 @@ watch(featureForm, () => {
 .access-intro { text-wrap:balance; }
 .access-hint { margin:0; font-size:12px; }
 .access-form { display:grid; gap:8px; }
-@media (min-width:1600px) { .workbench { grid-template-columns:232px minmax(0,1fr) 304px; } }
+@media (min-width:1600px) { .workbench { --resource-width:248px; --inspector-width:316px; } }
 
 /*
  * 折叠只移除布局占位，v-show保留表单与候选状态。
  * 属性栏收起时出现的确认候选浮在画布上，继续提供确认/取消与失败恢复。
  */
-.workbench { --resource-width:208px; --inspector-width:272px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); grid-template-areas:"library canvas inspector"; }
+.workbench { --resource-width:236px; --inspector-width:292px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); grid-template-areas:"library canvas inspector"; }
 .workbench.resources-hidden { grid-template-columns:minmax(0,1fr) var(--inspector-width); grid-template-areas:"canvas inspector"; }
 .workbench.inspector-hidden { grid-template-columns:var(--resource-width) minmax(0,1fr); grid-template-areas:"library canvas"; }
 .workbench.resources-hidden.inspector-hidden { grid-template-columns:minmax(0,1fr); grid-template-areas:"canvas"; }
@@ -2854,10 +2909,10 @@ watch(featureForm, () => {
 .draft-list nav.library-nav { display:flex; gap:3px; padding:3px; border-bottom:0; border-radius:10px; background:#f1f5fa; }
 .draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:32px; padding:0 6px; font-size:12px; font-weight:500; border:0; border-radius:7px; background:transparent; color:#52617b; }
 .draft-list nav.library-nav :deep([aria-pressed="true"]) { background:#ffffff; color:var(--blue); font-weight:600; border-bottom:0; box-shadow:0 1px 4px rgba(15, 23, 42, 0.08); }
-.resource-actions { position:relative; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
-.resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 6px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
-/* 会议布局的标题在笔记本双列中会与下一步重叠，独占一行保留完整操作名。 */
-.resource-actions [data-start-meeting] { grid-column:1 / -1; }
+.resource-actions { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; }
+.resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 8px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
+.resource-actions [data-start-meeting] { grid-column:auto; }
+.scene-management summary { padding-inline:10px; }
 .resource-actions :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; font-weight:600; }
 /*
  * 会场管理以按需浮层承载低频入口，不挤占缩略卡；原按钮DOM与引用保持，弹窗关闭后可回焦。

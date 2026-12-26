@@ -29,7 +29,7 @@ const z = coordinate("z");
       <ElInput id="venue-placement-z" v-model.number="z" type="number" step="0.001" :disabled="disabled" />
     </div>
     <div class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview">预览放置</ElButton>
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview">放置到该坐标</ElButton>
       <ElButton v-if="!hideCancel" :disabled="disabled" @click="emit('cancel')">取消放置</ElButton>
     </div>
   </form>
