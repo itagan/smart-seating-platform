@@ -56,7 +56,7 @@ const ROOM_SCALE_PRESETS = [
   { label: "万人体育馆 224×188m", name: "万人体育馆会场", width: 224, depth: 188, height: 36 },
 ] as const;
 
-const PRESET_NAMES = new Set<string>(["合成会议厅", ...ROOM_SCALE_PRESETS.map(item => item.name)]);
+const PRESET_NAMES = new Set<string>(["新建会议厅", "合成会议厅", ...ROOM_SCALE_PRESETS.map(item => item.name)]);
 
 function applyRoomScale(preset: typeof ROOM_SCALE_PRESETS[number]) {
   const currentName = room.value.name.trim();

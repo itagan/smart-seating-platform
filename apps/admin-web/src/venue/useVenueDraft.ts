@@ -21,7 +21,7 @@ import type { GestureBase } from "./pixi-runtime";
 import { VENUE_MAX_OBJECTS, VENUE_MAX_ROOM_HEIGHT, VENUE_MAX_ROOM_METERS } from "./venue-scale";
 
 const blankRoom = (): RoomInput => ({
-  name: "合成会议厅", width: 18, depth: 12.5, height: 4.5,
+  name: "新建会议厅", width: 18, depth: 12.5, height: 4.5,
   source: { kind: "SYNTHETIC", detail: "工程合成尺寸，非实测场地" },
 });
 

@@ -183,11 +183,16 @@ export function useSeatingWorkspace(options: {
       activeReleaseId.value = releaseReply.activeReleaseId;
       extraPeople.value = peopleReply.items;
 
+      const activeReleasePlanId = releaseReply.items.find(
+        item => item.releaseId === releaseReply.activeReleaseId,
+      )?.planId;
       const targetId = preferredPlanId && planList.some(item => item.planId === preferredPlanId)
         ? preferredPlanId
         : activePlan.value && planList.some(item => item.planId === activePlan.value!.planId)
           ? activePlan.value.planId
-          : planList[0]?.planId;
+          : activeReleasePlanId && planList.some(item => item.planId === activeReleasePlanId)
+            ? activeReleasePlanId
+            : planList[0]?.planId;
       if (targetId) {
         const nextPlan = speculativePlan && speculativePlan.planId === targetId
           ? speculativePlan
@@ -814,7 +819,7 @@ export function useSeatingWorkspace(options: {
         message.value = `已发布 v${reply.summary.versionNumber}，版本列表未同步，请刷新核对，无需重复发布。`;
         return reply.summary;
       }
-      message.value = `已发布不可变排座版本 v${reply.summary.versionNumber}（${reply.summary.assignedCount}/${reply.summary.seatCount} 席）。`;
+      message.value = `已发布当前查座版 v${reply.summary.versionNumber}（${reply.summary.assignedCount}/${reply.summary.seatCount} 席）。`;
       return reply.summary;
     } catch (err) {
       if (!ownsView()) return null;
