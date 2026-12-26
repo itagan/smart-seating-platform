@@ -30,7 +30,7 @@ const emit = defineEmits<{
     @update:model-value="emit('update:open', Boolean($event))"
   >
     <div class="dialog-stack">
-      <p class="dialog-desc">读取当前活动在桌面会场端已保存的房间与席位骨架，保留全部稳定 entityId 与 seatId。</p>
+      <p class="dialog-desc">读取当前活动在桌面会场端已保存的房间与席位骨架，保留全部桌台与席位编号对应关系。</p>
       <label for="h5-bind-draft">选择会场草稿</label>
       <ElSelect
         id="h5-bind-draft"

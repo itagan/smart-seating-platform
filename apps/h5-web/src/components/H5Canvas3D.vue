@@ -149,10 +149,14 @@ function fitRoom(animate = true) {
   if (!mount) return;
   activeCameraMode.value = "overview";
   const { width, depth } = props.document.room;
-  const span = Math.max(width, depth);
+  const fovRad = ((mount.camera.fov || 45) * Math.PI) / 180;
+  const aspect = Math.max(0.3, mount.camera.aspect || 0.6);
+  const halfH = Math.tan(fovRad / 2);
+  const halfW = halfH * aspect;
+  const dist = Math.max((width * 0.65) / halfW, (depth * 0.65) / halfH, 12);
   mount.setCamera(
-    { x: width * 0.5, y: span * 0.72, z: depth * 1.12 },
-    { x: width * 0.5, y: 0, z: depth * 0.48 },
+    { x: width * 0.5, y: dist * 0.74, z: depth * 0.5 + dist * 0.66 },
+    { x: width * 0.5, y: 0, z: depth * 0.5 },
     animate,
   );
 }
@@ -380,6 +384,12 @@ defineExpose({
   height: 100%;
   overflow: hidden;
   touch-action: none;
+}
+
+.h5-canvas-3d :deep(canvas) {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .h5-3d-labels {
