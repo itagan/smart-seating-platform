@@ -49,7 +49,8 @@ public final class VenueTableLayout {
 
     public static boolean supports(EntityKind kind) {
         return kind == EntityKind.ROUND_TABLE || kind == EntityKind.LONG_TABLE
-                || kind == EntityKind.CLASSROOM || kind == EntityKind.VIP_SOFA;
+                || kind == EntityKind.CLASSROOM || kind == EntityKind.VIP_SOFA
+                || (kind != null && kind.isEquipment());
     }
 
     public static Plan plan(Entity entity, Input input) {

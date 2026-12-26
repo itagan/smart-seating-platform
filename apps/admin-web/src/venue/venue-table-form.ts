@@ -11,7 +11,8 @@ export function isEquipmentKind(kind?: EntityKind) {
 export function canConfigureTable(entity?: VenueEntity) {
   if (!entity) return false;
   return entity.kind === "ROUND_TABLE" || entity.kind === "LONG_TABLE"
-    || entity.kind === "CLASSROOM" || entity.kind === "VIP_SOFA";
+    || entity.kind === "CLASSROOM" || entity.kind === "VIP_SOFA"
+    || isEquipmentKind(entity.kind);
 }
 
 /** Counts are derived from stable slots; only pre-configuration presets need label inference. */

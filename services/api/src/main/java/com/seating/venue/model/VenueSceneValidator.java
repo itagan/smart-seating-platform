@@ -70,7 +70,8 @@ public final class VenueSceneValidator {
 
     private static void validateEntity(VenueSceneDocument.Entity entity, Set<String> seatIds, Set<String> anchorIds) {
         if (entity.numbering() != null) {
-            require(VenueTableLayout.supports(entity.kind()) && VenueTableLayout.validNumbering(
+            require(entity.kind() != null && !entity.kind().isEquipment()
+                    && VenueTableLayout.supports(entity.kind()) && VenueTableLayout.validNumbering(
                     entity.numbering().prefix(), entity.numbering().start()), "invalid table numbering");
         }
         require(entity.kind() != null, "entity kind is required");
