@@ -628,13 +628,13 @@ class VenueDraftService {
         return replaceEntity(before, current, new VenueSceneDocument.Entity(current.entityId(), current.kind(),
                 current.name(), current.x(), current.z(), current.rotationY(), plan.width(), plan.depth(), current.height(),
                 current.templateVersionId(), current.assetVersionId(), current.locked(), plan.anchors(VenueDraftService::newId),
-                new VenueSceneDocument.SeatNumbering(input.table().numberPrefix(), input.table().numberStart())));
+                current.kind().isEquipment() ? null : new VenueSceneDocument.SeatNumbering(input.table().numberPrefix(), input.table().numberStart())));
     }
 
     private VenueTableLayout.Plan tablePlan(VenueSceneDocument document, VenueSceneDocument.Entity current,
                                              ConfigureTable input, long revision) {
         if (!VenueTableLayout.supports(current.kind())) {
-            throw failure(422, "TABLE_NOT_CONFIGURABLE", "仅圆桌和长桌可调整桌型与席位", revision);
+            throw failure(422, "TABLE_NOT_CONFIGURABLE", "当前物品类型不支持调整尺寸与席位", revision);
         }
         VenueTableLayout.Plan plan;
         try {

@@ -333,7 +333,8 @@ public final class VenueBatchLayout {
             }
             String tag = prefix + (seq < 10 ? "0" + seq : String.valueOf(seq));
             String seatPrefix = tag + "-";
-            if (VenueTableLayout.supports(entity.kind()) && !VenueTableLayout.validNumbering(seatPrefix, 1)) {
+            boolean supportsNumbering = VenueTableLayout.supports(entity.kind()) && !entity.kind().isEquipment();
+            if (supportsNumbering && !VenueTableLayout.validNumbering(seatPrefix, 1)) {
                 throw invalid("连续编号前缀与序号组合过长，请缩短前缀至 7 个字符以内");
             }
             List<SeatAnchor> nextAnchors = entity.anchors();
@@ -348,7 +349,7 @@ public final class VenueBatchLayout {
                 }
                 nextAnchors = List.copyOf(renumbered);
             }
-            SeatNumbering nextNumbering = VenueTableLayout.supports(entity.kind())
+            SeatNumbering nextNumbering = supportsNumbering
                     ? new SeatNumbering(seatPrefix, 1)
                     : entity.numbering();
             result.add(new Item(entity, entity.x(), entity.z(), entity.rotationY(), false,
