@@ -8,11 +8,11 @@ import { ElButton, ElInput, ElOption, ElSelect } from "../lib/ep";
  * 同时支持工作人员/管理员凭服务凭据进入现场轻量调座工作台。
  */
 const DEMO_EVENT_PRESETS = [
+  { eventId: "venue-event-a", label: "合成演示会场 (88席)", sampleTicket: "DEMO-003" },
   { eventId: "showcase-10000", label: "万人体育馆看台 (10,000席)", sampleTicket: "W10000-00003" },
   { eventId: "showcase-3600", label: "三千人综合会展 (3,600席)", sampleTicket: "M3600-00003" },
   { eventId: "showcase-1000", label: "千人国际峰会厅 (1,008席)", sampleTicket: "K1000-00003" },
   { eventId: "showcase-100", label: "百人圆桌宴会厅 (120席)", sampleTicket: "B100-00003" },
-  { eventId: "venue-event-a", label: "合成演示会场 (88席)", sampleTicket: "DEMO-003" },
 ] as const;
 
 const props = defineProps<{
@@ -21,7 +21,12 @@ const props = defineProps<{
   authError: string;
   eventChoice: string;
   ticketInput: string;
+  availableEventIds?: readonly string[];
 }>();
+
+function isEventReady(id: string) {
+  return !props.availableEventIds?.length || props.availableEventIds.includes(id);
+}
 
 const emit = defineEmits<{
   "update:eventChoice": [value: string];
@@ -97,7 +102,8 @@ const password = ref("");
             v-for="item in DEMO_EVENT_PRESETS"
             :key="item.eventId"
             :value="item.eventId"
-            :label="item.label"
+            :disabled="!isEventReady(item.eventId)"
+            :label="isEventReady(item.eventId) ? item.label : `${item.label}（需先在 PC 端初始化）`"
           />
         </ElSelect>
 
@@ -122,7 +128,15 @@ const password = ref("");
             <button
               type="button"
               class="demo-chip"
-              :disabled="busy"
+              :disabled="busy || !isEventReady('venue-event-a')"
+              @click="emit('enterAttendee', { preferredEventId: 'venue-event-a', query: '张伟' })"
+            >
+              ✨ 演示会场 · 张伟(同名消歧)
+            </button>
+            <button
+              type="button"
+              class="demo-chip"
+              :disabled="busy || !isEventReady('showcase-10000')"
               @click="emit('enterAttendee', { preferredEventId: 'showcase-10000', query: '张伟' })"
             >
               🏟️ 万人场 · 张伟(同名消歧)
@@ -130,7 +144,7 @@ const password = ref("");
             <button
               type="button"
               class="demo-chip"
-              :disabled="busy"
+              :disabled="busy || !isEventReady('showcase-100')"
               @click="emit('enterAttendee', { preferredEventId: 'showcase-100', query: 'B100-00003' })"
             >
               🍽️ 百人圆桌 · VIP 席位
@@ -138,7 +152,7 @@ const password = ref("");
             <button
               type="button"
               class="demo-chip"
-              :disabled="busy"
+              :disabled="busy || !isEventReady('showcase-1000')"
               @click="emit('enterAttendee', { preferredEventId: 'showcase-1000', query: 'K1000-00028' })"
             >
               🎤 千人峰会 · 我的座位

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { ElAlert, ElButton, ElInput, ElTag } from "../lib/ep";
 import { renderQrSvg } from "../lib/qrcode";
 import { exportSeatCardPng } from "../lib/seat-card-export";
@@ -88,6 +88,20 @@ watch(
   },
 );
 
+watch(
+  () => props.seat?.person?.personId,
+  (personId) => {
+    if (personId) pickingPerson.value = false;
+  },
+);
+
+const qrCardRef = ref<HTMLElement>();
+watch(qrOpen, (open) => {
+  if (open) {
+    void nextTick(() => qrCardRef.value?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }
+});
+
 const isMySeat = computed(() => Boolean(props.seat && props.mySeatId === props.seat.seatId));
 
 const statusLabel = computed(() => {
@@ -151,6 +165,7 @@ async function copyShareLink() {
     :class="{ 'is-dark': theme === 'dark' }"
     aria-label="席位详情与导览"
   >
+    <div class="sheet-sticky-top">
     <header class="sheet-head">
       <div class="sheet-title">
         <span v-if="isMySeat" class="my-badge">我的座位</span>
@@ -204,6 +219,7 @@ async function copyShareLink() {
       :title="actionError"
       @close="emit('dismissError')"
     />
+    </div>
 
     <!-- 换座对照预览区（仅工作人员模式可见） -->
     <section v-if="swapSourceSeat && roleMode === 'staff'" class="swap-box" aria-label="换座对照确认">
@@ -304,11 +320,12 @@ async function copyShareLink() {
           <ElButton v-if="qrOpen" size="small" @click="copyShareLink">复制直达链接</ElButton>
         </div>
         <p v-if="copyHint" class="copy-hint">{{ copyHint }}</p>
-        <div v-if="qrOpen && qrSvgMarkup" class="qr-card">
+        <div v-if="qrOpen && qrSvgMarkup" ref="qrCardRef" class="qr-card">
           <div class="qr-box" v-html="qrSvgMarkup" />
           <div class="qr-meta">
             <strong>{{ seat.code }} · {{ seat.person?.name ?? "现场席位" }}</strong>
             <span>微信或相机扫码，在移动会场中自动定位该座位与入口指引路线。</span>
+            <code class="share-url-text">{{ shareUrl }}</code>
           </div>
         </div>
       </section>
@@ -431,18 +448,17 @@ async function copyShareLink() {
   overflow: auto;
   display: grid;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 0 14px 12px;
   border-radius: 16px;
   border: 1px solid #dbe4f2;
-  background: rgba(255, 255, 255, 0.97);
-  backdrop-filter: blur(12px);
+  background: #ffffff;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
 }
 
 @media (max-width: 639px) {
   .h5-sheet {
     max-height: min(38dvh, 280px);
-    padding: 10px 12px;
+    padding: 0 12px 10px;
     gap: 8px;
   }
   .swap-box {
@@ -462,12 +478,21 @@ async function copyShareLink() {
   }
 }
 
-.sheet-head {
+.sheet-sticky-top {
   position: sticky;
   top: 0;
-  z-index: 2;
-  background: inherit;
-  padding-bottom: 6px;
+  z-index: 3;
+  display: grid;
+  gap: 6px;
+  padding: 10px 0 6px;
+  background: #ffffff;
+}
+
+.h5-sheet.is-dark .sheet-sticky-top {
+  background: #121826;
+}
+
+.sheet-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -548,9 +573,27 @@ async function copyShareLink() {
   gap: 6px;
 }
 
+.sheet-alert.el-alert {
+  padding-right: 36px;
+}
+
 .sheet-alert :deep(.el-alert__content) {
   display: grid;
   gap: 6px;
+  min-width: 0;
+  padding-right: 20px;
+}
+
+.share-url-text {
+  display: block;
+  margin-top: 2px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.15);
+  font-size: 10px;
+  line-height: 1.35;
+  word-break: break-all;
+  user-select: all;
 }
 
 .recovery-actions,
@@ -819,7 +862,7 @@ async function copyShareLink() {
 
 .h5-sheet.is-dark {
   border-color: #2f3a52;
-  background: rgba(18, 24, 38, 0.96);
+  background: #121826;
   color: #e2e8f0;
   box-shadow: 0 14px 36px rgba(2, 6, 23, 0.65);
 }
