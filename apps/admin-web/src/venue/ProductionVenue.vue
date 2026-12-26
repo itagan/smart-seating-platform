@@ -1630,10 +1630,13 @@ async function canvasPlacement(base: GestureBase, x: number, z: number) {
     return;
   }
   const custom = placingCustomPreset.value;
-  const beforeIds = custom ? new Set(entities.value.map(item => item.entityId)) : undefined;
+  const beforeIds = new Set(entities.value.map(item => item.entityId));
   await placeOnCanvas(base, x, z);
   await nextTick();
-  const placed = beforeIds ? entities.value.find(item => !beforeIds.has(item.entityId)) : undefined;
+  const placed = entities.value.find(item => !beforeIds.has(item.entityId));
+  if (placed && !error.value && phase.value === "ready" && !continuousPlacement.value) {
+    selectObject(placed.entityId);
+  }
   if (custom && placed && !error.value && phase.value === "ready") {
     if (!continuousPlacement.value) placingCustomPreset.value = undefined;
     selectObject(placed.entityId);
@@ -1816,7 +1819,7 @@ watch(featureForm, () => {
       <div class="empty-canvas-guide">
         <strong>请先选择或创建一个活动</strong>
         <p>
-          登录后尚未选定当前活动。请选择下方已有活动进入「{{ workspaceTab === 'rules' ? '2. 规则编排' : '3. 排座与发布' }}」，或点击右上角「活动模板」快速新建。
+          登录后尚未选定当前活动。请选择下方已有活动进入「{{ workspaceTab === 'rules' ? '2. 规则编排' : '3. 排座与发布' }}」{{ events.some(e => e.canEdit) ? '，或点击右上角「活动模板」快速新建。' : '。' }}
         </p>
         <div v-if="events.length" class="empty-canvas-actions">
           <ElButton v-for="(item, idx) in events.slice(0, 4)" :key="item.eventId"
@@ -1997,7 +2000,7 @@ watch(featureForm, () => {
               <IconArrowForwardUp :size="17" aria-hidden="true" />
             </ElButton>
           </div>
-          <VenueHistoryMenu v-if="state && !creatingRoom" :visible="historyTimeline.visible.value" :revision="state.revision"
+          <VenueHistoryMenu v-if="state && !creatingRoom && event?.canEdit" :visible="historyTimeline.visible.value" :revision="state.revision"
             :undo="historyTimeline.undo.value" :redo="historyTimeline.redo.value" :loading="historyTimeline.loading.value"
             :error="historyTimeline.error.value" :more-undo="historyTimeline.nextUndo.value !== null"
             :more-redo="historyTimeline.nextRedo.value !== null"
@@ -2427,7 +2430,7 @@ watch(featureForm, () => {
           </div>
           <dl v-if="selectedEntity">
             <div><dt>物品尺寸</dt><dd>{{ selectedDimensions }}</dd></div>
-            <div><dt>中心坐标</dt><dd>X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
+            <div><dt>中心坐标</dt><dd style="white-space: nowrap">X {{ selectedEntity.x }} 米 · Z {{ selectedEntity.z }} 米</dd></div>
             <div v-if="selectedSeat"><dt>所选席位</dt><dd data-selected-seat :data-seat-id="selectedSeat.seatId">{{ selectedSeat.code }}</dd></div>
           </dl>
           <p v-if="transformForm || tableForm" class="hint">已保留未保存的属性输入，返回后可继续修改。</p>

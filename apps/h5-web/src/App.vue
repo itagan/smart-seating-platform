@@ -1555,11 +1555,12 @@ onUnmounted(() => {
 .zone-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  width: 100%;
   max-width: 100%;
   overflow-x: auto;
   box-sizing: border-box;
-  padding-right: 4px;
+  padding: 2px 4px 2px 0;
   scrollbar-width: none;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1588,7 +1589,8 @@ onUnmounted(() => {
 
 .zone-chip {
   flex-shrink: 0;
-  padding: 3px 10px;
+  white-space: nowrap;
+  padding: 4px 8px;
   border-radius: 999px;
   border: 1px solid #dbe4f2;
   background: #ffffff;
@@ -1775,8 +1777,8 @@ onUnmounted(() => {
 
 .view-mode-switch button {
   min-width: 0 !important;
-  height: 28px !important;
-  padding: 0 6px !important;
+  height: 32px !important;
+  padding: 0 9px !important;
   white-space: nowrap;
   border: 0 !important;
   border-radius: 7px !important;

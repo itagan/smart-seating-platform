@@ -262,6 +262,7 @@ function choose(preset: ObjectPreset) {
 }
 .custom-card-wrap .preset-card {
   height: 100%;
+  padding-top: 14px;
 }
 .custom-remove-btn {
   position: absolute; top: 3px; right: 3px; z-index: 2;
