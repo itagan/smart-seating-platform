@@ -127,7 +127,7 @@ async function back() {
 </script>
 
 <template>
-  <ElButton type="primary" plain aria-haspopup="dialog" :disabled="locked" @click="start">活动模板</ElButton>
+  <ElButton type="primary" plain aria-haspopup="dialog" :disabled="locked" @click="start">+ 新建活动 / 模板</ElButton>
   <ElDialog v-model="open" append-to-body destroy-on-close top="4vh" width="min(780px,92vw)"
     :title="builtin ? '内置场景 · 新建活动' : impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
     :close-on-click-modal="false" :close-on-press-escape="!writing && !impact" :show-close="!writing">

@@ -60,7 +60,7 @@ export function useVenueSpatialPanel(options: {
       ? '尚未检查'
       : options.spatial.stale.value
         ? '已过期·请重检'
-        : '受限报告·当前',
+        : '基础无碰撞·当前',
   );
 
   async function openReport(click: MouseEvent) {

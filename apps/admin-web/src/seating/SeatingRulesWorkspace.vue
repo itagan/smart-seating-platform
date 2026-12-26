@@ -125,6 +125,11 @@ const draftOutdated = computed(() =>
   !!props.currentDraftRevision &&
   props.currentDraftRevision > activePlan.value.draftRevision,
 );
+const draftSwitched = computed(() =>
+  !!activePlan.value &&
+  !!props.currentDraftId &&
+  props.currentDraftId !== activePlan.value.draftId,
+);
 const ruleSet = computed(() => props.workspace.ruleSetV1.value);
 watch(() => ruleSet.value.rules.length, len => {
   if (len === 0) templateDrawerOpen.value = true;
@@ -849,6 +854,15 @@ async function onImportFileChange(event: Event) {
       <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small"
         @click="workspace.refreshOverview(activePlan.planId)">重新加载方案</ElButton>
     </p>
+    <p v-else-if="draftSwitched" class="rules-banner warn" role="status">
+      <span>
+        当前会场草稿「{{ currentDraftName || currentDraftId }}」（r{{ currentDraftRevision ?? '-' }}）与本规则方案绑定的草稿不同。
+      </span>
+      <ElButton v-if="canEdit && currentDraftId && !awaitingRules" size="small" type="primary" plain :disabled="workspace.busy.value"
+                @click="syncPlanFromVenueDraft">
+        基于当前会场新建并保留规则
+      </ElButton>
+    </p>
     <p v-else-if="draftOutdated" class="rules-banner warn" role="status">
       <span>
         会场草稿已更新至 r{{ currentDraftRevision }}，当前方案基于 r{{ activePlan?.draftRevision }}。
@@ -1015,7 +1029,7 @@ async function onImportFileChange(event: Event) {
                 @exit="previewTrigger?.$el.focus()" />
               <span class="rules-view-badge">{{ trialPreview && !trialPreview.timedOut ? '试排预览（未写入） · ' : '' }}{{ viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览' }}</span>
             </template>
-            <SeatingCanvas2D ref="ruleCanvas"
+            <SeatingCanvas2D ref="ruleCanvas" :key="`${activePlan.planId}:${activePlan.draftId}`"
               :document="activePlan.document"
               :plan-id="activePlan.planId"
               :revision="activePlan.planRevision"
@@ -1594,6 +1608,8 @@ async function onImportFileChange(event: Event) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
 }
+.template-grid:not(.expanded) .template-card { min-height: 32px; padding: 5px 8px; justify-content: stretch; }
+.template-grid:not(.expanded) small { display: none; }
 .template-card {
   text-align: left;
   padding: 7px 8px;

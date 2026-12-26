@@ -27,17 +27,23 @@ export function createMeetingEquipmentAssets(): {
   const assets = new Map<string, ThreeAsset>();
   const disposables: { dispose(): void }[] = [];
 
-  const register = (key: string, geometry: T.BufferGeometry, color: string, roughness = 0.65) => {
-    const material = new T.MeshStandardMaterial({ color, roughness });
+  const register = (key: string, geometry: T.BufferGeometry, color: string, emissiveIntensity = 0.45) => {
+    const material = new T.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity,
+      roughness: 0.55,
+      metalness: 0.05,
+    });
     assets.set(key, { geometry, material });
     disposables.push(geometry, material);
   };
 
-  register('x-screen', new T.BoxGeometry(1, 1, 1), '#0f172a', 0.45);
-  register('x-podium', new T.BoxGeometry(1, 1, 1), '#78350f', 0.55);
-  register('x-av-desk', new T.BoxGeometry(1, 1, 1), '#1e293b', 0.6);
-  register('x-camera', new T.CylinderGeometry(0.4, 0.45, 1, 16), '#334155', 0.5);
-  register('x-reception', new T.BoxGeometry(1, 1, 1), '#0f766e', 0.6);
+  register('x-screen', new T.BoxGeometry(1, 1, 1), '#334155', 0.25);
+  register('x-podium', new T.BoxGeometry(1, 1, 1), '#b45309', 0.48);
+  register('x-av-desk', new T.BoxGeometry(1, 1, 1), '#475569', 0.35);
+  register('x-camera', new T.CylinderGeometry(0.4, 0.45, 1, 16), '#64748b', 0.35);
+  register('x-reception', new T.BoxGeometry(1, 1, 1), '#0d9488', 0.48);
 
   return {
     assets,

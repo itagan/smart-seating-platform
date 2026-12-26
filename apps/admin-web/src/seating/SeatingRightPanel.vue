@@ -610,7 +610,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
         </div>
         <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || !!workspace.pendingPublish.value || !preflight?.canPublish"
                   @click="handlePublish()">
-          {{ switching ? '核对并切换发布方案' : '发布不可变排座版本' }}
+          {{ switching ? '核对并切换发布方案' : '发布为当前查座版' }}
         </ElButton>
       </div>
       <ul v-if="workspace.releases.value.length" class="release-list">
@@ -644,7 +644,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <p v-else class="hint">尚未发布正式排座版本。</p>
     </section>
     <TableBatchDialog ref="tableDialog" :workspace="workspace" :can-edit="canEdit" />
-    <ElDialog v-model="publishConfirmOpen" class="seating-solid-dialog" title="确认发布不可变排座版本" width="min(480px, 92vw)" append-to-body>
+    <ElDialog v-model="publishConfirmOpen" class="seating-solid-dialog" title="确认发布当前查座版" width="min(480px, 92vw)" append-to-body>
       <div v-if="preflight" class="publish-confirm-body">
         <p>
           即将发布方案「{{ preflight.planName }}」（{{ preflight.assignedCount }}/{{ preflight.totalSeats }} 席，校验状态：{{ preflight.validationSourceLabel }}）。

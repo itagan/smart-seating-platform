@@ -472,12 +472,32 @@ watch(
   },
 );
 
+let resizeObserver: ResizeObserver | undefined;
+let lastHostWidth = 0;
+let lastHostHeight = 0;
+
 onMounted(() => {
   void mountViewer();
+  if (host.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect) return;
+      const grewFromZero = (lastHostWidth === 0 || lastHostHeight === 0) && rect.width > 0 && rect.height > 0;
+      lastHostWidth = rect.width;
+      lastHostHeight = rect.height;
+      if (grewFromZero && viewer) {
+        viewer.fit();
+        refreshLabels();
+      }
+    });
+    resizeObserver.observe(host.value);
+  }
 });
 
 onBeforeUnmount(() => {
   disposed = true;
+  resizeObserver?.disconnect();
+  resizeObserver = undefined;
   teardownViewer();
 });
 
@@ -557,8 +577,8 @@ defineExpose({ locateSelection });
   container-type: inline-size;
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   background: #ffffff;
   overflow: hidden;
 }
@@ -611,6 +631,7 @@ defineExpose({ locateSelection });
 }
 .seating-stage {
   position: relative;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
