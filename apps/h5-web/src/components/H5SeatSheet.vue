@@ -57,6 +57,7 @@ const emit = defineEmits<{
   retryRecovery: [];
   reloadLatest: [];
   dismissError: [];
+  notify: [message: string];
 }>();
 
 const pickingPerson = ref(false);
@@ -71,9 +72,13 @@ async function saveSeatCard() {
   savingCard.value = true;
   try {
     const file = await exportSeatCardPng(props.seat, routeText.value, props.shareUrl);
-    copyHint.value = `已导出离线导览卡：${file}`;
+    const msg = `已导出离线导览卡：${file}`;
+    copyHint.value = msg;
+    emit("notify", msg);
   } catch {
-    copyHint.value = "当前浏览器不支持图片导出，可截屏保存二维码";
+    const msg = "当前浏览器不支持图片导出，可截屏保存二维码";
+    copyHint.value = msg;
+    emit("notify", msg);
   } finally {
     savingCard.value = false;
   }
@@ -98,9 +103,15 @@ watch(
 );
 
 const qrCardRef = ref<HTMLElement>();
+const personPickerRef = ref<HTMLElement>();
 watch(qrOpen, (open) => {
   if (open) {
     void nextTick(() => qrCardRef.value?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }
+});
+watch(pickingPerson, (open) => {
+  if (open) {
+    void nextTick(() => personPickerRef.value?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }
 });
 
@@ -314,7 +325,7 @@ async function copyShareLink() {
           <ElButton
             v-if="seat.person || isMySeat"
             size="small"
-            :type="isMySeat ? 'primary' : 'default'"
+            :type="isMySeat && !qrOpen ? 'primary' : 'default'"
             @click="qrOpen = !qrOpen"
           >
             {{ qrOpen ? "收起分享二维码" : "生成分享二维码" }}
@@ -417,7 +428,10 @@ async function copyShareLink() {
           </div>
         </div>
 
-        <div v-if="pickingPerson" class="person-picker">
+        <p v-if="seat.locked" class="guard-note">
+          该席位已锁定保护，如需调整请先解除锁定或联系主会务。
+        </p>
+        <div v-if="pickingPerson" ref="personPickerRef" class="person-picker">
           <ElInput
             v-model="personKeyword"
             size="small"

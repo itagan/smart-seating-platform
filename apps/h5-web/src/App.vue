@@ -495,8 +495,8 @@ async function runAttendeeLookup(q: string) {
 
 async function switchMode(nextMode: "release" | "plan") {
   if (mode.value === nextMode || roleMode.value === "attendee") return;
+  const previousSeatId = selectedSeatId.value;
   mode.value = nextMode;
-  selectedSeatId.value = null;
   swapSourceSeatId.value = null;
   conflictNotice.value = "";
   actionError.value = "";
@@ -515,6 +515,12 @@ async function switchMode(nextMode: "release" | "plan") {
     if (planState.value) {
       statusMessage.value = `已切换至方案「${planState.value.name}」· 修订 ${planState.value.planRevision}`;
     }
+  }
+  // 目标模式仍存在原席位时保留选中态，避免切换查看发布态↔轻量调座打断核对。
+  if (previousSeatId && projection.value?.seatById.has(previousSeatId)) {
+    selectedSeatId.value = previousSeatId;
+  } else {
+    selectedSeatId.value = null;
   }
 }
 
@@ -664,8 +670,27 @@ async function focusMatch(match: SeatLookupMatch) {
 async function jumpToSeat(seatId: string) {
   selectedSeatId.value = seatId;
   lookupOpen.value = false;
+  const seat = projection.value?.seatById.get(seatId);
+  if (seat) {
+    statusMessage.value = seat.person
+      ? `正在查看：${seat.person.name}（${seat.code}${seat.zoneName ? ` · ${seat.zoneName}` : ""}）`
+      : `正在查看席位：${seat.code}${seat.zoneName ? ` · ${seat.zoneName}` : ""}`;
+  }
   await nextTick();
   canvasRef.value?.focusSeat(seatId);
+}
+
+function selectUnzonedFromStats() {
+  activeZoneId.value = null;
+  statsOpen.value = false;
+  const firstUnzoned = projection.value?.seats.find(s => !s.zoneId);
+  if (firstUnzoned) {
+    selectedSeatId.value = firstUnzoned.seatId;
+    statusMessage.value = `已定位未分区桌台席位：${firstUnzoned.code}`;
+    void nextTick().then(() => canvasRef.value?.focusSeat(firstUnzoned.seatId));
+  } else {
+    canvasRef.value?.fitRoom();
+  }
 }
 
 function selectZoneChip(featureId: string | null) {
@@ -1017,6 +1042,20 @@ onMounted(() => {
 });
 
 watch(
+  [signedIn, roleMode, eventId, selectedSeatId],
+  ([authed, role, evId, seatId]) => {
+    if (!authed || role !== "attendee" || !evId) return;
+    const params = new URLSearchParams();
+    params.set("event", evId);
+    if (seatId) params.set("seat", seatId);
+    const nextHash = `#${params.toString()}`;
+    if (window.location.hash !== nextHash) {
+      history.replaceState(null, "", nextHash);
+    }
+  },
+);
+
+watch(
   theme,
   (value) => {
     document.documentElement.classList.toggle("h5-dark", value === "dark");
@@ -1292,8 +1331,10 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              :class="{ active: showZones }"
-              aria-label="切换分区背景"
+              :class="{ active: showZones && viewMode === '2d' }"
+              :disabled="viewMode === '3d'"
+              :title="viewMode === '3d' ? '仅 2D 视图支持分区叠层' : '切换分区背景'"
+              :aria-label="viewMode === '3d' ? '分区背景（仅 2D 视图支持）' : '切换分区背景'"
               @click="showZones = !showZones"
             >
               分区
@@ -1313,15 +1354,6 @@ onUnmounted(() => {
               @click="statsOpen = true; legendOpen = false"
             >
               📊
-            </button>
-            <button
-              v-if="mySeat"
-              type="button"
-              class="my-fc-btn"
-              aria-label="一键回到我的座位"
-              @click="setMySeatAndFocus(mySeat.seatId)"
-            >
-              📍我
             </button>
             <button type="button" aria-label="放大画布" @click="canvasRef?.zoomBy(1.28)">＋</button>
             <button type="button" aria-label="缩小画布" @click="canvasRef?.zoomBy(0.78)">－</button>
@@ -1435,6 +1467,7 @@ onUnmounted(() => {
           @retry-recovery="retryPendingCommand"
           @reload-latest="reloadPlanLatest"
           @dismiss-error="actionError = ''"
+          @notify="msg => statusMessage = msg"
         />
       </main>
 
@@ -1476,6 +1509,7 @@ onUnmounted(() => {
         :overall-occupancy-pct="overallOccupancyPct"
         :projection="projection"
         @select-zone="selectZoneChip"
+        @select-unzoned="selectUnzonedFromStats"
       />
 
       <H5PublishDialog
@@ -1707,9 +1741,23 @@ onUnmounted(() => {
   max-width: 100%;
   overflow-x: auto;
   box-sizing: border-box;
-  padding: 2px 10px 2px 2px;
+  padding: 2px 14px 2px 2px;
   scroll-padding-inline: 8px;
   scrollbar-width: none;
+}
+
+@media (max-width: 639px) {
+  .zone-strip {
+    gap: 4px;
+    padding-right: 4px;
+  }
+  .zone-strip .stats-pill {
+    gap: 3px;
+    padding: 3px 6px;
+  }
+  .zone-strip .zone-chip {
+    padding: 4px 6px;
+  }
 }
 
 .zone-strip::-webkit-scrollbar {
@@ -1971,6 +2019,20 @@ onUnmounted(() => {
   background: #2563eb;
   border-color: #2563eb;
   color: #ffffff;
+}
+
+.fc-bar button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.search-form :deep(.el-input__clear) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  font-size: 15px;
 }
 
 @media (max-width: 639px) {

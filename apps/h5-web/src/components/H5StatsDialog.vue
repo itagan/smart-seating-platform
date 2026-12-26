@@ -30,6 +30,7 @@ const unzonedSummary = computed(() => {
 const emit = defineEmits<{
   "update:open": [value: boolean];
   selectZone: [featureId: string];
+  selectUnzoned: [];
 }>();
 </script>
 
@@ -70,7 +71,7 @@ const emit = defineEmits<{
           </button>
         </li>
         <li v-if="unzonedSummary" class="stats-unzoned-item">
-          <div class="stats-zone-btn stats-unzoned">
+          <button type="button" class="stats-zone-btn" @click="emit('selectUnzoned')">
             <div class="stats-zone-row">
               <strong>未分区桌台</strong>
               <span>
@@ -88,7 +89,7 @@ const emit = defineEmits<{
                 }"
               />
             </div>
-          </div>
+          </button>
         </li>
       </ul>
       <p v-else class="stats-empty">当前方案暂无席位数据。</p>
