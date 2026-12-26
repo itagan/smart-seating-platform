@@ -368,7 +368,12 @@ async function loadEventContext() {
     }
 
     if (planList.length) {
-      selectedPlanId.value = planList[0].planId;
+      const activeRelPlanId = releaseDetail.value?.summary.planId
+        ?? releases.value.find(r => r.releaseId === releaseList.activeReleaseId)?.planId;
+      const preferredPlan = activeRelPlanId
+        ? planList.find(p => p.planId === activeRelPlanId)
+        : undefined;
+      selectedPlanId.value = (preferredPlan ?? planList[0]).planId;
       planState.value = await api.value.getPlan(eventId.value, selectedPlanId.value);
     }
 
@@ -1253,7 +1258,7 @@ onUnmounted(() => {
             </button>
           </li>
         </ul>
-        <p v-else class="lookup-empty">未找到匹配的人员或席位</p>
+        <p v-else class="lookup-empty">暂未查到您的座位号，可能尚未完成分座。请携带报名信息前往签到台或联系现场工作人员协助安排。</p>
       </section>
 
       <main class="h5-stage">
