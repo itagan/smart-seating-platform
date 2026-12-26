@@ -35,8 +35,9 @@ import type {
 } from "./types/seating";
 
 const roleMode = ref<"attendee" | "staff">("attendee");
-const attendeeEventChoice = ref("showcase-10000");
+const attendeeEventChoice = ref("venue-event-a");
 const attendeeTicketInput = ref("");
+const availableEventIds = ref<string[]>([]);
 
 const authorization = ref("");
 const signedIn = ref(false);
@@ -896,8 +897,22 @@ function applyHashDeepLink() {
   }
 }
 
+async function probeAvailableEvents() {
+  try {
+    const list = await h5SeatingApi(basicToken("viewer", "viewer-local")).listEvents();
+    const ids = list.map(e => e.eventId);
+    availableEventIds.value = ids;
+    if (ids.length && !ids.includes(attendeeEventChoice.value)) {
+      attendeeEventChoice.value = ids[0];
+    }
+  } catch {
+    // 探测失败保留默认选项，提交时再由登录提示兜底
+  }
+}
+
 onMounted(() => {
   applyHashDeepLink();
+  if (!signedIn.value) void probeAvailableEvents();
   window.addEventListener("hashchange", applyHashDeepLink);
 });
 
@@ -916,6 +931,7 @@ onUnmounted(() => {
       :theme="theme"
       :busy="busy"
       :auth-error="authError"
+      :available-event-ids="availableEventIds"
       @toggle-theme="theme = theme === 'dark' ? 'light' : 'dark'"
       @clear-auth-error="authError = ''"
       @enter-attendee="enterAsAttendee($event)"

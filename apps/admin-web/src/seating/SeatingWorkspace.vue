@@ -109,6 +109,7 @@ const registeredCustomCols = computed(() =>
     .map(f => f.name),
 );
 function openAddPerson() {
+  props.workspace.swapSourceSeatId.value = undefined;
   tempPerson.value = {
     name: '',
     externalId: `TEMP-${String(Date.now()).slice(-4)}`,
@@ -119,6 +120,119 @@ function openAddPerson() {
     customFields: {},
   };
   addPersonOpen.value = true;
+}
+
+const batchImportOpen = ref(false);
+const batchImportText = ref('');
+const batchImporting = ref(false);
+const batchImportProgress = ref('');
+const batchImportResult = ref('');
+const batchCsvInputRef = ref<HTMLInputElement>();
+
+const parsedBatchPeople = computed(() => {
+  const lines = batchImportText.value
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+  const existingIds = new Set(props.workspace.peopleList.value.map(p => p.externalId.trim().toLowerCase()));
+  const seenIds = new Set<string>();
+  const rows: {
+    lineNo: number;
+    name: string;
+    externalId: string;
+    department: string;
+    title: string;
+    vipLevel: string;
+    error?: string;
+  }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const parts = raw.split(/[,\t，]+/).map(p => p.trim());
+    // 跳过常见表头行
+    if (i === 0 && (parts[0] === '姓名' || parts[0].toLowerCase() === 'name')) continue;
+    const name = parts[0] ?? '';
+    const externalId = parts[1] || `IMP-${String(i + 1).padStart(3, '0')}-${String(Date.now()).slice(-3)}`;
+    const department = parts[2] ?? '';
+    const title = parts[3] ?? '';
+    const vipRaw = (parts[4] ?? '').toUpperCase();
+    const vipLevel = vipRaw === 'VIP' || vipRaw === 'NONE' || vipRaw === 'STANDARD' ? vipRaw : 'STANDARD';
+    let error: string | undefined;
+    if (!name) error = '缺少姓名';
+    else if (existingIds.has(externalId.toLowerCase()) || seenIds.has(externalId.toLowerCase())) error = '人员编号重复';
+    seenIds.add(externalId.toLowerCase());
+    rows.push({ lineNo: i + 1, name, externalId, department, title, vipLevel, error });
+  }
+  return rows;
+});
+
+const validBatchPeople = computed(() => parsedBatchPeople.value.filter(r => !r.error));
+
+function openBatchImport() {
+  props.workspace.swapSourceSeatId.value = undefined;
+  batchImportText.value = '';
+  batchImportProgress.value = '';
+  batchImportResult.value = '';
+  batchImportOpen.value = true;
+}
+
+function fillSampleBatchImport() {
+  const stamp = String(Date.now()).slice(-3);
+  batchImportText.value = [
+    '姓名,编号,部门,职务,等级',
+    `王敏,IMP-${stamp}1,研发中心,架构师,STANDARD`,
+    `李明,IMP-${stamp}2,市场商务,总监,VIP`,
+    `陈静,IMP-${stamp}3,会务支持,统筹,STANDARD`,
+  ].join('\n');
+}
+
+function onBatchCsvSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (typeof reader.result === 'string') {
+      batchImportText.value = reader.result;
+    }
+  };
+  reader.readAsText(file);
+}
+
+async function submitBatchImport() {
+  const list = validBatchPeople.value;
+  if (!list.length || batchImporting.value || props.workspace.busy.value) return;
+  batchImporting.value = true;
+  batchImportResult.value = '';
+  let added = 0;
+  let failed = 0;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const row = list[i];
+      batchImportProgress.value = `正在导入 ${i + 1} / ${list.length}：${row.name}`;
+      const ok = await props.workspace.addTemporaryPerson({
+        externalId: row.externalId,
+        name: row.name,
+        department: row.department,
+        title: row.title,
+        vipLevel: row.vipLevel,
+        status: 'CONFIRMED',
+        customFields: {},
+      });
+      if (ok) added += 1;
+      else failed += 1;
+    }
+    batchImportProgress.value = '';
+    batchImportResult.value = failed === 0
+      ? `已成功导入 ${added} 位参会人员。`
+      : `导入完成：成功 ${added} 人，失败/跳过 ${failed} 人。`;
+    if (added > 0 && failed === 0) {
+      batchImportOpen.value = false;
+    }
+  } finally {
+    batchImporting.value = false;
+    batchImportProgress.value = '';
+  }
 }
 async function submitTempPerson() {
   const form = tempPerson.value;
@@ -525,6 +639,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
           <h2>人员 · {{ filteredPeople.length }}</h2>
           <div class="filter-pills" role="group" aria-label="人员状态筛选">
             <ElButton v-if="canEdit && activePlan" size="small" :disabled="workspace.busy.value" @click="openAddPerson">临时补人</ElButton>
+            <ElButton v-if="canEdit && activePlan" size="small" :disabled="workspace.busy.value" @click="openBatchImport">批量导入</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'all'" @click="peopleFilter = 'all'">全部</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'unassigned'" @click="peopleFilter = 'unassigned'">未排</ElButton>
             <ElButton size="small" :aria-pressed="peopleFilter === 'assigned'" @click="peopleFilter = 'assigned'">已排</ElButton>
@@ -638,6 +753,10 @@ async function handleDragSwap(seatA: string, seatB: string) {
         </div>
       </div>
 
+      <p v-if="swapSourceSeatId" class="seating-banner info" role="status">
+        <span>正在互换席位：请点击目标席位完成对调（或按 Esc 取消）。</span>
+        <ElButton size="small" @click="workspace.swapSourceSeatId.value = undefined">退出互换</ElButton>
+      </p>
       <p v-if="workspace.error.value" ref="errorBanner" tabindex="-1" class="seating-banner error" role="alert"
          @keydown.esc.stop="seatLookup?.focus()">
         <span>{{ workspace.error.value }}</span>
@@ -647,9 +766,6 @@ async function handleDragSwap(seatA: string, seatB: string) {
           <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small" :disabled="workspace.busy.value"
                     @click="recoverSelection">重新加载最新方案</ElButton>
         </span>
-      </p>
-      <p v-else-if="swapSourceSeatId" class="seating-banner info" role="status">
-        正在互换席位：请点击目标席位完成对调（再次点击原席位取消）。
       </p>
       <p v-else-if="quickAssignMode && canEdit && selectedPerson && !projection?.seatByPersonId.has(selectedPerson.personId)"
          class="seating-banner info" role="status">
@@ -877,6 +993,53 @@ async function handleDragSwap(seatA: string, seatB: string) {
           @click="submitTempPerson"
         >
           确认添加
+        </ElButton>
+      </template>
+    </ElDialog>
+    <ElDialog
+      class="seating-solid-dialog"
+      title="批量导入参会名单"
+      :model-value="batchImportOpen"
+      width="min(560px, 92vw)"
+      append-to-body
+      :show-close="!batchImporting"
+      :close-on-click-modal="false"
+      @update:model-value="v => { if (!batchImporting) batchImportOpen = Boolean(v); }"
+    >
+      <div class="temp-person-form">
+        <p class="hint" style="margin: 0">
+          支持上传 CSV 文件或直接粘贴多行名单，格式：<code>姓名,编号,部门,职务,等级(STANDARD/VIP)</code>
+        </p>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <input ref="batchCsvInputRef" type="file" accept=".csv,.txt,text/csv" style="display: none" @change="onBatchCsvSelected" />
+          <ElButton size="small" :disabled="batchImporting" @click="batchCsvInputRef?.click()">选择 CSV 文件</ElButton>
+          <ElButton size="small" :disabled="batchImporting" @click="fillSampleBatchImport">填入示例名单</ElButton>
+        </div>
+        <textarea
+          v-model="batchImportText"
+          rows="6"
+          :disabled="batchImporting"
+          placeholder="姓名,编号,部门,职务,等级&#10;张三,P-001,研发中心,工程师,STANDARD&#10;李四,P-002,市场部,总监,VIP"
+          style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: inherit;"
+        />
+        <p v-if="parsedBatchPeople.length" class="hint" style="margin: 0">
+          已识别 {{ parsedBatchPeople.length }} 行，其中可导入 <b>{{ validBatchPeople.length }}</b> 人
+          <template v-if="parsedBatchPeople.length > validBatchPeople.length">
+            （{{ parsedBatchPeople.length - validBatchPeople.length }} 行有错误或编号重复将被跳过）
+          </template>
+        </p>
+        <p v-if="batchImportProgress" class="hint" role="status" style="margin: 0; color: #1d4ed8;">{{ batchImportProgress }}</p>
+        <p v-if="batchImportResult" class="hint" role="status" style="margin: 0; color: #059669;">{{ batchImportResult }}</p>
+      </div>
+      <template #footer>
+        <ElButton :disabled="batchImporting" @click="batchImportOpen = false">关闭</ElButton>
+        <ElButton
+          type="primary"
+          :loading="batchImporting"
+          :disabled="batchImporting || !validBatchPeople.length"
+          @click="submitBatchImport"
+        >
+          导入 {{ validBatchPeople.length }} 人
         </ElButton>
       </template>
     </ElDialog>

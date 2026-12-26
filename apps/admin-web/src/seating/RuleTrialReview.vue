@@ -17,6 +17,8 @@ const props = defineProps<{
   clear:boolean;
   busy:boolean;
   overlapCount?:number;
+  /** 试排后仍存在的硬规则（ERROR 级别）冲突数；大于 0 时禁止直接应用，避免提交触发 422。 */
+  blockingConflictCount?:number;
   /** 当前规则集，仅用于按稳定 ID 显示规则名称。 */
   rules?:readonly SeatingRule[];
   /** 与上一次试排的未排对照，切换活动或方案后为空。 */
@@ -26,7 +28,7 @@ const props = defineProps<{
   solverMeta?:{ status:string; elapsedMs:number; validated:boolean } | null;
 }>();
 const emit = defineEmits<{
-  confirm:[goSeating:boolean]; cancel:[]; locate:[ruleId:string];
+  confirm:[goSeating:boolean]; cancel:[]; clearAndRetry:[]; locate:[ruleId:string];
   /** 只读核对：定位到席位或桌台，不绑定规则也不写座次。 */
   locateSeat:[seatId:string]; locateTable:[entityId:string];
 }>();
@@ -153,7 +155,10 @@ function locateSeat(id:string) {
         <span v-else-if="delta">冲突 {{ delta.beforeConflicts }} → {{ delta.afterConflicts }}</span>
         <span v-else-if="!trial.unseated.length">已有座次，无需补排</span>
         <span :class="{attention:trial.unseated.length}">仍未排 {{ trial.unseated.length }} 人</span>
-        <span v-if="solverMeta?.status === 'INFEASIBLE' && !clear && trial.unseated.length" class="attention">
+        <span v-if="blockingConflictCount" class="attention">
+          仍有 {{ blockingConflictCount }} 处硬规则冲突（无法直接应用）
+        </span>
+        <span v-else-if="solverMeta?.status === 'INFEASIBLE' && !clear && trial.unseated.length" class="attention">
           （当前方案已有已排席位，可勾选「清空未锁定重排」后重试）
         </span>
         <span v-if="trial.relaxed.length" class="attention">偏好未满足 {{ trial.relaxed.length }} 项</span>
@@ -246,8 +251,30 @@ function locateSeat(id:string) {
       </ElDialog>
       <div>
         <template v-if="trial.pairs.length && !trial.timedOut">
-          <ElButton size="small" type="primary" :disabled="busy" @click="emit('confirm',false)">确认应用</ElButton>
-          <ElButton size="small" type="primary" plain :disabled="busy" @click="emit('confirm',true)">应用并去排座 →</ElButton>
+          <ElButton
+            v-if="blockingConflictCount && !clear"
+            size="small"
+            type="warning"
+            :disabled="busy"
+            @click="emit('clearAndRetry')"
+          >
+            清空未锁定冲突并重试
+          </ElButton>
+          <ElButton
+            size="small"
+            type="primary"
+            :disabled="busy || !!blockingConflictCount"
+            :title="blockingConflictCount ? '试排后仍有硬规则冲突，请先清空冲突并重新试排或调整规则' : undefined"
+            @click="emit('confirm',false)"
+          >确认应用</ElButton>
+          <ElButton
+            size="small"
+            type="primary"
+            plain
+            :disabled="busy || !!blockingConflictCount"
+            :title="blockingConflictCount ? '试排后仍有硬规则冲突，请先清空冲突并重新试排或调整规则' : undefined"
+            @click="emit('confirm',true)"
+          >应用并去排座 →</ElButton>
         </template>
         <ElButton size="small" :disabled="busy" @click="emit('cancel')">取消预览</ElButton>
       </div>

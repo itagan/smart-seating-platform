@@ -11,6 +11,7 @@ const emit = defineEmits<{writing:[value:boolean]; closed:[]}>();
 const status = ref<'checking'|'ready'|'denied'|'failed'>('checking');
 const open = ref(false);
 const writing = ref(false);
+const checkFeedback = ref('');
 let active = true;
 
 /**
@@ -19,11 +20,20 @@ let active = true;
  */
 async function check(refresh = false) {
   status.value = 'checking';
+  if (refresh) checkFeedback.value = '';
   try {
     if (refresh) await props.refresh();
     if (!active) return;
     const result = await props.workspace.firstEvent().access();
-    if (active) status.value = result.allowed ? 'ready' : 'denied';
+    if (active) {
+      status.value = result.allowed ? 'ready' : 'denied';
+      if (refresh && !result.allowed) {
+        const now = new Date();
+        const ts = [now.getHours(), now.getMinutes(), now.getSeconds()]
+          .map(v => String(v).padStart(2, '0')).join(':');
+        checkFeedback.value = `已于 ${ts} 重新检查：当前账号仍暂无活动或首场权限。`;
+      }
+    }
   } catch {
     if (active) status.value = 'failed';
   }
@@ -54,6 +64,7 @@ onBeforeUnmount(() => { active = false; });
       <p v-else-if="status === 'checking'" role="status">正在检查账号权限…</p>
       <p v-else-if="status === 'failed'" role="alert">无法读取活动或首场权限，请检查连接后重试。</p>
       <p v-else role="status">请联系管理员加入已有活动或申请首场创建权限，再重新检查。</p>
+      <p v-if="checkFeedback && status === 'denied'" class="check-feedback" role="status">{{ checkFeedback }}</p>
       <ElButton v-if="status !== 'checking'" :type="status === 'ready' ? 'default' : 'primary'"
         @click="check(true)">重新检查权限</ElButton>
     </section>
