@@ -14,6 +14,7 @@ import {
   computeLegendCounts,
   findPeerSeats,
   findTableLockTargets,
+  isVipPerson,
   nearestEntranceGuide,
   parseDeepLinkHash,
   pickRepresentativeTableSeat,
@@ -169,6 +170,37 @@ const legendCounts = computed(() =>
   projection.value ? computeLegendCounts(projection.value.seats) : { available: 0, occupied: 0, vip: 0, locked: 0, disabled: 0 },
 );
 
+/** 图例中的 VIP 计数包含已锁定 VIP，与点击筛选及详情徽标口径一致。 */
+const vipLegendCount = computed(() =>
+  projection.value
+    ? projection.value.seats.filter(s => !s.disabled && isVipPerson(s.person?.vipLevel)).length
+    : 0,
+);
+
+const lastUndoAction = ref<{ label: string; build: (rev: number) => SeatingPlanCommand } | null>(null);
+let undoTimer: ReturnType<typeof setTimeout> | null = null;
+function clearUndoAction() {
+  if (undoTimer) {
+    clearTimeout(undoTimer);
+    undoTimer = null;
+  }
+  lastUndoAction.value = null;
+}
+function recordUndoAction(label: string, build: (rev: number) => SeatingPlanCommand) {
+  clearUndoAction();
+  lastUndoAction.value = { label, build };
+  undoTimer = setTimeout(() => {
+    lastUndoAction.value = null;
+    undoTimer = null;
+  }, 10000);
+}
+async function executeUndoLast() {
+  const undo = lastUndoAction.value;
+  if (!undo || !planState.value || busy.value) return;
+  clearUndoAction();
+  await runPlanCommand(`撤销${undo.label}`, undo.build(planState.value.planRevision));
+}
+
 const shareUrl = computed(() => {
   if (!eventId.value || !selectedSeat.value) return "";
   return `${window.location.origin}${window.location.pathname}#event=${encodeURIComponent(eventId.value)}&seat=${encodeURIComponent(selectedSeat.value.seatId)}`;
@@ -214,6 +246,7 @@ function resetSessionData() {
   lookupMeta.value = null;
   lookupOpen.value = false;
   legendFilter.value = null;
+  clearUndoAction();
 }
 
 async function enterAsAttendee(options?: { query?: string; targetSeatId?: string; preferredEventId?: string }) {
@@ -670,8 +703,13 @@ function newCommandId(prefix: string) {
   return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
 }
 
-async function runPlanCommand(label: string, command: SeatingPlanCommand) {
+async function runPlanCommand(
+  label: string,
+  command: SeatingPlanCommand,
+  undoFactory?: () => ((rev: number) => SeatingPlanCommand) | null,
+) {
   if (!api.value || !eventId.value || !selectedPlanId.value) return;
+  const buildUndo = undoFactory?.() ?? null;
   busy.value = true;
   actionError.value = "";
   conflictNotice.value = "";
@@ -681,10 +719,12 @@ async function runPlanCommand(label: string, command: SeatingPlanCommand) {
     syncPlanSummary(result.state);
     pendingRecovery.value = null;
     if (command.type === "SwapSeats") swapSourceSeatId.value = null;
+    if (buildUndo) recordUndoAction(label, buildUndo);
     statusMessage.value = `${label}已保存 · 方案修订 ${result.state.planRevision}`;
   } catch (error) {
     if (error instanceof SeatingHttpError) {
       if (error.status === 409 && error.code === "REVISION_CONFLICT") {
+        clearUndoAction();
         conflictNotice.value = `${error.message}（当前服务端修订 ${error.currentRevision ?? "-"}）`;
         pendingRecovery.value = null;
       } else if (error.status >= 500 || error.retryable) {
@@ -738,17 +778,29 @@ function handleAssign(personId: string, seatId: string) {
     baseRevision: planState.value.planRevision,
     personId,
     seatId,
-  });
+  }, () => (rev) => ({
+    type: "UnassignSeat",
+    commandId: newCommandId("unassign"),
+    baseRevision: rev,
+    seatId,
+  }));
 }
 
 function handleUnassign(seatId: string) {
   if (!planState.value) return;
+  const previousPersonId = projection.value?.seatById.get(seatId)?.person?.personId;
   void runPlanCommand("移出席位人员", {
     type: "UnassignSeat",
     commandId: newCommandId("unassign"),
     baseRevision: planState.value.planRevision,
     seatId,
-  });
+  }, () => previousPersonId ? ((rev) => ({
+    type: "AssignSeat",
+    commandId: newCommandId("assign"),
+    baseRevision: rev,
+    personId: previousPersonId,
+    seatId,
+  })) : null);
 }
 
 function handleConfirmSwap(seatA: string, seatB: string) {
@@ -759,7 +811,13 @@ function handleConfirmSwap(seatA: string, seatB: string) {
     baseRevision: planState.value.planRevision,
     seatA,
     seatB,
-  });
+  }, () => (rev) => ({
+    type: "SwapSeats",
+    commandId: newCommandId("swap"),
+    baseRevision: rev,
+    seatA,
+    seatB,
+  }));
 }
 
 function handleSetLocked(seatId: string, locked: boolean) {
@@ -770,7 +828,13 @@ function handleSetLocked(seatId: string, locked: boolean) {
     baseRevision: planState.value.planRevision,
     seatId,
     locked,
-  });
+  }, () => (rev) => ({
+    type: "SetSeatLock",
+    commandId: newCommandId("lock"),
+    baseRevision: rev,
+    seatId,
+    locked: !locked,
+  }));
 }
 
 async function handleSetTableLocked(entityId: string, locked: boolean) {
@@ -821,7 +885,13 @@ function handleSetDisabled(seatId: string, disabled: boolean) {
     baseRevision: planState.value.planRevision,
     seatId,
     disabled,
-  });
+  }, () => (rev) => ({
+    type: "SetSeatDisabled",
+    commandId: newCommandId("disable"),
+    baseRevision: rev,
+    seatId,
+    disabled: !disabled,
+  }));
 }
 
 function openPublishDialog() {
@@ -948,6 +1018,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   viewRequest++;
+  clearUndoAction();
   window.removeEventListener("hashchange", applyHashDeepLink);
 });
 </script>
@@ -1276,7 +1347,7 @@ onUnmounted(() => {
               :class="{ on: legendFilter === 'vip' }"
               @click="toggleLegendFilter('vip')"
             >
-              <i class="dot vip" /><span>VIP</span><b>{{ legendCounts.vip }}</b>
+              <i class="dot vip" /><span>VIP</span><b>{{ vipLegendCount }}</b>
             </button>
             <button
               type="button"
@@ -1360,6 +1431,16 @@ onUnmounted(() => {
 
       <footer v-if="load3DError || statusMessage" class="h5-status" role="status">
         <span class="status-text">{{ load3DError || statusMessage }}</span>
+        <ElButton
+          v-if="roleMode === 'staff' && mode === 'plan' && lastUndoAction"
+          size="small"
+          type="primary"
+          plain
+          :disabled="busy"
+          @click="executeUndoLast"
+        >
+          撤销
+        </ElButton>
         <span v-if="roleMode === 'staff' && hasUnpublishedChanges" class="status-tag status-tag-warn">
           有未发布调整
         </span>
@@ -2115,19 +2196,6 @@ onUnmounted(() => {
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.5);
 }
-
-:global(.el-overlay) {
-  z-index: 3000 !important;
-}
-
-:global(.el-dialog) {
-  background: #ffffff !important;
-}
-
-:global(.dialog-fade-enter-active),
-:global(.dialog-fade-enter-active .el-overlay-dialog) {
-  animation-duration: 0.08s !important;
-}
 </style>
 
 <style>
@@ -2177,16 +2245,12 @@ body,
   border-color: rgba(245, 158, 11, 0.5);
 }
 
-:global(.el-overlay) {
-  z-index: 3000 !important;
-}
-
-:global(.el-dialog) {
+.el-dialog {
   background: #ffffff !important;
 }
 
-:global(.dialog-fade-enter-active),
-:global(.dialog-fade-enter-active .el-overlay-dialog) {
+.dialog-fade-enter-active,
+.dialog-fade-enter-active .el-overlay-dialog {
   animation-duration: 0.08s !important;
 }
 </style>
