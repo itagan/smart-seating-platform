@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock("@itagan/venue-three", () => ({mountThreeVenue:vi.fn()}));
 import { viewToVenueDocument } from '../src/venue/meeting-sdk-bridge';
 import type { VenueView } from '../src/venue/venue-view-projection';
 
@@ -188,9 +189,52 @@ describe('meeting-sdk-bridge', () => {
       version: 1,
       fields: {
         objectType: '大屏',
-        locked: true,
         dimensions: { width: 4, depth: 0.5, height: 3 },
       },
     });
   });
+});
+
+it('3D 同数换席、改尺寸、改特征和切换候选都更新，单选与锁定不重建', async () => {
+  const { SdkThreeEngine } = await import('../src/venue/venue-sdk-three-engine');
+  const { Group } = await import('three');
+  const update = vi.fn();
+  const stub = { controls: { addEventListener: vi.fn(), removeEventListener: vi.fn() }, overlayGroup: new Group(),
+    setRoomShellOptions: vi.fn(), setMaxPixelRatio: vi.fn(), setHideNearWall: vi.fn(), getRendererInfo: () => ({}),
+    setSeatStates: vi.fn(), patchSeatStates: vi.fn(), patchMarkers: vi.fn(), redraw: vi.fn(), setCamera: vi.fn(), dispose: vi.fn(), update };
+  vi.stubGlobal('document', { createElement: () => ({ style: {}, remove: vi.fn() }) });
+  const sdk = await import('@itagan/venue-three');
+  vi.mocked(sdk.mountThreeVenue).mockReturnValue(stub as unknown as ReturnType<typeof sdk.mountThreeVenue>);
+  const prefs = { quality: 'standard' as const, hideNearWall: false, hideSeatLabels: false };
+  const engine = new SdkThreeEngine({ append: vi.fn() } as unknown as HTMLElement,
+    { select: vi.fn(), failed: vi.fn(), mode: vi.fn(), backend: vi.fn() }, prefs);
+  const sync = (view: VenueView, ids: string[] = []) => engine.sync(view, { entityIds: ids, enabled: true }, prefs, []);
+  try {
+    sync(sampleView);
+    sync(sampleView, ['rt-1']);
+    const locked = structuredClone(sampleView);
+    Object.assign(locked.objects[0].entity!, { locked: true });
+    sync(locked);
+    expect(update).not.toHaveBeenCalled();
+    const changed = structuredClone(locked);
+    Object.assign(changed.objects[0].entity!.seats[0], { seatId: 'replacement' });
+    sync(changed);
+    expect(update.mock.calls[0]?.[0].seats[0].id).toBe('replacement');
+    const resized = structuredClone(changed);
+    Object.assign(resized.objects[0].entity!, { width: 2.5 });
+    sync(resized);
+    expect(update.mock.calls[1][0].entities[0].width).toBe(2.5);
+    const preview = structuredClone(resized);
+    preview.preview = true;
+    Object.assign(preview.features[0], { width: 9 });
+    sync(preview);
+    expect(update.mock.calls[2][0].features[0].width).toBe(9);
+    sync(resized);
+    expect(update.mock.calls[3][0].features[0].width).toBe(12);
+    expect(stub.setSeatStates).toHaveBeenCalledTimes(5);
+  } finally {
+    engine.dispose();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
 });

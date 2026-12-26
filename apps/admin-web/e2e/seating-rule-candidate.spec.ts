@@ -35,19 +35,20 @@ for (const width of [1440, 1280]) {
     const preview = page.getByRole('region', {name:'规则试排差异预览'});
     await expect(preview).toContainText('新排 8 人');
     await expect(preview).toContainText('仍未排 4 人');
-    const summary = preview.locator('summary');
+    const summary = preview.getByRole('button',{name:/核对全部变更/});
+    const breakdown = page.getByRole('region',{name:'人席变更与试排原因'});
     const canvas = page.locator('.rules-canvas-stage .canvas-host-wrap');
     const before = await canvas.boundingBox();
     await page.screenshot({path:info.outputPath('summary.jpg'),animations:'disabled'});
     await summary.press('Enter');
-    await expect(preview.getByRole('region',{name:'人席变更与试排原因'})).toBeVisible();
-    await expect(preview).toContainText('新增 8 · 换座 0 · 退回未排 0');
-    await expect(preview.getByRole('region',{name:'仍未排'}).locator('p')).toHaveCount(4);
-    await expect(preview.getByRole('region',{name:'未满足的偏好'}).locator('p')).toHaveCount(2);
+    await expect(breakdown).toBeVisible();
+    await expect(breakdown).toContainText('新增 8 · 换座 0 · 退回未排 0');
+    await expect(page.getByRole('region',{name:'仍未排'}).locator('p')).toHaveCount(4);
+    await expect(breakdown.getByRole('region',{name:'未满足的偏好'}).locator('p')).toHaveCount(2);
     expect(await canvas.boundingBox()).toEqual(before);
-    await summary.press('Escape');
+    await page.keyboard.press('Escape');
     await expect(summary).toBeFocused();
-    await expect(preview.locator('details')).not.toHaveAttribute('open','');
+    await expect(breakdown).not.toBeVisible();
     await page.getByText('清空未锁定重排', {exact:true}).click();
     await expect(preview).toHaveCount(0);
     await button('试排预览').click();
@@ -56,10 +57,12 @@ for (const width of [1440, 1280]) {
     await expect(button('试排预览')).toBeFocused();
     await page.getByText('清空未锁定重排', {exact:true}).click();
     await button('试排预览').click();
-    await preview.locator('summary').click();
-    const changes = await preview.locator('li').allTextContents();
+    await summary.click();
+    await expect(breakdown).toBeVisible();
+    const changes = await breakdown.locator('li').allTextContents();
     expect(changes).toHaveLength(8);
     await page.screenshot({path:info.outputPath('review.jpg')});
+    await page.keyboard.press('Escape');
     const commands = event + '/plans/' + id + '/commands';
     await page.route('**' + commands, route => route.fulfill({status:422,
       json:{code:'INVALID_JSON', message:'旧服务不支持候选命令'}}), {times:1});
@@ -301,10 +304,10 @@ for (const viewport of [{width:1440,height:900},{width:1280,height:720},{width:1
     await btn('试排预览').click();
     const preview = page.getByRole('region',{name:'规则试排差异预览'});
     await expect(preview).toBeVisible();
-    await preview.locator('summary').press('Enter');
-    const unseated = preview.getByRole('region',{name:'仍未排'});
+    await preview.getByRole('button',{name:/核对全部变更/}).press('Enter');
+    const unseated = page.getByRole('region',{name:'仍未排'});
     // 乙组唯一成员应被归为席位争用，且给出两条规则与 A 桌入口；背景人员的容量原因不与之混淆。
-    await preview.getByRole('button',{name:/^席位争用/}).click();
+    await unseated.getByRole('button',{name:/^席位争用/}).click();
     const row = unseated.locator('[data-person-id="' + yi[0].personId + '"]');
     await expect(row).toHaveCount(1);
     await expect(row).toContainText('席位争用');
@@ -314,13 +317,13 @@ for (const viewport of [{width:1440,height:900},{width:1280,height:720},{width:1
     await expect(row.getByRole('button',{name:'查看桌席「03号圆桌」'})).toBeVisible();
     for (const person of jia) await expect(unseated.locator('[data-person-id="' + person.personId + '"]')).toHaveCount(0);
     // 搜索按编号命中同一人，且不会改变筛选状态之外的内容。
-    await preview.getByRole('textbox',{name:'按姓名或编号搜索未排人员'}).fill(yi[0].externalId);
+    await unseated.getByRole('textbox',{name:'按姓名或编号搜索未排人员'}).fill(yi[0].externalId);
     await expect(unseated.locator('p.issue')).toHaveCount(1);
     await page.screenshot({path:info.outputPath('contention.jpg'),animations:'disabled'});
     // 只读核对：查看桌席与核对规则均不改变座次、规则修订，候选仍可见。
     await row.getByRole('button',{name:'查看桌席「03号圆桌」'}).click();
     await expect(preview).toBeVisible();
-    await preview.locator('summary').press('Enter');
+    await preview.getByRole('button',{name:/核对全部变更/}).press('Enter');
     await row.getByRole('button',{name:'核对规则「乙组限 A 桌」'}).click();
     await expect(page.locator('.rule-card.active .rule-card-name')).toBeFocused();
     await expect(preview).toBeVisible();
@@ -336,12 +339,12 @@ for (const viewport of [{width:1440,height:900},{width:1280,height:720},{width:1
     await expect(page.getByText('输入已变化，请重新试排。')).toBeVisible();
     await btn('试排预览').click();
     await expect(preview).toBeVisible();
-    await preview.locator('summary').press('Enter');
+    await preview.getByRole('button',{name:/核对全部变更/}).press('Enter');
     await expect(unseated.locator('[data-person-id="' + yi[0].personId + '"]')).toHaveCount(0);
     await expect(unseated).toContainText('对照上次试排：已解决 1 人');
     await expect(unseated).toContainText(yi[0].name);
     await page.screenshot({path:info.outputPath('retry.jpg'),animations:'disabled'});
-    await preview.locator('summary').press('Escape');
+    await page.keyboard.press('Escape');
     const commands = path + '/commands';
     const result = page.waitForResponse(response => response.url().endsWith(commands) && response.status() === 200);
     await btn('确认应用').click();

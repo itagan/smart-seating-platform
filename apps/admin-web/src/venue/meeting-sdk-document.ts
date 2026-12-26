@@ -1,5 +1,6 @@
+import { equipmentKinds } from '../../../shared/meeting-equipment';
 import {
-  createViewer,
+  validateVenueDocument,
   type SeatVisualState,
   type VenueDocument,
   type VenueEntity,
@@ -91,14 +92,7 @@ const equipment: Equipment[] = [
   'RECEPTION_DESK',
 ];
 
-const equipmentKindMap: Record<string, VenueEntity['kind']> = {
-  STAGE: 'stage',
-  SCREEN: 'x-screen',
-  PODIUM: 'x-podium',
-  AV_BOOTH: 'x-av-desk',
-  CAMERA_SPOT: 'x-camera',
-  RECEPTION_DESK: 'x-reception',
-};
+const equipmentKindMap: Record<string, VenueEntity['kind']> = equipmentKinds;
 
 const featureRoles: Record<string, VenueSpatialFeature['role']> = {
   ZONE: 'zone',
@@ -415,7 +409,8 @@ export function meetingDocumentWithStates(
     if (!ids.has(id)) throw new RangeError('席位状态引用不存在');
   }
 
-  createViewer(doc).destroy();
+  const issue = validateVenueDocument(doc);
+  if (issue) throw new RangeError(issue);
   return { document: doc, seatStates };
 }
 

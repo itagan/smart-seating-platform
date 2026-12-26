@@ -1,3 +1,4 @@
+import { createGeometryProjection } from './geometry-projection';
 import {
   mountObjectEditor,
   type ObjectPreviewShape,
@@ -89,17 +90,18 @@ export type MountCanvas = (
   actions: CanvasActions,
 ) => Promise<CanvasInstance>;
 
-function snapshot({ document, draftId, revision, selection }: CanvasFrame) {
-  return {
-    document: meetingDocument(document),
-    draftId,
-    revision,
-    selection,
-    locked: document.entities.filter((e) => e.locked).map((e) => e.entityId),
-  };
-}
-
 export const mount: MountCanvas = async (host, frame, actions) => {
+  const project = createGeometryProjection(meetingDocument);
+  /**
+   * 选择和锁定只替换交互快照。切草稿时强制更新几何。
+   */
+  function snapshot({document, draftId, revision, selection}: CanvasFrame) {
+    const projection = project(document, draftId);
+    return {
+      document: projection.document, geometryRevision: projection.geometryRevision, draftId, revision, selection,
+      locked: document.entities.filter(e => e.locked).map(e => e.entityId),
+    };
+  }
   let active = true;
   let placingMode = false;
   let editorRef: Awaited<ReturnType<typeof mountObjectEditor>> | undefined;

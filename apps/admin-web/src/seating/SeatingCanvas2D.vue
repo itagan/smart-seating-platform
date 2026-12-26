@@ -106,9 +106,9 @@ function buildStatusMap(): Map<string, MeetingStatus> {
   return map;
 }
 
-function buildSeatOverlays(): Map<string, SeatOverlay> {
+function buildSeatOverlays(seats: readonly ProjectedSeat[] = props.seats): Map<string, SeatOverlay> {
   const overlays = new Map<string, SeatOverlay>();
-  for (const seat of props.seats) {
+  for (const seat of seats) {
     const label = seat.person?.name || seat.code;
     let ringColor: string | undefined;
     if (seat.seatId === dragOverSeatId.value) ringColor = '#059669';
@@ -419,17 +419,30 @@ watch([() => props.planId, () => props.revision, () => props.document], () => {
   void mountViewer();
 });
 
+watch(() => props.seats, syncStatesAndOverlays);
+
+/**
+ * 拖过和选择最多改动前后两组标记，不再为指针移动重建整场四态。
+ */
 watch(
   [
-    () => props.seats,
     () => props.selectedSeatId,
     () => props.highlightedSeatId,
     () => props.swapSourceSeatId,
     dragSourceSeatId,
     dragOverSeatId,
   ],
-  () => {
-    syncStatesAndOverlays();
+  (next, previous) => {
+    if (!viewer || disposed) return;
+    const changes = new Map<string, SeatOverlay | null>();
+    for (const id of new Set([...previous, ...next])) {
+      if (!id) continue;
+      const seat = seatById.value.get(id);
+      changes.set(id, seat ? buildSeatOverlays([seat]).get(id) ?? null : null);
+    }
+    viewer.patchSeatOverlays(changes);
+    if (next[0] !== previous[0]) viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
+    refreshLabels();
   },
 );
 

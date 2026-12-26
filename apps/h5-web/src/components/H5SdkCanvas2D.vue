@@ -170,10 +170,9 @@ function syncRoutes() {
     viewer.setRouteOverlays([]);
     return;
   }
-  const key = `${currentVenueDoc.id}:${g.fromX},${g.fromZ}->${g.toX},${g.toZ}`;
+  const key = `${generation}:${props.document.room.roomId}:${currentVenueDoc.id}:${g.fromX},${g.fromZ}->${g.toX},${g.toZ}`;
   if (key === lastRouteKey) return;
-  lastRouteKey = key;
-  const resolved = resolveEntranceGuideRoute(currentVenueDoc, g);
+  const resolved = resolveEntranceGuideRoute(currentVenueDoc, g, {}, props.document.room.roomId);
   viewer.setRouteOverlays([
     {
       id: "entrance-guide",
@@ -186,6 +185,7 @@ function syncRoutes() {
       endMarker: true,
     },
   ]);
+  lastRouteKey = key;
 }
 
 function refreshLabels() {
@@ -245,7 +245,7 @@ function triggerFallback(error: unknown) {
 
 function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["seatStates"]) {
   if (!viewer) return;
-  if (seatStates) viewer.setSeatStates(seatStates);
+  if (seatStates) sceneSync?.seatStates.update(seatStates);
   const next = buildOverlays();
   /**
    * 高亮或同行人变化时只传递实际改变的席位覆盖层，避免触发主体重绘。
@@ -377,9 +377,21 @@ onMounted(() => {
 });
 
 watch(
-  () => [props.document, props.seats] as const,
-  () => {
-    if (!disposed) void mountViewer();
+  [() => props.document, () => props.seats] as const,
+  ([doc, seats], [previous, oldSeats]) => {
+    if (disposed) return;
+    /**
+     * 人员与锁定变化只同步四态。相同数量的换席或改号仍必须更新几何。
+     */
+    if (viewer && doc === previous && seats.length === oldSeats.length && seats.every((seat, index) => {
+      const old = oldSeats[index];
+      return seat.seatId === old.seatId && seat.anchorId === old.anchorId && seat.code === old.code &&
+        seat.entityId === old.entityId && seat.x === old.x && seat.z === old.z;
+    })) {
+      syncVisualStates(new Map(seats.map(seat => [seat.seatId, { colorKey: seat.status === "occupied" ? "assigned" : seat.status }])));
+      return;
+    }
+    void mountViewer();
   },
 );
 
