@@ -1329,7 +1329,4 @@ async function handleDragSwap(seatA: string, seatB: string) {
 :global(.el-dialog.seating-solid-dialog) {
   background: #ffffff;
 }
-:global(.el-overlay) {
-  z-index: 3000;
-}
 </style>

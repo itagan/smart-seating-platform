@@ -117,17 +117,61 @@ watch(props.workspace.eventId, () => {
 });
 
 const diffOpen = ref(false);
+const CURRENT_PLAN_DIFF_ID = '__current_plan__';
 const diffBaseId = ref('');
 const diffTargetId = ref('');
 const diffLoading = ref(false);
 const diffError = ref('');
 const diffResult = shallowRef<ReleaseSnapshotDiff | null>(null);
 
+function currentPlanAsComparable(): ReleaseSnapshotComparable | null {
+  const p = plan.value;
+  if (!p) return null;
+  return {
+    summary: {
+      releaseId: CURRENT_PLAN_DIFF_ID,
+      versionNumber: 0,
+      name: `当前方案 · ${p.name}（r${p.planRevision}）`,
+      planId: p.planId,
+      planRevision: p.planRevision,
+      planVersionId: CURRENT_PLAN_DIFF_ID,
+      seatCount: p.document.entities.reduce((sum, e) => sum + e.anchors.length, 0),
+      assignedCount: p.assignments.length,
+      publishedBy: '未发布草稿',
+      publishedAt: p.updatedAt,
+    },
+    document: p.document,
+    people: p.people,
+    assignments: [...p.assignments],
+  };
+}
+
+function diffEndpointLabel(id: string): string {
+  if (id === CURRENT_PLAN_DIFF_ID && plan.value) {
+    return `当前方案（r${plan.value.planRevision}）`;
+  }
+  const rel = props.workspace.releases.value.find(item => item.releaseId === id);
+  return rel ? `v${rel.versionNumber}` : id;
+}
+
 async function openReleaseDiff() {
   const items = props.workspace.releases.value;
-  if (items.length < 2) return;
-  diffTargetId.value = props.workspace.activeReleaseId.value ?? items[0].releaseId;
-  diffBaseId.value = items.find(item => item.releaseId !== diffTargetId.value)?.releaseId ?? items[1].releaseId;
+  const current = plan.value;
+  if (items.length < 1) return;
+  const activeId = props.workspace.activeReleaseId.value ?? items[0].releaseId;
+  const activeRel = items.find(item => item.releaseId === activeId) ?? items[0];
+  const draftDiffers = Boolean(
+    current && (activeRel.planId !== current.planId || activeRel.planRevision !== current.planRevision),
+  );
+  if (current && (draftDiffers || items.length < 2)) {
+    diffBaseId.value = activeId;
+    diffTargetId.value = CURRENT_PLAN_DIFF_ID;
+  } else if (items.length >= 2) {
+    diffTargetId.value = activeId;
+    diffBaseId.value = items.find(item => item.releaseId !== diffTargetId.value)?.releaseId ?? items[1].releaseId;
+  } else {
+    return;
+  }
   diffOpen.value = true;
   await computeReleaseDiff();
 }
@@ -141,10 +185,16 @@ async function computeReleaseDiff() {
   diffLoading.value = true;
   diffError.value = '';
   try {
-    const [base, target] = await Promise.all([
-      props.workspace.releaseSnapshot(diffBaseId.value) as Promise<ReleaseSnapshotComparable>,
-      props.workspace.releaseSnapshot(diffTargetId.value) as Promise<ReleaseSnapshotComparable>,
-    ]);
+    const load = (id: string) =>
+      id === CURRENT_PLAN_DIFF_ID
+        ? Promise.resolve(currentPlanAsComparable())
+        : (props.workspace.releaseSnapshot(id) as Promise<ReleaseSnapshotComparable>);
+    const [base, target] = await Promise.all([load(diffBaseId.value), load(diffTargetId.value)]);
+    if (!base || !target) {
+      diffResult.value = null;
+      diffError.value = '目标方案尚未加载完成。';
+      return;
+    }
     diffResult.value = diffReleaseSnapshots(base, target);
   } catch (err) {
     diffError.value = err instanceof Error ? err.message : '读取版本快照失败';
@@ -480,7 +530,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <div class="card-head">
         <h2>正式发布与版本</h2>
         <div class="release-head-links">
-          <ElButton v-if="workspace.releases.value.length >= 2" link type="primary" size="small" @click="openReleaseDiff">
+          <ElButton v-if="workspace.releases.value.length >= 2 || (workspace.releases.value.length >= 1 && !!plan)" link type="primary" size="small" @click="openReleaseDiff">
             对比版本差异
           </ElButton>
           <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
@@ -617,6 +667,8 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
         </ElSelect>
         <span>→</span>
         <ElSelect v-model="diffTargetId" size="small" aria-label="目标版本" @change="computeReleaseDiff">
+          <ElOption v-if="plan" :value="CURRENT_PLAN_DIFF_ID"
+                    :label="`目标：当前方案（r${plan.planRevision} · ${plan.assignments.length}/${projection?.counts.totalSeats ?? 0}席 · 未发布）`" />
           <ElOption v-for="rel in workspace.releases.value" :key="'t-' + rel.releaseId" :value="rel.releaseId"
                     :label="`目标：v${rel.versionNumber} · ${rel.name}（${rel.assignedCount}/${rel.seatCount}席）`" />
         </ElSelect>
@@ -625,7 +677,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <p v-else-if="diffError" class="impact-block" role="alert">{{ diffError }}</p>
       <div v-else-if="diffResult" class="release-diff-body">
         <p class="hint">
-          v{{ diffResult.baseVersion }} → v{{ diffResult.targetVersion }}：
+          {{ diffEndpointLabel(diffBaseId) }} → {{ diffEndpointLabel(diffTargetId) }}：
           新增入座 <b>{{ diffResult.added.length }}</b> ·
           换座调整 <b>{{ diffResult.moved.length }}</b> ·
           退回未排 <b>{{ diffResult.removed.length }}</b> ·

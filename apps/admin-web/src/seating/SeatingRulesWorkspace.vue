@@ -1093,6 +1093,7 @@ async function onImportFileChange(event: Event) {
                 :disabled="!canEdit"
                 @update:model-value="v => patchSelectedRule(r => ({ ...r, weight: Math.max(1, Number(v ?? 100)) }))"
               />
+              <small class="hint">说明：左侧 ↑/↓ 仅调整列表顺序；求解时先按「顺位」（1 优先于 2），同顺位内再比较权重。</small>
             </label>
 
             <section v-if="structuredSummary" class="rule-summary-box" aria-label="规则语义摘要">

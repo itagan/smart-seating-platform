@@ -46,9 +46,6 @@
 .el-dialog {
   background: #ffffff !important;
 }
-.el-overlay {
-  z-index: 3000 !important;
-}
 .dialog-fade-enter-active,
 .dialog-fade-enter-active .el-overlay-dialog {
   animation-duration: 0.08s !important;
