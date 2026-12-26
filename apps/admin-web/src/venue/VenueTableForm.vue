@@ -54,7 +54,7 @@ const prefix = computed({
       <div v-if="!equipment"><label for="venue-table-start">起始编号</label><ElInput id="venue-table-start" v-model.number="start" type="number" step="1" :disabled="disabled" /></div>
     </div>
     <div v-if="!frozen" class="actions">
-      <ElButton native-type="submit" type="primary" :disabled="!canPreview">{{ busy ? '正在预览…' : equipment ? '预览尺寸修改' : '预览席位配置' }}</ElButton>
+      <ElButton native-type="submit" type="primary" :disabled="!canPreview">{{ busy ? '正在保存…' : '应用保存' }}</ElButton>
       <ElButton :disabled="busy || !dirty" @click="emit('cancel')">{{ equipment ? '还原尺寸' : '还原席位配置' }}</ElButton>
     </div>
   </form>

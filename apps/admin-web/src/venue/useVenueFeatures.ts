@@ -81,6 +81,16 @@ export function useVenueFeatures(deps: Dependencies) {
     end();
   }
 
+  /** 将已选空间要素同步进编辑表单并进入更新态，支持选中即编辑。 */
+  function beginUpdateWith(next: ReturnType<typeof featureForm>) {
+    if (!selected.value) return false;
+    if (mode.value !== "update" && !deps.begin()) return false;
+    form.value = next;
+    mode.value = "update";
+    preview.value = undefined;
+    return true;
+  }
+
   function end() {
     mode.value = preview.value = undefined;
     form.value = newFeatureForm();
@@ -90,5 +100,5 @@ export function useVenueFeatures(deps: Dependencies) {
     if (next !== previous) { selectedId.value = undefined; end(); }
   });
 
-  return { selectedId, selected, form, mode, preview, issue, select, start, compare, accept, end };
+  return { selectedId, selected, form, mode, preview, issue, select, start, beginUpdateWith, compare, accept, end };
 }
