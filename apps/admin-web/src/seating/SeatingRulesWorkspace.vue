@@ -970,10 +970,6 @@ async function onImportFileChange(event: Event) {
                 </span>
               </div>
             </div>
-            <ElButton v-if="filteredConflicts.length > conflictLimit" size="small" plain
-              @click="conflictLimit += CONFLICT_PAGE">
-              显示更多冲突（还有 {{ filteredConflicts.length - conflictLimit }} 项）
-            </ElButton>
           </div>
         </div>
       </aside>
