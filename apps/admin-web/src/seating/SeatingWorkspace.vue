@@ -179,10 +179,25 @@ function fillSampleBatchImport() {
   const stamp = String(Date.now()).slice(-3);
   batchImportText.value = [
     '姓名,编号,部门,职务,等级',
-    `王敏,IMP-${stamp}1,研发中心,架构师,STANDARD`,
+    `王敏,IMP-${stamp}1,研发中心,架构师,普通`,
     `李明,IMP-${stamp}2,市场商务,总监,VIP`,
-    `陈静,IMP-${stamp}3,会务支持,统筹,STANDARD`,
+    `陈静,IMP-${stamp}3,会务支持,统筹,普通`,
   ].join('\n');
+}
+
+function downloadBatchCsvTemplate() {
+  const csv = '\uFEFF' + [
+    '姓名,编号,部门,职务,等级',
+    '张三,P-001,研发中心,工程师,普通',
+    '李四,P-002,市场商务,总监,VIP',
+  ].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '参会人员导入模板.csv';
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 function onBatchCsvSelected(event: Event) {
@@ -442,12 +457,20 @@ async function recoverSelection() {
 }
 
 function selectPerson(personId: string, event:MouseEvent) {
+  const seat = projection.value?.seatByPersonId.get(personId);
+  if (swapSourceSeatId.value && props.canEdit && seat) {
+    if (seat.seatId === swapSourceSeatId.value) {
+      props.workspace.swapSourceSeatId.value = undefined;
+      return;
+    }
+    openSwapPreview(swapSourceSeatId.value, seat.seatId);
+    return;
+  }
   if (props.workspace.selectedPersonId.value === personId) {
     props.workspace.selectedPersonId.value = undefined;
     return;
   }
   props.workspace.selectedPersonId.value = personId;
-  const seat = projection.value?.seatByPersonId.get(personId);
   props.workspace.selectedSeatId.value = seat ? seat.seatId : undefined;
   if (event.detail === 0) {
     if (seat) void locateSeat(seat.seatId);
@@ -1019,6 +1042,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <input ref="batchCsvInputRef" type="file" accept=".csv,.txt,text/csv" style="display: none" @change="onBatchCsvSelected" />
           <ElButton size="small" :disabled="batchImporting" @click="batchCsvInputRef?.click()">选择 CSV 文件</ElButton>
+          <ElButton size="small" :disabled="batchImporting" @click="downloadBatchCsvTemplate">下载 CSV 模板</ElButton>
           <ElButton size="small" :disabled="batchImporting" @click="fillSampleBatchImport">填入示例名单</ElButton>
         </div>
         <textarea

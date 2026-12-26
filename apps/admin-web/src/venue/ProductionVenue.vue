@@ -1727,17 +1727,32 @@ const frozenCandidateTable = computed(() => {
  * 画布单击沿统一命令保存；成功的连续模式留在画布，未知结果仍回到恢复入口。
  */
 async function canvasPlacement(base: GestureBase, x: number, z: number) {
+  const clampToRoom = (px: number, pz: number, w: number, d: number) => {
+    const r = room.value;
+    if (!r) return { x: px, z: pz };
+    const hw = Math.min(w / 2, r.width / 2);
+    const hd = Math.min(d / 2, r.depth / 2);
+    const padX = hw + 0.05 < r.width / 2 ? 0.05 : 0;
+    const padZ = hd + 0.05 < r.depth / 2 ? 0.05 : 0;
+    return {
+      x: Math.round(Math.max(hw + padX, Math.min(px, r.width - hw - padX)) * 100) / 100,
+      z: Math.round(Math.max(hd + padZ, Math.min(pz, r.depth - hd - padZ)) * 100) / 100,
+    };
+  };
   const copy = pointerCopy.value;
   if (copy) {
     if (base.draftId !== copy.draftId || base.revision !== copy.revision
         || copy.entityId !== selectedId.value || selectionHidden.value || inspectorMode.value !== '2d') return;
+    const clamped = clampToRoom(x, z, copy.source.preset.width, copy.source.preset.depth);
     pointerCopy.value = undefined;
-    await commitBatchGesture({ ...base, copy:true }, [copy.entityId], x - copy.source.x, z - copy.source.z);
+    await commitBatchGesture({ ...base, copy:true }, [copy.entityId], clamped.x - copy.source.x, clamped.z - copy.source.z);
     return;
   }
+  const activePreset = placement.value?.preset;
+  const clamped = activePreset ? clampToRoom(x, z, activePreset.width, activePreset.depth) : { x, z };
   const custom = placingCustomPreset.value;
   const beforeIds = new Set(entities.value.map(item => item.entityId));
-  await placeOnCanvas(base, x, z);
+  await placeOnCanvas(base, clamped.x, clamped.z);
   await nextTick();
   const placed = entities.value.find(item => !beforeIds.has(item.entityId));
   if (placed && !error.value && phase.value === "ready" && !continuousPlacement.value) {
