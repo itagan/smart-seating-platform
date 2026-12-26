@@ -113,7 +113,7 @@ function openAddPerson() {
   tempPerson.value = {
     name: '',
     externalId: `TEMP-${String(Date.now()).slice(-4)}`,
-    department: departments.value[0] ?? '',
+    department: '',
     title: '',
     vipLevel: 'STANDARD',
     status: 'CONFIRMED',
@@ -448,7 +448,7 @@ function selectPerson(personId: string, event:MouseEvent) {
   }
   props.workspace.selectedPersonId.value = personId;
   const seat = projection.value?.seatByPersonId.get(personId);
-  if (seat) props.workspace.selectedSeatId.value = seat.seatId;
+  props.workspace.selectedSeatId.value = seat ? seat.seatId : undefined;
   if (event.detail === 0) {
     if (seat) void locateSeat(seat.seatId);
     else seatLookup.value?.focus();
@@ -765,6 +765,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
          @keydown.esc.stop="seatLookup?.focus()">
         <span>{{ workspace.error.value }}</span>
         <span class="banner-actions">
+          <ElButton v-if="!workspace.pendingCommandId.value && !workspace.conflictNeedsReload.value && workspace.error.value.includes('规则')"
+                    size="small" type="warning" plain @click="emit('openRulesPlatform')">前往规则检查</ElButton>
           <ElButton v-if="workspace.pendingCommandId.value" size="small" :disabled="workspace.busy.value"
                     @click="recoverSelection">查回命令结果</ElButton>
           <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small" :disabled="workspace.busy.value"
@@ -1258,23 +1260,25 @@ async function handleDragSwap(seatA: string, seatB: string) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
-  padding: 6px 10px;
+  gap: 4px 8px;
+  padding: 5px 8px;
   border-bottom: 1px solid #e2e8f0;
   background: #f8fafc;
 }
 .seating-stats {
   display: flex;
-  flex: 1 1 280px;
+  flex: 1 1 260px;
   min-width: 0;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 4px 8px;
   font-size: 12px;
   color: #475569;
 }
 .stat-ok { color: #1d4ed8; font-weight: 600; }
-.seating-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
-.strategy-select { width: 136px; }
+.seating-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; }
+.seating-toolbar-actions :deep(.el-button--small) { padding: 5px 8px; }
+.seating-toolbar-actions :deep(.el-button + .el-button) { margin-left: 0; }
+.strategy-select { width: 124px; }
 .seating-banner {
   margin: 0;
   padding: 6px 12px;

@@ -73,6 +73,8 @@ export type CanvasInstance = {
   update: (frame: CanvasFrame) => void;
   select: (ids: readonly string[]) => void;
   fit: () => void;
+  focusBounds: (bounds: { minX: number; maxX: number; minZ: number; maxZ: number }, options?: { padding?: number; maxScale?: number }) => void;
+  focusEntity: (entityId: string, options?: { padding?: number; maxScale?: number }) => void;
   /**
    * 工具或吸附模式切换时结束当前预览，并重新读取宿主的编辑模式。
    */

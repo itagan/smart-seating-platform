@@ -851,7 +851,7 @@ async function onImportFileChange(event: Event) {
     </p>
     <p v-else-if="draftOutdated" class="rules-banner warn" role="status">
       <span>
-        会场草稿「{{ currentDraftName || currentDraftId }}」已更新至 r{{ currentDraftRevision }}，当前规则基于方案旧版快照（r{{ activePlan?.draftRevision }}）。
+        会场草稿已更新至 r{{ currentDraftRevision }}，当前方案基于 r{{ activePlan?.draftRevision }}。
       </span>
       <ElButton v-if="canEdit && currentDraftId && !awaitingRules" size="small" type="primary" plain :disabled="workspace.busy.value"
                 @click="syncPlanFromVenueDraft">
