@@ -158,6 +158,7 @@ watch(
       const instance = await mountObjectEditor(el, start, {
         showRoom: true,
         showFeatures: true,
+        clearSelectionOnEscape: true,
         theme: MEETING_ROOM_THEME,
         renderHooks: { drawEntity: drawMeetingEquipment },
         markers: EDITOR_MARKER_OPTIONS,

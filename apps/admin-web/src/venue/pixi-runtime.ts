@@ -115,6 +115,7 @@ export const mount: MountCanvas = async (host, frame, actions) => {
     onViewChange: () => syncMarkers(),
     showRoom: true,
     showFeatures: true,
+    clearSelectionOnEscape: true,
     theme: MEETING_ROOM_THEME,
     entityRegistry: meetingEntityRegistry,
     cacheBudget: {
