@@ -38,8 +38,8 @@ export function resolveEntranceGuideRoute(
   doc: VenueDocument,
   guide: EntranceGuide,
   options: RouteOptions = {},
+  floorId = doc.floors[0]?.id,
 ): ResolvedGuideRoute {
-  const floorId = doc.floors[0]?.id;
   const fallback = (): ResolvedGuideRoute => {
     const dx = guide.toX - guide.fromX;
     const dz = guide.toZ - guide.fromZ;
@@ -53,7 +53,7 @@ export function resolveEntranceGuideRoute(
     };
   };
 
-  if (!floorId) return fallback();
+  if (!floorId || !doc.floors.some(f => f.id === floorId)) return fallback();
 
   const result = findRoute(
     doc,

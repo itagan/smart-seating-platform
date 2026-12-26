@@ -960,13 +960,14 @@ async function commitPixi(intent: Parameters<typeof dispatchObjectEdit>[1]) {
 const sceneView = computed(() => {
   const displayedRoom = roomCandidate.value ?? (creatingRoom.value ? undefined : room.value);
   return displayedRoom ? projectVenueView({
+    draftId: creatingRoom.value ? 'new-room' : state.value?.draftId,
     room: displayedRoom, preview: !!candidate.value,
     entities: instancePreview.value ? [] : entities.value,
     features: creatingRoom.value ? [] : state.value?.document.features ?? [],
     /**
      * 只把已冻结候选交给3D。未预览表单和2D悬停没有资格增加三维候选计数。
      */
-    selectedId: selectedId.value, placement: placementCandidate.value, transform: transformCandidate.value,
+    selectedId: transformCandidate.value || tableCandidate.value ? selectedId.value : undefined, placement: placementCandidate.value, transform: transformCandidate.value,
     table: tableCandidate.value, removing: deleting.value?.entityId, batch: batchCandidate.value,
     meeting: meetingCandidate.value, templateObjects: instancePreview.value?.objects ?? templateRoomCandidate.value?.objects,
     templateFeatures: templateRoomCandidate.value?.features, featurePreview: featurePreview.value,

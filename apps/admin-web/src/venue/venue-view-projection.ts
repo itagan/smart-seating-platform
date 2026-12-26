@@ -8,6 +8,7 @@ import type { LayoutGhost, TemplateFeature } from './venue-templates';
 
 export type ViewRoom = Pick<RoomInput, 'name' | 'width' | 'depth' | 'height'>;
 export type ViewInput = {
+  draftId?: string;
   preview?: boolean;
   room: ViewRoom; entities: readonly VenueEntity[]; features: readonly VenueFeature[];
   selectedId?: string; placement?: PlacementInput; transform?: ObjectPose; table?: TablePreview; removing?: string;
@@ -22,6 +23,7 @@ export type ViewFeature = Pick<VenueFeature, 'kind' | 'name' | 'x' | 'z' | 'widt
   renderKey: string; businessId?: string; preview: boolean; muted: boolean; removing: boolean;
 };
 export type VenueView = {
+  draftId?: string;
   room: ViewRoom; objects: readonly ViewObject[]; features: readonly ViewFeature[];
   objectCount: number; seatCount: number; featureCount: number; preview: boolean;
 };
@@ -98,7 +100,7 @@ export function projectVenueView(input: ViewInput): VenueView {
   }
   input.templateFeatures?.forEach(item => features.push({ ...item, renderKey: `view:template:${item.key}`, preview: true, muted: false, removing: false }));
   const finalObjects = objects.filter(item => !item.muted && !item.removing);
-  return { room: input.room, objects, features, objectCount: finalObjects.length,
+  return { draftId: input.draftId, room: input.room, objects, features, objectCount: finalObjects.length,
     seatCount: finalObjects.reduce((sum, item) => sum + (item.entity?.seats.length ?? 0), 0),
     featureCount: features.filter(item => !item.muted && !item.removing).length,
     preview: !!input.preview || objects.some(item => item.preview || item.removing) || features.some(item => item.preview || item.removing) };

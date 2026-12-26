@@ -54,11 +54,42 @@ export function viewToVenueDocument(
   status: SeatStatusSets = {},
   contextKey = 'venue',
 ): { document: VenueDocument; seatStates: Map<string, SeatVisualState> } {
-  const floorId = `${contextKey}:floor`;
+  return {document: projectViewGeometry(view, contextKey), seatStates: projectSeatStates(view,status)};
+}
+
+/**
+ * 席位四态独立于几何，锁定变更不重建三维实例。
+ */
+export function projectSeatStates(view: VenueView,status: SeatStatusSets) {
+
   const occupied = new Set(status.occupiedSeats ?? []);
   const disabled = new Set(status.disabledSeats ?? []);
   const locked = new Set(status.lockedSeats ?? []);
 
+  const seatStates = new Map<string, SeatVisualState>();
+
+  for(const item of view.objects){
+    if(item.muted||item.removing||!item.entity)continue;
+    for(const seat of item.entity.seats){
+      const colorKey = disabled.has(seat.seatId)
+        ? 'disabled'
+        : locked.has(seat.seatId) || seat.locked
+          ? 'locked'
+          : occupied.has(seat.seatId)
+            ? 'assigned'
+            : 'available';
+      seatStates.set(seat.seatId, { colorKey });
+    }
+  }
+
+  return seatStates;
+}
+
+/**
+ * 仅在换图、确认几何或候选变化时构建文档。
+ */
+export function projectViewGeometry(view: VenueView, contextKey='venue'): VenueDocument {
+  const floorId = `${contextKey}:floor`;
   const doc: VenueDocument = {
     id: contextKey,
     name: view.room.name,
@@ -99,8 +130,6 @@ export function viewToVenueDocument(
     seats: [],
   };
 
-  const seatStates = new Map<string, SeatVisualState>();
-
   for (const item of view.objects) {
     if (item.muted || item.removing || !item.entity) continue;
     const e = item.entity;
@@ -132,7 +161,6 @@ export function viewToVenueDocument(
               version: 1,
               fields: {
                 objectType: e.kind,
-                locked: e.locked,
                 dimensions: {
                   width: e.width,
                   depth: e.depth,
@@ -150,6 +178,7 @@ export function viewToVenueDocument(
     for (const seat of e.seats) {
       doc.seats.push({
         id: seat.seatId,
+        anchorId: seat.anchorId,
         entityId: id,
         floorId,
         position: {
@@ -165,19 +194,7 @@ export function viewToVenueDocument(
         companion: false,
         aisleBefore: false,
       });
-      const colorKey = disabled.has(seat.seatId)
-        ? 'disabled'
-        : locked.has(seat.seatId) || seat.locked
-          ? 'locked'
-          : occupied.has(seat.seatId)
-            ? 'assigned'
-            : 'available';
-      seatStates.set(seat.seatId, { colorKey });
     }
   }
-
-  return {
-    document: doc,
-    seatStates,
-  };
+  return doc;
 }

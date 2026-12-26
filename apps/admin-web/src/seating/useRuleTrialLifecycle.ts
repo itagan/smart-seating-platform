@@ -48,6 +48,8 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
    */
   let previousUnseated: { planId: string; issues: readonly TrialIssue[] } | null = null;
   /** 确认期间只使用当前候选的命令身份，输入变化即撤销确认资格。 */
+  /** 输入失效或再次求解时，旧的异步返回不得重新生成可采纳候选。 */
+  let generation = 0;
   let candidateCommandId = '';
   let candidateRuleRevision: number | undefined;
 
@@ -60,6 +62,7 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
       options.canEdit,
     ],
     () => {
+      generation++;
       if (!trialPreview.value) return;
       candidateCommandId = '';
       trialPreview.value = null;
@@ -80,6 +83,7 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
   );
 
   function clearPreview() {
+    generation++;
     trialPreview.value = null;
     solverMeta.value = null;
     trialDelta.value = null;
@@ -127,6 +131,7 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
       options.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
       return;
     }
+    generation++;
     const trial = planRuleTrial(proj, options.ruleSet.value, plan.document, { clearUnlocked: clear });
     applyTrialSnapshot(plan, proj, clear, trial, null);
   }
@@ -141,8 +146,10 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
       options.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
       return;
     }
+    const run = ++generation;
+    const baseline = options.ruleRevision.value;
     const result = await options.workspace.solvePlanOnServer(plan, clear, options.ruleSet.value.rules);
-    if (!result) return;
+    if (!result || run !== generation || baseline !== options.ruleRevision.value || !options.canEdit()) return;
     const toIssue = (item: (typeof result.unseated)[number]): TrialIssue => ({
       person: item.person,
       reason: item.reason,
@@ -188,6 +195,11 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
       ) {
         return;
       }
+    }
+    if (candidateRuleRevision !== undefined && candidateRuleRevision !== options.ruleRevision.value) {
+      clearPreview();
+      options.workspace.message.value = '规则版本已变化，请重新试排。';
+      return;
     }
     candidateRuleRevision ??= options.ruleRevision.value;
     const applied = await options.workspace.applyRuleCandidate(

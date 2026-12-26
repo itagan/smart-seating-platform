@@ -13,7 +13,8 @@ import {
 import type { SavedThreeCamera } from '../venue-display';
 import { THREE_THEME_PALETTES, type ThreeTheme } from './venue-three-environment';
 import { visibleSelectionObjects, type VenueView } from './venue-view-projection';
-import { viewToVenueDocument } from './meeting-sdk-bridge';
+import { createGeometryProjection } from './geometry-projection';
+import { projectViewGeometry, projectSeatStates } from './meeting-sdk-bridge';
 import { createMeetingEquipmentAssets } from './meeting-sdk-three';
 
 export type { ThreeTheme };
@@ -88,7 +89,9 @@ export class SdkThreeEngine {
   private selection: ThreeSelection = { entityIds: [], enabled: false };
   private cameraMode: ThreeView = 'room';
   private floorKey = '';
-  private docSignature = '';
+  private readonly project = createGeometryProjection(projectViewGeometry);
+  private geometryRevision = -1;
+  private previewSequence = -1;
   private dead = false;
   private readonly cursor = document.createElement('span');
   private appliedTheme?: ThreeTheme;
@@ -208,21 +211,6 @@ export class SdkThreeEngine {
     this.mount.setRoomShellOptions(toRoomShellOptions(theme, preferences.hideNearWall));
   }
 
-  private buildSignature(view: VenueView) {
-    return [
-      view.room.width,
-      view.room.depth,
-      view.room.height,
-      view.objects.length,
-      view.seatCount,
-      view.features.length,
-      ...view.objects.map(
-        (o) =>
-          `${o.entityId}:${o.muted ? 1 : 0}:${o.removing ? 1 : 0}:${o.entity?.x ?? 0}:${o.entity?.z ?? 0}:${o.entity?.rotationY ?? 0}`,
-      ),
-    ].join('|');
-  }
-
   private clearScreens() {
     for (const item of this.screenTextures.values()) {
       item.mesh.geometry.dispose();
@@ -313,12 +301,9 @@ export class SdkThreeEngine {
     if (!selection.enabled) this.mount?.resetInput();
     this.selection = selection;
 
-    const sig = this.buildSignature(view);
-    const { document, seatStates } = viewToVenueDocument(view, {
-      occupiedSeats: selection.occupiedSeats,
-      disabledSeats: selection.disabledSeats,
-      lockedSeats: selection.lockedSeats,
-    });
+    const {document, geometryRevision, previewSequence} = this.project(view, view.draftId ?? 'venue', view.preview);
+    const changed = geometryRevision !== this.geometryRevision || previewSequence !== this.previewSequence;
+    const seatStates = projectSeatStates(view, selection);
 
     const hadMount = !!this.mount;
     const mount = this.ensureMount(document, preferences);
@@ -326,14 +311,15 @@ export class SdkThreeEngine {
     mount.setMaxPixelRatio(preferences.quality === 'low' ? 1 : 2);
     this.rebuildFloor(view.room.width, view.room.depth, view.room.height, preferences);
 
-    if (hadMount && sig !== this.docSignature) {
+    if (hadMount && changed) {
+      mount.update(document);
       this.clearScreens();
       this.cursor.hidden = true;
       this.sceneSync?.reset();
-      mount.update(document);
     }
-    if (!hadMount || sig !== this.docSignature) {
-      this.docSignature = sig;
+    if (!hadMount || changed) {
+      this.geometryRevision = geometryRevision;
+      this.previewSequence = previewSequence;
       if (!hadMount) this.locate('room');
     }
 

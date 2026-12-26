@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### 0.30.0-rc.1 本地候选适配
+
+- 管理端 2D 与 3D 复用几何投影逻辑，分开处理选择、锁定和覆盖。试排输入变化后丢弃迟到结果。试排回归改用当前的变更明细弹窗。
+- H5 与管理端共享设备定义，楼层参与路由失效。两端安装依赖前需在同级 venue-engine 运行 `npm run pack:all -- --out ../.sdk-local/0.30.0-rc.1`。
+
+
 ### 画布稳定性及移动端加载
 - 修复切图期间查座请求早于画布就绪导致定位丢失的问题。当前文档只保留最后一次座位或区域定位，切图清空旧请求，挂载后同步最新外观。运行 node tests/sdk-canvas.mjs 核对连续切图后点击中心能选中目标座位。
 - 管理端与 H5 使用本地临时包 0.11.0-audit.gcb099bbc7a。编辑器按需重绘，恢复 WebGL 后重绘当前会场。验证页在画布横向 50%、纵向 75% 的条件下核对取点位置。
@@ -77,7 +83,7 @@
 - **发布前弹窗二次确认**（[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：同方案发布时若存在未排人员、尚未执行最新服务端校验或存在软偏好/提醒项，点击「发布不可变排座版本」改为弹出确认框汇总未排人数、校验状态与提醒摘要，用户确认「确认仍然发布」后再写入正式版本；同步更新受影响的 E2E 发布确认步骤。
 
 ### 2026-12-16 · 2D 细窄设备标签与 H5 3D 窄屏标签防重叠优化
-- **2D 细框设备与高倍放大席位标签优化**（[VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue)）：当屏幕等无席位设备在当前缩放下纵深小于标签高度时，将名称标签自动下移至设备外缘避免溢出细框；同时按椅圈半径动态放大 `captionPosition` 间距，减少高倍放大下姓名与选中外圈/席号的挤压。
+- **2D 细框设备与高倍放大席位标签优化**（`VenueCanvasLabels.vue`）：当屏幕等无席位设备在当前缩放下纵深小于标签高度时，将名称标签自动下移至设备外缘避免溢出细框；同时按椅圈半径动态放大 `captionPosition` 间距，减少高倍放大下姓名与选中外圈/席号的挤压。
 - **H5 3D 屏幕投影标签碰撞避让**（[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)）：在 `updateScreenLabels` 中按 `我的座位 > 舞台/大屏 > 入口/选中分区/选中桌 > 普通分区/桌` 优先级执行 2D 屏幕包围盒避让，消除 `390×844` 窄屏与 `🎭视角` 下大屏/舞台与看台标签重叠。
 
 ### 2026-12-16 · 修复历史草稿 `draft-h5-demo` 加载返回 422 的兼容性问题
@@ -92,7 +98,7 @@
 
 ### 2026-12-16 · 规则命中展示语义优化与 H5 窄屏标签避让
 - **规则命中人数/桌数语义优化**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：`CLUSTER_BY_DEPARTMENT` 与 `AVOID_PAIRS` 在尚未落座时不再显示易误解的 `0 桌`，改为展示 `命中 X 人 · 全场通用`。
-- **H5 窄屏右侧工具栏标签避让**（[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue)）：`<520px` 窄屏下将画布标签右侧安全边界扩至 `64px`，避免 `东主检票口` 等边界标签被右侧悬浮工具条遮挡。
+- **H5 窄屏右侧工具栏标签避让**（`H5Canvas2D.vue`）：`<520px` 窄屏下将画布标签右侧安全边界扩至 `64px`，避免 `东主检票口` 等边界标签被右侧悬浮工具条遮挡。
 - **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 289 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。
 
 ### 2026-12-16 · 按分区与部门一键批量补排
@@ -100,7 +106,7 @@
 - **实测验证**：`apps/admin-web` `npm run check`、`npm test`（50 文件 / 289 用例）、`npm run build`、`npm run test:sites`（4/4）与 `apps/h5-web` `npm run check`、`npm test`（4 文件 / 13 用例）及 `python3 docs/scripts/check_docs.py` 全部通过。
 
 ### 2026-12-16 · 2D 画布拖框建区、VIP 前排浮点取整对齐与可读性补充
-- **2D 画布拖框绘制空间要素**（[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueFeatureForm.vue](apps/admin-web/src/venue/VenueFeatureForm.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增空间要素时支持点击「在画布拖框绘制区域」，在 2D 画布直接拉框并自动填充中心坐标、宽深（精确到 0.1m）与默认名称/待核验来源说明。
+- **2D 画布拖框绘制空间要素**（`VenueRoomCanvas.vue`、[VenueFeatureForm.vue](apps/admin-web/src/venue/VenueFeatureForm.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：新增空间要素时支持点击「在画布拖框绘制区域」，在 2D 画布直接拉框并自动填充中心坐标、宽深（精确到 0.1m）与默认名称/待核验来源说明。
 - **前后端 VIP 前排排序浮点对齐**（[rule-matching.ts](apps/admin-web/src/seating/rule-matching.ts)、[SeatingRuleDiagnostics.java](services/api/src/main/java/com/seating/venue/seating/SeatingRuleDiagnostics.java)、[SeatingSolverEngine.java](services/api/src/main/java/com/seating/venue/seating/SeatingSolverEngine.java)）：将 `tableCenterZ` 统一按 `1e-4` 取整，消除三角函数末位误差导致的同行桌台在前端命中预览与服务端校验/求解之间排序错位。
 - **状态文案与提示可读性**（[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue)、[VenueSelectionSummary.vue](apps/admin-web/src/venue/VenueSelectionSummary.vue)）：为独立求解状态补充中文释义（`已求得可行解` 等），并为「分配上下文未加载」补充悬浮说明。
 - **实测验证**：隔离 MySQL + Java 集成测试 `bash services/api/scripts/verify-mysql.sh`（131 条运行、0 失败、2 项跳过；5k=`267ms`、10k=`655ms`）、`apps/admin-web`（50 文件 / 288 用例 + 构建 + Sites 4/4）、`apps/h5-web`（4 文件 / 13 用例）与 `python3 docs/scripts/check_docs.py` 全部通过。
@@ -128,7 +134,7 @@
 - **实测验证**：`apps/admin-web` `npm run check` / `npm test`（48 文件 / 284 用例） / `npm run build` / `npm run test:sites`（4/4）与 `apps/h5-web` `npm run check` / `npm test`（4 文件 / 13 用例）通过；真实 Chromium 浏览器（`1280×720` 与 `390×844`）4/4 复核通过且无控制台报错。
 
 ### 2026-12-16 · 运营批判性复测问题全量收尾修复（第二轮）
-- **紧凑名单省略、弹窗实底与工具栏一致性**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[styles.css](apps/admin-web/src/styles.css)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：覆盖全局 `.person-main` 纵向排列规则，使紧凑名单恢复单行横排、左对齐与右侧省略；在 `:root` 补齐 `--el-bg-color` / `--el-dialog-bg-color` 确保所有 Element Plus 弹窗（含「标准会议布局」）纯白实底；统一模块 1/2/3 画布测量按钮为单行「测量」；修复「清空本桌未锁定排座」左对齐；锁定席位的「取消此席排座 / 与其他席位互换」改为置灰禁用并提示原因，并在发布区新增「执行服务端校验」直达按钮与线上/草稿规模差异风险提醒。
+- **紧凑名单省略、弹窗实底与工具栏一致性**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[styles.css](apps/admin-web/src/styles.css)、`VenueRoomCanvas.vue`、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：覆盖全局 `.person-main` 纵向排列规则，使紧凑名单恢复单行横排、左对齐与右侧省略；在 `:root` 补齐 `--el-bg-color` / `--el-dialog-bg-color` 确保所有 Element Plus 弹窗（含「标准会议布局」）纯白实底；统一模块 1/2/3 画布测量按钮为单行「测量」；修复「清空本桌未锁定排座」左对齐；锁定席位的「取消此席排座 / 与其他席位互换」改为置灰禁用并提示原因，并在发布区新增「执行服务端校验」直达按钮与线上/草稿规模差异风险提醒。
 - **本桌补排硬约束前置过滤**（[QuickAssignDialog.vue](apps/admin-web/src/seating/QuickAssignDialog.vue)）：`预览本桌补排` 与快捷策略按已保存规则逐一预校验硬约束，避免推荐出提交即报 HTTP 422 的违规名单。
 - **H5 查座端直达鉴权与移动端细节修复**（[App.vue](apps/h5-web/src/App.vue)、[H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue)、[H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue)）：`#event=` 链接在无权或不存在时直接阻断并提示，不再静默回退默认活动；图例与上座率统计弹窗互斥；消除底部状态栏重复修订号及缺职级时的孤立分隔符；缩短窄屏输入提示并移除占位符明文密码。
 - **实测验证**：`apps/admin-web` 执行 `npm run check`、`npm test`（48 文件 / 284 用例）、`npm run build`、`npm run test:sites`（4/4）全部通过；`apps/h5-web` 执行 `npm run check` 与 `npm test`（4 文件 / 13 用例）通过；真实 Chromium 浏览器（`1280×720` 与 `390×844`）复核 7/7 项全部通过且无控制台报错。
@@ -512,12 +518,12 @@
 ### 2026-12-02 · 会场搭建与排座平台架构拆解及大场性能优化（`refactor/venue-seating-arch-and-perf`）
 
 - `apps/admin-web`（2D/3D 与大场性能）：
-  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) & [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)：`#svg-overlay` 透传当前视口世界包围盒 `bounds`；排座 2D 画布新增 `O(1)` `seatById` 映射消除悬停/拖拽线性查找，超过 `150` 席时启用视口裁剪（保留选中/高亮/互换席位），超过 `300` 席时省略冗余 `<title>` SVG 子节点。
-  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)：`sceneView3D` 移除对单席选中的多余依赖（由 `threeSelection` 增量同步），避免 2D 点选触发全场 3D 重投影并保持 3D 切换按钮可用；`venue-three-engine` 选中实体过滤改用 `Set` 查找。
+  1. `VenueRoomCanvas.vue` & [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)：`#svg-overlay` 透传当前视口世界包围盒 `bounds`；排座 2D 画布新增 `O(1)` `seatById` 映射消除悬停/拖拽线性查找，超过 `150` 席时启用视口裁剪（保留选中/高亮/互换席位），超过 `300` 席时省略冗余 `<title>` SVG 子节点。
+  2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & `venue-three-engine.ts`：`sceneView3D` 移除对单席选中的多余依赖（由 `threeSelection` 增量同步），避免 2D 点选触发全场 3D 重投影并保持 3D 切换按钮可用；`venue-three-engine` 选中实体过滤改用 `Set` 查找。
   3. [seating-scale.test.ts](apps/admin-web/tests/seating-scale.test.ts)：新增 5,000 席（500 桌 × 10 席 + 5,000 人）合成大场投影、部门统计、规则冲突核对与规则试排基线单测。
 - `apps/admin-web`（高内聚模块化拆分）：
   1. 从 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 抽离 [useVenueShowcase.ts](apps/admin-web/src/venue/useVenueShowcase.ts)、[useVenueSpatialPanel.ts](apps/admin-web/src/venue/useVenueSpatialPanel.ts) 与 [useVenueArrangeActions.ts](apps/admin-web/src/venue/useVenueArrangeActions.ts)。
-  2. 从 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 抽离 [useVenueObjectContextMenu.ts](apps/admin-web/src/venue/useVenueObjectContextMenu.ts)；从 [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) 抽离 [SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)。
+  2. 从 `VenueRoomCanvas.vue` 抽离 `useVenueObjectContextMenu.ts`；从 [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) 抽离 [SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)。
 - **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 60 文件 394/394、`npm run build`、`npm run test:sites` 4/4）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（PC `1440×900`）复验「百至万人案例」、空间检查定位与回焦、选中同类、排座 2D 悬停/点选、`SeatingRightPanel` 与 `3D 观察` 切换均 `0` 控制台与 HTTP 报错；本机未安装 Maven 未执行 `verify-mysql.sh`。
 
 ### 2026-12-02 · 分座规则冲突诊断、工作台定位与场景说明弹窗拆解（`feat/seating-rule-diagnostics`）
@@ -541,7 +547,7 @@
 - `apps/admin-web` & `apps/h5-web`（架构与代码质量）：
   1. 拆解超大组件：从 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 抽离 [VenueShowcaseDialog.vue](apps/admin-web/src/venue/VenueShowcaseDialog.vue) 与 [VenueH5PublishDialog.vue](apps/admin-web/src/venue/VenueH5PublishDialog.vue)；从 [App.vue](apps/h5-web/src/App.vue) 抽离 [H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue) 与 [H5StatsDialog.vue](apps/h5-web/src/components/H5StatsDialog.vue)。
 - `apps/admin-web`（会场搭建编辑 UI/交互）：
-  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueSelectionSummary.vue](apps/admin-web/src/venue/VenueSelectionSummary.vue) & [VenueSpatialReportDialog.vue](apps/admin-web/src/venue/VenueSpatialReportDialog.vue)：开启 2D 标尺时鸟瞰小地图自动上移 `32px` 避让底部刻度；修复右栏 `分配上下文未加载` 单字孤行折行；优化空间检查说明文案。
+  1. `VenueRoomCanvas.vue`、[VenueSelectionSummary.vue](apps/admin-web/src/venue/VenueSelectionSummary.vue) & [VenueSpatialReportDialog.vue](apps/admin-web/src/venue/VenueSpatialReportDialog.vue)：开启 2D 标尺时鸟瞰小地图自动上移 `32px` 避让底部刻度；修复右栏 `分配上下文未加载` 单字孤行折行；优化空间检查说明文案。
 - `apps/admin-web`（排座拖拽与轻量分座规则）：
   1. [seating-rules.ts](apps/admin-web/src/seating/seating-rules.ts)、`SeatingRulesDialog.vue` & [seating-rules.test.ts](apps/admin-web/tests/seating-rules.test.ts)：新增轻量分座规则引擎（桌台部门绑定、VIP 前排桌数、同部门聚拢与避让规则）、实时规则冲突核对及一键按规则试排。
   2. [SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)：支持未排人员拖放至空席入座及已排未锁定席位拖拽互换；左栏明确区分「当前方案会场」与「会场搭建草稿」。
@@ -550,11 +556,11 @@
 ### 2026-12-02 · 会场搭建、排座工作台与 H5 查座端 UI/交互全面巡检优化（`fix/ui-ux-audit-pc-h5`）
 
 - `apps/admin-web`：
-  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：将 `清除测量` 按钮移入左上测距浮层 `.measure-note` 内，消除两点测距后顶部工具栏折行跳变；将 `.zone-jump-bar.below-review-tools` 顶部间距调至 `58px`，避免与上方测量工具条重叠。
+  1. `VenueRoomCanvas.vue`：将 `清除测量` 按钮移入左上测距浮层 `.measure-note` 内，消除两点测距后顶部工具栏折行跳变；将 `.zone-jump-bar.below-review-tools` 顶部间距调至 `58px`，避免与上方测量工具条重叠。
   2. [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue) & [SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)：仅在 3D 观察模式向 `VenueSceneViewport` 传入 `readonly`（消除 `只读2D` 矛盾文案）；仅在选中人员与当前席位不同时展示 `选中其所在席位` 按钮；加宽桌签预览筛选框并显式重置 `.seat-code` 字号与外边距，解决被全局样式拉高至 95px 的行距异常。
 - `apps/h5-web`：
   1. [seating-projection.ts](apps/h5-web/src/lib/seating-projection.ts) & [seating-projection.test.ts](apps/h5-web/tests/seating-projection.test.ts)：`computeLegendCounts` 与 `seatMatchesLegendFilter` 的 `VIP` 口径涵盖已锁定的 VIP 席位，修复 `VIP 0` 计数与筛选空结果问题。
-  2. [H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue) & [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)：2D 入口标签上移避开入口圆点、`我的座位` 标签上移避开桌心文字；3D 浮动标牌按标签半宽向左安全夹紧，避免被右侧悬浮操控条遮挡。
+  2. `H5Canvas2D.vue` & [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)：2D 入口标签上移避开入口圆点、`我的座位` 标签上移避开桌心文字；3D 浮动标牌按标签半宽向左安全夹紧，避免被右侧悬浮操控条遮挡。
   3. [H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue) & [App.vue](apps/h5-web/src/App.vue)：移动端底部抽屉限制 `max-height: min(44dvh, 336px)` 并收起换座对照模式下的冗余卡片，防止遮挡右侧工具栏；取消换座时恢复源席位选中；方案操作后同步顶部下拉框修订号 `syncPlanSummary`；补充深色模式「我的座位」胶囊/按钮配色。
 - **实测与限制**：`apps/admin-web`（`npm run check`、`npm test` 58 文件 390/390、`npm run build`、`npm run test:sites` 4/4）、`apps/h5-web`（`npm run check`、`npm test` 4 文件 13/13、`npm run build`）及 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器双端（PC `1440×900` & H5 `390×844`）复验均 `0` 控制台与 HTTP 错误；本机未安装 Maven 未执行 `verify-mysql.sh`。
 
@@ -562,7 +568,7 @@
 
 - `apps/h5-web`：
   1. [seating-projection.ts](apps/h5-web/src/lib/seating-projection.ts) & [seating-projection.test.ts](apps/h5-web/tests/seating-projection.test.ts)：新增 `summarizeTableSeats`、`findTableLockTargets` 与 `pickRepresentativeTableSeat` 纯函数及单元测试，同步 PC 端整桌汇总与非禁用席位批量锁定规则。
-  2. [H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue)：区分渲染 `EMERGENCY_EXIT`（紧急出口）与 `NO_PLACEMENT`（禁排区），缩略全览下上移 `SCREEN` 标签避免与 `STAGE` 重叠，并支持点击桌体中心（`hitTableAt`）自动选中代表席位。
+  2. `H5Canvas2D.vue`：区分渲染 `EMERGENCY_EXIT`（紧急出口）与 `NO_PLACEMENT`（禁排区），缩略全览下上移 `SCREEN` 标签避免与 `STAGE` 重叠，并支持点击桌体中心（`hitTableAt`）自动选中代表席位。
   3. [H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue) & [App.vue](apps/h5-web/src/App.vue)：方案态底部卡片展示本桌汇总并支持 `锁定整桌`/`解锁整桌`；切换发布态/方案态及跨区选座时同步底部状态栏与分区过滤；全场上座率统计弹窗明确区分已排、空闲可排、锁定与停用席位数量。
 - **实测与限制**：`apps/h5-web` 执行 `npm run check`、`npm test`（4 文件 13/13 通过）与 `npm run build` 全部通过；真实浏览器（`127.0.0.1:5174/#event=venue-event-a`，`390×844`）复验标签防重叠、点桌选中、整桌锁定/解锁、统计弹窗及模式切换状态栏同步均 `0` 控制台与 HTTP 报错。
 
@@ -571,22 +577,22 @@
 - `apps/admin-web`：
   1. [seating-projection.ts](apps/admin-web/src/seating/seating-projection.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts) & [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)：新增整桌批量锁定/解锁（`findTableLockTargets` / `setTableLock`），按桌筛选非禁用席位顺序下发 `SetSeatLock` 命令；[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue) 补充桌名/嘉宾/部门关键词筛选。
   2. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) & [SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)：在 `正式发布与版本` 卡片头部新增 `打开 H5 查座端` 链接，存在发布版本时直达对应活动 H5 查座入口。
-  3. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) & [VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue)：存在旋转手柄时优先将尺寸标签置底避免重叠，并允许 3D 工具条窄屏换行。
+  3. `VenueRoomCanvas.vue` & [VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue)：存在旋转手柄时优先将尺寸标签置底避免重叠，并允许 3D 工具条窄屏换行。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（58 文件 390/390 通过）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`127.0.0.1:5173/venue`，`1440×900`）复验整桌锁定/解锁及 H5 链接属性均 `0` 控制台与 HTTP 报错；`127.0.0.1:5174` H5 服务未启动、本机未安装 Maven 未执行 `verify-mysql.sh`。
 
 ### 2026-12-01 · 基于新版会场的排座工作台与 2D/3D 底座统一（`codex/seating-iteration`）
 
 - `apps/admin-web`：
   1. 新增 `src/seating/`（[seating-types.ts](apps/admin-web/src/seating/seating-types.ts)、[seating-api.ts](apps/admin-web/src/seating/seating-api.ts)、[seating-projection.ts](apps/admin-web/src/seating/seating-projection.ts)、[seating-export.ts](apps/admin-web/src/seating/seating-export.ts)、[useSeatingWorkspace.ts](apps/admin-web/src/seating/useSeatingWorkspace.ts)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)）：对接 Java 后端 `/api/v2/events/{eventId}` 分座与发布契约，支持绑定会场草稿新建方案、人员检索筛选、2D 点选空席即排/换座/锁定/禁用、整桌按部门一键补排、VIP 优先/同部门聚拢自动补排、409 冲突重载与丢响应查回、排座名单 CSV 导出、桌签打印预览及不可变正式版本发布。
-  2. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueCursorHud.vue](apps/admin-web/src/venue/VenueCursorHud.vue) & [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)：统一 2D 画布底座（`hideSeats`、`customSelectedBounds` 与 `#svg-overlay` 插槽）与 3D 席位四态同源着色通道（`occupiedSeats`/`disabledSeats`/`lockedSeats`），修复 SVG 席位焦点原生轮廓按世界坐标放大的显示异常。
+  2. `VenueRoomCanvas.vue`、`VenueCursorHud.vue` & `venue-three-engine.ts`：统一 2D 画布底座（`hideSeats`、`customSelectedBounds` 与 `#svg-overlay` 插槽）与 3D 席位四态同源着色通道（`occupiedSeats`/`disabledSeats`/`lockedSeats`），修复 SVG 席位焦点原生轮廓按世界坐标放大的显示异常。
   3. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[useVenueDraft.ts](apps/admin-web/src/venue/useVenueDraft.ts)、`App.vue`（已于 2026-12-13 随原型移除） & [styles.css](apps/admin-web/src/styles.css)：新版 `/venue` 顶栏接入「会场搭建 | 排座工作台」切换并移除旧版原型导流链接；旧版 `/` 原型顶部增加前往 `/venue` 的非阻断迁移提示条。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（58 文件，含新增 [seating-projection.test.ts](apps/admin-web/tests/seating-projection.test.ts)）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py` 全部通过；真实浏览器（`127.0.0.1:5173/venue`，`1440×900`）复验排座加载、2D 点选空席即排、3D 席位着色、桌签预览及切回会场搭建均 `0` 控制台与 HTTP 报错；`services/api/scripts/verify-mysql.sh` 因本机未安装 Maven 未执行。
 
 ### 2026-12-01 · 会场搭建与编辑性能优化、架构拆分及交互补齐
 
 - `apps/admin-web`：
-  1. [VenueCursorHud.vue](apps/admin-web/src/venue/VenueCursorHud.vue) & [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：新增 2D 画布实时光标米制坐标 HUD（`data-cursor-coords`）与标尺轴向动态游标刻度线，并以 `rAF` 节流独立更新，避免 60–120Hz 指针移动触发主画布全量重渲染；缓存 `drawnEntityBoxes` 与 `stationaryTableBoxes`，减少缩放/悬停/拖拽每帧的重复包围盒计算。
-  2. [VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue)：移除 `watch` 的 `{ deep: true }` 深度遍历，降低百人/千桌场景状态更新开销。
+  1. `VenueCursorHud.vue` & `VenueRoomCanvas.vue`：新增 2D 画布实时光标米制坐标 HUD（`data-cursor-coords`）与标尺轴向动态游标刻度线，并以 `rAF` 节流独立更新，避免 60–120Hz 指针移动触发主画布全量重渲染；缓存 `drawnEntityBoxes` 与 `stationaryTableBoxes`，减少缩放/悬停/拖拽每帧的重复包围盒计算。
+  2. `VenueCanvasLabels.vue`：移除 `watch` 的 `{ deep: true }` 深度遍历，降低百人/千桌场景状态更新开销。
   3. [venue-arrange-helpers.ts](apps/admin-web/src/venue/venue-arrange-helpers.ts) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：抽离水平居中、中轴镜像复制规划与同类物品筛选纯函数模块并补充单元测试（[venue-arrange-helpers.test.ts](apps/admin-web/tests/venue-arrange-helpers.test.ts)）。
   4. [VenueObjectContextMenu.vue](apps/admin-web/src/venue/VenueObjectContextMenu.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) & [VenueShortcutDialog.vue](apps/admin-web/src/venue/VenueShortcutDialog.vue)：右键菜单补齐单选「沿中轴镜像复制」与「阵列…」入口；支持 `Backspace` 删除（复用同源锁定与引用守卫）及 `Ctrl/⌘ + A` 全选当前可见物品，并同步快捷键说明弹窗。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（57 文件 385/385 通过）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py` 全部通过；`npm run test:e2e` 与隔离 MySQL 后端测试 `verify-mysql.sh` 未在本轮执行。
@@ -594,10 +600,10 @@
 ### 2026-11-29 · 正式会场视效与空间辅助连续迭代（视线扇区、3D 主题、净距预警与导出图例）
 
 - `apps/admin-web`：
-  1. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：2D 单选 `STAGE`/`SCREEN` 时叠加经房间边界参数裁剪的 `±45°`/`±60°` 视线扇区与首排 `1.8m` 净距参考线（不溢出画布留白区）。
-  2. [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts)、[venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)、[VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue)、[VenueSceneViewport.vue](apps/admin-web/src/venue/VenueSceneViewport.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：新增 3D 轻量化漫反射主题切换（`日间明亮`/`深蓝会务`/`暖色宴会`，原位更新材质不重置机位）与标准画质下 `大屏` 正面 `CanvasTexture` 活动标题投影（无实时阴影/HDR/后处理）。
-  3. [venue-clearance.ts](apps/admin-web/src/venue/venue-clearance.ts) & [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：在 2D 拖拽或试放靠近 `ENTRANCE`（1.2m）、`EMERGENCY_EXIT`（1.5m）、`CHANNEL`（0.6m）及相邻桌组（`<1.2m` 通行偏窄 / `<1.5m` 服务道）时实时绘制净距预警框/标尺与底部拖拽提示，仅作只读辅助提示，不阻断合法提交。
-  4. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：选中 `SCREEN` 时按屏幕高度叠加 `2H` 最近视距弧与 `6H` 清晰视距弧；选中 `CAMERA_SPOT` 时绘制到最近舞台/主屏的拍摄视轴线并检测是否被 `COLUMN` 遮挡。
+  1. `VenueRoomCanvas.vue`：2D 单选 `STAGE`/`SCREEN` 时叠加经房间边界参数裁剪的 `±45°`/`±60°` 视线扇区与首排 `1.8m` 净距参考线（不溢出画布留白区）。
+  2. [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts)、`venue-three-engine.ts`、[VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue)、[VenueSceneViewport.vue](apps/admin-web/src/venue/VenueSceneViewport.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：新增 3D 轻量化漫反射主题切换（`日间明亮`/`深蓝会务`/`暖色宴会`，原位更新材质不重置机位）与标准画质下 `大屏` 正面 `CanvasTexture` 活动标题投影（无实时阴影/HDR/后处理）。
+  3. [venue-clearance.ts](apps/admin-web/src/venue/venue-clearance.ts) & `VenueRoomCanvas.vue`：在 2D 拖拽或试放靠近 `ENTRANCE`（1.2m）、`EMERGENCY_EXIT`（1.5m）、`CHANNEL`（0.6m）及相邻桌组（`<1.2m` 通行偏窄 / `<1.5m` 服务道）时实时绘制净距预警框/标尺与底部拖拽提示，仅作只读辅助提示，不阻断合法提交。
+  4. `VenueRoomCanvas.vue`：选中 `SCREEN` 时按屏幕高度叠加 `2H` 最近视距弧与 `6H` 清晰视距弧；选中 `CAMERA_SPOT` 时绘制到最近舞台/主屏的拍摄视轴线并检测是否被 `COLUMN` 遮挡。
   5. [VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：单选快捷“更多”菜单新增 `沿中轴镜像复制`，按房间水平中线 `width / 2` 复制并同步镜像斜向朝向角，便于搭建左右对称辅屏与双翼席位。
   6. [venue-export.ts](apps/admin-web/src/venue/venue-export.ts)：2D 导出矢量平面图区分 `EMERGENCY_EXIT`/`NO_PLACEMENT`/`CHANNEL` 色板并标注空间要素名称，底部补充统一图例栏与单位说明。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（57 文件，含新增 `venue-clearance.test.ts` 与 `venue-export.test.ts`）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py`；并经真实浏览器在 `/venue` 复验 2D 视线扇区、3D 主题/大屏标题与 2D 拖拽净距预警（`0` 控制台报错）；`npm run test:e2e` 未执行。
@@ -612,8 +618,8 @@
 - `apps/admin-web`：
   1. [venue-preset-thumbnail.ts](apps/admin-web/src/venue/venue-preset-thumbnail.ts)、[VenuePresetThumbSvg.vue](apps/admin-web/src/venue/VenuePresetThumbSvg.vue) & [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：为正式会场物品库与「我的常用」卡片引入等比俯视矢量缩略图（含圆桌/长桌/U 型/课桌/剧院/沙发席位点与舞台/大屏/讲台/音控/机位细节），修复窄卡尺寸换行溢出、`讲台` 缩略图被撑宽及 `×` 移除角标遮挡。
   2. [venue-model.ts](apps/admin-web/src/venue-model.ts) & [room-object-projection.ts](apps/admin-web/src/room-object-projection.ts)：修复 `大屏` 共面 Z-fighting，补全顶部亮蓝饰条、内嵌发光屏面、舞台前沿收边、圆桌转盘与中心饰盘、宽长桌桌旗、贵宾沙发靠枕、讲台话筒与座椅顶框；优化 3D 悬停/选中态混色策略以保留暗色结构件材质层次，并为 3D 席号增加白色外描边并微抬高度以提升可读性。
-  3. [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts)、[venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts)、[VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue) & [VenueSceneViewport.vue](apps/admin-web/src/venue/VenueSceneViewport.vue)：优化 3D 房间地面/踢脚线/墙面通透度、空间要素常驻边框、出入口方向箭头及主通道中心线，移除调试坐标轴；新增 3D 物品与空间要素悬停高亮、双击聚焦、`所选对象` 机位联动空间要素、`入口人眼` 构图优化、`OrbitControls` 阻尼平滑拖动，并修复 `定位所选` 后缩小导致远端围墙被 `camera.far` 裁切变白的问题；紧凑工具栏内边距并消除后端文案重复前缀。
-  4. [VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue)、[VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueDisplayMenu.vue](apps/admin-web/src/venue/VenueDisplayMenu.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：为 2D 物品与空间要素补充悬停高亮，将椅背朝向弧线扩展至长桌/课桌/U 型/剧院式，补充 2D 舞台台阶、长桌桌旗、讲台、贵宾沙发靠枕、出入口箭头与通道中心线；优化 2D 窄件 `已锁` 角标外移、单选尺寸标注避让邻近物品、`画布显示` 浮层紧凑化、顶栏 `当前活动` 留白、右栏空间要素副标题与 3D 底部快捷条回显。
+  3. [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts)、`venue-three-engine.ts`、[VenueThreeToolbar.vue](apps/admin-web/src/venue/VenueThreeToolbar.vue) & [VenueSceneViewport.vue](apps/admin-web/src/venue/VenueSceneViewport.vue)：优化 3D 房间地面/踢脚线/墙面通透度、空间要素常驻边框、出入口方向箭头及主通道中心线，移除调试坐标轴；新增 3D 物品与空间要素悬停高亮、双击聚焦、`所选对象` 机位联动空间要素、`入口人眼` 构图优化、`OrbitControls` 阻尼平滑拖动，并修复 `定位所选` 后缩小导致远端围墙被 `camera.far` 裁切变白的问题；紧凑工具栏内边距并消除后端文案重复前缀。
+  4. [VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue)、`VenueFeatureGlyph.vue`、`VenueRoomCanvas.vue`、[VenueDisplayMenu.vue](apps/admin-web/src/venue/VenueDisplayMenu.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：为 2D 物品与空间要素补充悬停高亮，将椅背朝向弧线扩展至长桌/课桌/U 型/剧院式，补充 2D 舞台台阶、长桌桌旗、讲台、贵宾沙发靠枕、出入口箭头与通道中心线；优化 2D 窄件 `已锁` 角标外移、单选尺寸标注避让邻近物品、`画布显示` 浮层紧凑化、顶栏 `当前活动` 留白、右栏空间要素副标题与 3D 底部快捷条回显。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（55 文件 376/376 通过，含新增 `venue-preset-thumbnail.test.ts`）、`npm run build`、`npm run test:sites`（4/4 通过）与 `python3 docs/scripts/check_docs.py`；并经真实浏览器在 `/venue` 复验物品库、2D 悬停/细节与 3D 悬停/双击聚焦/定位后缩放拖动（`0` 控制台报错）；`npm run test:e2e` 未执行。
 
 ### 2026-11-29 · 空间要素返回入口、场景对象单行工具栏与桌型按钮对齐
@@ -621,7 +627,7 @@
 - `apps/admin-web`：
   1. [VenueFeatureList.vue](apps/admin-web/src/venue/VenueFeatureList.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：为 `空间要素` 面板标题栏增加 `返回` 按钮与 `空间要素` 激活高亮态；将 `场景对象` 下的 `全选搜索结果` / `清空选择` 调整为单行双列排布。
   2. [VenueTableForm.vue](apps/admin-web/src/venue/VenueTableForm.vue)：将 `预览席位配置` / `还原席位配置` 改为等宽双列对齐，与检视器其它操作按钮保持一致。
-  3. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：将 `Z · {depth} 米` 轴注移至房间左下角，避免在 `1280×720` 等视口下被右下角鸟瞰小地图遮挡。
+  3. `VenueRoomCanvas.vue`：将 `Z · {depth} 米` 轴注移至房间左下角，避免在 `1280×720` 等视口下被右下角鸟瞰小地图遮挡。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`、`npm run build`、`npm run test:sites` 与 `python3 docs/scripts/check_docs.py`；并经真实 Chrome `1280×720` / `1440×900` 复验。
 
 ### 2026-11-28 · 会场工作台顶栏、左栏卡片、悬浮条与检视器细节自查精修
@@ -630,7 +636,7 @@
   1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：放宽顶栏活动选择器宽度（`clamp(200px, 24vw, 320px)`）并增加 `当前活动` 标签顶部留白；修复空间要素副标题 `featureId` 截断尾部残留 `-` 的问题；提升右侧检视器禁用态警示按钮对比度。
   2. [VenuePlacementForm.vue](apps/admin-web/src/venue/VenuePlacementForm.vue) & [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：左栏放置区已有顶部 `取消` 时隐藏表单内重复的 `取消放置` 按钮。
   3. [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：微调双列卡片标题字号、内边距与 `我的常用` 移除按钮 `×` 位置，减少窄栏断行与边框拥挤。
-  4. [VenueMinimap.vue](apps/admin-web/src/venue/VenueMinimap.vue) & [VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)：将 `.venue-minimap.with-bottom-tools` 样式内置到小地图组件并收紧快捷栏按钮间距，解决多选悬浮条与鸟瞰小地图重叠及 `1440×900` 孤立换行问题。
+  4. `VenueMinimap.vue` & [VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)：将 `.venue-minimap.with-bottom-tools` 样式内置到小地图组件并收紧快捷栏按钮间距，解决多选悬浮条与鸟瞰小地图重叠及 `1440×900` 孤立换行问题。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`、`npm run build`、`npm run test:sites` 与 `python3 docs/scripts/check_docs.py`；并经真实 Chrome `1440×900` 与 `1280×720` 复验。
 
 ### 2026-11-28 · 空间要素画布落点、快捷锁定/解锁与多选旋转一步直存
@@ -663,20 +669,20 @@
 ### 2026-11-28 · 扩充会场物品库多规格预设及音控台/摄像机位/贵宾沙发/签到台/消防出口
 
 - `contracts/` & `services/api`：在 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json)、[venue-scene-v2.schema.json](contracts/venue-scene-v2.schema.json)、[VenueSceneDocument.java](services/api/src/main/java/com/seating/venue/model/VenueSceneDocument.java) 与 [VenuePlacementCatalog.java](services/api/src/main/java/com/seating/venue/model/VenuePlacementCatalog.java) 扩充 `EntityKind`（新增 `VIP_SOFA` 贵宾沙发、`RECEPTION_DESK` 签到台、`AV_BOOTH` 音控台、`CAMERA_SPOT` 摄像机位）与 `FeatureKind`（新增 `EMERGENCY_EXIT` 消防出口，沿用房间边界校验与可达性规则）；内置物品目录由 8 个扩展至 **19 个预设**（含 `小圆桌` 6 席、`大宴会圆桌` 12 席、`单排嘉宾席` 4 席、`双人课桌` 2 席、`小型舞台`、`大型主舞台`、`超宽主屏` 等）。
-- `apps/admin-web` & `apps/h5-web`：在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)、[VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue)、[VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)（`消防出口` 自动贴墙吸附）、[venue-model.ts](apps/admin-web/src/venue-model.ts)、[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue) 与 [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 补齐双端 2D 缩略图/图元及 3D 立体造型。
+- `apps/admin-web` & `apps/h5-web`：在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)、[VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue)、`VenueFeatureGlyph.vue`、`VenueRoomCanvas.vue`（`消防出口` 自动贴墙吸附）、[venue-model.ts](apps/admin-web/src/venue-model.ts)、`H5Canvas2D.vue` 与 [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 补齐双端 2D 缩略图/图元及 3D 立体造型。
 - **实测与限制**：`services/api` 隔离 MySQL 8.4 执行 `verify-mysql.sh`（**95/95** 通过，含更新后的 [VenueDraftIntegrationTest.java](services/api/src/test/java/com/seating/venue/draft/VenueDraftIntegrationTest.java) 19 预设校验）；`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`apps/h5-web` 执行 `npm run check`、`npm test`（4 文件 12/12 通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `贵宾沙发`（+3 席）、`音控台`、`消防出口`（自动贴齐右墙 `X=48m`）2D 落点保存及 3D 视图立体渲染（`0` 控制台与 HTTP 报错）。
 
 ### 2026-11-28 · 消除 1280×720 整页滚动条、入口自动贴墙吸附与 3D 快捷返回
 
 - `apps/admin-web`：
   1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：将 `.venue-product` 设为 `height: 100dvh; overflow: hidden;` 并微收窄笔记本底栏行高（`22px`），彻底消除 `1280×720` 笔记本视口下的页面级滚动条；移除画布底部空选态 `未选择物品` 遮挡白卡片；在 3D 选中快捷条（`.three-selection-shortcut`）同步展示 `只读 · 已锁定` 状态并新增 `返回 2D 编辑` 按钮。
-  2. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：`clampFeatureCenter` 新增 `ENTRANCE` 自动吸附最近房间墙边逻辑，画布悬停、放置与拖拽入口时自动贴齐四面墙边，避免误触室内触发 `422` 边界校验报错。
+  2. `VenueRoomCanvas.vue`：`clampFeatureCenter` 新增 `ENTRANCE` 自动吸附最近房间墙边逻辑，画布悬停、放置与拖拽入口时自动贴齐四面墙边，避免误触室内触发 `422` 边界校验报错。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1280×720` 视口实测验证零页面滚动条（`1280×720` 严格贴合）、零空选白卡遮挡、室内点击 `入口` 自动贴齐下边界 `Z 31.5 米` 预览（`HTTP 200`）及 3D 快捷条 `返回 2D 编辑`（`0` 控制台与 HTTP 报错）。
 
 ### 2026-11-28 · 鸟瞰小地图紧凑化与笔记本屏幕整页布局优化
 
 - `apps/admin-web`：
-  1. [VenueMinimap.vue](apps/admin-web/src/venue/VenueMinimap.vue)：收紧小地图卡片内边距（`4px 5px`）、标题栏高度（`18px`、`10px` 字号）及缩略图最大尺寸（`148×88px`），显著减少对画布右下角的遮挡。
+  1. `VenueMinimap.vue`：收紧小地图卡片内边距（`4px 5px`）、标题栏高度（`18px`、`10px` 字号）及缩略图最大尺寸（`148×88px`），显著减少对画布右下角的遮挡。
   2. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：新增笔记本视口（`max-width: 1440px` / `max-height: 820px` 与 `max-width: 1380px`）自适应紧凑规则，将顶栏高度由 `54px` 收紧至 `46px`、工具栏按钮高度由 `32px` 收紧至 `28px`、二级行与摘要条高度分别收紧至 `26px` / `24px`，并在窄屏笔记本下将左右侧栏由 `208px / 272px` 收窄至 `192px / 248px`，为中间画布释放更多可用宽高。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1280×720` 笔记本视口实测验证顶栏 `46px`、小地图标题 `18px`、侧栏 `192px / 248px`、画布区 `808×531px`、20 个工具按钮零重叠、零横向溢出及 `0` 控制台/HTTP 报错。
 
@@ -684,19 +690,19 @@
 
 - `apps/admin-web`：
   1. [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)：将 `标准会议布局` 移入二级动作条左端，消除 `1440×900` 下主工具栏折行；将右侧属性栏 `<h2>` 候选名称（`featurePreview` / `placementCandidate`）置于旧选区名称之前，修正预览新要素时标题仍残留旧对象名的问题。
-  2. [VenueCanvasLabels.vue](apps/admin-web/src/venue/VenueCanvasLabels.vue) & [VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)：将 `分区（ZONE）` 名称改为左上角内侧对齐（`text-anchor="start"`），避开分区中央桌台标签重叠；内缩空间要素 `已锁` 角标位置避免压线。
+  2. `VenueCanvasLabels.vue` & `VenueFeatureGlyph.vue`：将 `分区（ZONE）` 名称改为左上角内侧对齐（`text-anchor="start"`），避开分区中央桌台标签重叠；内缩空间要素 `已锁` 角标位置避免压线。
   3. [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue)：新增 `全部 / 桌椅 / 舞台 / 空间` 分类筛选页签，一键直达 `空间与动线` 预设。
-  4. [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)：在画布物品 `accessibleLabel` 中补充 `，已锁定` 状态播报。
+  4. `VenueRoomCanvas.vue`：在画布物品 `accessibleLabel` 中补充 `，已锁定` 状态播报。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成工具栏零折行、分区左上角防重叠标注、`空间` 页签直达及预览 `结构柱 1` 标题即时更新（`0` 控制台与 HTTP 报错）。
 
 ### 2026-11-28 · 已锁定业务物品画布标识、中性选框与就地解锁提示条
 
-- `apps/admin-web`：在 [VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue) 为 `locked` 业务物品新增画布右上角 `已锁` 角标、中性灰选中填充与虚线选框及默认光标（移除抓手手势）；在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 将拖动/微调已锁定物品时的红色 `error` 警告条降级为琥珀色轻量提示（`.gesture-note.locked` 与 `.locked-drag-notice`，5 秒自动收起），并附带 `立即解锁` 与 `知道了` 按钮支持就地直达解锁预览。
+- `apps/admin-web`：在 [VenueObjectGlyph.vue](apps/admin-web/src/venue/VenueObjectGlyph.vue) 为 `locked` 业务物品新增画布右上角 `已锁` 角标、中性灰选中填充与虚线选框及默认光标（移除抓手手势）；在 `VenueRoomCanvas.vue` 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 将拖动/微调已锁定物品时的红色 `error` 警告条降级为琥珀色轻量提示（`.gesture-note.locked` 与 `.locked-drag-notice`，5 秒自动收起），并附带 `立即解锁` 与 `知道了` 按钮支持就地直达解锁预览。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过）、`npm run build` 与 `npm run test:sites`（4/4 通过）通过。真实 Chrome `1440×900` `/venue` 验收完成 `02号长桌` 锁定（`已锁` 角标 + 中性虚线选框）、尝试拖拽零红框报错并弹出 `「02号长桌」位置已锁定，不可移动` 提示条，及点击 `立即解锁` 完成解锁保存（`0` 控制台与 HTTP 报错）。
 
 ### 2026-11-28 · 空间底图画布锁、分区边框命中与单要素位置锁定
 
-- `apps/admin-web`：在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue)、[VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue) 与 [VenueFeatureList.vue](apps/admin-web/src/venue/VenueFeatureList.vue) 新增三层防误触保护：
+- `apps/admin-web`：在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、`VenueRoomCanvas.vue`、`VenueFeatureGlyph.vue` 与 [VenueFeatureList.vue](apps/admin-web/src/venue/VenueFeatureList.vue) 新增三层防误触保护：
   1. 工具栏新增「底图已锁 / 底图可拖」开关（默认锁定、本地持久化），锁定后空间要素保持可见参考线但鼠标直接穿透；从 `物品库 → 空间与动线` 点选放置或新建空间要素时自动解锁。
   2. 大面积 `分区（ZONE）` 与 `禁放区（NO_PLACEMENT）` 改为仅边框 12px 命中带响应选中与拖拽，内部填充区域始终鼠标穿透，防止在分区内框选/拖动桌椅时误拖分区。
   3. 右侧属性栏新增单要素「锁定位置 / 解锁位置」（按活动本地持久化），锁定后画布显示「已锁」角标且禁止画布拖拽与编辑/删除，并可在左侧 `空间要素` 列表随时选中解锁。
@@ -704,7 +710,7 @@
 
 ### 2026-11-28 · 会场搭建支持空间与动线预设摆放及 2D 画布直接拖拽
 
-- `apps/admin-web`：在 [venue-features.ts](apps/admin-web/src/venue/venue-features.ts) 新增 `SPACE_PRESETS` 与 `buildFeatureFormFromPreset`（覆盖 `ENTRANCE` 入口、`CHANNEL` 主通道、`ZONE` 分区、`COLUMN` 柱体、`NO_PLACEMENT` 禁放区 5 类空间要素并自动递增编号），在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue) 左侧 `物品库` 新增 `空间与动线` 预设卡片区支持点选摆放；在 [VenueFeatureGlyph.vue](apps/admin-web/src/venue/VenueFeatureGlyph.vue)、[VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 开放 2D 画布点选放置空间预览、直接点击选中与拖拽移动空间要素（含拖拽虚影预览、房间边界钳制与 `UpdateSpaceFeature` 修订锁定提交），且不再受限于切出 `物品库`。
+- `apps/admin-web`：在 [venue-features.ts](apps/admin-web/src/venue/venue-features.ts) 新增 `SPACE_PRESETS` 与 `buildFeatureFormFromPreset`（覆盖 `ENTRANCE` 入口、`CHANNEL` 主通道、`ZONE` 分区、`COLUMN` 柱体、`NO_PLACEMENT` 禁放区 5 类空间要素并自动递增编号），在 [VenuePresetLibrary.vue](apps/admin-web/src/venue/VenuePresetLibrary.vue) 左侧 `物品库` 新增 `空间与动线` 预设卡片区支持点选摆放；在 `VenueFeatureGlyph.vue`、`VenueRoomCanvas.vue` 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 开放 2D 画布点选放置空间预览、直接点击选中与拖拽移动空间要素（含拖拽虚影预览、房间边界钳制与 `UpdateSpaceFeature` 修订锁定提交），且不再受限于切出 `物品库`。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（54 文件 372/372 通过，含新增 [venue-features.test.ts](apps/admin-web/tests/venue-features.test.ts)）、`npm run build` 与 `npm run test:sites` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `入口`（含室内误点 `422` 边界校验拦截与下边界 `(10.0, 31.5)` 保存）、`主通道` 预览保存，以及 `入口 2` 画布直接拖拽移动至 `(16.1, 31.5)` 并保存（`已保存到服务端 · 修订 4`，`0` 控制台报错）。
 
 ### 2026-11-28 · 标准会议布局新增鱼骨斜排、错列观演宴会与扇形圆弧模板
@@ -731,25 +737,25 @@
 
 ### 2026-11-28 · PC 与 H5 双端 3D 物品拟真度与光照质感升级
 
-- `apps/admin-web`：升级 [venue-model.ts](apps/admin-web/src/venue-model.ts)（沿用 `venue-lowpoly-v2` 与严格占地外包络契约）以细化舞台台裙/双侧梯步/前缘霓虹饰条、大屏桁架背框与落地底座、讲台立柱/台面斜坡/鹅颈麦、圆桌斜边台布/褶裙/中心转盘/立柱圆盘底座、长桌/课桌挡板与横梁、及带坐垫/曲面靠背立柱/深色金属椅架与四腿的立体座椅；升级 [room-object-projection.ts](apps/admin-web/src/room-object-projection.ts) 为 `MeshStandardMaterial` 并在 [venue-three-engine.ts](apps/admin-web/src/venue/venue-three-engine.ts) 与 [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts) 引入 `ACESFilmicToneMapping`、冷暖三点布光、房间 2 米地格参考线及方柱底座/入口门槛标识。
+- `apps/admin-web`：升级 [venue-model.ts](apps/admin-web/src/venue-model.ts)（沿用 `venue-lowpoly-v2` 与严格占地外包络契约）以细化舞台台裙/双侧梯步/前缘霓虹饰条、大屏桁架背框与落地底座、讲台立柱/台面斜坡/鹅颈麦、圆桌斜边台布/褶裙/中心转盘/立柱圆盘底座、长桌/课桌挡板与横梁、及带坐垫/曲面靠背立柱/深色金属椅架与四腿的立体座椅；升级 [room-object-projection.ts](apps/admin-web/src/room-object-projection.ts) 为 `MeshStandardMaterial` 并在 `venue-three-engine.ts` 与 [venue-three-environment.ts](apps/admin-web/src/venue/venue-three-environment.ts) 引入 `ACESFilmicToneMapping`、冷暖三点布光、房间 2 米地格参考线及方柱底座/入口门槛标识。
 - `apps/h5-web`：新增 [three-furniture.ts](apps/h5-web/src/lib/three-furniture.ts)（`buildInstancedChairGeometry` 单次提交合并 108 面片带顶点明暗通道的立体座椅几何 + `computeSeatFacingYaw` 自动指向圆桌中心/长桌纵轴或中心舞台），升级 [H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 补齐讲台/U 型三段桌组/入口双立柱灯牌、舞台阶梯、圆桌台裙转盘、大屏桁架、场馆底边轮廓与三点布光。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（52 文件 368/368 通过）与 `npm run build` 通过；`apps/h5-web` 执行 `npm run check`、`npm test`（3 文件 11/11 通过，含新增 [three-furniture.test.ts](apps/h5-web/tests/three-furniture.test.ts)）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome 完成 PC `1440×900`（百人圆桌、千人峰会厅 87 件 1,008 席，0 报错）与 H5 `390×844`（百人圆桌 3D 座椅向心朝向/舞台阶梯/入口立柱、千人峰会厅讲台/大屏、万人体育馆 10,000 席向心环形看台，0 报错与 0 横向溢出）。
 
 ### 2026-11-28 · H5 2D/3D 平滑镜头缓动与 3D 近景桌牌浮标
 
 - `apps/h5-web`：新增纯几何缓动工具 [camera-tween.ts](apps/h5-web/src/lib/camera-tween.ts)（`easeOutCubic`、世界居中 + 对数缩放插值 `interpolateCamera2D` 及帧率无关指数阻尼 `stepCameraTween3D`）。
-- `apps/h5-web`：[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 的 `fitRoom`、`focusSeat`、`focusZone`、`stageView` 与 `zoomBy` 改为平滑飞行过渡（首屏与换场保持立即就位，手动拖拽 `OrbitControls` 立即交还控制权），并在近景/选中时补充 `.h5-3d-label.table` 3D 桌牌悬浮标签（浅/深色自适应）；[H5Canvas2D.vue](apps/h5-web/src/components/H5Canvas2D.vue) 的工具栏缩放、分区切换、聚焦 `📍我` 与自适应全景统一使用 260ms 平滑过渡（双指捏合、滚轮与小地图拖拽保持 1:1 跟手）。
+- `apps/h5-web`：[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 的 `fitRoom`、`focusSeat`、`focusZone`、`stageView` 与 `zoomBy` 改为平滑飞行过渡（首屏与换场保持立即就位，手动拖拽 `OrbitControls` 立即交还控制权），并在近景/选中时补充 `.h5-3d-label.table` 3D 桌牌悬浮标签（浅/深色自适应）；`H5Canvas2D.vue` 的工具栏缩放、分区切换、聚焦 `📍我` 与自适应全景统一使用 260ms 平滑过渡（双指捏合、滚轮与小地图拖拽保持 1:1 跟手）。
 - **实测与限制**：`apps/h5-web` 执行 `npm run check`、`npm test`（2 文件 8/8 通过，含 [camera-tween.test.ts](apps/h5-web/tests/camera-tween.test.ts)）与 `npm run build` 通过；真实 Chrome `390×844` 移动端验收覆盖百人圆桌 2D 缩放/分区切换/点选（`T05-09`）、3D 聚焦 `📍我` 展示 `01号圆桌` `.h5-3d-label.table` 浮标、`🎭视角` 望向舞台、全景返回及万人体育馆 3D（10,000 席、8 枚地标浮标、`0` 横向溢出、`0` 控制台/HTTP 异常）。
 
 ### 2026-11-28 · PC 大规模 2D 空间网格加速、批量锁定/解锁与连续编号
 
-- `apps/admin-web`：新增 [venue-spatial-index.ts](apps/admin-web/src/venue/venue-spatial-index.ts)（`buildEntitySpatialGrid`、`queryEntitySpatialGrid`、`queryEntityAxisWindow`），在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 按确认实体集缓存 2D 空间网格索引，并将 [venue-picking.ts](apps/admin-web/src/venue/venue-picking.ts) 点选与 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts) 拖拽/放置磁吸对齐扫描从全量 `O(N)` 扫描重构为局部邻域与单轴带状查询（与全量基线保持数学一致）。
+- `apps/admin-web`：新增 [venue-spatial-index.ts](apps/admin-web/src/venue/venue-spatial-index.ts)（`buildEntitySpatialGrid`、`queryEntitySpatialGrid`、`queryEntityAxisWindow`），在 `VenueRoomCanvas.vue` 按确认实体集缓存 2D 空间网格索引，并将 [venue-picking.ts](apps/admin-web/src/venue/venue-picking.ts) 点选与 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts) 拖拽/放置磁吸对齐扫描从全量 `O(N)` 扫描重构为局部邻域与单轴带状查询（与全量基线保持数学一致）。
 - `services/api`、`contracts/` & `apps/admin-web`：扩展 [VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java) 与 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json) 的 `BatchObjects` 支持 `LOCK`、`UNLOCK` 与 `NUMBERING`（附加可选 `prefix`/`start`，[VenueDraftController.java](services/api/src/main/java/com/seating/venue/draft/VenueDraftController.java) 为缺省可选字段补 `NULL` 并配合 `@JsonInclude(NON_NULL)` 保持旧命令幂等摘要不变）；`NUMBERING` 按空间前排左→右分配连续桌名及 `-01` 席号前缀并严格保留既有 `entityId`/`seatId`/`anchorId`/`slot`/坐标；[VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue)、[VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)、[VenueObjectContextMenu.vue](apps/admin-web/src/venue/VenueObjectContextMenu.vue) 与 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 补充 3×3 批量模式网格及单/多选快捷加解锁、连续编号入口。
 - **实测与限制**：`services/api` 在隔离 MySQL 8.4 执行 `verify-mysql.sh`（**94/94** 通过，含 `VenueBatchLayoutTest` 与 `VenueDraftIntegrationTest` 批量编号/加解锁端到端及旧摘要回归校验）；`apps/admin-web` 执行 `npm run check`、`npm test`（52 文件 368 测试通过，含 [venue-spatial-index.test.ts](apps/admin-web/tests/venue-spatial-index.test.ts) 千桌万座基线一致单测与 [venue-batch.test.ts](apps/admin-web/tests/venue-batch.test.ts)）、`npm run build` 与 `npm run test:sites`（4/4）通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成拉框多选、拖拽参考线保存、`连续编号（VIP01/VIP02）` 预览确认与持久化、`锁定所选`/`解锁所选` 状态保护闭环及 `1,008` 席/`10,000` 席案例渲染点选（`0` 控制台报错与 `0` HTTP 异常）。
 
 ### 2026-11-28 · PC 会场搭建 2D 磁吸参考线、居中/同类全选与空场引导
 
-- `apps/admin-web`：新增纯几何模块 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts)（支持 `computeDragSnapAndGuides` 与 `computePointSnapAndGuides`），为 [useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 拖拽/复制及 [useVenuePlacementPointer.ts](apps/admin-web/src/venue/useVenuePlacementPointer.ts) 悬停放置提供实时 CAD 蓝色虚线辅助参考线（会场中线、邻近物品中心/外缘），并在 [VenueRoomCanvas.vue](apps/admin-web/src/venue/VenueRoomCanvas.vue) 工具栏新增默认关闭的「吸附」开关（开启后可磁吸至中线、邻近中心/边沿及 `0.5` 米网格，关闭时完全保留原始坐标语义）。
+- `apps/admin-web`：新增纯几何模块 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts)（支持 `computeDragSnapAndGuides` 与 `computePointSnapAndGuides`），为 [useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 拖拽/复制及 `useVenuePlacementPointer.ts` 悬停放置提供实时 CAD 蓝色虚线辅助参考线（会场中线、邻近物品中心/外缘），并在 `VenueRoomCanvas.vue` 工具栏新增默认关闭的「吸附」开关（开启后可磁吸至中线、邻近中心/边沿及 `0.5` 米网格，关闭时完全保留原始坐标语义）。
 - `apps/admin-web`：在 [VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)「更多」菜单与 [VenueObjectContextMenu.vue](apps/admin-web/src/venue/VenueObjectContextMenu.vue) 右键菜单补充「水平居中到会场中线」（复用 `TransformObject` 单件提交链路）及「选中全部同类物品」；在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 补充空白活动画布引导卡（`新建房间 / 百至万人案例 / 从模板库创建`）与多草稿筛选框。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（50 文件，含新增 [venue-guides.test.ts](apps/admin-web/tests/venue-guides.test.ts) 3 项单测）、`npm run build` 与 `npm run test:sites`（4/4）通过；`python3 docs/scripts/check_docs.py` 通过（45 份文档一致）。真实 Chrome `1440×900` `/venue` 验收覆盖 `venue-event-b` 空场引导、`showcase-100`「吸附」开关状态切换、选中 `02号圆桌` 触发「选中全部同类物品」（共 12 件）、拖拽实时触发 `.smart-guides`「中轴中心对齐」参考线并保存，以及「水平居中到会场中线」精确更新中心至 `X = 19 米`（`0` 控制台报错与 `0` HTTP 异常）。提示：本次未重跑完整 Playwright全量套，`吸附` 状态为画布会话内偏好。
 
