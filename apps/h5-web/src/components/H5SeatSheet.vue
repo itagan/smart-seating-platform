@@ -62,6 +62,7 @@ const emit = defineEmits<{
 const pickingPerson = ref(false);
 const personKeyword = ref("");
 const qrOpen = ref(false);
+const peersExpanded = ref(false);
 const copyHint = ref("");
 const savingCard = ref(false);
 
@@ -84,6 +85,7 @@ watch(
     pickingPerson.value = false;
     personKeyword.value = "";
     qrOpen.value = false;
+    peersExpanded.value = false;
     copyHint.value = "";
   },
 );
@@ -275,17 +277,25 @@ async function copyShareLink() {
         </p>
         <p v-if="routeText" class="route-steps">路线指引：{{ routeText }}</p>
 
-        <!-- 同桌 / 同部门同行人员跳转列表 -->
+        <!-- 同桌 / 同部门同行人员跳转列表（默认最多显示 2 位，避免挤压二维码/导览卡首屏操作区） -->
         <div v-if="peerSeats.length" class="peer-strip">
           <span class="peer-label">同行 {{ peerSeats.length }} 位：</span>
           <button
-            v-for="peer in peerSeats"
+            v-for="peer in (peersExpanded ? peerSeats : peerSeats.slice(0, 2))"
             :key="peer.seatId"
             type="button"
             class="peer-chip"
             @click="emit('jumpToSeat', peer.seatId)"
           >
             {{ peer.person?.name }} ({{ peer.code }})
+          </button>
+          <button
+            v-if="peerSeats.length > 2"
+            type="button"
+            class="peer-chip"
+            @click="peersExpanded = !peersExpanded"
+          >
+            {{ peersExpanded ? "收起" : `展开其余 ${peerSeats.length - 2} 位` }}
           </button>
         </div>
       </section>
