@@ -1895,7 +1895,7 @@ watch(featureForm, () => {
         <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
         <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
         <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
-                  @click="openH5PublishDialog">会场快速预览 H5</ElButton>
+                  @click="openH5PublishDialog">发布 H5 查座版</ElButton>
         <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
                   @click="exportFloorplan">导出 2D 平面图</ElButton>
           </div>

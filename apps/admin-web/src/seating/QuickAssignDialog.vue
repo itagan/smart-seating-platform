@@ -77,9 +77,13 @@ function preview(scope:Scope) {
     if (department && person.department !== department) return {person,reason:'不在所选部门，请调整部门筛选。'};
     if (scope.strategy === 'table') return {person,reason:'本桌没有剩余可用席位，请换桌或检查锁定、停用状态。'};
     if (scope.strategy === 'zone') return {person,reason:`「${scope.zoneName}」没有剩余可用席位，请换区或检查锁定、停用状态。`};
-    return {person,reason:projection.counts.availableSeats > pairs.length
-      ? '本次达到 50 人上限，请确认后分批补排。'
-      : '全场没有剩余可用席位，请检查锁定、停用状态或增加席位。'};
+    if (pairs.length >= 50 && projection.counts.availableSeats > pairs.length) {
+      return { person, reason: '本次达到 50 人上限，请确认后分批补排。' };
+    }
+    if (pairs.length === 0 && projection.counts.availableSeats > 0) {
+      return { person, reason: '当前规则限制或桌台容量不足，暂无可自动安排的空席。' };
+    }
+    return { person, reason: '全场没有剩余可用席位，请检查锁定、停用状态或增加席位。' };
   });
   const title = scope.strategy === 'table'
     ? (projection.seats.find(s => s.entityId === scope.entityId)?.entityName ?? '本桌') + ' · ' + (scope.department || '全部部门')
@@ -108,7 +112,7 @@ defineExpose({preview});
 </script>
 
 <template>
-  <ElDialog :model-value="!!candidate" title="核对智能补排" width="min(540px, 92vw)" append-to-body
+  <ElDialog :model-value="!!candidate" class="seating-solid-dialog" title="核对智能补排" width="min(540px, 92vw)" append-to-body
     :show-close="!workspace.busy.value" :close-on-click-modal="false" :close-on-press-escape="!workspace.busy.value"
     @update:model-value="visible => { if (!visible && !workspace.busy.value) candidate = undefined }">
     <template v-if="candidate">
