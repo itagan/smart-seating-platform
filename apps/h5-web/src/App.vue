@@ -1707,9 +1707,8 @@ onUnmounted(() => {
   max-width: 100%;
   overflow-x: auto;
   box-sizing: border-box;
-  padding: 2px 4px 2px 0;
-  scrollbar-width: none;
-  overflow-x: auto;
+  padding: 2px 10px 2px 2px;
+  scroll-padding-inline: 8px;
   scrollbar-width: none;
 }
 
@@ -1779,7 +1778,7 @@ onUnmounted(() => {
   position: absolute;
   top: 126px;
   left: 10px;
-  right: 10px;
+  right: 88px;
   max-width: 480px;
   z-index: 40;
   border-radius: 14px;
@@ -1978,12 +1977,12 @@ onUnmounted(() => {
   .fc-bar {
     right: 6px;
     top: 6px;
-    gap: 3px;
+    gap: 4px;
   }
   .fc-bar button {
-    min-width: 38px;
-    height: 28px;
-    padding: 0 5px;
+    min-width: 40px;
+    height: 32px;
+    padding: 0 6px;
     font-size: 11px;
   }
 }
@@ -1998,18 +1997,6 @@ onUnmounted(() => {
   background: rgba(190, 18, 60, 0.24);
   border-color: #fb7185;
   color: #fda4af;
-}
-
-@media (max-width: 639px) {
-  .fc-bar {
-    gap: 4px;
-  }
-  .fc-bar button {
-    height: 30px;
-  }
-  .view-mode-switch button {
-    height: 26px !important;
-  }
 }
 
 .legend-popover {

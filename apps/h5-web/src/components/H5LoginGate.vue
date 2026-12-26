@@ -261,8 +261,8 @@ const password = ref("");
   background: #ffffff;
   color: #334155;
   border-radius: 8px;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -316,6 +316,7 @@ const password = ref("");
 .login-tabs button {
   border: 0;
   border-radius: 8px;
+  min-height: 38px;
   padding: 7px 10px;
   font-size: 13px;
   color: #475569;
@@ -389,8 +390,9 @@ const password = ref("");
   background: #f8fafc;
   color: #1e293b;
   border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
+  min-height: 32px;
+  padding: 5px 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
