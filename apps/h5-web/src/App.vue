@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
 import H5SdkCanvas2D from "./components/H5SdkCanvas2D.vue";
 import type Canvas3D from "./components/H5Canvas3D.vue";
@@ -1016,9 +1016,18 @@ onMounted(() => {
   window.addEventListener("hashchange", applyHashDeepLink);
 });
 
+watch(
+  theme,
+  (value) => {
+    document.documentElement.classList.toggle("h5-dark", value === "dark");
+  },
+  { immediate: true },
+);
+
 onUnmounted(() => {
   viewRequest++;
   clearUndoAction();
+  document.documentElement.classList.remove("h5-dark");
   window.removeEventListener("hashchange", applyHashDeepLink);
 });
 </script>
@@ -1560,9 +1569,17 @@ onUnmounted(() => {
   z-index: 15;
 }
 
-.is-dark .h5-topbar {
+.h5-root.is-dark .h5-topbar {
   background: rgba(23, 27, 36, 0.96);
   border-bottom-color: #2a3040;
+}
+
+.h5-root.is-dark :deep(.el-button--primary.is-disabled),
+.h5-root.is-dark :deep(.el-button--primary.is-disabled:hover) {
+  background: #1e293b;
+  border-color: #334155;
+  color: #64748b;
+  opacity: 0.72;
 }
 
 .topbar-row {
@@ -1715,6 +1732,16 @@ onUnmounted(() => {
 
 .stats-pill strong {
   color: #0f172a;
+}
+
+.h5-root.is-dark .stats-pill {
+  background: #232938;
+  border-color: #333c4f;
+  color: #cbd5e1;
+}
+
+.h5-root.is-dark .stats-pill strong {
+  color: #f8fafc;
 }
 
 .zone-chip {
@@ -2137,10 +2164,10 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.is-dark .h5-status {
+.h5-root.is-dark .h5-status {
   background: #171b24;
   border-top-color: #2a3040;
-  color: #94a3b8;
+  color: #cbd5e1;
 }
 
 .status-text {
@@ -2246,7 +2273,73 @@ body,
 }
 
 .el-dialog {
-  background: #ffffff !important;
+  background: #ffffff;
+}
+
+html.h5-dark .el-dialog {
+  background: #171b24 !important;
+  border: 1px solid #2a3040;
+  --el-bg-color: #161d2e;
+  --el-bg-color-overlay: #1a2234;
+  --el-fill-color-blank: #1a2234;
+  --el-fill-color-light: #232d42;
+  --el-text-color-primary: #f1f5f9;
+  --el-text-color-regular: #cbd5e1;
+  --el-text-color-secondary: #94a3b8;
+  --el-text-color-placeholder: #94a3b8;
+  --el-border-color: #334155;
+  --el-border-color-light: #293548;
+}
+
+html.h5-dark .el-dialog__title {
+  color: #f1f5f9;
+}
+
+html.h5-dark .el-dialog__headerbtn .el-dialog__close {
+  color: #94a3b8;
+}
+
+html.h5-dark .el-dialog__body {
+  color: #cbd5e1;
+}
+
+html.h5-dark .el-dialog .el-button--default {
+  --el-button-bg-color: #232d42;
+  --el-button-border-color: #3b4b6b;
+  --el-button-text-color: #e2e8f0;
+}
+
+html.h5-dark .el-dialog .dialog-desc,
+html.h5-dark .el-dialog .stats-overall,
+html.h5-dark .el-dialog .stats-empty {
+  color: #cbd5e1;
+}
+
+html.h5-dark .el-dialog .dialog-stack label {
+  color: #cbd5e1;
+}
+
+html.h5-dark .el-dialog .stats-zone-btn {
+  background: #1f2636;
+  border-color: #2f3a52;
+}
+
+html.h5-dark .el-dialog .stats-zone-btn:hover {
+  background: #263148;
+  border-color: #3b82f6;
+}
+
+html.h5-dark .el-dialog .stats-unzoned:hover {
+  background: #1f2636;
+  border-color: #2f3a52;
+}
+
+html.h5-dark .el-dialog .stats-zone-row {
+  color: #e2e8f0;
+}
+
+html.h5-dark .el-dialog .stats-bar {
+  background: #2c364d;
 }
 
 .dialog-fade-enter-active,
