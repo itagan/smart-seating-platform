@@ -346,7 +346,7 @@ class SeatingService {
     }
 
     ReleaseList releases(String event, String actor) {
-        authorize(event, actor, false);
+        authorizePublishedRead(event, actor, false);
         return new ReleaseList(repository.activeReleaseId(event), repository.releases(event));
     }
 
@@ -403,7 +403,7 @@ class SeatingService {
     }
 
     JsonNode release(String event, String releaseId, String actor) {
-        authorize(event, actor, false);
+        authorizePublishedRead(event, actor, false);
         return frozenRelease(event, releaseId);
     }
 
@@ -413,7 +413,7 @@ class SeatingService {
      */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public LookupReply lookup(String event, String releaseId, String actor, String input) {
-        authorize(event, actor, false, true);
+        authorizePublishedRead(event, actor, true);
         String query = input == null ? "" : input.strip();
         if (query.isEmpty() || input.codePointCount(0, input.length()) > 80) {
             throw invalid("INVALID_QUERY", "查座关键词须包含 1 到 80 个字符");
@@ -442,6 +442,19 @@ class SeatingService {
      */
     void authorize(String event, String actor, boolean edit) {
         authorize(event, actor, edit, edit);
+    }
+
+    private void authorizePublishedRead(String event, String actor, boolean lock) {
+        if (actor == null) {
+            throw new SeatingFailure(401, "UNAUTHENTICATED", "请提供有效服务端凭据", null);
+        }
+        if (repository.membership(event, actor, lock).isPresent()) {
+            return;
+        }
+        if ("viewer".equals(actor) && repository.activeReleaseId(event) != null) {
+            return;
+        }
+        throw new SeatingFailure(403, "FORBIDDEN", "当前账户无此活动权限", null);
     }
 
     private void authorize(String event, String actor, boolean edit, boolean lock) {
