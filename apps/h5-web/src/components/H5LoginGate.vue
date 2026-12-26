@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../lib/ep";
 
 /**
@@ -8,7 +8,7 @@ import { ElButton, ElInput, ElOption, ElSelect } from "../lib/ep";
  * 同时支持工作人员/管理员凭服务凭据进入现场轻量调座工作台。
  */
 const DEMO_EVENT_PRESETS = [
-  { eventId: "venue-event-a", label: "合成演示会场 (88席)", sampleTicket: "DEMO-003" },
+  { eventId: "venue-event-a", label: "合成演示会场（默认演示）", sampleTicket: "DEMO-003" },
   { eventId: "showcase-10000", label: "万人体育馆看台 (10,000席)", sampleTicket: "W10000-00003" },
   { eventId: "showcase-3600", label: "三千人综合会展 (3,600席)", sampleTicket: "M3600-00003" },
   { eventId: "showcase-1000", label: "千人国际峰会厅 (1,008席)", sampleTicket: "K1000-00003" },
@@ -27,6 +27,9 @@ const props = defineProps<{
 function isEventReady(id: string) {
   return !props.availableEventIds?.length || props.availableEventIds.includes(id);
 }
+const hasUnavailablePresets = computed(() =>
+  DEMO_EVENT_PRESETS.some((item) => !isEventReady(item.eventId)),
+);
 
 const emit = defineEmits<{
   "update:eventChoice": [value: string];
@@ -129,6 +132,7 @@ const password = ref("");
               type="button"
               class="demo-chip"
               :disabled="busy || !isEventReady('venue-event-a')"
+              :title="isEventReady('venue-event-a') ? '' : '需先在 PC 端初始化并发布该活动'"
               @click="emit('enterAttendee', { preferredEventId: 'venue-event-a', query: '张伟' })"
             >
               ✨ 演示会场 · 张伟(同名消歧)
@@ -137,6 +141,7 @@ const password = ref("");
               type="button"
               class="demo-chip"
               :disabled="busy || !isEventReady('showcase-10000')"
+              :title="isEventReady('showcase-10000') ? '' : '需先在 PC 端初始化并发布该案例'"
               @click="emit('enterAttendee', { preferredEventId: 'showcase-10000', query: '张伟' })"
             >
               🏟️ 万人场 · 张伟(同名消歧)
@@ -145,6 +150,7 @@ const password = ref("");
               type="button"
               class="demo-chip"
               :disabled="busy || !isEventReady('showcase-100')"
+              :title="isEventReady('showcase-100') ? '' : '需先在 PC 端初始化并发布该案例'"
               @click="emit('enterAttendee', { preferredEventId: 'showcase-100', query: 'B100-00003' })"
             >
               🍽️ 百人圆桌 · VIP 席位
@@ -153,11 +159,15 @@ const password = ref("");
               type="button"
               class="demo-chip"
               :disabled="busy || !isEventReady('showcase-1000')"
+              :title="isEventReady('showcase-1000') ? '' : '需先在 PC 端初始化并发布该案例'"
               @click="emit('enterAttendee', { preferredEventId: 'showcase-1000', query: 'K1000-00028' })"
             >
               🎤 千人峰会 · 我的座位
             </button>
           </div>
+          <small v-if="hasUnavailablePresets" class="demo-unavailable-hint">
+            灰置案例需先在 PC 管理端「1. 会场搭建 → 百至万人案例」初始化并发布 H5 查座版。
+          </small>
         </div>
 
         <p class="demo-disclaimer">
@@ -371,6 +381,21 @@ const password = ref("");
   border-color: #93c5fd;
   background: #eff6ff;
   color: #1d4ed8;
+}
+
+.demo-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.demo-unavailable-hint {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.h5-login.is-dark .demo-unavailable-hint {
+  color: #94a3b8;
 }
 
 .h5-login.is-dark .demo-chip {
