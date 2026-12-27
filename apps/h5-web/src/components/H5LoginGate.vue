@@ -115,6 +115,7 @@ const password = ref("");
         <ElInput
           id="att-query"
           :model-value="props.ticketInput"
+          maxlength="80"
           placeholder="输入姓名、票号或席号（可留空）"
           clearable
           :disabled="busy"
@@ -219,7 +220,9 @@ const password = ref("");
 }
 
 .login-card {
-  width: min(100%, 420px);
+  width: 100%;
+  max-width: 420px;
+  box-sizing: border-box;
   display: grid;
   gap: 12px;
   padding: 18px;
@@ -232,7 +235,18 @@ const password = ref("");
 @media (max-width: 639px) {
   .h5-login {
     align-items: flex-start;
-    padding: 16px 12px;
+    padding: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .h5-login {
+    padding: 8px;
+  }
+  .login-card {
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
   }
 }
 

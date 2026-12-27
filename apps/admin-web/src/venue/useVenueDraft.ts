@@ -541,7 +541,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     transformForm.value = { name, x, z, rotationY };
     editMode.value = "transform";
     error.value = "";
-    message.value = "调整名称、坐标或朝向，预览后确认保存。";
+    message.value = "调整名称、坐标或朝向后点击应用保存。";
   }
 
   /** Gesture commits use the revision frozen at pointer-down and never overwrite a newer draft. */

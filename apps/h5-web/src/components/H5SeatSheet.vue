@@ -762,6 +762,16 @@ async function copyShareLink() {
   background: #ffffff;
 }
 
+@media (max-width: 380px) {
+  .qr-card {
+    flex-direction: column;
+    text-align: center;
+  }
+  .qr-meta {
+    width: 100%;
+  }
+}
+
 .qr-box {
   flex: none;
   border-radius: 8px;
