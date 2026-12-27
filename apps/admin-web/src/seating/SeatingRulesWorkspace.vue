@@ -1458,12 +1458,17 @@ async function onImportFileChange(event: Event) {
   color: #64748b;
 }
 .link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  height: auto;
   border: none;
   background: transparent;
   color: #2563eb;
   cursor: pointer;
   padding: 0;
   font-size: 11px;
+  line-height: 1.4;
   text-decoration: underline;
 }
 .rules-empty {
@@ -1532,12 +1537,17 @@ async function onImportFileChange(event: Event) {
 }
 .rail-batch-ops button,
 .conflict-filters button {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  min-height: 24px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
   border-radius: 4px;
-  padding: 1px 6px;
+  padding: 0 8px;
   font-size: 11px;
+  line-height: 1;
   cursor: pointer;
 }
 .rail-batch-ops button.danger {
@@ -1907,6 +1917,8 @@ async function onImportFileChange(event: Event) {
   color: #dc2626;
   border-radius: 4px;
   height: 24px;
+  min-height: 24px;
+  padding: 0;
   cursor: pointer;
 }
 .empty-hint {
