@@ -615,12 +615,17 @@ defineExpose({ locateSelection });
   overflow-x: auto;
 }
 .zone-jump-btn {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 9px;
   border: 1px solid #dbe2ee;
   border-radius: 6px;
   background: #f8fafd;
   color: #334155;
   font-size: 12px;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }

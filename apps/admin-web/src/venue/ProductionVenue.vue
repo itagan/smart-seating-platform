@@ -2824,9 +2824,9 @@ watch(featureForm, () => {
 }
 .product-header strong { display:flex; align-items:center; gap:8px; font-size:20px; }
 .product-header strong svg { color:#4f5ecd; }
-.product-header a { padding:5px 8px; border:1px solid #dce5f2; border-radius:8px; background:#fff; color:#415372; font-size:12px; text-decoration:none; flex-shrink:0; }
+.product-header a { display:inline-flex; align-items:center; justify-content:center; height:var(--ui-control-h-md, 32px); min-height:var(--ui-control-h-md, 32px); padding:0 12px; border:1px solid #dce5f2; border-radius:var(--el-border-radius-base, 6px); background:#fff; color:#415372; font-size:13px; line-height:1; text-decoration:none; flex-shrink:0; box-sizing:border-box; }
 .product-header a:hover { border-color:#9ebff0; color:var(--blue); background:#f5f9ff; }
-.header-actions :deep(.el-button) { border-radius:8px; }
+.header-actions :deep(.el-button) { height:var(--ui-control-h-md, 32px); min-height:var(--ui-control-h-md, 32px); padding:0 12px; border-radius:var(--el-border-radius-base, 6px); font-size:13px; line-height:1; margin-left:0; }
 .workspace-readonly-notice { display:flex; align-items:center; gap:10px; height:var(--readonly-notice-height); padding:0 16px; border-block-end:1px solid #dfc18d; background:#fff3df; color:#704d16; font-size:13px; }
 .local-badge { color:#586a84; background:transparent; border:1px dashed #cbd5e1; border-radius:999px; padding:2px 8px; font-size:11px; }
 .revision { color:#415372; background:#edf1f8; border-radius:6px; padding:4px 8px; font-size:12px; }
@@ -3083,6 +3083,7 @@ watch(featureForm, () => {
 .library-guidance small { font-size:11px; }
 .resource-search { display:grid; gap:6px; }
 .object-zone-filter :deep(.el-select), .object-zone-filter :deep(.el-button) { width:100%; }
+.object-zone-filter :deep(.el-select__wrapper), .object-zone-filter :deep(.el-button) { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); }
 /*
  * 全局旧原型label使用三个:not选择器及12px外边距；显式限定工作台层级，避免其撑高搜索区。
  * 同时覆盖旧button的36px最小高度，紧凑工具声明的高度才能实际生效。
@@ -3099,8 +3100,9 @@ watch(featureForm, () => {
 .empty-selection-note { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; max-width:100%; padding:2px 6px; background:transparent; color:#52617b; font-size:12px; line-height:1.45; }
 .empty-selection-note strong { color:#1e293b; white-space:nowrap; }
 .history-actions { gap:4px; }
-.history-actions :deep(.el-button) { width:30px; height:30px; min-height:30px; padding:0; }
-.editor-action-row :deep(.panel-tools .el-button) { min-height:30px; }
+.history-actions :deep(.el-button) { width:var(--ui-control-h-sm, 28px); height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); padding:0; }
+.editor-action-row :deep(.el-button),
+.editor-action-row :deep(.panel-tools .el-button) { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); }
 .editor-action-row { gap:4px; }
 /*
  * 用实际工作区宽度合并工具行，侧栏折叠与专注共用同一条件。
@@ -3151,9 +3153,10 @@ watch(featureForm, () => {
 }
 @container venue-workspace (min-width: 660px) {
   .confirmed-inventory { margin-inline:auto; }
-  .workspace-check-status { display:inline-flex; flex:0 1 auto; max-width:190px; min-width:0; min-height:26px; height:26px; padding:0 6px; margin:0; }
+  .workspace-check-status { display:inline-flex; align-items:center; flex:0 1 auto; max-width:190px; min-width:0; min-height:var(--ui-control-h-sm, 28px); height:var(--ui-control-h-sm, 28px); padding:0 8px; margin:0; }
   .workspace-check-status :deep(span) { overflow:hidden; text-overflow:ellipsis; display:block; }
 }
+.go-rules-btn { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); padding:0 10px; line-height:1; }
 .workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
@@ -3168,16 +3171,21 @@ watch(featureForm, () => {
   .venue-product.readonly-workspace { --product-header-height:calc(46px + var(--readonly-notice-height)); }
   .product-header { height:46px; padding:0 12px; }
   .product-header strong { font-size:17px; }
+  .product-header a,
+  .header-actions :deep(.el-button),
+  .activity-switch :deep(.el-select__wrapper) { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); padding:0 10px; font-size:12px; }
   .workbench { padding:4px 6px 0; column-gap:6px; row-gap:4px; grid-template-rows:minmax(0,1fr) 22px; }
   /* 与短屏左右内边距匹配，避免切换 3D 时焦点将工作台横向滚动 2px。 */
   .editor-status { margin-inline:-6px; }
   .draft-list { padding:0; gap:0; border-radius:12px; }
   .inspector { padding:10px 11px; gap:9px; border-radius:12px; }
-  .workspace :deep(.view-toolbar .el-button) { height:28px; min-height:28px; }
-  .editor-action-row { min-height:26px; }
+  .workspace :deep(.view-toolbar .el-button) { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); }
+  .editor-action-row { min-height:var(--ui-control-h-sm, 28px); }
   .editor-action-row :deep(.el-button),
-  .history-actions :deep(.el-button) { height:26px; min-height:26px; }
-  .history-actions :deep(.el-button) { width:26px; }
+  .history-actions :deep(.el-button),
+  .history-actions :deep(summary) { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); }
+  .history-actions :deep(.el-button),
+  .history-actions :deep(summary) { width:var(--ui-control-h-sm, 28px); }
   .workspace-heading { min-height:24px; padding:1px 6px; }
 }
 @media (max-width: 1380px) {

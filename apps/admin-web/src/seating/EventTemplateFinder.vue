@@ -197,10 +197,10 @@ h3, p, ul { margin:0; }
 p { color:#52617b; font-size:13px; line-height:1.6; }
 .filters { display:grid; grid-template-columns:1fr 1fr 106px auto; align-items:end; gap:12px; }
 .filters label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; display:grid; min-width:0; gap:5px; font-size:13px; }
-.filters .history { grid-auto-flow:column; align-items:center; min-height:38px; }
-.filters :deep(.el-select__wrapper) { min-height:38px; }
+.filters .history { grid-auto-flow:column; align-items:center; min-height:var(--ui-control-h-md, 32px); }
+.filters :deep(.el-select__wrapper) { min-height:var(--ui-control-h-md, 32px); }
 .filters :deep(.el-select__input), .filters :deep(.el-input__inner) { min-height:0; }
-.filters :deep(.el-input__wrapper) { min-height:36px; }
+.filters :deep(.el-input__wrapper) { min-height:var(--ui-control-h-md, 32px); }
 ul { padding:0; max-height:clamp(105px,calc(90vh - 440px),32vh); overflow:auto; list-style:none; }
 .seats { display:inline-block; margin-left:8px; font-size:12px; font-weight:600; color:#1e40af; }
 .capacity { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#f8fafc; border-radius:6px; font-size:13px; }

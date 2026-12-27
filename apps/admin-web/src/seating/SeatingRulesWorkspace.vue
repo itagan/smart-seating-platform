@@ -3,7 +3,7 @@ import { conditionFields } from './person-fields';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
-import { ElButton, ElCheckbox, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
+import { ElButton, ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, ElInput, ElInputNumber, ElOption, ElSelect, ElTag } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
@@ -75,7 +75,7 @@ async function reviewDomain(id:string) {
 }
 const conflictFilter = ref<'ALL' | 'ERROR' | 'WARN'>('ALL');
 const importInputRef = ref<HTMLInputElement>();
-const moreMenuRef = ref<HTMLDetailsElement>();
+const moreMenuRef = ref<{ $el?: HTMLElement }>();
 const fieldsOpen = ref(false);
 const initialField = ref('');
 /**
@@ -107,13 +107,19 @@ function closeFields() {
       selectorEditorRef.value.focusFieldsShortcut();
       return;
     }
-    moreMenuRef.value?.querySelector('summary')?.focus();
+    (moreMenuRef.value?.$el as HTMLElement | undefined)?.focus();
   });
 }
 watch(() => props.workspace.activePlan.value?.planId, closeFields);
 
 function closeMoreMenu() {
-  if (moreMenuRef.value) moreMenuRef.value.open = false;
+  /* ElDropdown 自动处理关闭与外部点击，此处保留占位供试排回调复用。 */
+}
+
+function handleMoreCommand(command: string) {
+  if (command === 'fields') showFields('menu');
+  else if (command === 'export') handleExportJson();
+  else if (command === 'import') triggerImportJson();
 }
 
 const activePlan = computed(() => props.workspace.activePlan.value);
@@ -672,21 +678,13 @@ function onKeyDown(event: KeyboardEvent) {
   }
 }
 
-function onDocumentPointerDown(event: PointerEvent) {
-  if (moreMenuRef.value?.open && !(event.target instanceof Node && moreMenuRef.value.contains(event.target))) {
-    closeMoreMenu();
-  }
-}
-
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('pointerdown', onDocumentPointerDown);
 });
 onBeforeUnmount(() => {
   clearPreview();
   props.workspace.message.value = '';
   window.removeEventListener('keydown', onKeyDown);
-  window.removeEventListener('pointerdown', onDocumentPointerDown);
 });
 
 async function handleSave() {
@@ -833,20 +831,16 @@ async function onImportFileChange(event: Event) {
           服务端独立求解
         </ElButton>
         <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
-        <details v-if="!awaitingRules" ref="moreMenuRef" class="rules-more-menu" @keydown.esc.stop.prevent="closeMoreMenu">
-          <summary>更多 ▾</summary>
-          <div class="more-menu-panel">
-            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="showFields('menu')">
-              本场名单字段
-            </ElButton>
-            <ElButton size="small" :disabled="!activePlan || workspace.busy.value" @click="closeMoreMenu(); handleExportJson()">
-              导出规则 JSON
-            </ElButton>
-            <ElButton size="small" :disabled="!activePlan || !canEdit || workspace.busy.value" @click="closeMoreMenu(); triggerImportJson()">
-              导入规则 JSON
-            </ElButton>
-          </div>
-        </details>
+        <ElDropdown v-if="!awaitingRules" trigger="click" placement="bottom-end" @command="handleMoreCommand">
+          <ElButton ref="moreMenuRef" size="small">更多 ▾</ElButton>
+          <template #dropdown>
+            <ElDropdownMenu>
+              <ElDropdownItem command="fields" :disabled="!activePlan || workspace.busy.value">本场名单字段</ElDropdownItem>
+              <ElDropdownItem command="export" :disabled="!activePlan || workspace.busy.value">导出规则 JSON</ElDropdownItem>
+              <ElDropdownItem command="import" :disabled="!activePlan || !canEdit || workspace.busy.value">导入规则 JSON</ElDropdownItem>
+            </ElDropdownMenu>
+          </template>
+        </ElDropdown>
       </div>
     </header>
 
@@ -1386,53 +1380,33 @@ async function onImportFileChange(event: Event) {
   flex-shrink: 0;
   white-space: nowrap;
 }
+/* 规则顶栏控件统一 28px 高度标尺，保持选择器、复选框、按钮与下拉触发器水平齐平。 */
+.rules-topbar-left :deep(.el-select__wrapper),
+.rules-topbar-actions :deep(.el-button),
+.rules-topbar-actions :deep(.el-select__wrapper) {
+  height: var(--ui-control-h-sm, 28px);
+  min-height: var(--ui-control-h-sm, 28px);
+  border-radius: var(--el-border-radius-base, 6px);
+  font-size: 12px;
+  line-height: 1;
+}
+.rules-topbar-actions :deep(.el-button) {
+  padding: 0 10px;
+  margin-left: 0;
+}
+.rules-topbar-actions :deep(.el-checkbox) {
+  height: var(--ui-control-h-sm, 28px);
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+}
+.rules-topbar-actions :deep(.el-dropdown) {
+  display: inline-flex;
+  align-items: center;
+}
 .rules-brand {
   font-size: 14px;
   color: #111827;
-}
-.rules-more-menu {
-  position: relative;
-}
-.rules-more-menu summary {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #606266;
-  font-size: 12px;
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-.rules-more-menu summary:hover {
-  border-color: #c6e2ff;
-  color: #409eff;
-  background: #ecf5ff;
-}
-.rules-more-menu summary::-webkit-details-marker {
-  display: none;
-}
-.more-menu-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 30;
-  display: grid;
-  gap: 4px;
-  min-width: 136px;
-  padding: 6px;
-  border: 1px solid #dbe2ee;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
-}
-.more-menu-panel :deep(.el-button) {
-  margin-left: 0;
-  justify-content: flex-start;
-  width: 100%;
 }
 .rules-banner {
   margin: 0;
@@ -1484,12 +1458,17 @@ async function onImportFileChange(event: Event) {
   color: #64748b;
 }
 .link-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  height: auto;
   border: none;
   background: transparent;
   color: #2563eb;
   cursor: pointer;
   padding: 0;
   font-size: 11px;
+  line-height: 1.4;
   text-decoration: underline;
 }
 .rules-empty {
@@ -1558,12 +1537,17 @@ async function onImportFileChange(event: Event) {
 }
 .rail-batch-ops button,
 .conflict-filters button {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  min-height: 24px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #475569;
   border-radius: 4px;
-  padding: 1px 6px;
+  padding: 0 8px;
   font-size: 11px;
+  line-height: 1;
   cursor: pointer;
 }
 .rail-batch-ops button.danger {
@@ -1933,6 +1917,8 @@ async function onImportFileChange(event: Event) {
   color: #dc2626;
   border-radius: 4px;
   height: 24px;
+  min-height: 24px;
+  padding: 0;
   cursor: pointer;
 }
 .empty-hint {
