@@ -48,7 +48,7 @@ export function useVenueSpatialPanel(options: {
       ? '尚未检查'
       : options.spatial.stale.value
         ? '上次报告已过期，请重检'
-        : '已有当前修订的受限报告',
+        : '已完成基础排布检查（现场项待核验）',
   );
 
   /**

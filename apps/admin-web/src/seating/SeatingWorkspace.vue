@@ -993,7 +993,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
           <label>
             <span>嘉宾等级</span>
             <ElSelect v-model="tempPerson.vipLevel" size="small" :disabled="workspace.busy.value">
-              <ElOption value="STANDARD" label="普通（STANDARD）" />
+              <ElOption value="STANDARD" label="普通" />
               <ElOption value="VIP" label="VIP 嘉宾" />
               <ElOption value="NONE" label="无等级（NONE）" />
             </ElSelect>

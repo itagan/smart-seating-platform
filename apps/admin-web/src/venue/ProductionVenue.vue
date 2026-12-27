@@ -150,7 +150,7 @@ watch(workspaceTab, (tab, prev) => {
   if (prev && prev !== tab && !seatingWorkspace.pendingCommandId.value && !seatingWorkspace.conflictNeedsReload.value) {
     seatingWorkspace.error.value = '';
   }
-  if (tab === 'venue' && (prev === 'rules' || prev === 'seating') && !state.value?.draftId && !creatingRoom.value && drafts.value.length > 0 && !lockedNavigation.value) {
+  if (!state.value?.draftId && !creatingRoom.value && drafts.value.length > 0 && !lockedNavigation.value) {
     const preferred = seatingWorkspace.activePlan.value?.draftId;
     const target = drafts.value.find(item => item.draftId === preferred)?.draftId ?? drafts.value[0]?.draftId;
     if (target) void openDraft(target);
@@ -746,6 +746,16 @@ async function closeDifferences() {
   differencesButton.value?.ref?.focus();
 }
 const creatingRoom = computed(() => editMode.value === "create" || editMode.value === "template-create");
+watch(
+  [workspaceTab, drafts, () => state.value?.draftId, () => seatingWorkspace.activePlan.value?.draftId],
+  ([tab, draftList, openDraftId, planDraftId]) => {
+    if (tab !== 'venue' && !openDraftId && !creatingRoom.value && !lockedNavigation.value && draftList.length > 0) {
+      const target = draftList.find(item => item.draftId === planDraftId)?.draftId ?? draftList[0]?.draftId;
+      if (target) void openDraft(target);
+    }
+  },
+  { immediate: true },
+);
 const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
 const draftSearch = ref('');
 const filteredDrafts = computed(() => {
@@ -2028,7 +2038,7 @@ watch(featureForm, () => {
               <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
               <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
               <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
-                        @click="openH5PublishDialog">发布 H5 查座版</ElButton>
+                        @click="openH5PublishDialog">发布空场导览（不含座次）</ElButton>
               <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
                         @click="exportFloorplan">导出 2D 平面图</ElButton>
             </div>

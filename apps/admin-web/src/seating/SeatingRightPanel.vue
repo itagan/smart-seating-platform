@@ -260,6 +260,18 @@ watch(() => props.selectedSeat?.entityId, () => {
   transferTargetId.value = '';
 });
 
+const shareCopied = ref(false);
+async function copyH5Url() {
+  if (!props.h5Url) return;
+  try {
+    await navigator.clipboard.writeText(props.h5Url);
+    shareCopied.value = true;
+    setTimeout(() => { shareCopied.value = false; }, 2000);
+  } catch {
+    shareCopied.value = false;
+  }
+}
+
 function locateNextAvailableSeat() {
   const seats = props.projection?.seats;
   const proj = props.projection;
@@ -412,7 +424,10 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <div class="card-head">
         <h2>席位与人员操作</h2>
         <div class="release-head-links">
-          <ElButton v-if="projection?.counts.availableSeats" link type="primary" size="small" @click="locateNextAvailableSeat">
+          <ElButton v-if="projection?.counts.availableSeats" link type="primary" size="small"
+                    :disabled="!selectedPerson"
+                    :title="selectedPerson ? '定位适合当前人员的可用空席' : '请先在左侧选择一位未排人员'"
+                    @click="locateNextAvailableSeat">
             定位空席
           </ElButton>
           <ElButton link size="small" @click="seatOpsOpen = !seatOpsOpen">{{ seatOpsOpen ? '收起' : '展开' }}</ElButton>
@@ -533,6 +548,9 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
           <ElButton v-if="workspace.releases.value.length >= 2 || (workspace.releases.value.length >= 1 && !!plan)" link type="primary" size="small" @click="openReleaseDiff">
             对比版本差异
           </ElButton>
+          <ElButton v-if="h5Url && workspace.releases.value.length" link type="primary" size="small" @click="copyH5Url">
+            {{ shareCopied ? '已复制链接' : '复制查座链接' }}
+          </ElButton>
           <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
             打开 H5 查座端
           </a>
@@ -541,7 +559,8 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <div v-if="live" class="release-context" :class="{ switching }" role="status">
         <strong>查座使用 v{{ live.versionNumber }} · {{ sourceName }} r{{ live.planRevision }}</strong>
         <span v-if="switching">编辑 r{{ plan?.planRevision }} · {{ plan?.name }}</span>
-        <span v-else-if="plan && plan.planRevision !== live.planRevision">正在编辑同一方案 r{{ plan.planRevision }}</span>
+        <span v-else-if="plan && plan.planRevision !== live.planRevision">有未发布调整 · 正在编辑 r{{ plan.planRevision }}</span>
+        <span v-else-if="plan">已同步线上 v{{ live.versionNumber }}</span>
       </div>
       <section v-if="preflight" class="preflight-box" aria-label="发布前核对">
         <div><b>编辑方案：</b>{{ preflight.planName }}（座次 r{{ preflight.planRevision }} · 已排 {{ preflight.assignedCount }}/{{ preflight.totalSeats }}）</div>

@@ -108,6 +108,13 @@ function appearance(): SceneAppearance {
 
 function buildOverlays() {
   const overlays = new Map<string, SeatOverlay>();
+  if (props.legendFilter === "available") {
+    for (const seat of props.seats) {
+      if (!seat.disabled && !seat.locked && !seat.person) {
+        overlays.set(seat.seatId, { ringColor: "#0ea5e9" });
+      }
+    }
+  }
   for (const id of props.highlightedSeatIds ?? []) {
     overlays.set(id, { ringColor: "#7c3aed" });
   }
@@ -446,6 +453,7 @@ watch(
     props.peerSeatIds,
     props.swapSourceSeatId,
     props.highlightedSeatIds,
+    props.legendFilter,
   ] as const,
   () => {
     syncVisualStates();
