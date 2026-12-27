@@ -2539,8 +2539,8 @@ watch(featureForm, () => {
                 <span class="numeric-placement-title" :title="placingCustomPreset?.name ?? placement.preset.name">放置：{{ placingCustomPreset?.name ?? placement.preset.name }}</span>
                 <ElButton size="small" :disabled="busy" @click="cancelEdit">取消</ElButton>
               </div>
-              <!-- 数值放置只在选中物品后出现。默认展示输入与预览，画布点放仍可直接使用。 -->
-              <details class="numeric-placement-details" open>
+              <!-- 数值放置默认折叠，保留左栏分类与物品列表空间；仅在冲突或输入校验报错时自动展开。 -->
+              <details class="numeric-placement-details" :open="!placementInLibrary || phase === 'conflict' || !!previewIssue || undefined">
                 <summary v-if="placementInLibrary">按坐标精确放置</summary>
                 <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
                 <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
