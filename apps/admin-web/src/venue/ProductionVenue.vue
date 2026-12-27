@@ -1797,6 +1797,15 @@ async function canvasPlacement(base: GestureBase, x: number, z: number) {
       if (editMode.value === "table" && !previewIssue.value) {
         await previewTable();
         if (candidate.value) await submit();
+        if (editMode.value === "table" && phase.value === "ready" && !candidate.value) {
+          const reason = error.value || previewIssue.value;
+          cancelEdit();
+          if (reason) message.value = `已按默认尺寸放置「${placed.name}」（未自动套用常用参数：${reason}）`;
+        }
+      } else if (editMode.value === "table" && phase.value === "ready") {
+        const reason = previewIssue.value;
+        cancelEdit();
+        if (reason) message.value = `已按默认尺寸放置「${placed.name}」（未自动套用常用参数：${reason}）`;
       }
     }
   }
@@ -2634,7 +2643,7 @@ watch(featureForm, () => {
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
-          <details v-if="inspectorTable" :key="selectedId" class="inline-table">
+          <details v-if="inspectorTable" :key="selectedId" class="inline-table" :open="editMode === 'table' || undefined">
             <summary>{{ isEquipmentKind(selectedEntity?.kind) ? '设备尺寸配置' : '桌型、席位与编号' }}</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
