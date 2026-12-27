@@ -294,8 +294,14 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
     if (q) {
       searchQuery.value = q;
       await runAttendeeLookup(q);
-    } else {
+    } else if (eventId.value === "venue-event-a" || eventId.value.startsWith("showcase-")) {
       pickRepresentativeSeat();
+    } else {
+      selectedSeatId.value = null;
+      mySeatId.value = null;
+      statusMessage.value = "请输入姓名、票号或席位号查找您的座位";
+      await nextTick();
+      canvasRef.value?.fitRoom();
     }
   } catch (error) {
     authError.value = error instanceof Error ? error.message : "连接服务失败";
@@ -1254,7 +1260,17 @@ onUnmounted(() => {
         <div v-if="projection" class="zone-strip">
           <div v-if="roleMode === 'staff'" class="stats-pill" aria-label="席位统计">
             <strong>{{ projection.totals.occupiedSeats }}</strong>/{{ projection.totals.totalSeats }}
-            <span>空 {{ projection.totals.availableSeats }}<template v-if="projection.totals.disabledSeats"> · 停 {{ projection.totals.disabledSeats }}</template></span>
+            <button
+              type="button"
+              class="stats-empty-btn"
+              :class="{ active: legendFilter === 'available' }"
+              :aria-pressed="legendFilter === 'available'"
+              title="点击高亮空座"
+              @click="toggleLegendFilter('available')"
+            >
+              空 {{ projection.totals.availableSeats }}
+            </button>
+            <span v-if="projection.totals.disabledSeats">· 停 {{ projection.totals.disabledSeats }}</span>
           </div>
           <button
             type="button"
@@ -1505,7 +1521,7 @@ onUnmounted(() => {
           @focus-seat="id => canvasRef?.focusSeat(id)"
           @jump-to-seat="jumpToSeat"
           @back-to-my-seat="mySeatId && setMySeatAndFocus(mySeatId)"
-          @start-swap="id => { swapSourceSeatId = id; selectedSeatId = null; }"
+          @start-swap="id => { swapSourceSeatId = id; selectedSeatId = null; searchQuery = ''; }"
           @cancel-swap="if (swapSourceSeatId) selectedSeatId = swapSourceSeatId; swapSourceSeatId = null;"
           @confirm-swap="handleConfirmSwap"
           @assign="handleAssign"
@@ -1839,6 +1855,28 @@ onUnmounted(() => {
   color: #0f172a;
 }
 
+.stats-empty-btn {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #0369a1;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.stats-empty-btn:hover {
+  background: #e0f2fe;
+}
+
+.stats-empty-btn.active {
+  border-color: #0ea5e9;
+  background: #e0f2fe;
+  color: #0c4a6e;
+}
+
 .h5-root.is-dark .stats-pill {
   background: #232938;
   border-color: #333c4f;
@@ -1847,6 +1885,17 @@ onUnmounted(() => {
 
 .h5-root.is-dark .stats-pill strong {
   color: #f8fafc;
+}
+
+.h5-root.is-dark .stats-empty-btn {
+  color: #7dd3fc;
+}
+
+.h5-root.is-dark .stats-empty-btn:hover,
+.h5-root.is-dark .stats-empty-btn.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.22);
+  color: #e0f2fe;
 }
 
 .zone-chip {

@@ -255,12 +255,13 @@ async function copyShareLink() {
           v-if="seat && !swapValidationError"
           type="primary"
           size="small"
+          style="min-height: 34px"
           :disabled="busy || !!pendingRecovery"
           @click="emit('confirmSwap', swapSourceSeat.seatId, seat.seatId)"
         >
-          确认原子换座
+          确认换座
         </ElButton>
-        <ElButton size="small" :disabled="busy" @click="emit('cancelSwap')">取消换座</ElButton>
+        <ElButton size="small" style="min-height: 34px" :disabled="busy" @click="emit('cancelSwap')">取消换座</ElButton>
       </div>
     </section>
 

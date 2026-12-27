@@ -1219,7 +1219,7 @@ async function createZoneFromSelection() {
     depth: rect.depth,
     sourceDetail: `由已选 ${targets.length} 件物品外接框生成（待现场核验）`,
   };
-  message.value = `已按所选 ${targets.length} 件物品生成分区范围（${rect.width} × ${rect.depth} 米），可预览并确认保存。`;
+  message.value = `已按所选 ${targets.length} 件物品生成分区范围（${rect.width} × ${rect.depth} 米），确认信息后点击「创建并保存」。`;
 }
 
 /**
@@ -1897,7 +1897,7 @@ function applyDrawnFeatureRect(rect: { x: number; z: number; width: number; dept
     depth: rect.depth,
     sourceDetail: defaultSource,
   };
-  message.value = `已框选区域（${rect.width} × ${rect.depth} 米），可预览并确认保存。`;
+  message.value = `已框选区域（${rect.width} × ${rect.depth} 米），确认信息后点击「创建并保存」。`;
 }
 watch(featureForm, () => {
   if (editMode.value === "feature" && !busy.value && !candidate.value && phase.value === "ready") error.value = "";
@@ -2574,8 +2574,8 @@ watch(featureForm, () => {
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="previewIssue" class="hint form-issue" role="status">{{ previewIssue }}</p>
           <VenueRoomForm v-model="form" :disabled="busy" :can-preview="canPreview"
-                         :submit-label="editMode === 'configure' ? '应用保存' : '预览创建房间'"
-                         @preview="editMode === 'configure' ? savePreviewDirectly() : preview()" @cancel="cancelEdit" />
+                         :submit-label="editMode === 'configure' ? '应用保存' : '创建房间'"
+                         @preview="savePreviewDirectly" @cancel="cancelEdit" />
         </template>
         <template v-else-if="selectedFeature && inspectorFeature">
           <h2 class="object-title">{{ selectedFeature.name }}</h2>

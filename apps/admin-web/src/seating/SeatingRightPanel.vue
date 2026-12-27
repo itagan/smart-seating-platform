@@ -546,13 +546,13 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
         <h2>正式发布与版本</h2>
         <div class="release-head-links">
           <ElButton v-if="workspace.releases.value.length >= 2 || (workspace.releases.value.length >= 1 && !!plan)" link type="primary" size="small" @click="openReleaseDiff">
-            对比版本差异
+            版本对比
           </ElButton>
           <ElButton v-if="h5Url && workspace.releases.value.length" link type="primary" size="small" @click="copyH5Url">
-            {{ shareCopied ? '已复制链接' : '复制查座链接' }}
+            {{ shareCopied ? '已复制' : '复制链接' }}
           </ElButton>
           <a v-if="h5Url && workspace.releases.value.length" :href="h5Url" target="_blank" rel="noopener" class="h5-link">
-            打开 H5 查座端
+            打开 H5
           </a>
         </div>
       </div>

@@ -487,6 +487,9 @@ watch(
 
 function openSwapPreview(seatA: string, seatB: string) {
   if (!activePlan.value || !projection.value || !props.canEdit || props.workspace.busy.value) return;
+  if (!props.workspace.pendingCommandId.value && !props.workspace.conflictNeedsReload.value) {
+    props.workspace.error.value = '';
+  }
   const impact = previewManualSwap(
     activePlan.value,
     projection.value,
