@@ -1639,9 +1639,16 @@ const inspectorPose = computed<ObjectPose | undefined>({
   set(input) {
     if (!input || inspectorMode.value !== '2d') return;
     const confirmed = selectedEntity.value;
+    if (confirmed && input.name === confirmed.name
+        && Math.abs(input.x - confirmed.x) < 1e-6
+        && Math.abs(input.z - confirmed.z) < 1e-6
+        && Math.abs(input.rotationY - confirmed.rotationY) < 1e-6) {
+      if (editMode.value === 'transform' && !busy.value && !candidate.value && phase.value === 'ready') {
+        cancelEdit();
+      }
+      return;
+    }
     if (canEditSelectedPose.value && confirmed) {
-      if (input.name === confirmed.name && input.x === confirmed.x
-          && input.z === confirmed.z && input.rotationY === confirmed.rotationY) return;
       startTransform();
     }
     if (editMode.value === 'transform' && !busy.value && !candidate.value && phase.value === 'ready') {
@@ -2864,7 +2871,10 @@ watch(featureForm, () => {
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
 .workspace { position:relative; display:flex; flex-direction:column; padding:0; min-width:0; height:100%; min-height:0; }
 .workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:26px; margin-top:2px; margin-bottom:0; padding:2px 8px; background:#f8fafd; border:1px solid #e6edf7; border-radius:8px; }
-.workspace-heading h1 { flex:0 1 auto; min-width:0; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-heading h1 { flex:0 1 auto; min-width:84px; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width: 1360px) {
+  .workspace-heading { gap:5px; padding:2px 6px; }
+}
 .workspace-heading > .revision,.workspace-heading > .el-button { flex-shrink:0; }
 .workspace .workspace-heading h1 { padding:3px 7px; border-radius:6px; background:#edf1f8; font-size:12px; font-weight:500; color:#415372; }
 .workspace-heading .revision { padding:2px 6px; background:transparent; }

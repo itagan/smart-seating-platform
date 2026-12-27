@@ -1037,7 +1037,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
     >
       <div class="temp-person-form">
         <p class="hint" style="margin: 0">
-          支持上传 CSV 文件或直接粘贴多行名单，格式：<code>姓名,编号,部门,职务,等级(普通/VIP)</code>
+          支持上传 CSV 文件或直接粘贴多行名单，格式：<code>姓名,编号(留空自动生成),部门,职务,等级(普通/VIP)</code>
         </p>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
           <input ref="batchCsvInputRef" type="file" accept=".csv,.txt,text/csv" style="display: none" @change="onBatchCsvSelected" />
