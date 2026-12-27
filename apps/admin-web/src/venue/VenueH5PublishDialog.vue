@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ElButton, ElInput } from "../ep";
+import { ElButton, ElCheckbox, ElInput } from "../ep";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
 
@@ -56,15 +56,14 @@ const emit = defineEmits<{
         :disabled="busy"
         @update:model-value="emit('update:publishName', $event)"
       />
-      <label class="h5-carryover-check">
-        <input
-          :checked="carryOverAssignments"
-          type="checkbox"
-          :disabled="busy"
-          @change="emit('update:carryOverAssignments', ($event.target as HTMLInputElement).checked)"
-        />
-        <span>延续当前活动已有人席分配（仅保留当前草稿中仍存在的席位，新加席位留空待排）</span>
-      </label>
+      <ElCheckbox
+        :model-value="carryOverAssignments"
+        class="h5-carryover-check"
+        :disabled="busy"
+        @update:model-value="emit('update:carryOverAssignments', Boolean($event))"
+      >
+        延续当前活动已有人席分配（仅保留当前草稿中仍存在的席位，新加席位留空待排）
+      </ElCheckbox>
       <p v-if="error" class="h5-publish-error" role="alert">{{ error }}</p>
       <div v-if="result" class="h5-publish-result">
         <strong>已发布：{{ result.releaseName }}</strong>

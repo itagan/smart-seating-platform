@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ElButton, ElDialog } from "../lib/ep";
+import { VanButton, VanPopup } from "../lib/vant";
 import type { SeatingProjection } from "../lib/seating-projection";
 
 /**
- * 工作人员全场上座率按分区统计弹窗：
+ * 工作人员全场上座率按分区统计弹窗（Vant 底部弹出层）：
  * 展示总上座率、空闲可排、锁定与停用席位，并支持点击分区行快速聚焦画布。
  */
 const props = defineProps<{
@@ -35,14 +35,16 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <ElDialog
-    :model-value="open"
-    title="全场上座率统计"
-    width="min(92vw, 420px)"
-    append-to-body
-    @update:model-value="emit('update:open', Boolean($event))"
+  <VanPopup
+    :show="open"
+    position="bottom"
+    round
+    closeable
+    teleport="body"
+    @update:show="emit('update:open', Boolean($event))"
   >
     <div v-if="projection" class="stats-dialog">
+      <h3 class="stats-title">全场上座率统计</h3>
       <p class="stats-overall">
         总上座率 <strong>{{ overallOccupancyPct }}%</strong>（已排 {{ projection.totals.occupiedSeats }} /
         {{ projection.totals.totalSeats }} 席 · 空闲可排 {{ projection.totals.availableSeats }} · 锁定
@@ -93,23 +95,28 @@ const emit = defineEmits<{
         </li>
       </ul>
       <p v-else class="stats-empty">当前方案暂无席位数据。</p>
+      <VanButton block size="small" @click="emit('update:open', false)">关闭</VanButton>
     </div>
-    <template #footer>
-      <ElButton @click="emit('update:open', false)">关闭</ElButton>
-    </template>
-  </ElDialog>
+  </VanPopup>
 </template>
 
 <style scoped>
 .stats-dialog {
   display: grid;
   gap: 10px;
+  padding: 16px 16px 18px;
+}
+
+.stats-title {
+  margin: 0;
+  font-size: 16px;
+  color: var(--van-text-color, #0f172a);
 }
 
 .stats-overall {
   margin: 0;
   font-size: 13px;
-  color: #334155;
+  color: var(--van-text-color-2, #334155);
 }
 
 .stats-zone-list {
@@ -118,7 +125,7 @@ const emit = defineEmits<{
   padding: 0;
   display: grid;
   gap: 8px;
-  max-height: 280px;
+  max-height: 45vh;
   overflow: auto;
 }
 
@@ -129,53 +136,43 @@ const emit = defineEmits<{
   gap: 5px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border: 1px solid var(--van-border-color, #e2e8f0);
+  background: var(--van-background, #f8fafc);
   text-align: left;
   cursor: pointer;
 }
 
-.stats-zone-btn:hover {
-  border-color: #93c5fd;
-  background: #eff6ff;
-}
-
-.stats-unzoned {
-  cursor: default;
-}
-
-.stats-unzoned:hover {
-  border-color: #e2e8f0;
-  background: #f8fafc;
+.stats-zone-btn:active {
+  background: var(--van-active-color, #eff6ff);
 }
 
 .stats-empty {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--van-text-color-2, #64748b);
 }
 
 .stats-zone-row {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #1e293b;
+  color: var(--van-text-color, #1e293b);
 }
 
 .stats-bar {
   height: 6px;
   border-radius: 999px;
-  background: #e2e8f0;
+  background: var(--van-border-color, #e2e8f0);
   overflow: hidden;
 }
 
 .stats-bar-fill {
   height: 100%;
-  background: #2563eb;
+  background: #1989fa;
   border-radius: 999px;
 }
 
 .stats-bar-fill.is-full {
-  background: #087a48;
+  background: #07c160;
 }
 </style>

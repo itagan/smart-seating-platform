@@ -13,9 +13,9 @@
   "dependencies": {
     "@itagan/venue-engine": "0.39.0",
     "@itagan/venue-three": "0.39.0",
-    "element-plus": "^2.14.7",
     "pixi.js": "^8.14.0",
     "three": "^0.186.1",
+    "vant": "4.10.2",
     "vue": "^3.5.22"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import TemplateMigration from './TemplateMigration.vue';
 import type { MigrationActions, MigrationInput, MigrationPreview } from './template-migration';
 import { compareImpact, type ImpactReport } from './template-impact';
@@ -139,7 +139,7 @@ onBeforeUnmount(() => { generation++; });
             <p>已排 {{ result.assigned }} 人 · 锁定 {{ result.locked }} 席（含空席）。按现有桌席和规则统计，新版待映射人员尚未计入。</p>
             <div v-if="result.seats.length" class="impact-filters">
               <ElInput v-model="query" size="small" clearable aria-label="查找受影响人员或桌席" placeholder="姓名、编号、桌名或席号"/>
-              <label><input type="checkbox" v-model="onlyLocked">只看锁定</label>
+              <ElCheckbox v-model="onlyLocked" size="small">只看锁定</ElCheckbox>
             </div>
             <p v-if="!filtered.length && result.seats.length">未找到相符座次</p>
             <table v-if="visible.length">

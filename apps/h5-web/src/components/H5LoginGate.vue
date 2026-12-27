@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ElButton, ElInput, ElOption, ElSelect } from "../lib/ep";
+import { VanActionSheet, VanButton, VanField, VanTab, VanTabs, VanTag } from "../lib/vant";
 
 /**
  * H5 登录与身份选择入口：
@@ -43,6 +43,28 @@ const emit = defineEmits<{
 const loginTab = ref<"attendee" | "staff">("attendee");
 const account = ref("");
 const password = ref("");
+const eventPickerOpen = ref(false);
+
+const selectedEventLabel = computed(() => {
+  const hit = DEMO_EVENT_PRESETS.find(item => item.eventId === props.eventChoice);
+  return hit ? hit.label : "请选择活动";
+});
+
+const eventActions = computed(() =>
+  DEMO_EVENT_PRESETS.map(item => ({
+    name: isEventReady(item.eventId) ? item.label : `${item.label}（需先在 PC 端初始化）`,
+    value: item.eventId,
+    disabled: !isEventReady(item.eventId),
+    color: item.eventId === props.eventChoice ? "#1989fa" : undefined,
+  })),
+);
+
+function onSelectEvent(action: { value?: string; disabled?: boolean }) {
+  if (action.value && !action.disabled) {
+    emit("update:eventChoice", action.value);
+  }
+  eventPickerOpen.value = false;
+}
 </script>
 
 <template>
@@ -50,15 +72,15 @@ const password = ref("");
     <div class="login-card">
       <header class="login-head">
         <div class="badge-row">
-          <span class="badge">H5 现场排座导览</span>
-          <button
-            type="button"
+          <VanTag type="primary" plain round>H5 现场排座导览</VanTag>
+          <VanButton
+            size="small"
             class="icon-btn"
             title="切换浅色/深色风格"
             @click="emit('toggleTheme')"
           >
             ◐
-          </button>
+          </VanButton>
         </div>
         <h1>{{ loginTab === "attendee" ? "查找我的座位" : "现场排座协调台" }}</h1>
         <p>
@@ -70,22 +92,16 @@ const password = ref("");
         </p>
       </header>
 
-      <nav class="login-tabs" aria-label="选择身份入口">
-        <button
-          type="button"
-          :aria-pressed="loginTab === 'attendee'"
-          @click="loginTab = 'attendee'; emit('clearAuthError')"
-        >
-          普通参会人查座
-        </button>
-        <button
-          type="button"
-          :aria-pressed="loginTab === 'staff'"
-          @click="loginTab = 'staff'; emit('clearAuthError')"
-        >
-          工作人员 / 管理员
-        </button>
-      </nav>
+      <VanTabs
+        v-model:active="loginTab"
+        type="card"
+        class="login-tabs-van"
+        aria-label="选择身份入口"
+        @change="emit('clearAuthError')"
+      >
+        <VanTab name="attendee" title="普通参会人查座" />
+        <VanTab name="staff" title="工作人员 / 管理员" />
+      </VanTabs>
 
       <!-- 普通参会人查座表单 -->
       <form
@@ -93,39 +109,43 @@ const password = ref("");
         class="login-form"
         @submit.prevent="emit('enterAttendee')"
       >
-        <label for="att-event">选择会场案例</label>
-        <ElSelect
+        <VanField
           id="att-event"
-          :model-value="DEMO_EVENT_PRESETS.some(p => p.eventId === props.eventChoice) ? props.eventChoice : ''"
+          :model-value="selectedEventLabel"
+          label="会场案例"
           placeholder="请选择活动"
+          readonly
+          is-link
           :disabled="busy"
-          :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
-          @update:model-value="emit('update:eventChoice', String($event))"
-        >
-          <ElOption
-            v-for="item in DEMO_EVENT_PRESETS"
-            :key="item.eventId"
-            :value="item.eventId"
-            :disabled="!isEventReady(item.eventId)"
-            :label="isEventReady(item.eventId) ? item.label : `${item.label}（需先在 PC 端初始化）`"
-          />
-        </ElSelect>
+          class="van-field-boxed"
+          @click="!busy && (eventPickerOpen = true)"
+        />
+        <VanActionSheet
+          v-model:show="eventPickerOpen"
+          :actions="eventActions"
+          title="选择会场案例"
+          cancel-text="取消"
+          close-on-click-action
+          teleport="body"
+          @select="onSelectEvent"
+        />
 
-        <label for="att-query">我的姓名 / 票号 / 席位号</label>
-        <ElInput
+        <VanField
           id="att-query"
           :model-value="props.ticketInput"
+          label="查座信息"
           maxlength="80"
           placeholder="输入姓名、票号或席号（可留空）"
           clearable
           :disabled="busy"
+          class="van-field-boxed"
           @update:model-value="emit('update:ticketInput', $event)"
         />
 
         <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
-        <ElButton native-type="submit" type="primary" :disabled="busy">
+        <VanButton native-type="submit" type="primary" block round :loading="busy" :disabled="busy">
           {{ busy ? "正在加载会场…" : "进入查看我的座位" }}
-        </ElButton>
+        </VanButton>
 
         <div class="quick-demo-box">
           <span>一键快速体验不同场景：</span>
@@ -179,14 +199,31 @@ const password = ref("");
 
       <!-- 工作人员 / 管理员入口 -->
       <form v-else class="login-form" @submit.prevent="emit('connectStaff', account, password)">
-        <label for="h5-account">工作人员账号</label>
-        <ElInput id="h5-account" v-model="account" autocomplete="username" placeholder="请输入工作人员账号" :disabled="busy" />
-        <label for="h5-password">登录密码</label>
-        <ElInput id="h5-password" v-model="password" type="password" autocomplete="current-password" placeholder="请输入登录密码" :disabled="busy" />
+        <VanField
+          id="h5-account"
+          v-model="account"
+          label="工作人员账号"
+          autocomplete="username"
+          placeholder="请输入工作人员账号"
+          clearable
+          :disabled="busy"
+          class="van-field-boxed"
+        />
+        <VanField
+          id="h5-password"
+          v-model="password"
+          label="登录密码"
+          type="password"
+          autocomplete="current-password"
+          placeholder="请输入登录密码"
+          clearable
+          :disabled="busy"
+          class="van-field-boxed"
+        />
         <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
-        <ElButton native-type="submit" type="primary" :disabled="busy || !account.trim() || !password">
+        <VanButton native-type="submit" type="primary" block round :loading="busy" :disabled="busy || !account.trim() || !password">
           {{ busy ? "连接中…" : "登录现场工作台" }}
-        </ElButton>
+        </VanButton>
         <div class="quick-demo-btns">
           <button
             type="button"
@@ -363,9 +400,27 @@ const password = ref("");
   opacity: 0.72;
 }
 
+.login-tabs-van {
+  --van-tabs-card-height: 36px;
+  --van-tab-font-size: 13px;
+}
+.login-tabs-van :deep(.van-tabs__wrap) {
+  margin: 0;
+}
+.login-tabs-van :deep(.van-tabs__nav--card) {
+  margin: 0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.van-field-boxed {
+  border: 1px solid var(--van-border-color, #dbe4f2);
+  border-radius: 10px;
+  padding: 9px 12px;
+  --van-field-label-width: 6.2em;
+}
 .login-form {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .login-form label {
