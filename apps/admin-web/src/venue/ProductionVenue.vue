@@ -2701,15 +2701,6 @@ watch(featureForm, () => {
             <span v-if="focused && event && !event.canEdit" class="focused-readonly">当前活动只读</span>
             <span :title="editorStatus">{{ editorStatus }}</span>
           </div>
-          <button
-            v-if="state?.history?.undo && event?.canEdit && !creatingRoom && !candidate && !busy"
-            type="button"
-            class="status-undo-btn"
-            :title="`撤销：${state.history.undo.label}`"
-            @click="runHistory(true)"
-          >
-            撤销：{{ state.history.undo.label }}
-          </button>
         </footer>
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
@@ -2897,8 +2888,6 @@ watch(featureForm, () => {
 .editor-status { grid-column:1 / -1; grid-row:2; margin:0 -8px; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 14px; border-top:1px solid #dce5f2; background:rgba(255,255,255,0.96); color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .editor-status-left { display:flex; align-items:center; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .editor-status-left > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.status-undo-btn { flex:none; min-height:24px; height:24px; padding:0 9px; border:1px solid #cbdcf4; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-size:11px; cursor:pointer; }
-.status-undo-btn:hover { background:#dbeafe; border-color:#93c5fd; }
 .feature-footer-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; padding-top:8px; border-top:1px solid #eef2f8; }
 .feature-footer-actions :deep(.el-button) { flex:1 1 auto; min-width:0; margin:0; }
 .object-action-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }
