@@ -1797,6 +1797,15 @@ async function canvasPlacement(base: GestureBase, x: number, z: number) {
       if (editMode.value === "table" && !previewIssue.value) {
         await previewTable();
         if (candidate.value) await submit();
+        if (editMode.value === "table" && phase.value === "ready" && !candidate.value) {
+          const reason = error.value || previewIssue.value;
+          cancelEdit();
+          if (reason) message.value = `已按默认尺寸放置「${placed.name}」（未自动套用常用参数：${reason}）`;
+        }
+      } else if (editMode.value === "table" && phase.value === "ready") {
+        const reason = previewIssue.value;
+        cancelEdit();
+        if (reason) message.value = `已按默认尺寸放置「${placed.name}」（未自动套用常用参数：${reason}）`;
       }
     }
   }
@@ -2539,8 +2548,8 @@ watch(featureForm, () => {
                 <span class="numeric-placement-title" :title="placingCustomPreset?.name ?? placement.preset.name">放置：{{ placingCustomPreset?.name ?? placement.preset.name }}</span>
                 <ElButton size="small" :disabled="busy" @click="cancelEdit">取消</ElButton>
               </div>
-              <!-- 数值放置只在选中物品后出现。默认展示输入与预览，画布点放仍可直接使用。 -->
-              <details class="numeric-placement-details" open>
+              <!-- 数值放置默认折叠，保留左栏分类与物品列表空间；仅在冲突或输入校验报错时自动展开。 -->
+              <details class="numeric-placement-details" :open="!placementInLibrary || phase === 'conflict' || !!previewIssue || undefined">
                 <summary v-if="placementInLibrary">按坐标精确放置</summary>
                 <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
                 <p v-if="previewIssue" class="hint" role="status">{{ previewIssue }}</p>
@@ -2634,7 +2643,7 @@ watch(featureForm, () => {
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
-          <details v-if="inspectorTable" :key="selectedId" class="inline-table">
+          <details v-if="inspectorTable" :key="selectedId" class="inline-table" :open="editMode === 'table' || undefined">
             <summary>{{ isEquipmentKind(selectedEntity?.kind) ? '设备尺寸配置' : '桌型、席位与编号' }}</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
@@ -2692,15 +2701,6 @@ watch(featureForm, () => {
             <span v-if="focused && event && !event.canEdit" class="focused-readonly">当前活动只读</span>
             <span :title="editorStatus">{{ editorStatus }}</span>
           </div>
-          <button
-            v-if="state?.history?.undo && event?.canEdit && !creatingRoom && !candidate && !busy"
-            type="button"
-            class="status-undo-btn"
-            :title="`撤销：${state.history.undo.label}`"
-            @click="runHistory(true)"
-          >
-            撤销：{{ state.history.undo.label }}
-          </button>
         </footer>
       <VenueMeetingDialog v-if="editMode === 'meeting' && !candidate"
                           :input="meetingForm" :options="meetingOptions" :busy="busy" :error="error"
@@ -2888,8 +2888,6 @@ watch(featureForm, () => {
 .editor-status { grid-column:1 / -1; grid-row:2; margin:0 -8px; min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 14px; border-top:1px solid #dce5f2; background:rgba(255,255,255,0.96); color:#52617b; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .editor-status-left { display:flex; align-items:center; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .editor-status-left > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.status-undo-btn { flex:none; min-height:24px; height:24px; padding:0 9px; border:1px solid #cbdcf4; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-size:11px; cursor:pointer; }
-.status-undo-btn:hover { background:#dbeafe; border-color:#93c5fd; }
 .feature-footer-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; padding-top:8px; border-top:1px solid #eef2f8; }
 .feature-footer-actions :deep(.el-button) { flex:1 1 auto; min-width:0; margin:0; }
 .object-action-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; }

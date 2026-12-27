@@ -266,7 +266,8 @@ function choose(preset: ObjectPreset) {
 }
 .custom-remove-btn {
   position: absolute; top: 4px; right: 5px; z-index: 2;
-  width: 17px; height: 17px; padding: 0; border: 1px solid #dce5f2; border-radius: 999px;
+  width: 18px; height: 18px; min-width: 0; min-height: 0; padding: 0; box-sizing: border-box;
+  border: 1px solid #dce5f2; border-radius: 999px;
   background: #ffffff; color: #64748b; font-size: 11px; line-height: 1;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   cursor: pointer; display: grid; place-items: center;
