@@ -170,7 +170,7 @@ function choose(preset: ObjectPreset) {
             <strong>{{ custom.name }}</strong>
             <small class="preset-size" :title="`占地 ${custom.width}×${custom.depth}×${custom.height} 米`"><span>{{ custom.width }}×{{ custom.depth }}m</span></small>
             <small :class="custom.seatsA + custom.seatsB ? 'preset-seats' : 'preset-no-seats'">
-              {{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 业务席位` : "不产生席位" }}
+              {{ custom.seatsA + custom.seatsB ? `${custom.seatsA + custom.seatsB} 席` : "无席位" }}
             </small>
           </ElButton>
           <button type="button" class="custom-remove-btn" :disabled="disabled"
@@ -192,7 +192,7 @@ function choose(preset: ObjectPreset) {
           <strong>{{ preset.name }}</strong>
           <small class="preset-size" :title="`占地 ${preset.width}×${preset.depth}×${preset.height} 米`"><span>{{ preset.width }}×{{ preset.depth }}m</span></small>
           <small :class="preset.slots.length ? 'preset-seats' : 'preset-no-seats'">
-            {{ preset.slots.length ? `${preset.slots.length} 业务席位` : "不产生席位" }}
+            {{ preset.slots.length ? `${preset.slots.length} 席` : "无席位" }}
           </small>
         </ElButton>
       </div>
@@ -327,7 +327,7 @@ function choose(preset: ObjectPreset) {
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 8px;
+  gap: 8px;
 }
 
 /*
@@ -339,7 +339,7 @@ function choose(preset: ObjectPreset) {
   width: 100%;
   min-width: 0;
   height: auto;
-  min-height: 106px;
+  min-height: 98px;
   margin: 0;
   padding: 6px;
   text-align: left;
@@ -348,6 +348,9 @@ function choose(preset: ObjectPreset) {
   background: #ffffff;
   white-space: normal;
   transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.preset-card:disabled {
+  opacity: 0.78;
 }
 .preset-card:hover:not(:disabled) {
   border-color: #9ebff0;

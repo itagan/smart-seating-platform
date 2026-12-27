@@ -58,9 +58,8 @@ defineExpose({ locateUniqueSeat });
 </script>
 
 <template>
-  <h2>场景对象 · {{ entities.length }}</h2>
   <div v-if="!findSeat || objectZones.length" class="resource-search object-zone-filter">
-    <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;">
+    <div class="zone-filter-row">
       <ElSelect
         id="venue-object-zone"
         size="small"
@@ -95,10 +94,10 @@ defineExpose({ locateUniqueSeat });
   <template v-else>
     <p class="hint placed-filter-status" role="status">
       <span>
-        显示 {{ listedEntities.length }} / {{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件
-        <template v-if="filteredSelectionCount"> · {{ filteredSelectionCount }} 件在筛选外</template>
+        显示 {{ listedEntities.length }}/{{ entities.length }} 件 · 已选 {{ selectedIds.length }} 件
+        <template v-if="filteredSelectionCount">（{{ filteredSelectionCount }} 件在筛选外）</template>
       </span>
-      <span v-if="objectZone">按已确认占地相交筛选。</span>
+      <span v-if="objectZone">按已确认占地相交筛选</span>
     </p>
     <div class="placed-selection-tools">
       <ElButton
@@ -106,10 +105,10 @@ defineExpose({ locateUniqueSeat });
         :disabled="!canSelectObject || !listedEntities.length"
         @click="emit('selectMany', listedEntities.map((entity) => entity.entityId))"
       >
-        全选搜索结果
+        全选结果
       </ElButton>
       <ElButton size="small" :disabled="!canSelectObject || !selectedIds.length" @click="emit('selectObject')">
-        清空选择
+        清空
       </ElButton>
     </div>
     <VenueSelectionSummary
@@ -134,55 +133,64 @@ defineExpose({ locateUniqueSeat });
           @click="emit('selectObject', entity.entityId, true)"
         >
           <span class="placed-check" aria-hidden="true">{{ selectedIds.includes(entity.entityId) ? '✓' : '' }}</span>
-          <span class="draft-entry">
-            <span>{{ entity.name }}{{ !entityDisplayed(entity, displayLayers) ? ' · 已隐藏' : '' }}</span>
-            <small>
-              {{ entity.anchors.length }} 席{{ entity.locked ? ' · 已锁定' : '' }}
-              <span v-if="rowSelection(entity.entityId)" class="placed-role" aria-hidden="true">
-                · {{ rowSelection(entity.entityId) }}
-              </span>
-            </small>
+          <span class="obj-name" :title="entity.name">
+            {{ entity.name }}<em v-if="!entityDisplayed(entity, displayLayers)" class="obj-flag">隐藏</em>
+          </span>
+          <span class="obj-meta">
+            <span v-if="entity.locked" class="obj-lock" title="已锁定">锁</span>
+            <span>{{ entity.anchors.length }} 席</span>
           </span>
         </ElButton>
       </li>
     </ul>
     <ElButton v-if="listedEntities.length > objectLimit" size="small" plain
       @click="objectLimit += OBJECT_PAGE">
-      显示更多对象（还有 {{ listedEntities.length - objectLimit }} 件）
+      显示更多（剩 {{ listedEntities.length - objectLimit }} 件）
     </ElButton>
   </template>
 </template>
 
 <style scoped>
-.object-zone-filter :deep(.el-select),
-.object-zone-filter :deep(.el-button) {
-  width: 100%;
+.zone-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.zone-filter-row :deep(.el-button) {
+  margin: 0;
+  padding: 0 10px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 7px;
 }
 .placed-filter-status {
   display: grid;
-  gap: 4px;
+  gap: 2px;
   margin: 0;
+  font-size: 11.5px;
+  color: #52617b;
 }
 .placed-selection-tools {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
 .placed-selection-tools :deep(.el-button) {
   margin: 0;
   padding: 0 6px;
-  font-size: 11px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 7px;
+  font-size: 11.5px;
   min-width: 0;
 }
 .placed-options {
-  padding: 0;
+  padding: 0 2px 0 0;
   margin: 0;
   list-style: none;
   display: grid;
-  gap: 6px;
-  max-height: calc(100dvh - 260px);
-  overflow: auto;
-  padding-inline-end: 4px;
+  gap: 4px;
 }
 .placed-options .placed-option {
   justify-content: flex-start;
@@ -190,24 +198,29 @@ defineExpose({ locateUniqueSeat });
   height: auto;
   text-align: left;
   white-space: normal;
-  overflow-wrap: anywhere;
-  gap: 8px;
-  padding: 5px 7px;
-  min-height: 38px;
-  border-radius: 4px;
+  padding: 5px 8px;
+  min-height: 32px;
+  border-radius: 8px;
+  border-color: #e6edf7;
+}
+.placed-options .placed-option:hover:not(:disabled) {
+  border-color: #bfd4f6;
+  background: #f6faff;
 }
 .placed-options .placed-option :deep(> span) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  width: 100%;
   min-width: 0;
 }
 .placed-options .placed-option[aria-pressed='true'] {
   background: #eef5ff;
-  color: #263857;
+  border-color: #b7d2fa;
+  color: #1e3a6e;
 }
 .placed-options .placed-option.primary-object {
-  border-inline-start: 2px solid var(--blue);
+  border-inline-start: 2.5px solid var(--blue);
   background: #e7f0ff;
 }
 .placed-check {
@@ -217,22 +230,46 @@ defineExpose({ locateUniqueSeat });
   width: 14px;
   height: 14px;
   border: 1px solid #a9bad3;
-  border-radius: 3px;
-  font-size: 11px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1;
 }
 .placed-option[aria-pressed='true'] .placed-check {
   background: var(--blue);
   border-color: var(--blue);
   color: #fff;
 }
-.placed-role {
-  color: #305a9d;
+.obj-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: #1e293b;
 }
-.draft-entry {
-  display: grid;
-  gap: 3px;
+.obj-flag {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 10.5px;
+  color: #94a3b8;
 }
-.draft-entry small {
-  color: #52627e;
+.obj-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+.obj-lock {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 600;
 }
 </style>

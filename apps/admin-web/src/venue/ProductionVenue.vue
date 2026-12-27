@@ -2014,126 +2014,136 @@ watch(featureForm, () => {
     <!-- 保持会场工作台挂载并用 v-show 切换，避免卸载 Teleport 与 Element Plus 浮层引发 emitters/emitsOptions 空引用异常。 -->
     <div v-show="workspaceTab === 'venue'" class="workbench" :class="{ 'resources-hidden': !resourcesVisible, 'inspector-hidden': !inspectorVisible, focused }">
       <aside id="production-resources" v-show="resourcesVisible" class="draft-list" aria-label="活动与会场草稿">
-
-        <nav v-if="room" class="library-nav" aria-label="会场资源">
-          <ElButton v-if="event?.canEdit" size="small" :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
-          <ElButton size="small" :aria-pressed="showObjects" :disabled="lockedNavigation"
-                    @click="showObjects = true; showLibrary = showSpaces = false">场景对象</ElButton>
-          <!-- 空间要素与物品库、场景对象同级：它会整体切换左栏内容，属于导航而不是动作。 -->
-          <ElButton size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
-                    @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
-        </nav>
-        <div v-if="showLibrary && room && event?.canEdit" class="resource-search">
-          <label for="venue-preset-search">名称搜索</label>
-          <ElInput id="venue-preset-search" v-model="presetSearch" aria-label="搜索物品" placeholder="搜索名称" />
-        </div>
-        <div v-else-if="showObjects && room" class="resource-search">
-          <div class="search-mode">
-            <span>{{ findSeat ? '席号搜索' : '名称搜索' }}</span>
-            <ElButton link type="primary" size="small" @click="toggleSeatFinder">{{ findSeat ? '按名称查找' : '按席号查找' }}</ElButton>
+        <div class="rail-header">
+          <nav v-if="room" class="library-nav" aria-label="会场资源">
+            <ElButton v-if="event?.canEdit" size="small" :aria-pressed="showLibrary" :disabled="lockedNavigation" @click="selectLibrary">物品库</ElButton>
+            <ElButton size="small" :aria-pressed="showObjects" :disabled="lockedNavigation"
+                      @click="showObjects = true; showLibrary = showSpaces = false">场景对象</ElButton>
+            <!-- 空间要素与物品库、场景对象同级：它会整体切换左栏内容，属于导航而不是动作。 -->
+            <ElButton size="small" :aria-pressed="showSpaces" :disabled="lockedNavigation"
+                      @click="showSpaces = true; showObjects = showLibrary = false">空间要素</ElButton>
+          </nav>
+          <div v-if="event" class="resource-actions">
+            <!-- 统一置于筛选区上方，保持各标签下“全局动作 → 搜索 → 列表”的一致层级。 -->
+            <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" type="primary" plain data-start-meeting
+                      :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
+            <details v-if="room || event.canEdit" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
+              <summary>更多<IconChevronDown :size="14" aria-hidden="true" /></summary>
+              <div class="management-menu">
+                <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(false); start('configure')">房间尺寸</ElButton>
+                <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(false); templates.open()">模板库</ElButton>
+                <ElButton v-if="room" size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
+                          @click="showDraftList">草稿</ElButton>
+                <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
+                          @click="closeSceneManagement(false); startTemplateInstance()">模板来源</ElButton>
+                <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
+                <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
+                <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
+                          @click="openH5PublishDialog">发布空场导览（不含座次）</ElButton>
+                <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
+                          @click="exportFloorplan">导出 2D 平面图</ElButton>
+              </div>
+            </details>
           </div>
-          <ElInput v-if="findSeat" ref="objectInput" v-model="seatQuery" aria-label="搜索已放置席号"
-                   placeholder="输入完整或部分席号" clearable @keydown.enter.stop="objectPanel?.locateUniqueSeat($event)"
-                   @keydown.esc.stop.prevent="seatQuery = ''" />
-          <ElInput v-else ref="objectInput" id="venue-object-search" v-model="objectSearch" aria-label="搜索已放置物品" placeholder="搜索名称"
-            @keydown.esc.stop.prevent="objectSearch = ''" />
         </div>
-        <div v-if="event" class="resource-actions">
-          <!-- 缩略卡上方只保留核心生成入口与「更多」菜单，释放左栏垂直空间。 -->
-          <ElButton v-if="state && event?.canEdit && !creatingRoom" ref="meetingButton" size="small" type="primary" plain data-start-meeting
-                    :disabled="lockedNavigation" @click="startMeeting">标准会议布局</ElButton>
-          <details v-if="room || event.canEdit" ref="sceneManagement" class="scene-management" @keydown.esc.stop.prevent="closeSceneManagement(true)">
-            <summary>更多<IconChevronDown :size="14" aria-hidden="true" /></summary>
-            <div class="management-menu">
-              <ElButton v-if="room && event.canEdit" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(false); start('configure')">房间尺寸</ElButton>
-              <ElButton ref="templateButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(false); templates.open()">模板库</ElButton>
-              <ElButton v-if="room" size="small" :aria-pressed="!showLibrary && !showObjects && !showSpaces" :disabled="lockedNavigation"
-                        @click="showDraftList">草稿</ElButton>
-              <ElButton v-if="state?.document.templateBindings?.length" ref="sourceButton" size="small" :disabled="lockedNavigation"
-                        @click="closeSceneManagement(false); startTemplateInstance()">模板来源</ElButton>
-              <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
-              <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
-              <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
-                        @click="openH5PublishDialog">发布空场导览（不含座次）</ElButton>
-              <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
-                        @click="exportFloorplan">导出 2D 平面图</ElButton>
+        <div class="rail-body">
+          <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
+                            :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :locked-ids="lockedFeatureIds"
+                            :disabled="lockedNavigation" :can-edit="!!event?.canEdit"
+                            @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" />
+          <template v-else-if="showObjects && room">
+            <div class="resource-search object-search-row">
+              <div class="search-mode">
+                <span>{{ findSeat ? '按席号查找' : '按名称查找' }}</span>
+                <ElButton link type="primary" size="small" @click="toggleSeatFinder">{{ findSeat ? '切回名称' : '切到席号' }}</ElButton>
+              </div>
+              <ElInput v-if="findSeat" ref="objectInput" v-model="seatQuery" size="small" aria-label="搜索已放置席号"
+                       placeholder="输入完整或部分席号" clearable @keydown.enter.stop="objectPanel?.locateUniqueSeat($event)"
+                       @keydown.esc.stop.prevent="seatQuery = ''" />
+              <ElInput v-else ref="objectInput" id="venue-object-search" v-model="objectSearch" size="small" aria-label="搜索已放置物品"
+                       placeholder="搜索对象名称" clearable @keydown.esc.stop.prevent="objectSearch = ''" />
             </div>
-          </details>
+            <VenueObjectPanel
+              ref="objectPanel"
+              v-model:object-zone-id="objectZoneId"
+              :entities="entities"
+              :zone-entities="zoneEntities"
+              :listed-entities="listedEntities"
+              :object-zones="objectZones"
+              :object-zone-matches="objectZoneMatches"
+              :object-zone="objectZone"
+              :find-seat="findSeat"
+              :seat-query="seatQuery"
+              :selected-seat-id="selectedSeat?.seatId"
+              :can-select-object="canSelectObject"
+              :selected-ids="selectedIds"
+              :filtered-selection-count="filteredSelectionCount"
+              :selected-objects="selectedObjects"
+              :selected-inventory="selectedInventory"
+              :primary-selection="primarySelection"
+              :selected-has-locks="selectedHasLocks"
+              :display-layers="displayLayers"
+              :row-selection="rowSelection"
+              @locate-object-zone="locateObjectZone"
+              @locate-venue-seat="locateVenueSeat"
+              @select-many="selectMany"
+              @select-object="selectObject"
+            />
+          </template>
+          <template v-else-if="showLibrary && room && event?.canEdit">
+            <div class="resource-search">
+              <ElInput id="venue-preset-search" v-model="presetSearch" size="small" aria-label="搜索物品"
+                       placeholder="搜索桌椅、设备或空间要素…" clearable />
+            </div>
+            <div class="library-placement-controls">
+              <div v-if="inspectorMode === '3d'" class="three-mode-place-callout" role="status">
+                <span>3D 观察中 · 仅浏览</span>
+                <ElButton size="small" type="primary" plain @click="returnToObjectEditor">切回 2D 放置</ElButton>
+              </div>
+              <VenuePlacementMode v-if="inspectorMode === '2d' || (editMode === 'place' && continuousPlacement)"
+                :enabled="continuousPlacement" :active="editMode === 'place' && !placementPaused" :guidance="continuousPlacementGuidance"
+                :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
+                @change="setContinuousPlacement" @finish="cancelEdit" />
+              <div id="venue-library-placement" />
+            </div>
+            <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
+              :selected-feature-kind="placingFeature?.kind"
+              :custom-presets="customPresets" :selected-custom-id="placingCustomPreset?.id"
+              :context-id="selectedEntity?.templateVersionId"
+              :loading="busy && !presets.length"
+              :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= VENUE_MAX_OBJECTS"
+              @select="selectPreset" @select-feature="selectFeaturePreset"
+              @select-custom="selectCustomPreset" @remove-custom="removeCustomPresetItem" />
+            <p class="library-footnote">点击物品卡即可在 2D 画布落点放置 · 合成预设尺寸仅供参考</p>
+          </template>
+          <template v-else>
+            <div class="draft-list-head">
+              <h2>会场草稿</h2>
+              <ElButton v-if="room && event?.canEdit" link type="primary" size="small" @click="selectLibrary">返回物品库</ElButton>
+            </div>
+            <!-- 未打开草稿时由中央引导承担新建和案例入口，避免同屏两个同名主操作。 -->
+            <div v-if="room || creatingRoom" class="draft-primary-actions">
+              <ElButton v-if="event?.canEdit" size="small" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+              <ElButton v-if="event" size="small" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
+            </div>
+            <div v-if="drafts.length >= 4" class="resource-search draft-filter">
+              <ElInput id="venue-draft-search" v-model="draftSearch" size="small" aria-label="搜索草稿" placeholder="按会场名称筛选…" clearable />
+            </div>
+            <p v-if="event && !drafts.length" class="hint">该活动还没有草稿。</p>
+            <p v-else-if="drafts.length && !filteredDrafts.length" class="hint">没有匹配的草稿名称。</p>
+            <ul v-else-if="filteredDrafts.length">
+            <li v-for="draft in filteredDrafts" :key="draft.draftId">
+              <ElButton :class="{ selected: draft.draftId === state?.draftId }" :aria-current="draft.draftId === state?.draftId ? 'true' : undefined"
+                      :disabled="lockedNavigation" @click="openDraft(draft.draftId)">
+                <span class="draft-entry">
+                  <span>{{ draft.roomName }}</span>
+                  <small>修订 {{ draft.revision }}{{ draft.draftId === state?.draftId ? ' · 当前' : '' }}</small>
+                </span>
+              </ElButton>
+            </li>
+            </ul>
+          </template>
         </div>
-        <VenueFeatureList v-if="showSpaces && room" :features="state?.document.features ?? []" :entities="entities"
-                          :selected-id="selectedFeatureId" :visible-kinds="featureLayers" :locked-ids="lockedFeatureIds"
-                          :disabled="lockedNavigation" :can-edit="!!event?.canEdit" :can-back="!!event?.canEdit"
-                          @select="features.select" @create="startFeature(true)" @toggle="toggleFeatureLayer" @back="selectLibrary" />
-        <VenueObjectPanel
-          v-else-if="showObjects && room"
-          ref="objectPanel"
-          v-model:object-zone-id="objectZoneId"
-          :entities="entities"
-          :zone-entities="zoneEntities"
-          :listed-entities="listedEntities"
-          :object-zones="objectZones"
-          :object-zone-matches="objectZoneMatches"
-          :object-zone="objectZone"
-          :find-seat="findSeat"
-          :seat-query="seatQuery"
-          :selected-seat-id="selectedSeat?.seatId"
-          :can-select-object="canSelectObject"
-          :selected-ids="selectedIds"
-          :filtered-selection-count="filteredSelectionCount"
-          :selected-objects="selectedObjects"
-          :selected-inventory="selectedInventory"
-          :primary-selection="primarySelection"
-          :selected-has-locks="selectedHasLocks"
-          :display-layers="displayLayers"
-          :row-selection="rowSelection"
-          @locate-object-zone="locateObjectZone"
-          @locate-venue-seat="locateVenueSeat"
-          @select-many="selectMany"
-          @select-object="selectObject"
-        />
-        <template v-else-if="showLibrary && room && event?.canEdit">
-          <div class="library-placement-controls">
-            <p class="library-guidance"><small>合成预设 · 非实测</small><br>{{ inspectorMode === '3d' ? '返回 2D 放置物品' : '点击物品卡，在画布落点放置' }}</p>
-            <VenuePlacementMode v-if="inspectorMode === '2d' || (editMode === 'place' && continuousPlacement)"
-              :enabled="continuousPlacement" :active="editMode === 'place' && !placementPaused" :guidance="continuousPlacementGuidance"
-              :disabled="busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place')"
-              @change="setContinuousPlacement" @finish="cancelEdit" />
-            <div id="venue-library-placement" />
-          </div>
-          <VenuePresetLibrary v-model:keyword="presetSearch" hide-search :presets="presets" :selected-id="placement?.preset.templateVersionId"
-            :selected-feature-kind="placingFeature?.kind"
-            :custom-presets="customPresets" :selected-custom-id="placingCustomPreset?.id"
-            :context-id="selectedEntity?.templateVersionId"
-            :loading="busy && !presets.length"
-            :disabled="inspectorMode === '3d' || busy || !!candidate || phase !== 'ready' || (!!editMode && editMode !== 'place') || entities.length >= VENUE_MAX_OBJECTS"
-            @select="selectPreset" @select-feature="selectFeaturePreset"
-            @select-custom="selectCustomPreset" @remove-custom="removeCustomPresetItem" />
-        </template>
-        <template v-else>
-          <h2>会场草稿</h2>
-          <!-- 未打开草稿时由中央引导承担新建和案例入口，避免同屏两个同名主操作。 -->
-          <div v-if="room || creatingRoom" class="draft-primary-actions">
-            <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
-            <ElButton v-if="event" :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
-          </div>
-          <div v-if="drafts.length >= 4" class="resource-search draft-filter">
-            <label for="venue-draft-search">搜索草稿</label>
-            <ElInput id="venue-draft-search" v-model="draftSearch" size="small" placeholder="按会场名称筛选…" clearable />
-          </div>
-          <p v-if="event && !drafts.length" class="hint">该活动还没有草稿。</p>
-          <p v-else-if="drafts.length && !filteredDrafts.length" class="hint">没有匹配的草稿名称。</p>
-          <ul v-else-if="filteredDrafts.length">
-          <li v-for="draft in filteredDrafts" :key="draft.draftId">
-            <ElButton :class="{ selected: draft.draftId === state?.draftId }" :aria-current="draft.draftId === state?.draftId ? 'true' : undefined"
-                    :disabled="lockedNavigation" @click="openDraft(draft.draftId)">
-              <span class="draft-entry">
-                <span>{{ draft.roomName }}</span>
-                <small>修订 {{ draft.revision }}{{ draft.draftId === state?.draftId ? ' · 当前' : '' }}</small>
-              </span>
-            </ElButton>
-          </li>
-          </ul>
-        </template>
       </aside>
 
       <main class="workspace">
@@ -3009,17 +3019,25 @@ watch(featureForm, () => {
 .access-intro { text-wrap:balance; }
 .access-hint { margin:0; font-size:12px; }
 .access-form { display:grid; gap:8px; }
-@media (min-width:1600px) { .workbench { --resource-width:248px; --inspector-width:316px; } }
+@media (min-width:1600px) { .workbench { --resource-width:268px; --inspector-width:316px; } }
 
 /*
  * 折叠只移除布局占位，v-show保留表单与候选状态。
  * 属性栏收起时出现的确认候选浮在画布上，继续提供确认/取消与失败恢复。
  */
-.workbench { --resource-width:236px; --inspector-width:292px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); grid-template-areas:"library canvas inspector"; }
+.workbench { --resource-width:256px; --inspector-width:292px; grid-template-columns:var(--resource-width) minmax(0,1fr) var(--inspector-width); grid-template-areas:"library canvas inspector"; }
 .workbench.resources-hidden { grid-template-columns:minmax(0,1fr) var(--inspector-width); grid-template-areas:"canvas inspector"; }
 .workbench.inspector-hidden { grid-template-columns:var(--resource-width) minmax(0,1fr); grid-template-areas:"library canvas"; }
 .workbench.resources-hidden.inspector-hidden { grid-template-columns:minmax(0,1fr); grid-template-areas:"canvas"; }
-.draft-list { grid-area:library; }
+.draft-list { grid-area:library; padding:0; gap:0; overflow:hidden; }
+.rail-header { flex:none; display:flex; flex-direction:column; gap:8px; padding:10px 10px 9px; border-bottom:1px solid #edf2f8; background:#ffffff; }
+.rail-body { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:10px; }
+.draft-list-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.draft-list-head h2 { margin:0; font-size:14px; }
+.three-mode-place-callout { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:6px 8px; border:1px solid #dbeafe; border-radius:8px; background:#eff6ff; color:#1e40af; font-size:11.5px; font-weight:500; }
+.three-mode-place-callout span { white-space:nowrap; }
+.three-mode-place-callout :deep(.el-button) { flex:none; height:24px; min-height:24px; padding:0 8px; font-size:11px; border-radius:6px; margin:0; }
+.library-footnote { margin:6px 0 2px; color:#8494ad; font-size:11px; line-height:1.4; text-align:center; }
 .workspace { grid-area:canvas; }
 .inspector { grid-area:inspector; }
 .inspector :deep(.el-button.is-plain.is-disabled) { color:#a84952; border-color:#e8b9be; background-color:#fdf2f3; }
@@ -3036,10 +3054,9 @@ watch(featureForm, () => {
  * 位姿候选、确认浮层和输入错误沿用同一绘图区，不参与高度计算。
  */
 .workspace { padding:0; }
-.draft-list { padding:14px; }
-.draft-list nav.library-nav { display:flex; gap:3px; padding:3px; border-bottom:0; border-radius:10px; background:#f1f5fa; }
-.draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:32px; padding:0 6px; font-size:12px; font-weight:500; border:0; border-radius:7px; background:transparent; color:#52617b; }
-.draft-list nav.library-nav :deep([aria-pressed="true"]) { background:#ffffff; color:var(--blue); font-weight:600; border-bottom:0; box-shadow:0 1px 4px rgba(15, 23, 42, 0.08); }
+.draft-list nav.library-nav { display:flex; gap:2px; padding:3px; border-bottom:0; border-radius:9px; background:#f1f5fa; }
+.draft-list nav.library-nav :deep(.el-button) { flex:1; min-width:0; margin:0; height:29px; min-height:29px; padding:0 4px; font-size:12px; font-weight:500; border:0; border-radius:7px; background:transparent; color:#52617b; }
+.draft-list nav.library-nav :deep([aria-pressed="true"]) { background:#ffffff; color:var(--blue); font-weight:600; border-bottom:0; box-shadow:0 1px 3px rgba(15, 23, 42, 0.08); }
 .resource-actions { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; }
 .resource-actions :deep(.el-button) { min-width:0; width:100%; margin:0; padding:0 8px; height:30px; min-height:30px; border-radius:8px; font-size:12px; }
 .resource-actions [data-start-meeting] { grid-column:auto; }
@@ -3140,7 +3157,6 @@ watch(featureForm, () => {
 .workspace-heading .confirmed-totals { font-weight:700; color:#17233d; }
 .workspace :deep(.view-toolbar .el-button) { height:32px; min-height:32px; }
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
-@media (min-width:1600px) { .workbench { --resource-width:232px; --inspector-width:304px; } }
 .space-lock-toggle { display:inline-flex; align-items:center; gap:5px; }
 .space-lock-toggle.locked { background:#eef1ff; border-color:#8a9adb; color:#3a50aa; }
 .locked-drag-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border:1px solid #f0cf90; border-radius:10px; background:#fffbeb; color:#925812; font-size:13px; }
@@ -3155,7 +3171,8 @@ watch(featureForm, () => {
   .workbench { padding:4px 6px 0; column-gap:6px; row-gap:4px; grid-template-rows:minmax(0,1fr) 22px; }
   /* 与短屏左右内边距匹配，避免切换 3D 时焦点将工作台横向滚动 2px。 */
   .editor-status { margin-inline:-6px; }
-  .draft-list,.inspector { padding:10px 11px; gap:9px; border-radius:12px; }
+  .draft-list { padding:0; gap:0; border-radius:12px; }
+  .inspector { padding:10px 11px; gap:9px; border-radius:12px; }
   .workspace :deep(.view-toolbar .el-button) { height:28px; min-height:28px; }
   .editor-action-row { min-height:26px; }
   .editor-action-row :deep(.el-button),
@@ -3164,6 +3181,6 @@ watch(featureForm, () => {
   .workspace-heading { min-height:24px; padding:1px 6px; }
 }
 @media (max-width: 1380px) {
-  .workbench { --resource-width:192px; --inspector-width:248px; }
+  .workbench { --resource-width:240px; --inspector-width:256px; }
 }
 </style>
