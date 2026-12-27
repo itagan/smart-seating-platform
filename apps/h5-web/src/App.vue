@@ -246,6 +246,7 @@ function resetSessionData() {
   lookupMeta.value = null;
   lookupOpen.value = false;
   legendFilter.value = null;
+  attendeeTicketInput.value = "";
   clearUndoAction();
 }
 
@@ -277,8 +278,15 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
     }
     await loadEventContext();
 
-    if (options?.targetSeatId && projection.value?.seatById.has(options.targetSeatId)) {
-      await setMySeatAndFocus(options.targetSeatId);
+    if (options?.targetSeatId) {
+      if (projection.value?.seatById.has(options.targetSeatId)) {
+        await setMySeatAndFocus(options.targetSeatId);
+      } else {
+        selectedSeatId.value = null;
+        statusMessage.value = "未找到指定席位，请搜索您的姓名或票号确认座位。";
+        await nextTick();
+        canvasRef.value?.fitRoom();
+      }
       return;
     }
 
@@ -1175,6 +1183,7 @@ onUnmounted(() => {
             <ElInput
               v-model="searchQuery"
               size="small"
+              maxlength="80"
               clearable
               :placeholder="roleMode === 'attendee' ? '搜姓名 / 票号 / 席位（重置我的座位）' : '搜姓名 / 工号 / 部门 / 席号…'"
               aria-label="搜索人员或席位"
@@ -2407,10 +2416,31 @@ html.h5-dark .el-dialog__body {
   color: #cbd5e1;
 }
 
-html.h5-dark .el-dialog .el-button--default {
+html.h5-dark .el-dialog .el-button:not(.el-button--primary):not(.el-button--danger):not(.el-button--warning) {
   --el-button-bg-color: #232d42;
   --el-button-border-color: #3b4b6b;
   --el-button-text-color: #e2e8f0;
+  background-color: #232d42;
+  border-color: #3b4b6b;
+  color: #e2e8f0;
+}
+html.h5-dark .h5-sheet .el-button--danger.is-plain,
+html.h5-dark .el-dialog .el-button--danger.is-plain {
+  --el-button-bg-color: rgba(239, 68, 68, 0.16);
+  --el-button-border-color: rgba(248, 113, 113, 0.45);
+  --el-button-text-color: #fca5a5;
+  background-color: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+html.h5-dark .h5-sheet .el-button--warning.is-plain,
+html.h5-dark .el-dialog .el-button--warning.is-plain {
+  --el-button-bg-color: rgba(245, 158, 11, 0.16);
+  --el-button-border-color: rgba(251, 191, 36, 0.45);
+  --el-button-text-color: #fcd34d;
+  background-color: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fcd34d;
 }
 
 html.h5-dark .el-dialog .dialog-desc,
