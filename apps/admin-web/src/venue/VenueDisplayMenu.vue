@@ -209,13 +209,22 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', onOutsidePointer
 }
 summary {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  padding: 7px 9px;
+  height: var(--ui-control-h-sm, 28px);
+  min-height: var(--ui-control-h-sm, 28px);
+  padding: 0 9px;
   border: 1px solid #dbe3ef;
-  border-radius: 6px;
+  border-radius: 8px;
   background: white;
+  font-size: 12px;
+  line-height: 1;
   white-space: nowrap;
+  list-style: none;
 }
+summary::-webkit-details-marker { display: none; }
 /* “隐”角标：绝对定位挂在 summary 右上角，不撑开按钮宽度。 */
 .hidden-indicator {
   position: absolute;

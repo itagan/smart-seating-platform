@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
-import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
+import { ElButton, ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, ElInput, ElOption, ElSelect } from '../ep';
 import { DEFAULT_VENUE_LAYERS } from '../venue-layers';
 import VenueSceneViewport from '../venue/VenueSceneViewport.vue';
 import { projectVenueView } from '../venue/venue-view-projection';
@@ -50,10 +50,14 @@ const quickDialog = ref<InstanceType<typeof QuickAssignDialog>>();
 const autoStrategy = ref<AutoAssignStrategy | 'rule-set'>('rule-set');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
-const moreMenuRef = ref<HTMLDetailsElement>();
 
-function closeMoreMenu() {
-  if (moreMenuRef.value) moreMenuRef.value.open = false;
+function handleMoreCommand(command: string) {
+  if (!activePlan.value || !projection.value) return;
+  if (command === 'csv') {
+    downloadSeatingCsv(activePlan.value, projection.value);
+  } else if (command === 'cards') {
+    tableCardsOpen.value = true;
+  }
 }
 /** 点选空席直接指派：选中未排人员后，点击空闲席位立即排入并自动跳至下一位未排人员。 */
 const quickAssignMode = ref(true);
@@ -768,18 +772,15 @@ async function handleDragSwap(seatA: string, seatB: string) {
               : '变更追溯' }}
           </ElButton>
           <span v-if="workspace.validationStale.value" class="stale-validation-tag" role="status">旧校验已过期</span>
-          <details v-if="activePlan && projection" ref="moreMenuRef" class="seating-more-menu"
-                   @keydown.esc.stop.prevent="closeMoreMenu">
-            <summary>更多 ▾</summary>
-            <div class="more-menu-panel">
-              <ElButton size="small" @click="closeMoreMenu(); downloadSeatingCsv(activePlan, projection)">
-                导出名单 CSV
-              </ElButton>
-              <ElButton size="small" @click="closeMoreMenu(); tableCardsOpen = true">
-                桌签预览
-              </ElButton>
-            </div>
-          </details>
+          <ElDropdown v-if="activePlan && projection" trigger="click" placement="bottom-end" @command="handleMoreCommand">
+            <ElButton size="small" class="more-menu-trigger">更多 ▾</ElButton>
+            <template #dropdown>
+              <ElDropdownMenu>
+                <ElDropdownItem command="csv">导出名单 CSV</ElDropdownItem>
+                <ElDropdownItem command="cards">桌签预览</ElDropdownItem>
+              </ElDropdownMenu>
+            </template>
+          </ElDropdown>
         </div>
       </div>
 
@@ -1140,12 +1141,15 @@ async function handleDragSwap(seatA: string, seatB: string) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 8px;
   border: 1px solid #e2e8f0;
   border-radius: 999px;
   background: #f8fafc;
   color: #475569;
   font-size: 11px;
+  line-height: 1;
   cursor: pointer;
 }
 .dept-pill:hover { border-color: #93c5fd; color: #1d4ed8; }
@@ -1238,41 +1242,6 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .advanced-plan-details { font-size: 12px; color: #475569; }
 .advanced-plan-details summary { cursor: pointer; user-select: none; color: #2563eb; padding: 2px 0; }
 .advanced-plan-details .create-plan-box { margin-top: 6px; display: grid; gap: 6px; }
-.seating-more-menu { position: relative; }
-.seating-more-menu summary {
-  display: inline-flex;
-  align-items: center;
-  height: 24px;
-  padding: 0 10px;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  background: #ffffff;
-  color: #606266;
-  font-size: 12px;
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-.seating-more-menu summary:hover { border-color: #c6e2ff; color: #409eff; background: #ecf5ff; }
-.seating-more-menu summary::-webkit-details-marker { display: none; }
-.more-menu-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 30;
-  display: grid;
-  gap: 4px;
-  min-width: 132px;
-  padding: 6px;
-  border: 1px solid #dbe2ee;
-  border-radius: 8px;
-  background: #ffffff;
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
-}
-@media (max-width: 1400px) {
-  .more-menu-panel { left: 0; right: auto; }
-}
-.more-menu-panel :deep(.el-button) { margin-left: 0; justify-content: flex-start; width: 100%; }
 .seating-center :deep(.venue-viewport) { min-height:0; }
 .person-row:focus-visible,.seating-banner:focus-visible { outline:2px solid #1d4ed8; outline-offset:-2px; }
 .seating-center {
@@ -1305,10 +1274,26 @@ async function handleDragSwap(seatA: string, seatB: string) {
   color: #475569;
 }
 .stat-ok { color: #1d4ed8; font-weight: 600; }
-.seating-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; }
-.seating-toolbar-actions :deep(.el-button--small) { padding: 5px 8px; }
-.seating-toolbar-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.strategy-select { width: 124px; }
+/* 工具栏内所有控件统一到 28px 高度标尺，确保按钮、下拉、复选框与“更多”菜单像素级对齐。 */
+.seating-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+.seating-toolbar-actions :deep(.el-button),
+.seating-toolbar-actions :deep(.el-select__wrapper) {
+  height: var(--ui-control-h-sm, 28px);
+  min-height: var(--ui-control-h-sm, 28px);
+  border-radius: var(--el-border-radius-base, 6px);
+  font-size: 12px;
+  line-height: 1;
+}
+.seating-toolbar-actions :deep(.el-button) { padding: 0 10px; margin-left: 0; }
+.seating-toolbar-actions :deep(.el-select__wrapper) { padding: 0 8px; }
+.seating-toolbar-actions :deep(.el-checkbox) {
+  height: var(--ui-control-h-sm, 28px);
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+}
+.seating-toolbar-actions :deep(.el-dropdown) { display: inline-flex; align-items: center; }
+.strategy-select { width: 132px; }
 .seating-banner {
   margin: 0;
   padding: 6px 12px;
@@ -1356,7 +1341,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .table-batch-box :deep(.el-button) { margin-left: 0; justify-content: center; }
 .table-lock-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .table-lock-row :deep(.el-button) { justify-content: center; }
-.h5-link { font-size: 11.5px; color: #1d4ed8; text-decoration: none; font-weight: 500; }
+.h5-link { display: inline-flex; align-items: center; height: 24px; line-height: 1; font-size: 12px; color: #1d4ed8; text-decoration: none; font-weight: 500; }
 .h5-link:hover { text-decoration: underline; }
 .draft-sync-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .seating-view-badge { font-size: 12px; color: #475569; font-weight: 500; }

@@ -39,6 +39,9 @@
   --el-bg-color: #ffffff;
   --el-dialog-bg-color: #ffffff;
   --el-font-size-base: 13px;
+  /* 统一控件高度标尺：密集工具栏 28px，常规表单/顶栏 32px。 */
+  --ui-control-h-sm: 28px;
+  --ui-control-h-md: 32px;
 }
 * {
   box-sizing: border-box;
@@ -65,7 +68,8 @@ input,
 select {
   touch-action: manipulation;
 }
-button {
+/* 全局基础控件样式仅作用于原生控件，避免覆盖 Element Plus 按钮/输入/选择的尺寸与圆角规范。 */
+button:where(:not(.el-button)) {
   cursor: pointer;
   border: 1px solid #d0dbea;
   background: #fff;
@@ -89,7 +93,7 @@ button.el-button--primary:not(.is-plain, .is-link, .is-text, :disabled):hover {
   background: #1559c7;
   border-color: #1559c7;
 }
-button:disabled {
+button:where(:not(.el-button)):disabled {
   cursor: not-allowed;
   color: #697b94;
   background: #edf0f5;
@@ -117,9 +121,9 @@ select:focus-visible {
   outline: 3px solid #85b4ff;
   outline-offset: 3px;
 }
-input,
-select,
-textarea {
+input:where(:not(.el-input__inner, .el-select__input, .el-checkbox__original, .el-radio__original, .el-switch__input)),
+select:where(:not(.el-select)),
+textarea:where(:not(.el-textarea__inner)) {
   border: 1px solid #ccd9ea;
   border-radius: 6px;
   padding: 8px 10px;
