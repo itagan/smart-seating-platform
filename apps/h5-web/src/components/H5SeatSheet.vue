@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { ElAlert, ElButton, ElInput, ElTag } from "../lib/ep";
+import { VanButton, VanNoticeBar, VanSearch, VanTag } from "../lib/vant";
 import { renderQrSvg } from "../lib/qrcode";
 import { exportSeatCardPng } from "../lib/seat-card-export";
 import {
@@ -125,12 +125,12 @@ const statusLabel = computed(() => {
   return "空座可排";
 });
 
-const statusTagType = computed<"info" | "warning" | "success" | "danger">(() => {
-  if (!props.seat) return "info";
-  if (props.seat.disabled) return "info";
+const statusTagType = computed<"primary" | "warning" | "success" | "danger">(() => {
+  if (!props.seat) return "primary";
+  if (props.seat.disabled) return "primary";
   if (props.seat.locked) return "warning";
   if (props.seat.person) return "success";
-  return "info";
+  return "primary";
 });
 
 const routeText = computed(() => (props.seat ? formatSeatRoute(props.seat, props.entranceGuide) : ""));
@@ -183,55 +183,64 @@ async function copyShareLink() {
       <div class="sheet-title">
         <span v-if="isMySeat" class="my-badge">我的座位</span>
         <strong class="seat-code-hero">{{ seat ? seat.code : `待交换 ${swapSourceSeat?.code}` }}</strong>
-        <ElTag v-if="seat && roleMode === 'staff'" size="small" :type="statusTagType">{{ statusLabel }}</ElTag>
-        <ElTag v-if="seat && isVipPerson(seat.person?.vipLevel)" size="small" type="warning">VIP</ElTag>
+        <VanTag v-if="seat && roleMode === 'staff'" :type="statusTagType" round>{{ statusLabel }}</VanTag>
+        <VanTag v-if="seat && isVipPerson(seat.person?.vipLevel)" type="warning" round>VIP</VanTag>
         <span class="sheet-sub">
           {{ seat ? `${seat.entityName}${seat.zoneName ? ` · ${seat.zoneName}` : ""}` : "请在图上点击第二个席位完成对照" }}
         </span>
       </div>
       <div class="sheet-head-actions">
-        <ElButton v-if="seat" size="small" @click="emit('focusSeat', seat.seatId)">定位</ElButton>
-        <ElButton size="small" aria-label="关闭详情" @click="emit('close')">关闭</ElButton>
+        <VanButton v-if="seat" size="small" plain @click="emit('focusSeat', seat.seatId)">定位</VanButton>
+        <VanButton size="small" plain aria-label="关闭详情" @click="emit('close')">关闭</VanButton>
       </div>
     </header>
 
-    <ElAlert
+    <VanNoticeBar
       v-if="conflictNotice"
-      type="warning"
-      :closable="false"
-      show-icon
       class="sheet-alert"
-      :title="conflictNotice"
+      color="#b45309"
+      background="#fffbeb"
+      left-icon="warning-o"
+      wrapable
+      :scrollable="false"
     >
-      <template #default>
-        <ElButton size="small" type="warning" :disabled="busy" @click="emit('reloadLatest')">加载最新方案</ElButton>
+      <span>{{ conflictNotice }}</span>
+      <template #right-icon>
+        <VanButton size="mini" type="warning" :disabled="busy" @click="emit('reloadLatest')">加载最新</VanButton>
       </template>
-    </ElAlert>
+    </VanNoticeBar>
 
-    <ElAlert
+    <VanNoticeBar
       v-if="pendingRecovery"
-      type="error"
-      :closable="false"
-      show-icon
       class="sheet-alert"
-      :title="`写入结果待确认：${pendingRecovery.label}`"
+      color="#b91c1c"
+      background="#fef2f2"
+      left-icon="info-o"
+      wrapable
+      :scrollable="false"
     >
-      <template #default>
+      <span>写入结果待确认：{{ pendingRecovery.label }}</span>
+      <template #right-icon>
         <div class="recovery-actions">
-          <ElButton size="small" :disabled="busy" @click="emit('lookupRecovery')">查回命令结果</ElButton>
-          <ElButton size="small" type="primary" :disabled="busy" @click="emit('retryRecovery')">原命令重试</ElButton>
+          <VanButton size="mini" plain :disabled="busy" @click="emit('lookupRecovery')">查回结果</VanButton>
+          <VanButton size="mini" type="primary" :disabled="busy" @click="emit('retryRecovery')">重试</VanButton>
         </div>
       </template>
-    </ElAlert>
+    </VanNoticeBar>
 
-    <ElAlert
+    <VanNoticeBar
       v-if="actionError"
-      type="error"
-      show-icon
       class="sheet-alert"
-      :title="actionError"
+      mode="closeable"
+      color="#b91c1c"
+      background="#fef2f2"
+      left-icon="warning-o"
+      wrapable
+      :scrollable="false"
       @close="emit('dismissError')"
-    />
+    >
+      {{ actionError }}
+    </VanNoticeBar>
     </div>
 
     <!-- 换座对照预览区（仅工作人员模式可见） -->
@@ -251,7 +260,7 @@ async function copyShareLink() {
       </div>
       <p v-if="seat && swapValidationError" class="guard-note">{{ swapValidationError }}</p>
       <div class="sheet-actions">
-        <ElButton
+        <VanButton
           v-if="seat && !swapValidationError"
           type="primary"
           size="small"
@@ -260,8 +269,8 @@ async function copyShareLink() {
           @click="emit('confirmSwap', swapSourceSeat.seatId, seat.seatId)"
         >
           确认换座
-        </ElButton>
-        <ElButton size="small" style="min-height: 34px" :disabled="busy" @click="emit('cancelSwap')">取消换座</ElButton>
+        </VanButton>
+        <VanButton size="small" style="min-height: 34px" :disabled="busy" @click="emit('cancelSwap')">取消换座</VanButton>
       </div>
     </section>
 
@@ -318,31 +327,31 @@ async function copyShareLink() {
       <!-- 普通参会人操作区：分享二维码 / 回到我的座位 -->
       <section v-if="roleMode === 'attendee'" class="attendee-actions">
         <div class="sheet-actions">
-          <ElButton
+          <VanButton
             v-if="mySeatId && !isMySeat"
             type="primary"
             size="small"
             @click="emit('backToMySeat')"
           >
             📍 回到我的座位
-          </ElButton>
-          <ElButton
+          </VanButton>
+          <VanButton
             v-if="seat.person || isMySeat"
             size="small"
             :type="isMySeat && !qrOpen ? 'primary' : 'default'"
             @click="qrOpen = !qrOpen"
           >
             {{ qrOpen ? "收起分享二维码" : "生成分享二维码" }}
-          </ElButton>
-          <ElButton
+          </VanButton>
+          <VanButton
             v-if="seat.person || isMySeat"
             size="small"
             :loading="savingCard"
             @click="saveSeatCard"
           >
             保存导览卡
-          </ElButton>
-          <ElButton v-if="qrOpen" size="small" @click="copyShareLink">复制直达链接</ElButton>
+          </VanButton>
+          <VanButton v-if="qrOpen" size="small" @click="copyShareLink">复制直达链接</VanButton>
         </div>
         <p v-if="copyHint" class="copy-hint">{{ copyHint }}</p>
         <div v-if="qrOpen && qrSvgMarkup" ref="qrCardRef" class="qr-card">
@@ -363,7 +372,7 @@ async function copyShareLink() {
       <!-- 方案态轻量调整操作区（仅授权工作人员可见） -->
       <section v-else-if="canEdit && !swapSourceSeat" class="plan-controls">
         <div class="sheet-actions">
-          <ElButton
+          <VanButton
             v-if="!seat.person && !seat.disabled && !seat.locked"
             type="primary"
             size="small"
@@ -371,8 +380,8 @@ async function copyShareLink() {
             @click="pickingPerson = !pickingPerson"
           >
             {{ pickingPerson ? "收起名单" : "指派人员" }}
-          </ElButton>
-          <ElButton
+          </VanButton>
+          <VanButton
             v-if="seat.person && !seat.locked"
             type="primary"
             size="small"
@@ -380,8 +389,8 @@ async function copyShareLink() {
             @click="emit('startSwap', seat.seatId)"
           >
             发起换座
-          </ElButton>
-          <ElButton
+          </VanButton>
+          <VanButton
             v-if="seat.person && !seat.locked"
             type="danger"
             plain
@@ -390,15 +399,15 @@ async function copyShareLink() {
             @click="emit('unassign', seat.seatId)"
           >
             移出此席
-          </ElButton>
-          <ElButton
+          </VanButton>
+          <VanButton
             size="small"
             :disabled="busy || seat.disabled || !!pendingRecovery"
             @click="emit('setLocked', seat.seatId, !seat.locked)"
           >
             {{ seat.locked ? "解除锁定" : "锁定席位" }}
-          </ElButton>
-          <ElButton
+          </VanButton>
+          <VanButton
             v-if="!seat.person && !seat.locked"
             type="warning"
             plain
@@ -407,7 +416,7 @@ async function copyShareLink() {
             @click="emit('setDisabled', seat.seatId, !seat.disabled)"
           >
             {{ seat.disabled ? "恢复可用" : "设为不可用" }}
-          </ElButton>
+          </VanButton>
         </div>
 
         <div v-if="tableSummary" class="table-batch-strip">
@@ -415,30 +424,31 @@ async function copyShareLink() {
             本桌 {{ tableSummary.totalSeats }} 席 · 已排 {{ tableSummary.occupiedSeats }} · 空 {{ tableSummary.availableSeats }} · 锁 {{ tableSummary.lockedSeats }}
           </span>
           <div class="table-batch-btns">
-            <ElButton
+            <VanButton
               size="small"
               :disabled="busy || !!pendingRecovery || tableSummary.lockedSeats + tableSummary.disabledSeats >= tableSummary.totalSeats"
               @click="emit('setTableLocked', tableSummary.entityId, true)"
             >
               锁定整桌
-            </ElButton>
-            <ElButton
+            </VanButton>
+            <VanButton
               size="small"
               :disabled="busy || !!pendingRecovery || tableSummary.lockedSeats === 0"
               @click="emit('setTableLocked', tableSummary.entityId, false)"
             >
               解锁整桌
-            </ElButton>
+            </VanButton>
           </div>
         </div>
 
         <div v-if="pickingPerson" ref="personPickerRef" class="person-picker">
-          <ElInput
+          <VanSearch
             v-model="personKeyword"
-            size="small"
+            shape="round"
             clearable
             placeholder="搜索待排人员姓名、工号或部门"
             aria-label="搜索待排人员"
+            style="padding: 0"
           />
           <ul class="picker-list" aria-label="待分配人员列表">
             <li v-for="person in filteredUnassigned" :key="person.personId">
@@ -452,7 +462,9 @@ async function copyShareLink() {
                   <strong>{{ person.name }}</strong>
                   <small>{{ person.externalId }} · {{ person.department }}</small>
                 </span>
-                <ElTag size="small">{{ isVipPerson(person.vipLevel) ? person.vipLevel : "指派" }}</ElTag>
+                <VanTag :type="isVipPerson(person.vipLevel) ? 'warning' : 'primary'" plain>
+                  {{ isVipPerson(person.vipLevel) ? person.vipLevel : "指派" }}
+                </VanTag>
               </button>
             </li>
             <li v-if="!filteredUnassigned.length" class="picker-empty">没有符合条件的待排人员</li>

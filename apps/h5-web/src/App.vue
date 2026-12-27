@@ -7,7 +7,7 @@ import H5LoginGate from "./components/H5LoginGate.vue";
 import H5PublishDialog from "./components/H5PublishDialog.vue";
 import H5SeatSheet from "./components/H5SeatSheet.vue";
 import H5StatsDialog from "./components/H5StatsDialog.vue";
-import { ElButton, ElInput, ElOption, ElSelect, ElTag } from "./lib/ep";
+import { VanActionSheet, VanButton, VanConfigProvider, VanEmpty, VanSearch, VanTag } from "./lib/vant";
 import { h5SeatingApi, SeatingHttpError } from "./lib/seating-api";
 import {
   buildSeatingProjection,
@@ -467,6 +467,62 @@ async function switchViewMode(next: "2d" | "3d") {
 }
 
 const stageViewActive = ref(false);
+const eventSheetOpen = ref(false);
+const releaseSheetOpen = ref(false);
+const planSheetOpen = ref(false);
+
+const eventSheetActions = computed(() =>
+  events.value.map(item => ({
+    name: item.name,
+    value: item.eventId,
+    color: item.eventId === eventId.value ? "#1989fa" : undefined,
+  })),
+);
+
+const releaseSheetActions = computed(() =>
+  releases.value.map(rel => ({
+    name: `${rel.releaseId === activeReleaseId.value ? "当前 " : "历史 "}v${rel.versionNumber} · ${rel.name}`,
+    subname: `已排 ${rel.assignedCount} 人`,
+    value: rel.releaseId,
+    color: rel.releaseId === selectedReleaseId.value ? "#1989fa" : undefined,
+  })),
+);
+
+const planSheetActions = computed(() =>
+  plans.value.map(item => ({
+    name: `${item.name} (r${item.planRevision})`,
+    value: item.planId,
+    color: item.planId === selectedPlanId.value ? "#1989fa" : undefined,
+  })),
+);
+
+const selectedReleaseLabel = computed(() => {
+  const rel = releases.value.find(r => r.releaseId === selectedReleaseId.value);
+  return rel ? `v${rel.versionNumber} · ${rel.name}` : "选择版本";
+});
+
+const selectedPlanLabel = computed(() => {
+  const p = plans.value.find(item => item.planId === selectedPlanId.value);
+  return p ? `${p.name} (r${p.planRevision})` : "选择方案";
+});
+
+function onPickEvent(action: { value?: string }) {
+  if (action.value && action.value !== eventId.value) {
+    eventId.value = action.value;
+    void onEventChange();
+  }
+  eventSheetOpen.value = false;
+}
+
+function onPickRelease(action: { value?: string }) {
+  if (action.value) void selectRelease(action.value);
+  releaseSheetOpen.value = false;
+}
+
+function onPickPlan(action: { value?: string }) {
+  if (action.value) void selectPlan(action.value);
+  planSheetOpen.value = false;
+}
 watch([viewMode, selectedSeatId], () => { stageViewActive.value = false; });
 
 function triggerStageView() {
@@ -1125,7 +1181,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="h5-root" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
+  <VanConfigProvider :theme="theme" class="h5-root" :class="theme === 'dark' ? 'is-dark' : 'is-light'">
     <H5LoginGate
       v-if="!signedIn"
       v-model:event-choice="attendeeEventChoice"
@@ -1145,16 +1201,16 @@ onUnmounted(() => {
       <header class="h5-topbar">
         <div class="topbar-row">
           <div class="event-select">
-            <ElSelect
-              v-model="eventId"
-              @change="onEventChange"
-              size="small"
+            <button
+              type="button"
+              class="van-picker-pill"
               aria-label="当前会场"
               :disabled="busy"
-              :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
+              @click="eventSheetOpen = true"
             >
-              <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
-            </ElSelect>
+              <span>{{ currentEvent?.name ?? "选择会场" }}</span>
+              <span class="pill-caret" aria-hidden="true">▾</span>
+            </button>
           </div>
           <nav v-if="roleMode === 'staff'" class="mode-pills" aria-label="视图模式">
             <button
@@ -1181,21 +1237,27 @@ onUnmounted(() => {
           >
             ◐
           </button>
-          <ElButton size="small" @click="disconnect">{{ roleMode === "attendee" ? "👤 换身份" : "退出" }}</ElButton>
+          <VanButton size="small" @click="disconnect">{{ roleMode === "attendee" ? "👤 换身份" : "退出" }}</VanButton>
         </div>
 
         <div class="search-row">
           <form class="search-form" @submit.prevent="runSearch">
-            <ElInput
+            <VanSearch
               v-model="searchQuery"
-              size="small"
-              maxlength="80"
+              shape="round"
               clearable
+              show-action
+              class="h5-van-search"
+              maxlength="80"
               :placeholder="roleMode === 'attendee' ? '搜姓名 / 票号 / 席位（重置我的座位）' : '搜姓名 / 工号 / 部门 / 席号…'"
               aria-label="搜索人员或席位"
+              @search="runSearch"
               @clear="lookupOpen = false; lookupMatches = []"
-            />
-            <ElButton native-type="submit" size="small" type="primary" :disabled="busy || !searchQuery.trim()">查找</ElButton>
+            >
+              <template #action>
+                <VanButton native-type="submit" size="small" type="primary" :disabled="busy || !searchQuery.trim()">查找</VanButton>
+              </template>
+            </VanSearch>
           </form>
 
           <button
@@ -1208,43 +1270,33 @@ onUnmounted(() => {
           </button>
 
           <div v-else-if="roleMode === 'staff' && mode === 'release' && releases.length" class="version-pick">
-            <ElSelect
-              :model-value="selectedReleaseId"
-              size="small"
+            <button
+              type="button"
+              class="van-picker-pill"
               aria-label="选择发布版本"
               :disabled="busy"
-              :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
-              @change="selectRelease"
+              @click="releaseSheetOpen = true"
             >
-              <ElOption
-                v-for="rel in releases"
-                :key="rel.releaseId"
-                :value="rel.releaseId"
-                :label="`v${rel.versionNumber} · ${rel.name}`"
-              />
-            </ElSelect>
+              <span>{{ selectedReleaseLabel }}</span>
+              <span class="pill-caret" aria-hidden="true">▾</span>
+            </button>
           </div>
           <div v-else-if="roleMode === 'staff' && mode === 'plan'" class="plan-bar-actions">
-            <ElSelect
+            <button
               v-if="plans.length"
-              :model-value="selectedPlanId"
-              size="small"
+              type="button"
+              class="van-picker-pill"
               aria-label="选择排座方案"
               :disabled="busy"
-              :popper-class="theme === 'dark' ? 'h5-dark-popper' : ''"
-              @change="selectPlan"
+              @click="planSheetOpen = true"
             >
-              <ElOption
-                v-for="item in plans"
-                :key="item.planId"
-                :value="item.planId"
-                :label="`${item.name} (r${item.planRevision})`"
-              />
-            </ElSelect>
-            <ElButton v-if="canEdit && drafts.length" size="small" :disabled="busy" @click="openBindDraftDialog">
+              <span>{{ selectedPlanLabel }}</span>
+              <span class="pill-caret" aria-hidden="true">▾</span>
+            </button>
+            <VanButton v-if="canEdit && drafts.length" size="small" :disabled="busy" @click="openBindDraftDialog">
               绑定新会场
-            </ElButton>
-            <ElButton
+            </VanButton>
+            <VanButton
               v-if="canEdit && planState"
               size="small"
               :type="hasUnpublishedChanges ? 'warning' : 'primary'"
@@ -1252,7 +1304,7 @@ onUnmounted(() => {
               @click="openPublishDialog"
             >
               {{ hasUnpublishedChanges ? "发布新版 · 待同步" : "发布新版" }}
-            </ElButton>
+            </VanButton>
           </div>
         </div>
 
@@ -1307,7 +1359,7 @@ onUnmounted(() => {
             <button type="button" class="lookup-item" @click="focusMatch(item)">
               <div class="lookup-main">
                 <strong>{{ item.name ?? "空席" }}</strong>
-                <ElTag v-if="item.ambiguous" size="small" type="warning">同名 {{ item.sameNameCount }} 人 · 核对部门</ElTag>
+                <VanTag v-if="item.ambiguous" type="warning" round>同名 {{ item.sameNameCount }} 人 · 核对部门</VanTag>
                 <span class="seat-badge">{{ item.seatCode }}</span>
               </div>
               <small>
@@ -1487,14 +1539,15 @@ onUnmounted(() => {
         </template>
 
         <div v-else class="empty-stage">
-          <h2>{{ mode === "release" ? "暂无已发布排座版本" : "当前活动暂无排座方案" }}</h2>
-          <p>{{ noReleaseNotice || "请先从桌面端已搭建完成的会场草稿绑定生成排座方案。" }}</p>
-          <div class="empty-actions">
-            <ElButton v-if="roleMode === 'staff' && mode === 'release' && plans.length" type="primary" @click="switchMode('plan')">
-              切换到方案态查看/调座
-            </ElButton>
-            <ElButton v-if="canEdit && drafts.length" @click="openBindDraftDialog">绑定会场草稿</ElButton>
-          </div>
+          <VanEmpty :description="mode === 'release' ? '暂无已发布排座版本' : '当前活动暂无排座方案'">
+            <p class="empty-sub">{{ noReleaseNotice || "请先从桌面端已搭建完成的会场草稿绑定生成排座方案。" }}</p>
+            <div class="empty-actions">
+              <VanButton v-if="roleMode === 'staff' && mode === 'release' && plans.length" type="primary" size="small" round @click="switchMode('plan')">
+                切换到方案态查看/调座
+              </VanButton>
+              <VanButton v-if="canEdit && drafts.length" size="small" round @click="openBindDraftDialog">绑定会场草稿</VanButton>
+            </div>
+          </VanEmpty>
         </div>
 
         <H5SeatSheet
@@ -1539,16 +1592,16 @@ onUnmounted(() => {
 
       <footer v-if="load3DError || statusMessage" class="h5-status" role="status">
         <span class="status-text">{{ load3DError || statusMessage }}</span>
-        <ElButton
+        <VanButton
           v-if="roleMode === 'staff' && mode === 'plan' && lastUndoAction"
-          size="small"
+          size="mini"
           type="primary"
           plain
           :disabled="busy"
           @click="executeUndoLast"
         >
           撤销
-        </ElButton>
+        </VanButton>
         <button
           v-if="roleMode === 'staff' && hasUnpublishedChanges && mode === 'release' && canEdit"
           type="button"
@@ -1561,18 +1614,17 @@ onUnmounted(() => {
           有未发布调整
         </span>
         <span v-if="roleMode === 'staff' && mode === 'plan' && planState && !statusMessage.includes('修订')" class="status-tag">r{{ planState.planRevision }}</span>
-        <select
+        <button
           v-else-if="roleMode === 'staff' && mode === 'release' && releases.length > 1"
-          class="release-switch"
+          type="button"
+          class="van-picker-pill van-picker-pill-sm"
           aria-label="切换发布快照版本"
-          :value="selectedReleaseId"
           :disabled="busy"
-          @change="selectRelease(($event.target as HTMLSelectElement).value)"
+          @click="releaseSheetOpen = true"
         >
-          <option v-for="rel in releases" :key="rel.releaseId" :value="rel.releaseId">
-            {{ rel.releaseId === activeReleaseId ? `当前 v${rel.versionNumber}` : `历史 v${rel.versionNumber}` }} · {{ rel.assignedCount }}人
-          </option>
-        </select>
+          <span>{{ selectedReleaseLabel }}</span>
+          <span class="pill-caret" aria-hidden="true">▾</span>
+        </button>
         <span v-else-if="releaseDetail" class="status-tag">
           已发布 v{{ releaseDetail.summary.versionNumber }}
         </span>
@@ -1602,8 +1654,35 @@ onUnmounted(() => {
         :busy="busy"
         @confirm="confirmCreatePlan"
       />
+      <VanActionSheet
+        v-model:show="eventSheetOpen"
+        :actions="eventSheetActions"
+        title="切换会场"
+        cancel-text="取消"
+        close-on-click-action
+        teleport="body"
+        @select="onPickEvent"
+      />
+      <VanActionSheet
+        v-model:show="releaseSheetOpen"
+        :actions="releaseSheetActions"
+        title="切换发布版本"
+        cancel-text="取消"
+        close-on-click-action
+        teleport="body"
+        @select="onPickRelease"
+      />
+      <VanActionSheet
+        v-model:show="planSheetOpen"
+        :actions="planSheetActions"
+        title="切换排座方案"
+        cancel-text="取消"
+        close-on-click-action
+        teleport="body"
+        @select="onPickPlan"
+      />
     </div>
-  </div>
+  </VanConfigProvider>
 </template>
 
 <style scoped>
@@ -2384,6 +2463,59 @@ onUnmounted(() => {
   background: rgba(245, 158, 11, 0.2);
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.5);
+}
+
+.h5-van-search {
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  --van-search-content-background: var(--van-background, #f1f5f9);
+}
+.h5-van-search :deep(.van-search__action) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0 0 6px;
+  background: transparent;
+}
+.van-picker-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--van-border-color, #cbd5e1);
+  border-radius: 8px;
+  background: var(--van-background-2, #ffffff);
+  color: var(--van-text-color, #1e293b);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.van-picker-pill span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.van-picker-pill-sm {
+  width: auto;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  max-width: 160px;
+}
+.pill-caret {
+  flex-shrink: 0;
+  font-size: 10px;
+  opacity: 0.7;
+}
+.empty-sub {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--van-text-color-2, #64748b);
+  text-align: center;
 }
 </style>
 

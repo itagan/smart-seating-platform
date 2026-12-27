@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
-import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
+import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import type { EventSummary } from '../venue/venue-draft-api';
 import BuiltinEventPanel from './BuiltinEventPanel.vue';
 import EventTemplatePreview from './EventTemplatePreview.vue';
@@ -154,7 +154,7 @@ async function back() {
         <label>查找模板<ElInput v-model="query" :disabled="!source" clearable aria-label="查找模板" placeholder="模板、场馆或规则预设名称"/></label>
         <label>预计人数<ElInput v-model="attendance" inputmode="numeric" clearable aria-label="预计人数"
           :aria-invalid="match.invalid" placeholder="不限"/></label>
-        <label class="history"><input v-model="history" :disabled="!source" type="checkbox">含历史版本</label>
+        <ElCheckbox v-model="history" class="history" :disabled="!source">含历史版本</ElCheckbox>
       </div>
       <p v-if="workspace.unsavedEventRules.value">本场规则尚未保存，暂时只能预览。请保存后再新建活动。</p>
       <p v-else-if="source && (!source.canEdit || current?.canEdit === false)">只读权限下仅可预览。</p>

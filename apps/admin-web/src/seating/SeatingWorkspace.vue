@@ -1049,12 +1049,12 @@ async function handleDragSwap(seatA: string, seatB: string) {
           <ElButton size="small" :disabled="batchImporting" @click="downloadBatchCsvTemplate">下载 CSV 模板</ElButton>
           <ElButton size="small" :disabled="batchImporting" @click="fillSampleBatchImport">填入示例名单</ElButton>
         </div>
-        <textarea
+        <ElInput
           v-model="batchImportText"
-          rows="6"
+          type="textarea"
+          :rows="6"
           :disabled="batchImporting"
           placeholder="姓名,编号,部门,职务,等级&#10;张三,P-001,研发中心,工程师,普通&#10;李四,P-002,市场部,总监,VIP"
-          style="width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; font-family: inherit;"
         />
         <p v-if="parsedBatchPeople.length" class="hint" style="margin: 0">
           已识别 {{ parsedBatchPeople.length }} 行，其中可导入 <b>{{ validBatchPeople.length }}</b> 人
