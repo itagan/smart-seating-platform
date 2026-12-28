@@ -1,0 +1,11 @@
+{
+  "previewFrames": 57,
+  "submitP95Ms": 0.5,
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+  "viewport": "1440x900",
+  "loadMs": 358,
+  "frames": 119,
+  "rafFps": 54.9,
+  "p95Ms": 16.8,
+  "ackMs": 128
+}

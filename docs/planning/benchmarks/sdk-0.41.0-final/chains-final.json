@@ -1,0 +1,83 @@
+{
+  "timestamp": "2026-12-28T12:13:04.010Z",
+  "node": "v22.22.1",
+  "sdkVersion": "0.41.0",
+  "seatingVersion": "0.41.0",
+  "threeVersion": "0.41.0",
+  "checks": {
+    "deleted_legacy_exports_runtime": {
+      "status": "pass",
+      "ms": 0.038,
+      "detail": {
+        "confirmedDeleted": [
+          "interaction.editorCommand",
+          "core.editorCommand",
+          "core.bounds",
+          "interaction.bounds",
+          "profiles.createSceneSync",
+          "space.bounds",
+          "geometry.Point",
+          "space.Point"
+        ]
+      }
+    },
+    "resolveEditorShortcut_semantics": {
+      "status": "pass",
+      "ms": 0.047,
+      "detail": {
+        "del": "delete",
+        "bs": "delete",
+        "undo": "undo",
+        "redo": "redo"
+      }
+    },
+    "visual_feed_consistency": {
+      "status": "pass",
+      "ms": 0.185,
+      "detail": {
+        "r1": "applied",
+        "r2": "applied",
+        "stale": "stale",
+        "gap": "resync",
+        "crossCode": "INVALID_ARGUMENT",
+        "rec": "applied",
+        "resyncEvents": [
+          {
+            "scope": "event-final-041",
+            "lastRevision": 2,
+            "requiredSnapshotRevision": 6
+          }
+        ]
+      }
+    },
+    "scene_sync_failure_recovery_semantics": {
+      "status": "pass",
+      "ms": 0.393,
+      "detail": {
+        "patchOnlyRecoveredByDelta": true,
+        "fullTargetConflictCode": "CONFLICT",
+        "recoveredByFullSnapshot": true,
+        "conflictAfterSecondFail": "CONFLICT",
+        "recoveredByClear": true
+      }
+    },
+    "scene_sync_host_batch_mutation_isolation": {
+      "status": "pass",
+      "ms": 0.128,
+      "detail": {
+        "internalSnapshotIntact": true,
+        "sizeAfterPatch": 2
+      }
+    },
+    "scene_sync_2d_3d_roundtrip_25x": {
+      "status": "pass",
+      "ms": 0.712,
+      "detail": {
+        "roundtrips": 25,
+        "overlaysPreserved": 1,
+        "markersPreserved": 1,
+        "seatsPreserved": 2
+      }
+    }
+  }
+}
