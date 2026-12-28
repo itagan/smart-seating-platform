@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { createSceneSync, type ProjectedMarker, type SceneAppearance, type VenueMarker } from "@itagan/venue-engine/profiles";
+import { createSceneSync } from "@itagan/venue-engine/scene";
+import type { ProjectedMarker, SceneAppearance, VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { editorCommand } from "@itagan/venue-engine/interaction";
+import { resolveEditorShortcut } from "@itagan/venue-engine/interaction";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
 import { IconArmchair, IconArrowBackUp, IconArrowForwardUp, IconChevronDown, IconInfoCircle, IconKeyboard, IconLock, IconLockOpen } from '@tabler/icons-vue';
@@ -1335,7 +1335,7 @@ async function startPointerCopy() {
  */
 function workspaceKey(event: KeyboardEvent) {
   if (workspaceTab.value !== 'venue' || event.isComposing) return;
-  const command = editorCommand(event);
+  const command = resolveEditorShortcut(event);
   if (toolbarModalOpen.value || reportView.value || event.defaultPrevented || event.repeat || event.altKey ||
       (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], [role=combobox]"))) return;
   if (command === "delete" && canTransform.value && selectedIds.value.length > 1 && !batchDeleteIssue.value) {

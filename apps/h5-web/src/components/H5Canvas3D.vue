@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import * as THREE from "three";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import {
-  createSceneSync,
-  type VenueMarker,
-} from "@itagan/venue-engine/profiles";
+import { createSceneSync } from "@itagan/venue-engine/scene";
+import { type VenueMarker } from "@itagan/venue-engine/profiles";
 import {
   mountThreeVenue,
   type ProjectedThreeMarker,

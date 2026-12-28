@@ -1,0 +1,25 @@
+{
+  "timestamp": "2026-12-28T07:22:01.143Z",
+  "viewport": "390x844",
+  "dpr": 2,
+  "hasTouch": true,
+  "environment": "Headless Chromium (SwiftShader) - Mobile Simulation ONLY (NOT real device)",
+  "scenario": "万人场 · 张伟(同名消歧)",
+  "errors": [],
+  "consoleErrors": [],
+  "lifecycle20x": [],
+  "enter10kMs": 2078,
+  "bodyAfterEnterSnippet": "H5 现场排座导览\n◐\n查找我的座位\n\n选择活动并输入您的姓名或票号，立即定位席位、同部门同行伙伴与入场路线。\n\n普通参会人查座\n工作人员 / 管理员\n会场案例\n查座信息\n\nUnexpected token '<', \"<!doctype \"... is not valid JSON\n\n进入查看我的座位\n一键快速体验不同场景：\n✨ 演示会场 · 张伟(同名消歧)\n🏟️ 万人场 · 张伟(同名消歧)\n🍽️ 百人圆桌 · VIP 席位\n🎤 千人峰会 · 我的座位\n\n参会嘉宾仅可查看已发布的正式座位与入场路线，无法修改任何排座数据。",
+  "initialCanvases": 0,
+  "sceneControls": [
+    "◐",
+    "普通参会人查座",
+    "工作人员 / 管理员",
+    "进入查看我的座位",
+    "✨ 演示会场 · 张伟(同名消歧)",
+    "🏟️ 万人场 · 张伟(同名消歧)",
+    "🍽️ 百人圆桌 · VIP 席位",
+    "🎤 千人峰会 · 我的座位"
+  ],
+  "has3dToggle": false
+}
