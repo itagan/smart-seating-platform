@@ -1,0 +1,128 @@
+{
+  "version": "0.41.0-rc.1",
+  "timestamp": "2026-12-28T07:21:14.496Z",
+  "chains": {
+    "chain1_legacy_read_projection": {
+      "status": "pass",
+      "totalSeats": 28,
+      "counts": {
+        "legacyBlockSeats": 14,
+        "dupLabelBlockSeats": 8,
+        "floor2TableSeats": 6,
+        "hiddenSlotPresent": false,
+        "uniqueFloorIds": [
+          "area-f1",
+          "area-f2"
+        ],
+        "duplicateDisplayLabelCount": 7,
+        "assignedPeopleVerified": 10,
+        "rotatedRow0DistinctZ": 4
+      },
+      "invalidCases": [
+        {
+          "case": "invalid-color",
+          "rejected": true,
+          "code": "INVALID_ARGUMENT",
+          "message": "样式组 ID 或颜色无效 · vip"
+        },
+        {
+          "case": "invalid-name-type",
+          "rejected": true,
+          "code": "INVALID_DOCUMENT",
+          "message": "Floor 1 第 1 个对象无效"
+        },
+        {
+          "case": "invalid-row-band",
+          "rejected": true,
+          "code": "INVALID_ARGUMENT",
+          "message": "Floor 1 / Legacy Block F1 / b-legacy-f1 编号、样式组或排位无效"
+        },
+        {
+          "case": "non-cloneable-projection",
+          "rejected": true,
+          "code": "INVALID_ARGUMENT",
+          "message": "投影需要可克隆数据，请先解包 Proxy"
+        }
+      ]
+    },
+    "chain2_edit_history": {
+      "status": "pass",
+      "seatsCovered": 28,
+      "previewIsolated": true,
+      "failedBatchAtomic": true,
+      "failedBatchError": {
+        "code": "INVALID_ARGUMENT",
+        "message": "未知对象"
+      },
+      "undoDiffCount": 0,
+      "redoDiffCount": 0,
+      "assignmentsPreserved": 6,
+      "shortcuts": {
+        "delShortcut": "delete",
+        "undoShortcut": "undo",
+        "redoShortcut": "redo"
+      }
+    },
+    "chain3_save_rollback": {
+      "status": "pass",
+      "seatsCovered": 28,
+      "staleAckRejected": true,
+      "duplicateAckRejected": true,
+      "conflictError": {
+        "code": "CONFLICT",
+        "message": "编辑修订已变化"
+      },
+      "undoToSavedClearsDirty": true,
+      "publishedSnapshotIsolated": true,
+      "roundTripDiffCount": 0
+    },
+    "chain4_incremental_visual_feed": {
+      "status": "pass",
+      "incrementalDiffs": [
+        {
+          "step": 1,
+          "diffCount": 0
+        },
+        {
+          "step": 2,
+          "diffCount": 0
+        },
+        {
+          "step": 3,
+          "diffCount": 0
+        },
+        {
+          "step": "undo",
+          "diffCount": 0
+        }
+      ],
+      "visualFeed": {
+        "r1": "applied",
+        "rStale": "stale",
+        "rGap": "resync",
+        "rRecover": "applied",
+        "resyncCount": 1,
+        "crossScopeErr": {
+          "code": "INVALID_ARGUMENT",
+          "message": "状态流上下文无效"
+        },
+        "appliedSnapshots": 2
+      },
+      "sceneSyncRecovery": {
+        "initialWriteFailed": true,
+        "deltaBlockedAfterInitFail": false,
+        "deltaAfterFailErr": null,
+        "fullRetrySucceeded": true
+      }
+    },
+    "chain5_2d_3d_consistency": {
+      "status": "pass",
+      "seatsCovered": 28,
+      "markerPreserved": true,
+      "seatStatesPreserved": true,
+      "overlaysPreservedAcross3D": true,
+      "target3DOverlayChannelUndefined": true,
+      "coordinateFloorsMatch": true
+    }
+  }
+}
