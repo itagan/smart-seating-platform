@@ -11,8 +11,8 @@
     "test": "vitest run --maxWorkers=2 tests/*.test.ts"
   },
   "dependencies": {
-    "@itagan/venue-engine": "file:../../../.sdk-local/0.40.0/itagan-venue-engine-0.40.0.tgz",
-    "@itagan/venue-three": "file:../../../.sdk-local/0.40.0/itagan-venue-three-0.40.0.tgz",
+    "@itagan/venue-engine": "file:../../../.sdk-local/0.41.0-rc.1/itagan-venue-engine-0.41.0-rc.1.tgz",
+    "@itagan/venue-three": "file:../../../.sdk-local/0.41.0-rc.1/itagan-venue-three-0.41.0-rc.1.tgz",
     "pixi.js": "^8.14.0",
     "three": "^0.186.1",
     "vant": "4.10.2",
