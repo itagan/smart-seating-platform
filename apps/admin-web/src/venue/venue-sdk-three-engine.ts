@@ -1,9 +1,9 @@
 import * as T from 'three';
 import {
+  createSceneSync,
   type VenueDocument,
   type VenueMarker,
 } from '@itagan/venue-engine/scene';
-import { createSceneSync } from '@itagan/venue-engine/profiles';
 import {
   mountThreeVenue,
   type LightingPalette,
