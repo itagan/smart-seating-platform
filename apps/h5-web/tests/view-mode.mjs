@@ -69,8 +69,8 @@ try {
   await expect.poll(() => counts.get("/api/v2/events/other/releases/active")).toBe(1);
   await expect(flat).toBeVisible();
   expect(counts.get("/api/v2/events/other/releases")).toBe(1);
-  await page.locator(".event-select .el-select__wrapper").click();
-  await page.getByRole("option", {name: "主会场"}).click();
+  await page.locator(".event-select .van-picker-pill").click();
+  await page.locator(".van-action-sheet__item", { hasText: "主会场" }).click();
   await expect.poll(() => counts.get("/api/v2/events/local/releases/active")).toBe(2);
   await expect(flat).toBeVisible();
   // 断网时保留原有二维画布，未选座时也应能看到错误提示。

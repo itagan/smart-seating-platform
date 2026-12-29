@@ -1,0 +1,228 @@
+{
+  "testedAt": "2026-12-28T16:52:01.413Z",
+  "node": "v22.22.1",
+  "baseVersion": "0.41.0",
+  "candVersion": "0.42.0-rc.2",
+  "sightlineResults": [
+    {
+      "scenario": "1000seats_1focus",
+      "rays": 1000,
+      "issues": 191,
+      "baseMedianMs": 1.408,
+      "candMedianMs": 0.488,
+      "deltaPct": -65.3,
+      "exactMatch": true,
+      "baseTimes": [
+        1.408,
+        1.263,
+        1.509,
+        1.635,
+        1.275
+      ],
+      "candTimes": [
+        1.019,
+        0.488,
+        0.553,
+        0.416,
+        0.392
+      ]
+    },
+    {
+      "scenario": "1000seats_3focus",
+      "rays": 3000,
+      "issues": 599,
+      "baseMedianMs": 3.665,
+      "candMedianMs": 1.028,
+      "deltaPct": -72,
+      "exactMatch": true,
+      "baseTimes": [
+        4.035,
+        3.638,
+        3.665,
+        3.623,
+        3.875
+      ],
+      "candTimes": [
+        0.943,
+        1.028,
+        1.05,
+        1.083,
+        0.93
+      ]
+    },
+    {
+      "scenario": "10000seats_1focus",
+      "rays": 10000,
+      "issues": 4583,
+      "baseMedianMs": 11.971,
+      "candMedianMs": 7.648,
+      "deltaPct": -36.1,
+      "exactMatch": true,
+      "baseTimes": [
+        11.971,
+        15.13,
+        12.344,
+        11.704,
+        11.706
+      ],
+      "candTimes": [
+        5.386,
+        10.753,
+        5.14,
+        7.866,
+        7.648
+      ]
+    },
+    {
+      "scenario": "10000seats_3focus",
+      "rays": 30000,
+      "issues": 13754,
+      "baseMedianMs": 37.599,
+      "candMedianMs": 14.848,
+      "deltaPct": -60.5,
+      "exactMatch": true,
+      "baseTimes": [
+        34.9,
+        34.783,
+        38.334,
+        37.599,
+        39.671
+      ],
+      "candTimes": [
+        14.179,
+        14.848,
+        15.957,
+        14.513,
+        15.713
+      ]
+    },
+    {
+      "scenario": "20000seats_1focus",
+      "rays": 20000,
+      "issues": 9272,
+      "baseMedianMs": 21.67,
+      "candMedianMs": 9.341,
+      "deltaPct": -56.9,
+      "exactMatch": true,
+      "baseTimes": [
+        25.283,
+        22.25,
+        21.67,
+        21.257,
+        21.515
+      ],
+      "candTimes": [
+        9.967,
+        9.536,
+        9.178,
+        9.077,
+        9.341
+      ]
+    },
+    {
+      "scenario": "20000seats_3focus",
+      "rays": 60000,
+      "issues": 28243,
+      "baseMedianMs": 66.223,
+      "candMedianMs": 31.036,
+      "deltaPct": -53.1,
+      "exactMatch": true,
+      "baseTimes": [
+        65.839,
+        66.066,
+        78.144,
+        75.599,
+        66.223
+      ],
+      "candTimes": [
+        29.34,
+        41.813,
+        31.036,
+        34.382,
+        28.393
+      ]
+    }
+  ],
+  "clearanceResult": {
+    "entities": 61,
+    "issues": 0,
+    "baseMedianMs": 0.336,
+    "candMedianMs": 0.316,
+    "deltaPct": -6,
+    "exactMatch": true
+  },
+  "throughputResults": [
+    {
+      "case": "500/1",
+      "feedBase": 0.0054,
+      "feedCand": 0.0045,
+      "feedDeltaPct": -16.7,
+      "syncBase": 0.013,
+      "syncCand": 0.0139,
+      "syncDeltaPct": 6.9
+    },
+    {
+      "case": "2000/1",
+      "feedBase": 0.0045,
+      "feedCand": 0.0044,
+      "feedDeltaPct": -2.2,
+      "syncBase": 0.0138,
+      "syncCand": 0.0145,
+      "syncDeltaPct": 5.1
+    },
+    {
+      "case": "5000/100",
+      "feedBase": 0.0874,
+      "feedCand": 0.0884,
+      "feedDeltaPct": 1.1,
+      "syncBase": 0.7518,
+      "syncCand": 0.7828,
+      "syncDeltaPct": 4.1
+    },
+    {
+      "case": "10000/1",
+      "feedBase": 0.0023,
+      "feedCand": 0.0023,
+      "feedDeltaPct": 0,
+      "syncBase": 0.012,
+      "syncCand": 0.0136,
+      "syncDeltaPct": 13.3
+    },
+    {
+      "case": "10000/100",
+      "feedBase": 0.0877,
+      "feedCand": 0.0875,
+      "feedDeltaPct": -0.2,
+      "syncBase": 0.2643,
+      "syncCand": 0.2599,
+      "syncDeltaPct": -1.7
+    },
+    {
+      "case": "30000/100",
+      "feedBase": 0.0878,
+      "feedCand": 0.0938,
+      "feedDeltaPct": 6.8,
+      "syncBase": 0.2911,
+      "syncCand": 0.3367,
+      "syncDeltaPct": 15.7
+    },
+    {
+      "case": "60000/1",
+      "feedBase": 0.003,
+      "feedCand": 0.0036,
+      "feedDeltaPct": 20,
+      "syncBase": 0.0185,
+      "syncCand": 0.0216,
+      "syncDeltaPct": 16.8
+    },
+    {
+      "case": "60000/100",
+      "feedBase": 0.0962,
+      "feedCand": 0.0986,
+      "feedDeltaPct": 2.5,
+      "syncBase": 0.8652,
+      "syncCand": 0.3133,
+      "syncDeltaPct": -63.8
+    }
+  ]
+}

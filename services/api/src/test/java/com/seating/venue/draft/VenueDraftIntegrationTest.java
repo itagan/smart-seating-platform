@@ -327,16 +327,16 @@ class VenueDraftIntegrationTest {
         }
         assertThat(get("editor", path).getBody().path("revision").asLong()).isEqualTo(3);
         assertThat(count("scene_audit", id)).isEqualTo(3);
-        VenueTableLayout.Input resizedStage = new VenueTableLayout.Input(6.0, 2.0, 0, 0, "", 1);
+        VenueTableLayout.Input resizedStage = new VenueTableLayout.Input(7.0, 2.4, 0, 0, "", 1);
         JsonNode stagePreview = post("editor", path + "/table-preview", "stage-resize",
                 new ConfigureTable("ConfigureTable", "stage-resize", 3L, stage, resizedStage)).getBody();
-        assertThat(stagePreview.path("width").asDouble()).isEqualTo(6.0);
-        assertThat(stagePreview.path("depth").asDouble()).isEqualTo(2.0);
+        assertThat(stagePreview.path("width").asDouble()).isEqualTo(7.0);
+        assertThat(stagePreview.path("depth").asDouble()).isEqualTo(2.4);
         JsonNode stageSaved = post("editor", commands, "stage-resize",
                 new ConfigureTable("ConfigureTable", "stage-resize", 3L, stage, resizedStage)).getBody();
         assertThat(stageSaved.at("/state/revision").asLong()).isEqualTo(4);
-        assertThat(stageSaved.at("/state/document/entities/1/width").asDouble()).isEqualTo(6.0);
-        assertThat(stageSaved.at("/state/document/entities/1/depth").asDouble()).isEqualTo(2.0);
+        assertThat(stageSaved.at("/state/document/entities/1/width").asDouble()).isEqualTo(7.0);
+        assertThat(stageSaved.at("/state/document/entities/1/depth").asDouble()).isEqualTo(2.4);
         assertThat(stageSaved.at("/state/document/entities/1/anchors")).isEmpty();
         assertThat(stageSaved.at("/state/document/entities/1/numbering").isMissingNode()
                 || stageSaved.at("/state/document/entities/1/numbering").isNull()).isTrue();

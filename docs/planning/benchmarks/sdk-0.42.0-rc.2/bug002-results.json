@@ -1,0 +1,258 @@
+{
+  "testedAt": "2026-12-28T16:48:22.460Z",
+  "sdkVersion": "0.42.0-rc.2",
+  "cases": {
+    "nonHttpsLan": {
+      "pass": true,
+      "secure": false,
+      "uuidBefore": "undefined",
+      "getRandomBefore": "function",
+      "uuidAfter": "undefined",
+      "cryptoNotMutated": true,
+      "uniqueIds": 1400,
+      "uniqueSeatIds": 4000,
+      "splitStableCount": 400,
+      "badUuidCount": 0,
+      "copyNamespaceDiffers": true,
+      "copyOriginalSeatUnchanged": true,
+      "legacyUsesBlockId": true,
+      "reloadSeatMatch": true,
+      "undoX": 0,
+      "redoX": 5,
+      "restoredX": 5,
+      "unavailableError": "Secure random source unavailable"
+    },
+    "secureLocalhost": {
+      "pass": true,
+      "secure": true,
+      "nativeRandomUUID": "function",
+      "nativeCalls": 2,
+      "validId": true,
+      "validNs": true
+    }
+  },
+  "appDirectRandomUuidCount": 40,
+  "appDirectRandomUuidFiles": [
+    "apps/admin-web/src/ServerScene.vue",
+    "apps/admin-web/src/seating/EventTemplateLibrary.vue",
+    "apps/admin-web/src/seating/EventTemplatePreview.vue",
+    "apps/admin-web/src/seating/QuickAssignDialog.vue",
+    "apps/admin-web/src/seating/RosterFieldDialog.vue",
+    "apps/admin-web/src/seating/RulePresetPanel.vue",
+    "apps/admin-web/src/seating/SeatingRightPanel.vue",
+    "apps/admin-web/src/seating/SeatingRulesWorkspace.vue",
+    "apps/admin-web/src/seating/TableBatchDialog.vue",
+    "apps/admin-web/src/seating/TemplateMigration.vue",
+    "apps/admin-web/src/seating/event-template-preview.ts",
+    "apps/admin-web/src/seating/useRuleTrialLifecycle.ts",
+    "apps/admin-web/src/seating/useSeatingWorkspace.ts",
+    "apps/admin-web/src/venue/useVenueDraft.ts",
+    "apps/admin-web/src/venue/useVenueFeatures.ts",
+    "apps/admin-web/src/venue/useVenueReviewVersions.ts",
+    "apps/admin-web/src/venue/useVenueSpatialReview.ts",
+    "apps/admin-web/src/venue/useVenueTemplates.ts",
+    "apps/h5-web/src/App.vue"
+  ],
+  "appDirectRandomUuidCalls": [
+    {
+      "file": "apps/admin-web/src/ServerScene.vue",
+      "line": 131,
+      "code": "commandId: crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/seating/EventTemplateLibrary.vue",
+      "line": 163,
+      "code": "retry ??= {commandId: crypto.randomUUID(), name: name.value.trim(), baseVersion: baseVersion.value,"
+    },
+    {
+      "file": "apps/admin-web/src/seating/EventTemplatePreview.vue",
+      "line": 90,
+      "code": "const featureId = editingZone.value || crypto.randomUUID();"
+    },
+    {
+      "file": "apps/admin-web/src/seating/EventTemplatePreview.vue",
+      "line": 162,
+      "code": "commandId:crypto.randomUUID(), eventName:eventName.value.trim(), selection:{name,version},"
+    },
+    {
+      "file": "apps/admin-web/src/seating/QuickAssignDialog.vue",
+      "line": 94,
+      "code": "plan, title, revision:workspace.ruleSetRevision.value, commandId:crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/seating/RosterFieldDialog.vue",
+      "line": 139,
+      "code": "review.value = {preview:result,command:{change,baseline:result.baseline,commandId:crypto.randomUUID()}};"
+    },
+    {
+      "file": "apps/admin-web/src/seating/RulePresetPanel.vue",
+      "line": 121,
+      "code": "retry = {commandId:crypto.randomUUID(), name:label, baseVersion, ruleSet:rules.value};"
+    },
+    {
+      "file": "apps/admin-web/src/seating/SeatingRightPanel.vue",
+      "line": 320,
+      "code": "crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/seating/SeatingRulesWorkspace.vue",
+      "line": 391,
+      "code": "return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;"
+    },
+    {
+      "file": "apps/admin-web/src/seating/TableBatchDialog.vue",
+      "line": 53,
+      "code": "type:'AdjustTableSeats', commandId:crypto.randomUUID(), baseRevision:plan.planRevision,"
+    },
+    {
+      "file": "apps/admin-web/src/seating/TemplateMigration.vue",
+      "line": 198,
+      "code": "command.value = {commandId:crypto.randomUUID(),selection,fingerprint:result.fingerprint};"
+    },
+    {
+      "file": "apps/admin-web/src/seating/event-template-preview.ts",
+      "line": 34,
+      "code": "const personId = identities.get(externalId) ?? crypto.randomUUID();"
+    },
+    {
+      "file": "apps/admin-web/src/seating/useRuleTrialLifecycle.ts",
+      "line": 104,
+      "code": "candidateCommandId = crypto.randomUUID();"
+    },
+    {
+      "file": "apps/admin-web/src/seating/useSeatingWorkspace.ts",
+      "line": 140,
+      "code": "return `${prefix}-${crypto.randomUUID().slice(0, 10)}`;"
+    },
+    {
+      "file": "apps/admin-web/src/seating/useSeatingWorkspace.ts",
+      "line": 749,
+      "code": "type:'ReplaySeatBatch', commandId:crypto.randomUUID(), baseRevision, sourceCommandId, redo,"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 407,
+      "code": "eventId: selectedEvent.eventId, draftId: crypto.randomUUID(), commandId: crypto.randomUUID(), baseRevision: null,"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 469,
+      "code": "eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision, commandId: crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 583,
+      "code": "commandId: crypto.randomUUID(), entityId: selectedEntity.value.entityId, table: { ...tableForm.value },"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 620,
+      "code": "commandId: crypto.randomUUID(), sourceRevision: batchSourceRevision.value, batch: batchInput(batchForm.value, batchTargets.value),"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 660,
+      "code": "commandId: crypto.randomUUID(), meeting: { ...meetingForm.value }, density: null,"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 707,
+      "code": "commandId: crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 751,
+      "code": "commandId: crypto.randomUUID(), sourceRevision: base.copy ? base.revision : undefined, batch: batchInput(batchForm.value, batchTargets.value) };"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 763,
+      "code": "commandId: crypto.randomUUID(), remove: entity.entityId,"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 776,
+      "code": "commandId: crypto.randomUUID(), undo, history,"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 794,
+      "code": "commandId: crypto.randomUUID(), undo, history, restoreTo: true,"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 816,
+      "code": "commandId: crypto.randomUUID(), entityId: selectedEntity.value.entityId, transform: { ...transformForm.value },"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 826,
+      "code": "commandId: crypto.randomUUID(), placement: { ...placement.value },"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 837,
+      "code": "draftId: existing?.draftId ?? crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 838,
+      "code": "commandId: crypto.randomUUID(),"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 1093,
+      "code": "const planId = `plan-${crypto.randomUUID().slice(0, 8)}`;"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 1094,
+      "code": "const planCmd = `mkplan-${crypto.randomUUID().slice(0, 10)}`;"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 1105,
+      "code": "const releaseId = `rel-${crypto.randomUUID().slice(0, 10)}`;"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueDraft.ts",
+      "line": 1106,
+      "code": "const relCmd = `pub-${crypto.randomUUID().slice(0, 10)}`;"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueFeatures.ts",
+      "line": 52,
+      "code": "commandId: crypto.randomUUID(), spaceFeature: operation };"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueReviewVersions.ts",
+      "line": 88,
+      "code": "commandId: crypto.randomUUID(), name: trimmed });"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueSpatialReview.ts",
+      "line": 45,
+      "code": "if (!retry) pending = { eventId: event.eventId, draftId: state.draftId, commandId: crypto.randomUUID(), baseRevision: state.revision };"
+    },
+    {
+      "file": "apps/admin-web/src/venue/useVenueTemplates.ts",
+      "line": 117,
+      "code": "eventId: event.eventId, draftId: state.draftId, commandId: crypto.randomUUID(), baseRevision: state.revision,"
+    },
+    {
+      "file": "apps/h5-web/src/App.vue",
+      "line": 837,
+      "code": "return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;"
+    },
+    {
+      "file": "apps/h5-web/src/App.vue",
+      "line": 1043,
+      "code": "const releaseId = `rel-${crypto.randomUUID().slice(0, 10)}`;"
+    },
+    {
+      "file": "apps/h5-web/src/App.vue",
+      "line": 1079,
+      "code": "const planId = `plan-${crypto.randomUUID().slice(0, 8)}`;"
+    }
+  ]
+}

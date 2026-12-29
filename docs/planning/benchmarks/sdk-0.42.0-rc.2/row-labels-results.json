@@ -1,0 +1,58 @@
+{
+  "testedAt": "2026-12-28T16:49:52.107Z",
+  "sdkVersion": "0.42.0-rc.2",
+  "req001": {
+    "pass": true,
+    "redWhenShown": 656,
+    "redWhenHidden": 0,
+    "railWhenHiddenCount": 5,
+    "hitWhenHidden": "blk1-r0-c0",
+    "defaultRailCount": 5,
+    "docUnmutated": true
+  },
+  "req002": {
+    "pass": true,
+    "vectorRedBefore": 656,
+    "vectorRedAfterBlue": 0,
+    "vectorBlueAfterSwitch": 643,
+    "compactRedBefore": 619,
+    "compactRedAfterBlue": 0,
+    "compactBlueAfterSwitch": 704
+  },
+  "req008": {
+    "pass": true,
+    "totalChecks": 72,
+    "exactRowHits": 72,
+    "hitMissCount": 0,
+    "hitMisses": [],
+    "filteredLabels": [
+      "VIP-A"
+    ],
+    "offscreenCount": 0,
+    "floor2Count": 3,
+    "bench10k": {
+      "seatCount": 10000,
+      "rowsProjected": 100,
+      "times": [
+        1.6,
+        1.5,
+        0.9,
+        0.4,
+        0.5
+      ],
+      "medianMs": 0.9
+    },
+    "bench60k": {
+      "seatCount": 60000,
+      "rowsProjected": 600,
+      "times": [
+        3,
+        2.9,
+        3,
+        3,
+        2.9
+      ],
+      "medianMs": 3
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "threeApiKind": "function",
+  "roundTrips": 25,
+  "markerLost": false,
+  "stateLost": false,
+  "overlayLost": false,
+  "residualCanvases": 0,
+  "canvasCounts": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "pixiBytes": [
+    {
+      "round": 1,
+      "peakBytes": 0,
+      "overviewBytes": 0,
+      "rowBytes": 0
+    },
+    {
+      "round": 5,
+      "peakBytes": 0,
+      "overviewBytes": 0,
+      "rowBytes": 0
+    },
+    {
+      "round": 10,
+      "peakBytes": 0,
+      "overviewBytes": 0,
+      "rowBytes": 0
+    },
+    {
+      "round": 15,
+      "peakBytes": 0,
+      "overviewBytes": 0,
+      "rowBytes": 0
+    },
+    {
+      "round": 20,
+      "peakBytes": 0,
+      "overviewBytes": 0,
+      "rowBytes": 0
+    },
+    {
+      "round": 25,
+      "peakBytes": 0,
+      "overviewBytes": 0,
+      "rowBytes": 0
+    }
+  ],
+  "threeMemorySamples": [
+    {
+      "round": 23,
+      "label": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "software": true
+    },
+    {
+      "round": 24,
+      "label": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "software": true
+    },
+    {
+      "round": 25,
+      "label": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver)",
+      "software": true
+    }
+  ],
+  "heapSamples": [
+    {
+      "round": 1,
+      "usedHeapMB": 9.54
+    },
+    {
+      "round": 5,
+      "usedHeapMB": 9.54
+    },
+    {
+      "round": 10,
+      "usedHeapMB": 9.54
+    },
+    {
+      "round": 15,
+      "usedHeapMB": 9.54
+    },
+    {
+      "round": 20,
+      "usedHeapMB": 9.54
+    },
+    {
+      "round": 25,
+      "usedHeapMB": 9.54
+    }
+  ],
+  "feedChecks": {
+    "rFull": "applied",
+    "rStale": "stale",
+    "rGap": "resync",
+    "crossScopeThrew": true,
+    "rRecovered": "applied",
+    "finalColor": "#333333",
+    "resyncEvents": [
+      {
+        "scope": "doc:1:geo:1:show:A",
+        "last": 1,
+        "req": 5
+      }
+    ]
+  }
+}
