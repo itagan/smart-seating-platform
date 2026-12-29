@@ -1,0 +1,78 @@
+{
+  "testedAt": "2026-12-29T00:23:55.231Z",
+  "sdkVersion": "0.42.0",
+  "scenarios": [
+    {
+      "name": "portrait-dpr1",
+      "width": 390,
+      "height": 844,
+      "dpr": 1,
+      "checks": 30,
+      "hits": 30,
+      "overlaps": 0,
+      "customRailCount": 6,
+      "medianProjectionMs": 0.1,
+      "times": [
+        0.5,
+        0,
+        0.1,
+        0.1,
+        0
+      ]
+    },
+    {
+      "name": "portrait-dpr2",
+      "width": 390,
+      "height": 844,
+      "dpr": 2,
+      "checks": 30,
+      "hits": 30,
+      "overlaps": 0,
+      "customRailCount": 6,
+      "medianProjectionMs": 0.1,
+      "times": [
+        0.4,
+        0.1,
+        0,
+        0,
+        0.8
+      ]
+    },
+    {
+      "name": "portrait-dpr3",
+      "width": 390,
+      "height": 844,
+      "dpr": 3,
+      "checks": 30,
+      "hits": 30,
+      "overlaps": 0,
+      "customRailCount": 6,
+      "medianProjectionMs": 0.1,
+      "times": [
+        0.5,
+        0.2,
+        0.1,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "landscape-dpr2",
+      "width": 844,
+      "height": 390,
+      "dpr": 2,
+      "checks": 30,
+      "hits": 30,
+      "overlaps": 2,
+      "customRailCount": 6,
+      "medianProjectionMs": 0,
+      "times": [
+        0.4,
+        0,
+        0,
+        0.1,
+        0
+      ]
+    }
+  ]
+}
