@@ -1,3 +1,4 @@
+import { createUuid } from '../../../shared/uuid';
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue';
 import { VenueHttpError, type DraftState, type EventSummary } from './venue-draft-api';
 import type { PendingReview, ReviewApi, ReviewDetail, ReviewPhase, ReviewReply, ReviewSummary } from './venue-review-version';
@@ -85,7 +86,7 @@ export function useVenueReviewVersions(deps: Dependencies) {
       const trimmed = name.value.trim();
       if (!trimmed || Array.from(trimmed).length > 80) { error.value = '请输入1–80字评审名称。'; return; }
       pending = Object.freeze({ eventId: event.eventId, draftId: state.draftId, baseRevision: state.revision,
-        commandId: crypto.randomUUID(), name: trimmed });
+        commandId: createUuid(), name: trimmed });
     }
     const current = ++token; busy.value = true; error.value = '';
     try {

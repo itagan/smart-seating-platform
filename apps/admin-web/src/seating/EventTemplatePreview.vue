@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import VenueObjectGlyph from '../venue/VenueObjectGlyph.vue';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
@@ -87,7 +88,7 @@ watch([mapped,target,zonePending], () => { checked.value = undefined; }, {flush:
 
 function addZone() {
   if (!zoneDraft.value || duplicateZone.value) return;
-  const featureId = editingZone.value || crypto.randomUUID();
+  const featureId = editingZone.value || createUuid();
   const zone = {...zoneDraft.value, featureId};
   zones.value = editingZone.value ? zones.value.map(old => old.featureId === featureId ? zone : old) : [...zones.value,zone];
   endpoints.set(featureId, [first.value,last.value]);
@@ -159,7 +160,7 @@ async function createEvent() {
         || !mapped.value || !ready.value || !eventName.value.trim()) return;
     const {name, version} = props.preview.template;
     pending.value = {
-      commandId:crypto.randomUUID(), eventName:eventName.value.trim(), selection:{name,version},
+      commandId:createUuid(), eventName:eventName.value.trim(), selection:{name,version},
       previewId:props.preview.previewId, sceneId:props.preview.document.sceneId,
       people:roster.value.people, zones:[...zones.value], ruleSet:mapped.value,
     };

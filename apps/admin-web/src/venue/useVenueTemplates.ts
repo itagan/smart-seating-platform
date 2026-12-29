@@ -1,3 +1,4 @@
+import { createUuid } from "../../../shared/uuid";
 import { ref, shallowRef, type Ref } from "vue";
 import { VenueHttpError, type DraftState, type EventSummary, type VenueEntity, type venueDraftApi } from "./venue-draft-api";
 import {
@@ -114,7 +115,7 @@ export function useVenueTemplates(deps: Dependencies) {
     const template = list.value.find(item => item.templateId === templateId && item.kind === saveKind.value);
     if (templateId && !template) return;
     const command: TemplateSaveCommand = {
-      eventId: event.eventId, draftId: state.draftId, commandId: crypto.randomUUID(), baseRevision: state.revision,
+      eventId: event.eventId, draftId: state.draftId, commandId: createUuid(), baseRevision: state.revision,
       kind: saveKind.value, entityId: sourceEntityId, name: name.trim(), templateId, expectedLatestVersion: template?.latestVersion ?? null,
     };
     await run(async () => {

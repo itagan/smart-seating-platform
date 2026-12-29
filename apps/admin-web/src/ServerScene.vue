@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from "../../shared/uuid";
 import { computed, ref, shallowRef, defineAsyncComponent } from "vue";
 import VenueCanvas from "./VenueCanvas.vue";
 import {
@@ -128,7 +129,7 @@ async function submit(retry = false) {
         rotationY: state.value.document.entity.rotationY,
       };
       pending.value = {
-        commandId: crypto.randomUUID(),
+        commandId: createUuid(),
         schemaVersion: 1,
         type: "TransformTableGroup",
         baseRevision: state.value.revision,

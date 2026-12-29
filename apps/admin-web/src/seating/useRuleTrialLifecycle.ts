@@ -1,3 +1,4 @@
+import { createUuid } from '../../../shared/uuid';
 import { nextTick, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue';
 import type { ElButton } from '../ep';
 import { planRuleTrial, type RuleTrial, type TrialIssue } from './rule-candidate';
@@ -101,7 +102,7 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
     trial: RuleTrial,
     meta: SolverMeta | null,
   ) {
-    candidateCommandId = crypto.randomUUID();
+    candidateCommandId = createUuid();
     candidateRuleRevision = options.ruleSyncStatus.value === 'synced' ? options.ruleRevision.value : undefined;
     trialPreview.value = trial;
     solverMeta.value = meta;

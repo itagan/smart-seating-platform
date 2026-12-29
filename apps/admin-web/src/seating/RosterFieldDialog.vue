@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import { ElButton, ElInput } from '../ep';
@@ -136,7 +137,7 @@ async function preview(remove:boolean) {
     const change = prepareFieldChange(props.plan,source.value,name.value,remove,edits.value);
     const result = await session.preview(change);
     differencePage.value = 0;
-    review.value = {preview:result,command:{change,baseline:result.baseline,commandId:crypto.randomUUID()}};
+    review.value = {preview:result,command:{change,baseline:result.baseline,commandId:createUuid()}};
     await nextTick();
     heading.value?.focus();
   } catch (error) {
