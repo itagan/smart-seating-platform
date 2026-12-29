@@ -1,3 +1,4 @@
+import { createUuid } from '../../../shared/uuid';
 import { parseColumnNames } from './person-fields';
 import { footprintBounds } from '../venue/venue-footprint';
 import type { PersonSummary, PlanState, RuleSetV1 } from './seating-types';
@@ -31,7 +32,7 @@ export function previewRoster(text: string, identities: Map<string,string>, colu
       continue;
     }
     seen.add(externalId);
-    const personId = identities.get(externalId) ?? crypto.randomUUID();
+    const personId = identities.get(externalId) ?? createUuid();
     identities.set(externalId, personId);
     people.push({personId, externalId, name, department, title, vipLevel, status, ...(names.length ? {customFields} : {})});
   }

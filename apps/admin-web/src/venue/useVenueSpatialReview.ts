@@ -1,3 +1,4 @@
+import { createUuid } from '../../../shared/uuid';
 import { computed, shallowRef, watch, type Ref } from 'vue';
 import { VenueHttpError, type DraftState, type EventSummary, type venueDraftApi } from './venue-draft-api';
 import type { PendingSpaceReport, SpaceReport } from './venue-spatial-review';
@@ -42,7 +43,7 @@ export function useVenueSpatialReview(deps: Dependencies) {
     const api = deps.api(), state = deps.state.value, event = deps.event.value;
     if (!api || !state || !event?.canEdit || !deps.available() || busy.value) return;
     if (retry ? !pending || phase.value !== 'unknown' : phase.value !== 'ready') return;
-    if (!retry) pending = { eventId: event.eventId, draftId: state.draftId, commandId: crypto.randomUUID(), baseRevision: state.revision };
+    if (!retry) pending = { eventId: event.eventId, draftId: state.draftId, commandId: createUuid(), baseRevision: state.revision };
     const current = ++token; busy.value = true; error.value = '';
     try {
       const result = await api.runSpaceReport(pending!);

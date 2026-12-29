@@ -1,3 +1,4 @@
+import { createUuid } from '../../../shared/uuid';
 import type { MigrationActions } from './template-migration';
 import type { DraftState } from '../venue/venue-draft-api';
 import type { FieldChange, FieldConfirmation } from './roster-field-change';
@@ -137,7 +138,7 @@ export function useSeatingWorkspace(options: {
   }
 
   function nextId(prefix: string) {
-    return `${prefix}-${crypto.randomUUID().slice(0, 10)}`;
+    return `${prefix}-${createUuid().slice(0, 10)}`;
   }
 
   function describeError(err: unknown): string {
@@ -746,7 +747,7 @@ export function useSeatingWorkspace(options: {
       acceptPlanState(result.state);
       const sourceCommandId = command.commandId;
       const replay = (baseRevision:number, redo:boolean): SeatingCommand => ({
-        type:'ReplaySeatBatch', commandId:crypto.randomUUID(), baseRevision, sourceCommandId, redo,
+        type:'ReplaySeatBatch', commandId:createUuid(), baseRevision, sourceCommandId, redo,
       });
       pushUndoEntry({label, batch:true, undo:revision => replay(revision, false), redo:revision => replay(revision, true)});
       message.value = command.type === 'ApplyRuleCandidate'

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import TemplateImpact from './TemplateImpact.vue';
 import CandidatePanel from './EventTemplatePreview.vue';
@@ -160,7 +161,7 @@ async function save() {
   emit('creating',true);
   error.value = '';
   try {
-    retry ??= {commandId: crypto.randomUUID(), name: name.value.trim(), baseVersion: baseVersion.value,
+    retry ??= {commandId: createUuid(), name: name.value.trim(), baseVersion: baseVersion.value,
       roomId: roomId.value, roomVersion: roomVersion.value, presetName: preset.value.name, presetVersion: preset.value.version};
     const result = await props.library.saveCombination(retry);
     review.value = undefined;

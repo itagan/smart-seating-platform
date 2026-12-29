@@ -1,0 +1,87 @@
+{
+  "testedAt": "2026-12-29T00:22:52.885Z",
+  "sdkVersion": "0.42.0",
+  "cases": {
+    "basic_default": {
+      "red": 28,
+      "blue": 2131,
+      "w": 400,
+      "h": 360,
+      "seatCount": 15
+    },
+    "basic_true": {
+      "red": 28,
+      "blue": 2131,
+      "w": 400,
+      "h": 360,
+      "seatCount": 15
+    },
+    "basic_false": {
+      "red": 0,
+      "blue": 2131,
+      "w": 400,
+      "h": 360,
+      "seatCount": 15
+    },
+    "planParity": {
+      "planEqual": true,
+      "seatIdsEqual": true,
+      "seatCount": 15
+    },
+    "complex": {
+      "falseInit": {
+        "red": 0,
+        "blue": 6474,
+        "w": 400,
+        "h": 360
+      },
+      "falseZoom": {
+        "red": 0,
+        "blue": 7183,
+        "w": 400,
+        "h": 360
+      },
+      "falseAfterCreate": {
+        "red": 0,
+        "blue": 7183,
+        "w": 400,
+        "h": 360
+      },
+      "falseAfterUndo": {
+        "red": 0,
+        "blue": 7183,
+        "w": 400,
+        "h": 360
+      },
+      "falseAfterRedo": {
+        "red": 0,
+        "blue": 7183,
+        "w": 400,
+        "h": 360
+      },
+      "falseFloor2": {
+        "red": 0,
+        "blue": 1170,
+        "w": 400,
+        "h": 360
+      },
+      "falseReload": {
+        "red": 0,
+        "blue": 6312,
+        "w": 400,
+        "h": 360
+      },
+      "saveReload": {
+        "sameIds": true,
+        "count": 82
+      },
+      "trueInit": {
+        "red": 71,
+        "blue": 6474,
+        "w": 400,
+        "h": 360
+      }
+    }
+  },
+  "pageErrors": []
+}

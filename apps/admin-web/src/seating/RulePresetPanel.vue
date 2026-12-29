@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { computed, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
@@ -118,7 +119,7 @@ async function save() {
   const baseVersion = currentVersion.value;
   const label = name.value.trim();
   if (!retry || retry.name !== label || retry.baseVersion !== baseVersion || retry.ruleSet !== rules.value) {
-    retry = {commandId:crypto.randomUUID(), name:label, baseVersion, ruleSet:rules.value};
+    retry = {commandId:createUuid(), name:label, baseVersion, ruleSet:rules.value};
   }
   pending.value = true;
   error.value = '';

@@ -1,3 +1,4 @@
+import { createUuid } from "../../../shared/uuid";
 import { computed, ref, shallowRef } from "vue";
 import {
   venueDraftApi, VenueHttpError,
@@ -404,7 +405,7 @@ export function useVenueDraft(transport?: typeof fetch) {
       continuousPlacement.value = false;
       editMode.value = "template-create";
       candidate.value = {
-        eventId: selectedEvent.eventId, draftId: crypto.randomUUID(), commandId: crypto.randomUUID(), baseRevision: null,
+        eventId: selectedEvent.eventId, draftId: createUuid(), commandId: createUuid(), baseRevision: null,
         room, roomTemplate: { templateId, version }, objects: detail.snapshot.objects, features: detail.snapshot.features,
         featureCount: detail.version.featureCount, templateName: name,
       };
@@ -466,7 +467,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     if (!source || !intent || editMode.value !== "template-instance" || !event.value?.canEdit || !state.value || !client
         || busy.value || candidate.value || phase.value !== "ready") return;
     const pending: PendingTemplateInstance = {
-      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision, commandId: crypto.randomUUID(),
+      eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision, commandId: createUuid(),
       reconciliation: { type: intent.type, entityId: source.entityId, sourceVersion: source.version, targetVersion: intent.target,
         expectedLatestVersion: intent.type === "UpgradeTemplate" ? source.latestVersion : null },
     };
@@ -580,7 +581,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     if (!canPreview.value || !event.value || !state.value || !selectedEntity.value || !tableForm.value || !client) return;
     const pending: PendingTable = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(), entityId: selectedEntity.value.entityId, table: { ...tableForm.value },
+      commandId: createUuid(), entityId: selectedEntity.value.entityId, table: { ...tableForm.value },
     };
     await run(async () => {
       try {
@@ -617,7 +618,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     if (!canPreview.value || !event.value || !state.value || !batchForm.value || !client) return;
     const pending: PendingBatch = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(), sourceRevision: batchSourceRevision.value, batch: batchInput(batchForm.value, batchTargets.value),
+      commandId: createUuid(), sourceRevision: batchSourceRevision.value, batch: batchInput(batchForm.value, batchTargets.value),
     };
     await run(async () => {
       try {
@@ -657,7 +658,7 @@ export function useVenueDraft(transport?: typeof fetch) {
         || !event.value?.canEdit || !state.value || !client || meetingInputIssue(meetingForm.value)) return;
     const pending: PendingMeeting = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(), meeting: { ...meetingForm.value }, density: null,
+      commandId: createUuid(), meeting: { ...meetingForm.value }, density: null,
     };
     clearMeetingOptions();
     await run(async () => {
@@ -704,7 +705,7 @@ export function useVenueDraft(transport?: typeof fetch) {
       eventId: event.value.eventId,
       draftId: state.value.draftId,
       baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(),
+      commandId: createUuid(),
       batch: batchInput(newBatchForm("delete"), ids),
     };
     clearMeetingOptions();
@@ -748,7 +749,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     startBatch(base.copy ? "copy" : "move", ids, base.copy ? base.revision : undefined);
     batchForm.value = { ...newBatchForm(base.copy ? "copy" : "move"), dx, dz, yawDegrees };
     candidate.value = { eventId: event.value.eventId, draftId: base.draftId, baseRevision: base.revision,
-      commandId: crypto.randomUUID(), sourceRevision: base.copy ? base.revision : undefined, batch: batchInput(batchForm.value, batchTargets.value) };
+      commandId: createUuid(), sourceRevision: base.copy ? base.revision : undefined, batch: batchInput(batchForm.value, batchTargets.value) };
     message.value = "正在保存整体位移。";
     await submit();
   }
@@ -760,7 +761,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     editMode.value = "delete";
     candidate.value = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(), remove: entity.entityId,
+      commandId: createUuid(), remove: entity.entityId,
     };
     error.value = "";
     message.value = "删除尚未确认，当前物品与席位不变。";
@@ -773,7 +774,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     editMode.value = "history";
     candidate.value = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-      commandId: crypto.randomUUID(), undo, history,
+      commandId: createUuid(), undo, history,
     };
     await submit();
   }
@@ -791,7 +792,7 @@ export function useVenueDraft(transport?: typeof fetch) {
     editMode.value = 'history';
     candidate.value = {
       eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: revision,
-      commandId: crypto.randomUUID(), undo, history, restoreTo: true,
+      commandId: createUuid(), undo, history, restoreTo: true,
     };
     await submit();
   }
@@ -813,7 +814,7 @@ export function useVenueDraft(transport?: typeof fetch) {
       if (!state.value || !selectedEntity.value || !transformForm.value) return;
       candidate.value = {
         eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-        commandId: crypto.randomUUID(), entityId: selectedEntity.value.entityId, transform: { ...transformForm.value },
+        commandId: createUuid(), entityId: selectedEntity.value.entityId, transform: { ...transformForm.value },
       };
       error.value = "";
       message.value = "物品修改尚未保存。";
@@ -823,7 +824,7 @@ export function useVenueDraft(transport?: typeof fetch) {
       if (!state.value || !placement.value) return;
       candidate.value = {
         eventId: event.value.eventId, draftId: state.value.draftId, baseRevision: state.value.revision,
-        commandId: crypto.randomUUID(), placement: { ...placement.value },
+        commandId: createUuid(), placement: { ...placement.value },
       };
       error.value = "";
       message.value = "物品预览未写入数据库，请核对后确认。";
@@ -834,8 +835,8 @@ export function useVenueDraft(transport?: typeof fetch) {
     const room = form.value;
     const pending: PendingRoomCommand = {
       eventId: event.value.eventId,
-      draftId: existing?.draftId ?? crypto.randomUUID(),
-      commandId: crypto.randomUUID(),
+      draftId: existing?.draftId ?? createUuid(),
+      commandId: createUuid(),
       baseRevision: existing?.revision ?? null,
       room: { ...room, source: { ...room.source } },
     };
@@ -1090,8 +1091,8 @@ export function useVenueDraft(transport?: typeof fetch) {
       assignedCount: number;
     } | null;
     await run(async () => {
-      const planId = `plan-${crypto.randomUUID().slice(0, 8)}`;
-      const planCmd = `mkplan-${crypto.randomUUID().slice(0, 10)}`;
+      const planId = `plan-${createUuid().slice(0, 8)}`;
+      const planCmd = `mkplan-${createUuid().slice(0, 10)}`;
       const createdPlan = await client!.createSeatingPlanFromDraft(
         eventId,
         {
@@ -1102,8 +1103,8 @@ export function useVenueDraft(transport?: typeof fetch) {
         },
         carryOverAssignments,
       );
-      const releaseId = `rel-${crypto.randomUUID().slice(0, 10)}`;
-      const relCmd = `pub-${crypto.randomUUID().slice(0, 10)}`;
+      const releaseId = `rel-${createUuid().slice(0, 10)}`;
+      const relCmd = `pub-${createUuid().slice(0, 10)}`;
       const published = await client!.publishSeatingRelease(eventId, {
         releaseId,
         commandId: relCmd,

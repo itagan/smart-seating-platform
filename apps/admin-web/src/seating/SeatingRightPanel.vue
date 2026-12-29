@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { describeConditions } from './person-fields';
@@ -317,7 +318,7 @@ async function executeTableTransfer() {
     props.workspace.ruleSetRevision.value,
     result.pairs,
     false,
-    crypto.randomUUID(),
+    createUuid(),
   );
   if (applied) transferTargetId.value = '';
 }

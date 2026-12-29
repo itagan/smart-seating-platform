@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect } from '../ep';
 import { VenueHttpError } from '../venue/venue-draft-api';
@@ -195,7 +196,7 @@ async function inspect() {
       }));
       const result = await props.actions.review(selection);
       if (!active) return;
-      command.value = {commandId:crypto.randomUUID(),selection,fingerprint:result.fingerprint};
+      command.value = {commandId:createUuid(),selection,fingerprint:result.fingerprint};
       checked.value = result.preview;
       show(2);
     } else {

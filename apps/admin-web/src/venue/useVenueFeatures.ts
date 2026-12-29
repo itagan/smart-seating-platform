@@ -1,3 +1,4 @@
+import { createUuid } from "../../../shared/uuid";
 import { computed, shallowRef, watch, type Ref } from "vue";
 import { VenueHttpError, type DraftState, type EventSummary, type PendingFeature, type venueDraftApi } from "./venue-draft-api";
 import { featureForm, featureInput, featureInputIssue, newFeatureForm, type FeaturePreview } from "./venue-features";
@@ -49,7 +50,7 @@ export function useVenueFeatures(deps: Dependencies) {
       : { type: mode.value === "create" ? "CreateSpaceFeature" as const : "UpdateSpaceFeature" as const,
         featureId: mode.value === "create" ? null : target!.featureId, feature: featureInput(form.value) };
     const pending: PendingFeature = { eventId: event.eventId, draftId: state.draftId, baseRevision: state.revision,
-      commandId: crypto.randomUUID(), spaceFeature: operation };
+      commandId: createUuid(), spaceFeature: operation };
     await deps.run(async () => {
       try {
         const candidate = await api.previewFeature(pending);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { conditionFields } from './person-fields';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElDialog } from 'element-plus';
@@ -388,7 +389,7 @@ const RULE_TEMPLATES: readonly {
 ];
 
 function nextRuleId(prefix: string) {
-  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+  return `${prefix}-${createUuid().slice(0, 8)}`;
 }
 
 function updateRules(nextRules: readonly SeatingRule[]) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from "../../shared/uuid";
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
 import H5SdkCanvas2D from "./components/H5SdkCanvas2D.vue";
@@ -834,7 +835,7 @@ function toggleLegendFilter(next: LegendFilter) {
 }
 
 function newCommandId(prefix: string) {
-  return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
+  return `${prefix}-${createUuid().slice(0, 12)}`;
 }
 
 async function runPlanCommand(
@@ -1040,7 +1041,7 @@ async function confirmPublishRelease() {
   actionError.value = "";
   try {
     const commandId = newCommandId("pub");
-    const releaseId = `rel-${crypto.randomUUID().slice(0, 10)}`;
+    const releaseId = `rel-${createUuid().slice(0, 10)}`;
     const detail = await api.value.publishRelease(eventId.value, {
       releaseId,
       commandId,
@@ -1076,7 +1077,7 @@ async function confirmCreatePlan() {
   actionError.value = "";
   try {
     const commandId = newCommandId("mkplan");
-    const planId = `plan-${crypto.randomUUID().slice(0, 8)}`;
+    const planId = `plan-${createUuid().slice(0, 8)}`;
     const result = await api.value.createPlan(eventId.value, {
       planId,
       commandId,

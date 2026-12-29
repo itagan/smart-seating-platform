@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
@@ -91,7 +92,7 @@ function preview(scope:Scope) {
       ? `${scope.zoneName} · ${scope.department || '全部部门'}`
       : scope.strategy === 'vip-first' ? 'VIP 优先前排' : '同部门同桌聚拢';
   candidate.value = {
-    plan, title, revision:workspace.ruleSetRevision.value, commandId:crypto.randomUUID(),
+    plan, title, revision:workspace.ruleSetRevision.value, commandId:createUuid(),
     remaining,
     rows:pairs.map(({person,seat}) => ({
       personId:person.personId, seatId:seat.seatId, reason:title,

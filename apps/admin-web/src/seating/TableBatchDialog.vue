@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createUuid } from '../../../shared/uuid';
 import { shallowRef, watch } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
@@ -50,7 +51,7 @@ function open(entityId: string, action: TableAction) {
   preview.value = {
     plan, rows, table:rows[0].entityName, unchanged:tableSeats.length - rows.length,
     command:{
-      type:'AdjustTableSeats', commandId:crypto.randomUUID(), baseRevision:plan.planRevision,
+      type:'AdjustTableSeats', commandId:createUuid(), baseRevision:plan.planRevision,
       ruleRevision:workspace.ruleSetRevision.value, people:plan.people, entityId, action,
       targets:rows.map(row => ({seatId:row.seatId, personId:row.person?.personId ?? null, locked:row.locked})),
     },
