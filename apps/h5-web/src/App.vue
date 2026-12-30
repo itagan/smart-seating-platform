@@ -1446,7 +1446,7 @@ onUnmounted(() => {
               :title="stageViewActive ? '返回座位全景视角' : '从座位望向舞台'"
               @click="triggerStageView"
             >
-              🎭视角
+              视角
             </button>
             <button
               type="button"

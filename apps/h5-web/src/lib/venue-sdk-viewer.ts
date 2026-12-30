@@ -23,7 +23,7 @@ export const h5SeatColors = {
   assigned: '#10b981',
   vip: '#3b82f6',
   locked: '#f59e0b',
-  disabled: '#94a3b8',
+  disabled: '#64748b',
 } as const;
 
 const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = equipmentKinds;
@@ -148,6 +148,7 @@ export function buildH5VenueDocument(
       accessible: false,
       companion: false,
       aisleBefore: false,
+      ...(seat.disabled ? { disabled: true } : {}),
     });
     const isVip =
       seat.status === 'occupied' &&

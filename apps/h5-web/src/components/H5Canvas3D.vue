@@ -211,15 +211,23 @@ function zoomBy(factor: number) {
   );
 }
 
+/**
+ * 3D 筛选与禁用席着色：
+ * 当前 @itagan/venue-three@0.46.0 暂未支持 SeatVisualState.alpha 与默认禁用样式，
+ * 筛选激活时对非匹配席位使用低对比浅灰/深灰底色，对禁用席保留更深石板灰以形成明确区分。
+ */
 function buildFilteredSeatStates(
   baseStates: Map<string, SeatVisualState>,
 ): Map<string, SeatVisualState> {
-  if (!props.legendFilter) return baseStates;
+  const mutedColor = props.theme === "dark" ? "#1e293b" : "#e2e8f0";
+  const disabledColor = "#475569";
   const next = new Map<string, SeatVisualState>();
   for (const [id, state] of baseStates) {
     const seat = seatById.value.get(id);
-    if (seat && !seatMatchesLegendFilter(seat, props.legendFilter)) {
-      next.set(id, { colorKey: "disabled" });
+    if (props.legendFilter && seat && !seatMatchesLegendFilter(seat, props.legendFilter)) {
+      next.set(id, { colorKey: "available", color: mutedColor });
+    } else if (state.colorKey === "disabled" || seat?.disabled) {
+      next.set(id, { colorKey: "disabled", color: disabledColor });
     } else {
       next.set(id, state);
     }

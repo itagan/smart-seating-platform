@@ -5,8 +5,13 @@ import type { ProjectedMarker, SceneAppearance, VenueMarker } from "@itagan/venu
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
 import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
-import type { VenueDocument } from "@itagan/venue-engine";
-import type { EntranceGuide, LegendFilter, ProjectedSeat } from "../lib/seating-projection";
+import {
+  seatMatchesLegendFilter,
+  type EntranceGuide,
+  type LegendFilter,
+  type ProjectedSeat,
+} from "../lib/seating-projection";
+import type { VenueDocument, SeatVisualState } from "@itagan/venue-engine";
 import type { VenueSceneDocument } from "../types/seating";
 
 const props = withDefaults(
@@ -78,6 +83,9 @@ function appearance(): SceneAppearance {
           background: "#0f172a",
           gridColor: "#243247",
           room: { stroke: "#475569", fill: "#1e293b", fillAlpha: 0.25 },
+          seat: {
+            disabled: { color: "#475569", strike: true, showNote: false },
+          },
           features: {
             zone: { stroke: "#60a5fa", fill: "#1d4ed8", fillAlpha: 0.14 },
             entrance: { stroke: "#f59e0b", fill: "#b45309", fillAlpha: 0.22 },
@@ -89,6 +97,9 @@ function appearance(): SceneAppearance {
           background: "#f8fafc",
           gridColor: "#dce5f2",
           room: { stroke: "#99aabb", fill: "#ffffff", fillAlpha: 0.6 },
+          seat: {
+            disabled: { color: "#64748b", strike: true, showNote: false },
+          },
           features: {
             zone: { stroke: "#7096ce", fill: "#dbeafe", fillAlpha: 0.28 },
             entrance: { stroke: "#d97706", fill: "#fef3c7", fillAlpha: 0.35 },
@@ -207,15 +218,17 @@ function refreshLabels() {
         f.kind === "ENTRANCE" && f.x === guide.fromX && f.z === guide.fromZ)?.featureId
     : undefined;
   /**
-   * SDK 使用与胶囊相同的中心坐标和 CSS 像素。先排除已由标记呈现的语义，
-   * 让视口内其他入口和区域可以补位，避免二次过滤造成名额浪费。
+   * 放大后画布已原生绘制旋转桌名，此时隐藏实体胶囊标签避免双重重叠；
+   * SDK 使用与胶囊相同的中心坐标和 CSS 像素，先排除已由标记呈现的语义。
    */
+  const zoom = viewer.getViewportMetrics().zoom;
   labels.value = viewer.projectLabels({
     limit: 100,
     reservedAreas: markers.value,
     avoidOverlap: true,
     gap: 0,
     priority: item => {
+      if (item.kind === "entity" && zoom >= 150) return false;
       if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
       if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
       if (item.role === "entrance" && item.id === entranceId) return false;
@@ -255,9 +268,36 @@ function triggerFallback(error: unknown) {
   emit("fallback", error instanceof Error ? error.message : "SDK 2D 渲染不可用");
 }
 
+/**
+ * 按当前图例筛选生成席位状态；筛选激活时将非匹配席位半透明弱化，便于高亮目标状态。
+ */
+function buildFilteredSeatStates(baseStates?: Map<string, SeatVisualState>): Map<string, SeatVisualState> {
+  const source = baseStates ?? new Map<string, SeatVisualState>(
+    props.seats.map((seat) => {
+      const isVip =
+        seat.status === "occupied" &&
+        Boolean(seat.person?.vipLevel && seat.person.vipLevel !== "NORMAL" && seat.person.vipLevel !== "STANDARD");
+      const colorKey = isVip ? "vip" : seat.status === "occupied" ? "assigned" : seat.status;
+      return [seat.seatId, { colorKey }];
+    }),
+  );
+  if (!props.legendFilter) return source;
+  const seatMap = new Map(props.seats.map((s) => [s.seatId, s]));
+  const filtered = new Map<string, SeatVisualState>();
+  for (const [id, state] of source) {
+    const seat = seatMap.get(id);
+    if (seat && !seatMatchesLegendFilter(seat, props.legendFilter)) {
+      filtered.set(id, { ...state, alpha: 0.22 });
+    } else {
+      filtered.set(id, { ...state, alpha: 1 });
+    }
+  }
+  return filtered;
+}
+
 function syncVisualStates(seatStates?: ReturnType<typeof buildH5VenueDocument>["seatStates"]) {
   if (!viewer) return;
-  if (seatStates) sceneSync?.seatStates.update(seatStates);
+  sceneSync?.seatStates.update(buildFilteredSeatStates(seatStates));
   const next = buildOverlays();
   /**
    * 高亮或同行人变化时只传递实际改变的席位覆盖层，避免触发主体重绘。
