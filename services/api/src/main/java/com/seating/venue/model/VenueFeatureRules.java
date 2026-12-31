@@ -3,6 +3,8 @@ package com.seating.venue.model;
 import com.seating.venue.model.VenueSceneDocument.ChannelThreshold;
 import com.seating.venue.model.VenueSceneDocument.Entity;
 import com.seating.venue.model.VenueSceneDocument.FeatureKind;
+import com.seating.venue.model.VenueSceneDocument.FeatureStyle;
+import com.seating.venue.model.VenueSceneDocument.Point3D;
 import com.seating.venue.model.VenueSceneDocument.Room;
 import com.seating.venue.model.VenueSceneDocument.Source;
 import com.seating.venue.model.VenueSceneDocument.SourceKind;
@@ -21,8 +23,17 @@ public final class VenueFeatureRules {
 
     private VenueFeatureRules() { }
 
+    /**
+     * 空间要素编辑输入，保留 8 参数兼容构造，新增可选的多边形轮廓、样式、名称显隐与锁定状态。
+     */
     public record Input(FeatureKind kind, String name, Double x, Double z, Double width, Double depth,
-                        Source source, ChannelThreshold channelThreshold) { }
+                        Source source, ChannelThreshold channelThreshold,
+                        List<Point3D> outline, FeatureStyle style, Boolean showLabel, Boolean locked) {
+        public Input(FeatureKind kind, String name, Double x, Double z, Double width, Double depth,
+                     Source source, ChannelThreshold channelThreshold) {
+            this(kind, name, x, z, width, depth, source, channelThreshold, null, null, null, null);
+        }
+    }
 
     public static final class Rejected extends RuntimeException {
         private final String code;
@@ -48,7 +59,8 @@ public final class VenueFeatureRules {
             throw invalid("只有主通道可以设置净宽阈值");
         }
         return new SpaceFeature(featureId, input.kind(), input.name().strip(), input.x(), input.z(),
-                input.width(), input.depth(), new Source(input.source().kind(), input.source().detail().strip()), input.channelThreshold());
+                input.width(), input.depth(), new Source(input.source().kind(), input.source().detail().strip()),
+                input.channelThreshold(), input.outline(), input.style(), input.showLabel(), input.locked());
     }
 
     /** 新增、修改、房间调整和模板变更共用此入口，入口不会被隐式移动。 */

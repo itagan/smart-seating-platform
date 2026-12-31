@@ -30,6 +30,20 @@ export type EntityKind =
 
 export type FeatureKind = "ZONE" | "ENTRANCE" | "EMERGENCY_EXIT" | "COLUMN" | "NO_PLACEMENT" | "CHANNEL";
 
+/** 空间要素世界米制三维轮廓点（Y 向上，XZ 平面）。 */
+export type FeaturePoint3D = Readonly<{ x: number; y: number; z: number }>;
+
+/** 空间要素可选绘制样式（与 @itagan/venue-engine 0.48 SpatialFeatureStyle 对齐）。 */
+export type FeatureStyle = Readonly<{
+  fill?: string;
+  fillAlpha?: number;
+  stroke?: string;
+  strokeWidth?: number;
+  dashed?: boolean;
+  dashPx?: number;
+  gapPx?: number;
+}>;
+
 export type VenueFeature = Readonly<{
   featureId: string;
   kind: FeatureKind;
@@ -40,6 +54,14 @@ export type VenueFeature = Readonly<{
   depth: number;
   source: { kind: "SYNTHETIC" | "USER_UNVERIFIED" | "SURVEYED"; detail: string };
   channelThreshold: { minimumWidth: number; sourceDetail: string } | null;
+  /** 可选多边形轮廓点列（REQ-020）；缺省时按矩形渲染。 */
+  outline?: readonly FeaturePoint3D[];
+  /** 可选独立绘制样式；缺省时回退主题默认色。 */
+  style?: FeatureStyle;
+  /** 可选名称显隐控制；传 false 时隐藏投影标签。 */
+  showLabel?: boolean;
+  /** 可选锁定状态。 */
+  locked?: boolean;
 }>;
 
 export type SeatAnchor = Readonly<{

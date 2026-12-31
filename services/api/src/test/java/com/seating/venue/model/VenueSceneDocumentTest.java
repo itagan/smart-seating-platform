@@ -98,10 +98,73 @@ class VenueSceneDocumentTest {
         ((ObjectNode) document.at("/features/0")).put("locked", false);
         VenueSceneDocument parsed = codec.read(document.toString());
         assertThat(parsed.features()).hasSize(1);
+        assertThat(parsed.features().get(0).locked()).isFalse();
 
         ObjectNode nonBooleanLocked = golden();
         ((ObjectNode) nonBooleanLocked.at("/features/0")).put("locked", "invalid");
         assertThatThrownBy(() -> codec.read(nonBooleanLocked.toString())).isInstanceOf(JsonProcessingException.class);
+    }
+
+    @Test
+    void polygonFeatureOptionalFieldsRoundTripLosslessly() throws Exception {
+        ObjectNode document = golden();
+        ObjectNode poly = mapper.createObjectNode()
+                .put("featureId", "zone-poly-1")
+                .put("kind", "ZONE")
+                .put("name", "凹多边形引导区")
+                .put("x", 6.0)
+                .put("z", 5.0)
+                .put("width", 8.0)
+                .put("depth", 6.0)
+                .put("showLabel", false)
+                .put("locked", true);
+        poly.set("source", mapper.createObjectNode().put("kind", "USER_UNVERIFIED").put("detail", "测试多边形参考区"));
+        poly.putNull("channelThreshold");
+        var outline = poly.putArray("outline");
+        outline.addObject().put("x", 2.0).put("y", 0.0).put("z", 2.0);
+        outline.addObject().put("x", 10.0).put("y", 0.0).put("z", 2.0);
+        outline.addObject().put("x", 10.0).put("y", 0.0).put("z", 8.0);
+        outline.addObject().put("x", 7.0).put("y", 0.0).put("z", 8.0);
+        outline.addObject().put("x", 7.0).put("y", 0.0).put("z", 4.5);
+        outline.addObject().put("x", 2.0).put("y", 0.0).put("z", 8.0);
+        poly.set("style", mapper.createObjectNode()
+                .put("fill", "#ef4444")
+                .put("fillAlpha", 0.0)
+                .put("stroke", "#ef4444")
+                .put("strokeWidth", 2.0)
+                .put("dashed", true)
+                .put("dashPx", 8.0)
+                .put("gapPx", 4.0));
+        document.withArray("features").add(poly);
+
+        VenueSceneDocument parsed = codec.read(document.toString());
+        VenueSceneDocument.SpaceFeature loaded = parsed.features().get(1);
+        assertThat(loaded.outline()).hasSize(6);
+        assertThat(loaded.showLabel()).isFalse();
+        assertThat(loaded.locked()).isTrue();
+        assertThat(loaded.style()).isNotNull();
+        assertThat(loaded.style().fillAlpha()).isEqualTo(0.0);
+        assertThat(loaded.style().dashed()).isTrue();
+
+        /* 再次序列化回读，验证四个新字段无损保留且旧矩形不输出多余空字段。 */
+        String json = codec.write(parsed);
+        VenueSceneDocument roundTripped = codec.read(json);
+        assertThat(roundTripped.features().get(1)).isEqualTo(loaded);
+        assertThat(roundTripped.features().get(0).outline()).isNull();
+        assertThat(mapper.readTree(json).at("/features/0").has("outline")).isFalse();
+
+        /* 非法轮廓（少于 3 点）及越界透明度应被拒绝。 */
+        ObjectNode badOutline = poly.deepCopy();
+        badOutline.putArray("outline").addObject().put("x", 0).put("y", 0).put("z", 0);
+        ObjectNode badDoc = golden();
+        badDoc.withArray("features").add(badOutline);
+        assertThatThrownBy(() -> codec.read(badDoc.toString())).hasMessage("feature outline requires at least 3 points");
+
+        ObjectNode badAlpha = poly.deepCopy();
+        ((ObjectNode) badAlpha.get("style")).put("fillAlpha", 1.5);
+        ObjectNode badAlphaDoc = golden();
+        badAlphaDoc.withArray("features").add(badAlpha);
+        assertThatThrownBy(() -> codec.read(badAlphaDoc.toString())).hasMessage("invalid feature style fillAlpha");
     }
 
     private ObjectNode golden() throws Exception {

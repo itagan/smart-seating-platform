@@ -124,6 +124,19 @@ export function projectViewGeometry(view: VenueView, contextKey='venue'): VenueD
         rotation: 0,
         width: f.width,
         depth: f.depth,
+        /* 若视图项携带 REQ-020 扩展字段则无损透传。 */
+        ...('outline' in f && Array.isArray((f as { outline?: unknown }).outline)
+          ? { outline: ((f as { outline: { x: number; y: number; z: number }[] }).outline).map((p) => ({ x: p.x, y: p.y, z: p.z })) }
+          : {}),
+        ...('style' in f && (f as { style?: unknown }).style
+          ? { style: { ...(f as { style: Record<string, unknown> }).style } }
+          : {}),
+        ...('showLabel' in f && typeof (f as { showLabel?: unknown }).showLabel === 'boolean'
+          ? { showLabel: (f as { showLabel: boolean }).showLabel }
+          : {}),
+        ...('locked' in f && typeof (f as { locked?: unknown }).locked === 'boolean'
+          ? { locked: (f as { locked: boolean }).locked }
+          : {}),
       })),
     floors: [{ id: floorId, name: view.room.name, elevation: 0 }],
     entities: [],

@@ -57,7 +57,9 @@ final class VenueFeatureEditing {
                     before.entities().stream().mapToInt(entity -> entity.anchors().size()).sum());
             if (commit && targetId == null) {
                 features.set(features.size() - 1, new SpaceFeature(ids.get(), displayed.kind(), displayed.name(),
-                        displayed.x(), displayed.z(), displayed.width(), displayed.depth(), displayed.source(), displayed.channelThreshold()));
+                        displayed.x(), displayed.z(), displayed.width(), displayed.depth(), displayed.source(),
+                        displayed.channelThreshold(), displayed.outline(), displayed.style(),
+                        displayed.showLabel(), displayed.locked()));
             }
             VenueSceneDocument document = new VenueSceneDocument(before.schemaVersion(), before.sceneId(), before.coordinateSystem(),
                     before.origin(), before.room(), before.entities(), features);
@@ -79,7 +81,8 @@ final class VenueFeatureEditing {
 
     private static Input input(SpaceFeature feature) {
         return new Input(feature.kind(), feature.name(), feature.x(), feature.z(), feature.width(), feature.depth(),
-                feature.source(), feature.channelThreshold());
+                feature.source(), feature.channelThreshold(), feature.outline(), feature.style(),
+                feature.showLabel(), feature.locked());
     }
 
     private static String kind(SpaceFeature feature) {

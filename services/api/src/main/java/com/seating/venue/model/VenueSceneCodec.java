@@ -43,10 +43,20 @@ public final class VenueSceneCodec {
                 }
             }
             for (JsonNode feature : document.path("features")) {
-                if (feature instanceof ObjectNode featureNode
-                        && featureNode.has("locked")
-                        && featureNode.get("locked").isBoolean()) {
-                    featureNode.remove("locked");
+                if (feature instanceof ObjectNode featureNode) {
+                    /* REQ-020：历史 v2 缺省的可选扩展字段补 null，已存在的值（含 boolean locked）原样保留。 */
+                    for (String optionalField : new String[]{"outline", "style", "showLabel", "locked"}) {
+                        if (!featureNode.has(optionalField)) {
+                            featureNode.putNull(optionalField);
+                        }
+                    }
+                    if (featureNode.has("style") && featureNode.get("style") instanceof ObjectNode styleNode) {
+                        for (String styleField : new String[]{"fill", "fillAlpha", "stroke", "strokeWidth", "dashed", "dashPx", "gapPx"}) {
+                            if (!styleNode.has(styleField)) {
+                                styleNode.putNull(styleField);
+                            }
+                        }
+                    }
                 }
             }
         }
