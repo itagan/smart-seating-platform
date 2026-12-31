@@ -212,24 +212,24 @@ function zoomBy(factor: number) {
 }
 
 /**
- * 3D 筛选与禁用席着色：
- * 当前 @itagan/venue-three@0.46.0 暂未支持 SeatVisualState.alpha 与默认禁用样式，
- * 筛选激活时对非匹配席位使用低对比浅灰/深灰底色，对禁用席保留更深石板灰以形成明确区分。
+ * 3D 筛选与禁用席着色（适配 @itagan/venue-three@0.47.0）：
+ * - 禁用席交由 mountThreeVenue 的 `theme.seat.disabled.color` 统一兜底着色，避免硬编码覆盖；
+ * - 图例筛选激活时使用逐席 `SeatVisualState.alpha` 弱化非匹配席位，清空筛选后恢复 `alpha: 1`。
  */
 function buildFilteredSeatStates(
   baseStates: Map<string, SeatVisualState>,
 ): Map<string, SeatVisualState> {
-  const mutedColor = props.theme === "dark" ? "#1e293b" : "#e2e8f0";
-  const disabledColor = "#475569";
   const next = new Map<string, SeatVisualState>();
   for (const [id, state] of baseStates) {
     const seat = seatById.value.get(id);
-    if (props.legendFilter && seat && !seatMatchesLegendFilter(seat, props.legendFilter)) {
-      next.set(id, { colorKey: "available", color: mutedColor });
-    } else if (state.colorKey === "disabled" || seat?.disabled) {
-      next.set(id, { colorKey: "disabled", color: disabledColor });
+    const isDisabled = state.colorKey === "disabled" || Boolean(seat?.disabled);
+    const muted = Boolean(props.legendFilter && seat && !seatMatchesLegendFilter(seat, props.legendFilter));
+    if (isDisabled) {
+      next.set(id, { alpha: muted ? 0.22 : 1 });
+    } else if (props.legendFilter) {
+      next.set(id, { ...state, alpha: muted ? 0.22 : 1 });
     } else {
-      next.set(id, state);
+      next.set(id, { ...state, alpha: 1 });
     }
   }
   return next;
@@ -248,6 +248,13 @@ function mountScene() {
       showRoom: true,
       hideNearWall: true,
       occlusion: false,
+      theme: {
+        seat: {
+          disabled: {
+            color: "#475569",
+          },
+        },
+      },
       lighting: props.theme === "dark" ? "dark" : "light",
       ariaLabel: "移动会场 3D 立体席位图",
       input: {

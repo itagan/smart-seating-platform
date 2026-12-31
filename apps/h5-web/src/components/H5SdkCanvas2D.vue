@@ -82,6 +82,7 @@ function appearance(): SceneAppearance {
       ? {
           background: "#0f172a",
           gridColor: "#243247",
+          showTableLabels: false,
           room: { stroke: "#475569", fill: "#1e293b", fillAlpha: 0.25 },
           seat: {
             disabled: { color: "#475569", strike: true, showNote: false },
@@ -96,6 +97,7 @@ function appearance(): SceneAppearance {
       : {
           background: "#f8fafc",
           gridColor: "#dce5f2",
+          showTableLabels: false,
           room: { stroke: "#99aabb", fill: "#ffffff", fillAlpha: 0.6 },
           seat: {
             disabled: { color: "#64748b", strike: true, showNote: false },
@@ -218,17 +220,15 @@ function refreshLabels() {
         f.kind === "ENTRANCE" && f.x === guide.fromX && f.z === guide.fromZ)?.featureId
     : undefined;
   /**
-   * 放大后画布已原生绘制旋转桌名，此时隐藏实体胶囊标签避免双重重叠；
-   * SDK 使用与胶囊相同的中心坐标和 CSS 像素，先排除已由标记呈现的语义。
+   * 主题已设置 showTableLabels: false 关闭 SDK 原生桌名，此处统一由应用胶囊呈现桌名，
+   * 先排除已由选中标记（table marker）或入口标记呈现的语义，避免重复显示。
    */
-  const zoom = viewer.getViewportMetrics().zoom;
   labels.value = viewer.projectLabels({
     limit: 100,
     reservedAreas: markers.value,
     avoidOverlap: true,
     gap: 0,
     priority: item => {
-      if (item.kind === "entity" && zoom >= 150) return false;
       if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
       if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
       if (item.role === "entrance" && item.id === entranceId) return false;

@@ -2,6 +2,13 @@
 
 ## 未发布
 
+### Venue Engine SDK 0.47.0 正式版升级与适配
+
+- `apps/admin-web`（`@itagan/venue-engine`、`@itagan/venue-seating`、`@itagan/venue-three`）与 `apps/h5-web`（`@itagan/venue-engine`、`@itagan/venue-three`）精确升级至 npm 官方正式版 `0.47.0`，无重复 PixiJS/Three.js 与临时引用。
+- `H5SdkCanvas2D.vue` 在 `light`/`dark` 主题合并 `showTableLabels: false`，消除自绘桌名胶囊与 SDK 原生桌名重叠，并移除 `zoom >= 150` 时的胶囊隐藏条件；其他未自绘桌名场景保持默认。
+- `H5Canvas3D.vue` 接入 `theme.seat.disabled.color` 与逐席 `SeatVisualState.alpha`（筛选未匹配席位 `alpha: 0.22`，清空恢复 `alpha: 1`）。
+- 验证：`admin-web`（`check`、62/328 单测、`build`、4/4 `test:sites`）与 `h5-web`（`check`、7/21 单测、`build`、3/3 `test:mobile`、`sdk-canvas.mjs`）全部通过；报告见根目录 `.sdk-local/0.47.0/acceptance/smart-seating/report.md`。
+
 ### 0.30.0-rc.1 本地候选适配
 
 - 管理端 2D 与 3D 复用几何投影逻辑，分开处理选择、锁定和覆盖。试排输入变化后丢弃迟到结果。试排回归改用当前的变更明细弹窗。
