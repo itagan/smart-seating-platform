@@ -15,4 +15,7 @@ npm run dev      # http://127.0.0.1:5174（/api 代理至 127.0.0.1:8080）
 npm run check    # vue-tsc 严格类型检查
 npm test         # Vitest 单元测试
 npm run build    # 生产打包至 dist/
+npm run test:mobile   # Android Chrome (Pixel 7) 与 iOS WebKit (iPhone 15 / SE) 设备矩阵验证（需先 build 并复用 admin-web Playwright）
 ```
+
+> 运行 `test:mobile` 前如未安装 WebKit，可在 `apps/admin-web` 执行 `npx playwright install webkit`；可用 `E2E_PROFILES=ios-iphone-15` 筛选单个配置。截图输出在本地 `test-results/`（不入库）。
