@@ -64,7 +64,7 @@
 
 | 编号 | 责任归属 | 结果 | 证据 |
 | --- | --- | --- | --- |
-| `BUG-002`（SDK 层） | SDK `0.42.0` | ✅ 通过（非 HTTPS `http://192.168.0.101:5180/` 下 1,400 ID 唯一、400/400 拆排稳定、不改全局 `crypto`） | [verify-bug002.mjs](benchmarks/sdk-0.42.0-final/verify-bug002.mjs) |
+| `BUG-002`（SDK 层） | SDK `0.42.0` | ✅ 通过（非 HTTPS `http://<LAN_IP>:5180/` 下 1,400 ID 唯一、400/400 拆排稳定、不改全局 `crypto`） | [verify-bug002.mjs](benchmarks/sdk-0.42.0-final/verify-bug002.mjs) |
 | `SS-042-APP-001` | 应用层 | ✅ 已修复（19 文件 / 41 次直调 → `createUuid()`，0 处残留） | 提交 `c5bae5a` |
 | `BUG-003` | SDK `0.42.0` | ✅ 通过（真实 `VenueEditor` 挂载，`false` 下基本与复杂全流程均为 **0 红色像素**） | [bug003-editor-results.json](benchmarks/sdk-0.42.0-final/bug003-editor-results.json) |
 | `REQ-001` / `REQ-002` | SDK `0.42.0` | ✅ 通过（矢量 656→0 红/643 蓝；compact 暗色 619→0 红/704 蓝） | [row-labels-results.json](benchmarks/sdk-0.42.0-final/row-labels-results.json) |

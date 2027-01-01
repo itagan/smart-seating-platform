@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const adminWebDir = '/Users/agan/Desktop/events/smart-seating-platform/apps/admin-web';
-const outDir = '/Users/agan/Desktop/events/smart-seating-platform/docs/planning/benchmarks/sdk-0.41.0-final';
+const adminWebDir = '<HOME>/Desktop/events/smart-seating-platform/apps/admin-web';
+const outDir = '<HOME>/Desktop/events/smart-seating-platform/docs/planning/benchmarks/sdk-0.41.0-final';
 const resultFile = resolve(adminWebDir, 'test-results/sdk-10000.json');
 
 mkdirSync(outDir, { recursive: true });

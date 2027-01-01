@@ -34,7 +34,7 @@ Running 5 tests using 1 worker
       12 |   await addObject(page,'长桌',15,12);
       13 |   await library(page);await page.getByRole('button',{name:'场景对象',exact:true}).click();
       14 |   await page.locator('.selection-list input[type=checkbox]').nth(3).check();
-        at /Users/agan/Desktop/smart-seating-platform/apps/admin-web/e2e/journey.spec.ts:11:61
+        at <HOME>/Desktop/smart-seating-platform/apps/admin-web/e2e/journey.spec.ts:11:61
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results/journey-empty-venue-journe-3bcde-nd-reviews-without-a-roster/test-failed-1.png

@@ -55,7 +55,7 @@
 
 ## 4. BUG-002 非 HTTPS 局域网实测摘要
 
-在 Chromium 中访问 `http://192.168.0.101:5180/`（真实非安全上下文）：
+在 Chromium 中访问 `http://<LAN_IP>:5180/`（真实非安全上下文）：
 
 - `isSecureContext`: `false`
 - `crypto.randomUUID`: `undefined`（调用前后均保持 `undefined`，SDK **未修改**全局 `crypto`）

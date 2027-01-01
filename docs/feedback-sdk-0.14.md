@@ -92,4 +92,4 @@
 | **`sdk-validation` 类型检查与构建** | `cd apps/admin-web && npx vue-tsc --noEmit -p sdk-validation/tsconfig.json && npx vite build sdk-validation --config sdk-validation/vite.config.mjs` | 通过（3.44s） |
 | **`apps/h5-web` 全量检查** | `cd apps/h5-web && npm run check && npm test && npm run build` | 通过：**6 个测试文件 / 18 条用例**全过，构建耗时 4.75s |
 | **死引用扫描** | `git grep -n "VenueRoomCanvas" -- apps/` | 通过：仅剩 `EditLab.vue` 第 17 行说明注释，无代码/导入引用 |
-| **Playwright 浏览器自动化回归（`sdk-validation/editor-test.mjs`）** | `cd apps/admin-web && node sdk-validation/test.mjs` | 受当前沙箱环境限制无法启动 `/Users/agan/Library/Caches/ms-playwright` 中的 Chromium（`browserType.launch: spawn EPERM`）；`editor-test.mjs` 已更新 `0.14` 预览层、平移 `onViewChange` 标记重投影、撤销/重做锚点同步与撤销栈不污染断言，待在本地非沙箱终端直接执行复核 |
+| **Playwright 浏览器自动化回归（`sdk-validation/editor-test.mjs`）** | `cd apps/admin-web && node sdk-validation/test.mjs` | 受当前沙箱环境限制无法启动 `<HOME>/Library/Caches/ms-playwright` 中的 Chromium（`browserType.launch: spawn EPERM`）；`editor-test.mjs` 已更新 `0.14` 预览层、平移 `onViewChange` 标记重投影、撤销/重做锚点同步与撤销栈不污染断言，待在本地非沙箱终端直接执行复核 |

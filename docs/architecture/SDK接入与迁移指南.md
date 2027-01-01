@@ -6,7 +6,7 @@
 
 ## 1. 当前版本与包清单
 
-本地打包目录：`/Users/agan/Desktop/events/.sdk-local/0.13.0-f67d33e/`（由 `/Users/agan/Desktop/events/venue-engine` @ `f67d33e` 通过 `npm run pack:all` 强制全量构建并打包；注意三包内部 `package.json` 版本号暂仍为 `0.12.0-alpha.0`）。
+本地打包目录：`<HOME>/Desktop/events/.sdk-local/0.13.0-f67d33e/`（由 `<HOME>/Desktop/events/venue-engine` @ `f67d33e` 通过 `npm run pack:all` 强制全量构建并打包；注意三包内部 `package.json` 版本号暂仍为 `0.12.0-alpha.0`）。
 
 | 包名 | 包内版本号 | 提交基线 | 应用侧依赖位置 | 主要职责 |
 |---|---|---|---|---|

@@ -27,7 +27,7 @@ Running 1 test using 1 worker
          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           ^
       29 | });
       30 |
-        at /Users/agan/Desktop/smart-seating-platform/apps/admin-web/e2e/next-journey.spec.ts:28:475
+        at <HOME>/Desktop/smart-seating-platform/apps/admin-web/e2e/next-journey.spec.ts:28:475
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results/next-journey-3D-error-navi-6e12f--preserved-2D-numeric-field/test-failed-1.png
