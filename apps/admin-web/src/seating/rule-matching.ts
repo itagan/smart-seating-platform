@@ -1,4 +1,6 @@
+import { inside as sdkInside } from '@itagan/venue-engine/geometry';
 import type { DraftState } from '../venue/venue-draft-api';
+import { pointInVenueFeature } from '../../../shared/spatial-feature-projection';
 import type { ProjectedSeat, SeatingProjection } from './seating-projection';
 import type { PersonSummary, RuleCondition, RulePersonSelector, RuleSetV1, SeatingRule } from './seating-types';
 
@@ -72,14 +74,10 @@ export function resolveZoneEntityIds(
   if (!zones.length) return result;
   for (const entity of document.entities) {
     if (!entity.anchors.length) continue;
-    const inside = zones.some(
-      zone =>
-        entity.x >= zone.x - zone.width / 2 &&
-        entity.x <= zone.x + zone.width / 2 &&
-        entity.z >= zone.z - zone.depth / 2 &&
-        entity.z <= zone.z + zone.depth / 2,
-    );
-    if (inside) result.add(entity.entityId);
+    /* 委托 shared/spatial-feature-projection（底层使用 SDK inside()），精确排除凹多边形凹口外侧实体。 */
+    if (zones.some(zone => pointInVenueFeature(entity.x, entity.z, zone, sdkInside, 0))) {
+      result.add(entity.entityId);
+    }
   }
   return result;
 }
