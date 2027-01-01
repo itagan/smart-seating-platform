@@ -76,4 +76,39 @@ describe('venue-sdk-viewer', () => {
     } as EntityRenderContext);
     expect(handledTable).toBe(false);
   });
+
+  it('无损透传 REQ-020 多边形参考区的 outline / style / showLabel / locked，旧矩形不写入多余键', () => {
+    const polygonFeature = {
+      featureId: 'zone-poly-1',
+      kind: 'ZONE' as const,
+      name: '凹多边形引导区',
+      x: 6,
+      z: 5,
+      width: 8,
+      depth: 6,
+      source: { kind: 'USER_UNVERIFIED' as const, detail: '测试' },
+      channelThreshold: null,
+      outline: [
+        { x: 2, y: 0, z: 2 },
+        { x: 10, y: 0, z: 2 },
+        { x: 10, y: 0, z: 8 },
+        { x: 6, y: 0, z: 4 },
+        { x: 2, y: 0, z: 8 },
+      ],
+      style: { fill: '#ef4444', fillAlpha: 0, stroke: '#ef4444', strokeWidth: 2, dashed: true, dashPx: 8, gapPx: 4 },
+      showLabel: false,
+      locked: true,
+    };
+    const { document } = buildH5VenueDocument({
+      ...scene,
+      features: [...scene.features, polygonFeature],
+    }, seats);
+    const legacy = document.features?.find((f) => f.id === scene.features[0]?.featureId);
+    expect(legacy && 'outline' in legacy).toBe(false);
+    const poly = document.features?.find((f) => f.id === 'zone-poly-1');
+    expect(poly?.outline).toEqual(polygonFeature.outline);
+    expect(poly?.style).toEqual(polygonFeature.style);
+    expect(poly?.showLabel).toBe(false);
+    expect(poly?.locked).toBe(true);
+  });
 });

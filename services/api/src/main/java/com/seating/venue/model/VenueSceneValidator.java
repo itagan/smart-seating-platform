@@ -1,6 +1,7 @@
 package com.seating.venue.model;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -112,6 +113,36 @@ public final class VenueSceneValidator {
             require(feature.kind() == VenueSceneDocument.FeatureKind.CHANNEL, "threshold only applies to channels");
             positive(threshold.minimumWidth(), "channel minimumWidth");
             text(threshold.sourceDetail(), 120, "channel threshold source");
+        }
+        /* 可选多边形轮廓校验：至少 3 个有限坐标点，且不可为空列表。 */
+        List<VenueSceneDocument.Point3D> outline = feature.outline();
+        if (outline != null) {
+            require(outline.size() >= 3, "feature outline requires at least 3 points");
+            for (VenueSceneDocument.Point3D point : outline) {
+                require(point != null, "feature outline point is required");
+                finite(point.x(), "feature outline x");
+                finite(point.y(), "feature outline y");
+                finite(point.z(), "feature outline z");
+            }
+        }
+        /* 可选绘制样式校验：透明度限定在 [0, 1]，线宽与虚线参数为有限非负数。 */
+        VenueSceneDocument.FeatureStyle style = feature.style();
+        if (style != null) {
+            if (style.fillAlpha() != null) {
+                range(style.fillAlpha(), 0.0, 1.0, "feature style fillAlpha");
+            }
+            if (style.strokeWidth() != null) {
+                finite(style.strokeWidth(), "feature style strokeWidth");
+                require(style.strokeWidth() >= 0.0, "feature style strokeWidth must be non-negative");
+            }
+            if (style.dashPx() != null) {
+                finite(style.dashPx(), "feature style dashPx");
+                require(style.dashPx() >= 0.0, "feature style dashPx must be non-negative");
+            }
+            if (style.gapPx() != null) {
+                finite(style.gapPx(), "feature style gapPx");
+                require(style.gapPx() >= 0.0, "feature style gapPx must be non-negative");
+            }
         }
     }
 

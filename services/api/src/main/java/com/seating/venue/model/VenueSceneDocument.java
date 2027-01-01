@@ -78,9 +78,43 @@ public record VenueSceneDocument(
     public record SeatAnchor(String seatId, String anchorId, String slot, String code,
                              double x, double z, boolean locked) { }
 
+    /**
+     * 空间要素世界米制三维点（Y 向上，XZ 为平面坐标）。
+     * 用于多边形参考区轮廓点列（REQ-020）。
+     */
+    public record Point3D(double x, double y, double z) { }
+
+    /**
+     * 空间要素可选绘制样式（与 Venue Engine SDK 0.48 SpatialFeatureStyle 对齐）。
+     * 字段均为可空，未设置时由渲染端回退默认样式，避免破坏历史矩形要素 JSON 结构。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record FeatureStyle(
+            String fill, Double fillAlpha, String stroke, Double strokeWidth,
+            Boolean dashed, Double dashPx, Double gapPx) { }
+
+    /**
+     * 空间要素。新增 outline / style / showLabel / locked 均为可选字段（NON_NULL 序列化），
+     * 保留 9 参数兼容构造，确保旧矩形数据无损读写且不触发自动迁移。
+     */
     public record SpaceFeature(
             String featureId, FeatureKind kind, String name, double x, double z,
-            double width, double depth, Source source, ChannelThreshold channelThreshold) { }
+            double width, double depth, Source source, ChannelThreshold channelThreshold,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<Point3D> outline,
+            @JsonInclude(JsonInclude.Include.NON_NULL) FeatureStyle style,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean showLabel,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean locked) {
+        public SpaceFeature {
+            /* 若提供轮廓点列则复制为不可变列表，防止外部修改破坏快照一致性。 */
+            outline = outline == null ? null : List.copyOf(outline);
+        }
+
+        public SpaceFeature(
+                String featureId, FeatureKind kind, String name, double x, double z,
+                double width, double depth, Source source, ChannelThreshold channelThreshold) {
+            this(featureId, kind, name, x, z, width, depth, source, channelThreshold, null, null, null, null);
+        }
+    }
 
     public record ChannelThreshold(double minimumWidth, String sourceDetail) { }
 }
