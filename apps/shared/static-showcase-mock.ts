@@ -1,8 +1,8 @@
 /**
- * GitHub Pages 静态展示模式专用本地持久化（localStorage）Mock 适配器。
+ * GitHub Pages 静态展示模式专用浏览器会话级（sessionStorage）Mock 适配器。
  * 仅在构建参数 VITE_DATA_SOURCE=mock 时加载并拦截 /api/v2/* 请求，
  * 使管理端（admin-web）与移动端查座（h5-web）无需 Java/MySQL 后端即可完整增删改查、
- * 撤销重做、调座及发布快照，且数据保存在当前浏览器 localStorage（两应用同源互通）。
+ * 撤销重做、调座及发布快照；关闭标签页即自动重置，不污染用户长期本地存储。
  * 普通构建（未设置 VITE_DATA_SOURCE=mock）不会引入或激活本模块。
  */
 
@@ -455,20 +455,20 @@ function createInitialStore(): LocalStore {
 
 function loadStore(): LocalStore {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as LocalStore;
       if (parsed && parsed.document && Array.isArray(parsed.releases)) return parsed;
     }
   } catch {
-    // 忽略损坏的本地缓存并回退初始演示数据
+    // 忽略损坏的会话缓存并回退初始演示数据
   }
   return createInitialStore();
 }
 
 function saveStore(store: LocalStore) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
     // 忽略浏览器隐私模式配额限制
   }
@@ -847,11 +847,11 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
       'style',
       'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:rgba(15,23,42,.88);color:#f8fafc;font:500 12px/1.2 system-ui,-apple-system,sans-serif;box-shadow:0 4px 12px rgba(15,23,42,.2);backdrop-filter:blur(4px);',
     );
-    bar.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;"></span><span>本地演示 · 浏览器保存</span><button id="ssp-demo-reset" type="button" style="background:none;border:none;border-left:1px solid rgba(148,163,184,.4);padding:0 0 0 8px;color:#fca5a5;font:inherit;cursor:pointer;">重置</button><a href="${switchHref}" style="color:#7dd3fc;text-decoration:none;border-left:1px solid rgba(148,163,184,.4);padding-left:8px;">${switchLabel}</a>`;
+    bar.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;"></span><span>会话演示 · 关标签即重置</span><button id="ssp-demo-reset" type="button" style="background:none;border:none;border-left:1px solid rgba(148,163,184,.4);padding:0 0 0 8px;color:#fca5a5;font:inherit;cursor:pointer;">重置</button><a href="${switchHref}" style="color:#7dd3fc;text-decoration:none;border-left:1px solid rgba(148,163,184,.4);padding-left:8px;">${switchLabel}</a>`;
     document.body.appendChild(bar);
     bar.querySelector('#ssp-demo-reset')?.addEventListener('click', () => {
       try {
-        window.localStorage.removeItem(STORAGE_KEY);
+        window.sessionStorage.removeItem(STORAGE_KEY);
       } catch {
         // 忽略清理异常
       }
