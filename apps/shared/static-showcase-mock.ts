@@ -1,10 +1,12 @@
 /**
- * GitHub Pages 静态展示模式专用内存 Mock 适配器。
+ * GitHub Pages 静态展示模式专用本地持久化（localStorage）Mock 适配器。
  * 仅在构建参数 VITE_DATA_SOURCE=mock 时加载并拦截 /api/v2/* 请求，
- * 使管理端（admin-web）与移动端查座（h5-web）无需 Java/MySQL 后端即可完整交互展示。
+ * 使管理端（admin-web）与移动端查座（h5-web）无需 Java/MySQL 后端即可完整增删改查、
+ * 撤销重做、调座及发布快照，且数据保存在当前浏览器 localStorage（两应用同源互通）。
  * 普通构建（未设置 VITE_DATA_SOURCE=mock）不会引入或激活本模块。
  */
 
+const STORAGE_KEY = 'ssp-static-showcase-v1';
 const DEMO_EVENT_ID = 'showcase-summit-2027';
 const DEMO_DRAFT_ID = 'draft-summit-v1';
 const DEMO_PLAN_ID = 'plan-summit-v1';
@@ -399,15 +401,348 @@ function handleLookup(q: string) {
   };
 }
 
+type AnyDoc = typeof DEMO_DOCUMENT & Record<string, any>;
+type DraftEntry = { commandId: string; label: string; snapshot: AnyDoc };
+
+interface LocalStore {
+  draftRevision: number;
+  document: AnyDoc;
+  undoStack: DraftEntry[];
+  redoStack: DraftEntry[];
+  planRevision: number;
+  assignments: { seatId: string; personId: string; locked: boolean }[];
+  seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
+  activeReleaseId: string;
+  releases: {
+    summary: typeof DEMO_RELEASE_SUMMARY;
+    document: AnyDoc;
+    people: typeof DEMO_PEOPLE;
+    assignments: { seatId: string; personId: string; locked: boolean }[];
+    seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
+  }[];
+  seq: number;
+}
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function createInitialStore(): LocalStore {
+  const initialDoc = cloneJson(DEMO_DOCUMENT) as AnyDoc;
+  const initialAssignments = cloneJson(DEMO_ASSIGNMENTS);
+  const initialSeatStates = cloneJson(DEMO_SEAT_STATES);
+  return {
+    draftRevision: DEMO_DRAFT_STATE.revision,
+    document: initialDoc,
+    undoStack: [],
+    redoStack: [],
+    planRevision: DEMO_PLAN_SUMMARY.planRevision,
+    assignments: initialAssignments,
+    seatStates: initialSeatStates,
+    activeReleaseId: DEMO_RELEASE_ID,
+    releases: [
+      {
+        summary: cloneJson(DEMO_RELEASE_SUMMARY),
+        document: cloneJson(initialDoc),
+        people: cloneJson(DEMO_PEOPLE),
+        assignments: cloneJson(initialAssignments),
+        seatStates: cloneJson(initialSeatStates),
+      },
+    ],
+    seq: 1,
+  };
+}
+
+function loadStore(): LocalStore {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as LocalStore;
+      if (parsed && parsed.document && Array.isArray(parsed.releases)) return parsed;
+    }
+  } catch {
+    // 忽略损坏的本地缓存并回退初始演示数据
+  }
+  return createInitialStore();
+}
+
+function saveStore(store: LocalStore) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // 忽略浏览器隐私模式配额限制
+  }
+}
+
+function allSeatsOf(doc: AnyDoc) {
+  return (doc.entities as any[]).flatMap((e) => (e.anchors as any[]) ?? []);
+}
+
+function draftStateView(store: LocalStore) {
+  const topUndo = store.undoStack[store.undoStack.length - 1];
+  const topRedo = store.redoStack[store.redoStack.length - 1];
+  return {
+    draftId: DEMO_DRAFT_ID,
+    revision: store.draftRevision,
+    history: {
+      undo: topUndo ? { commandId: topUndo.commandId, label: topUndo.label } : null,
+      redo: topRedo ? { commandId: topRedo.commandId, label: topRedo.label } : null,
+    },
+    document: store.document,
+  };
+}
+
+function planStateView(store: LocalStore) {
+  const seats = allSeatsOf(store.document);
+  return {
+    planId: DEMO_PLAN_ID,
+    name: DEMO_PLAN_SUMMARY.name,
+    draftId: DEMO_DRAFT_ID,
+    draftRevision: store.draftRevision,
+    planRevision: store.planRevision,
+    assignedCount: store.assignments.length,
+    totalSeats: seats.length,
+    updatedAt: new Date().toISOString(),
+    activeReleaseId: store.activeReleaseId,
+    document: store.document,
+    people: DEMO_PEOPLE,
+    assignments: store.assignments,
+    seatStates: store.seatStates,
+  };
+}
+
+function planSummaryView(store: LocalStore) {
+  const seats = allSeatsOf(store.document);
+  return {
+    planId: DEMO_PLAN_ID,
+    name: DEMO_PLAN_SUMMARY.name,
+    draftId: DEMO_DRAFT_ID,
+    draftRevision: store.draftRevision,
+    planRevision: store.planRevision,
+    assignedCount: store.assignments.length,
+    totalSeats: seats.length,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function handleLookupFromStore(store: LocalStore, q: string, releaseId?: string | null) {
+  const rel =
+    store.releases.find((r) => r.summary.releaseId === (releaseId || store.activeReleaseId)) ??
+    store.releases[store.releases.length - 1];
+  const seats = allSeatsOf(rel.document);
+  const kw = q.trim().toLowerCase();
+  const matches = rel.people
+    .filter((p) => {
+      if (!kw) return true;
+      const assign = rel.assignments.find((a) => a.personId === p.personId);
+      const seat = assign ? seats.find((s) => s.seatId === assign.seatId) : null;
+      return (
+        p.name.toLowerCase().includes(kw) ||
+        p.department.toLowerCase().includes(kw) ||
+        p.externalId.toLowerCase().includes(kw) ||
+        (seat?.code.toLowerCase().includes(kw) ?? false)
+      );
+    })
+    .map((person) => {
+      const assign = rel.assignments.find((a) => a.personId === person.personId);
+      const seat = assign ? seats.find((s) => s.seatId === assign.seatId) : null;
+      const entity = seat
+        ? (rel.document.entities as any[]).find((e) => e.anchors.some((a: any) => a.seatId === seat.seatId))
+        : null;
+      return {
+        person,
+        seatId: seat?.seatId ?? null,
+        seatCode: seat?.code ?? null,
+        entityId: entity?.entityId ?? null,
+        entityName: entity?.name ?? null,
+        assigned: Boolean(assign),
+        locked: Boolean(assign?.locked),
+      };
+    });
+  return {
+    releaseId: rel.summary.releaseId,
+    releaseName: rel.summary.name,
+    query: q,
+    totalMatches: matches.length,
+    items: matches,
+  };
+}
+
+function parseBody(init?: RequestInit): Record<string, any> {
+  if (!init?.body || typeof init.body !== 'string') return {};
+  try {
+    return JSON.parse(init.body) as Record<string, any>;
+  } catch {
+    return {};
+  }
+}
+
+function applyDraftCommand(store: LocalStore, body: Record<string, any>) {
+  const type = String(body.type ?? '');
+  const commandId = String(body.commandId ?? `cmd-${Date.now()}-${store.seq++}`);
+  const pushUndo = (label: string) => {
+    store.undoStack.push({ commandId, label, snapshot: cloneJson(store.document) });
+    store.redoStack = [];
+    if (store.undoStack.length > 50) store.undoStack.shift();
+  };
+
+  if (type === 'UndoDraft') {
+    const entry = store.undoStack.pop();
+    if (!entry) return jsonResponse({ code: 'NO_UNDO', message: '没有可撤销的历史记录' }, 422);
+    store.redoStack.push({ commandId: entry.commandId, label: entry.label, snapshot: cloneJson(store.document) });
+    store.document = entry.snapshot;
+    store.draftRevision += 1;
+    saveStore(store);
+    return jsonResponse({ commandId, state: draftStateView(store) });
+  }
+  if (type === 'RedoDraft') {
+    const entry = store.redoStack.pop();
+    if (!entry) return jsonResponse({ code: 'NO_REDO', message: '没有可重做的历史记录' }, 422);
+    store.undoStack.push({ commandId: entry.commandId, label: entry.label, snapshot: cloneJson(store.document) });
+    store.document = entry.snapshot;
+    store.draftRevision += 1;
+    saveStore(store);
+    return jsonResponse({ commandId, state: draftStateView(store) });
+  }
+  if (type === 'ConfigureRoom' && body.room) {
+    pushUndo('调整房间尺寸');
+    store.document.room = { ...store.document.room, ...body.room };
+  } else if (type === 'PlaceObject') {
+    const preset = DEMO_PRESETS.find((p) => p.templateVersionId === body.templateVersionId) ?? DEMO_PRESETS[0];
+    const id = `local-e-${store.seq++}`;
+    pushUndo(`放置${preset.name}`);
+    (store.document.entities as any[]).push({
+      entityId: id,
+      templateVersionId: preset.templateVersionId,
+      kind: preset.kind,
+      name: `${preset.name} #${store.document.entities.length + 1}`,
+      x: Number(body.x ?? 15),
+      z: Number(body.z ?? 10),
+      rotationY: Number(body.rotationY ?? 0),
+      width: preset.width,
+      depth: preset.depth,
+      height: preset.height,
+      assetVersionId: null,
+      locked: false,
+      anchors: preset.slots.map((s, i) => ({
+        seatId: `${id}-s-${i + 1}`,
+        anchorId: `${id}-a-${i + 1}`,
+        slot: s.slot,
+        code: `${s.code}`,
+        x: s.x,
+        z: s.z,
+        locked: false,
+      })),
+    });
+  } else if (type === 'TransformObject') {
+    const target = (store.document.entities as any[]).find((e) => e.entityId === body.entityId);
+    if (!target) return jsonResponse({ code: 'ENTITY_NOT_FOUND', message: '未找到目标物品' }, 404);
+    pushUndo(`移动${target.name}`);
+    if (typeof body.name === 'string' && body.name.trim()) target.name = body.name.trim();
+    if (typeof body.x === 'number') target.x = body.x;
+    if (typeof body.z === 'number') target.z = body.z;
+    if (typeof body.rotationY === 'number') target.rotationY = body.rotationY;
+  } else if (type === 'DeleteObject') {
+    const idx = (store.document.entities as any[]).findIndex((e) => e.entityId === body.entityId);
+    if (idx < 0) return jsonResponse({ code: 'ENTITY_NOT_FOUND', message: '未找到目标物品' }, 404);
+    const removed = store.document.entities[idx];
+    pushUndo(`删除${removed.name}`);
+    const removedSeatIds = new Set((removed.anchors as any[]).map((a) => a.seatId));
+    store.document.entities.splice(idx, 1);
+    store.assignments = store.assignments.filter((a) => !removedSeatIds.has(a.seatId));
+    store.seatStates = store.seatStates.filter((s) => !removedSeatIds.has(s.seatId));
+  } else if (type === 'CreateSpaceFeature' && body.feature) {
+    pushUndo(`新增${body.feature.name ?? '空间要素'}`);
+    store.document.features.push({ featureId: `local-f-${store.seq++}`, ...body.feature });
+  } else if (type === 'UpdateSpaceFeature' && body.featureId && body.feature) {
+    const idx = (store.document.features as any[]).findIndex((f) => f.featureId === body.featureId);
+    if (idx < 0) return jsonResponse({ code: 'FEATURE_NOT_FOUND', message: '未找到空间要素' }, 404);
+    pushUndo(`修改${body.feature.name ?? '空间要素'}`);
+    store.document.features[idx] = { featureId: body.featureId, ...body.feature };
+  } else if (type === 'DeleteSpaceFeature' && body.featureId) {
+    const idx = (store.document.features as any[]).findIndex((f) => f.featureId === body.featureId);
+    if (idx < 0) return jsonResponse({ code: 'FEATURE_NOT_FOUND', message: '未找到空间要素' }, 404);
+    pushUndo(`删除${store.document.features[idx].name}`);
+    store.document.features.splice(idx, 1);
+  } else {
+    return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持命令：${type}` }, 400);
+  }
+
+  store.draftRevision += 1;
+  saveStore(store);
+  return jsonResponse({ commandId, state: draftStateView(store) });
+}
+
+function applyPlanCommand(store: LocalStore, body: Record<string, any>) {
+  const type = String(body.type ?? '');
+  const commandId = String(body.commandId ?? `pcmd-${Date.now()}-${store.seq++}`);
+  if (type === 'AssignSeat') {
+    store.assignments = store.assignments.filter((a) => a.seatId !== body.seatId && a.personId !== body.personId);
+    store.assignments.push({ seatId: String(body.seatId), personId: String(body.personId), locked: false });
+  } else if (type === 'UnassignSeat') {
+    store.assignments = store.assignments.filter((a) => a.seatId !== body.seatId);
+  } else if (type === 'SwapSeats') {
+    const a = store.assignments.find((x) => x.seatId === body.seatA);
+    const b = store.assignments.find((x) => x.seatId === body.seatB);
+    store.assignments = store.assignments.filter((x) => x.seatId !== body.seatA && x.seatId !== body.seatB);
+    if (a) store.assignments.push({ ...a, seatId: String(body.seatB) });
+    if (b) store.assignments.push({ ...b, seatId: String(body.seatA) });
+  } else if (type === 'SetSeatLock') {
+    const prev = store.seatStates.find((s) => s.seatId === body.seatId);
+    if (prev) prev.locked = Boolean(body.locked);
+    else store.seatStates.push({ seatId: String(body.seatId), locked: Boolean(body.locked), disabled: false });
+  } else if (type === 'SetSeatDisabled') {
+    const prev = store.seatStates.find((s) => s.seatId === body.seatId);
+    if (prev) prev.disabled = Boolean(body.disabled);
+    else store.seatStates.push({ seatId: String(body.seatId), locked: false, disabled: Boolean(body.disabled) });
+    if (body.disabled) store.assignments = store.assignments.filter((a) => a.seatId !== body.seatId);
+  } else {
+    return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持排座命令：${type}` }, 400);
+  }
+  store.planRevision += 1;
+  saveStore(store);
+  return jsonResponse({ commandId, state: planStateView(store) });
+}
+
+function applyPublishRelease(store: LocalStore, body: Record<string, any>) {
+  const versionNumber = store.releases.length + 1;
+  const releaseId = String(body.releaseId ?? `rel-local-${versionNumber}`);
+  const seats = allSeatsOf(store.document);
+  const summary = {
+    releaseId,
+    versionNumber,
+    name: String(body.name ?? `本地发布版 v${versionNumber}`),
+    planId: DEMO_PLAN_ID,
+    planRevision: store.planRevision,
+    planVersionId: `pv-local-${versionNumber}`,
+    seatCount: seats.length,
+    assignedCount: store.assignments.length,
+    publishedBy: '本地演示用户',
+    publishedAt: new Date().toISOString(),
+  };
+  const detail = {
+    summary,
+    document: cloneJson(store.document),
+    people: cloneJson(DEMO_PEOPLE),
+    assignments: cloneJson(store.assignments),
+    seatStates: cloneJson(store.seatStates),
+  };
+  store.releases.push(detail);
+  store.activeReleaseId = releaseId;
+  saveStore(store);
+  return jsonResponse(detail);
+}
+
 let installed = false;
 
 /**
- * 安装静态演示 Fetch 拦截器与角标切换条（仅在 VITE_DATA_SOURCE=mock 下调用）。
+ * 安装本地持久化演示 Fetch 拦截器与角标切换条（仅在 VITE_DATA_SOURCE=mock 下调用）。
  */
 export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
   if (installed || typeof window === 'undefined') return;
   installed = true;
 
+  const store = loadStore();
   const originalFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -423,23 +758,43 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     }
     const method = (init?.method ?? 'GET').toUpperCase();
 
-    if (method !== 'GET') {
-      return jsonResponse(
-        {
-          code: 'STATIC_DEMO_READ_ONLY',
-          message: '当前为 GitHub Pages 静态演示模式（无真实后端），写入操作仅在连接 Java/MySQL 服务时开放。',
-        },
-        403,
-      );
+    if (method === 'POST' || method === 'PUT') {
+      const body = parseBody(init);
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/room-preview$/.test(path)) {
+        return jsonResponse({ baseRevision: store.draftRevision });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/space-feature-preview$/.test(path)) {
+        const seats = allSeatsOf(store.document);
+        return jsonResponse({
+          baseRevision: store.draftRevision,
+          type: body.type,
+          featureId: body.featureId ?? null,
+          feature: body.feature ?? null,
+          beforeCount: store.document.features.length,
+          afterCount: store.document.features.length + (body.type === 'CreateSpaceFeature' ? 1 : body.type === 'DeleteSpaceFeature' ? -1 : 0),
+          objectCount: store.document.entities.length,
+          seatCount: seats.length,
+        });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/commands$/.test(path)) {
+        return applyDraftCommand(store, body);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/commands$/.test(path)) {
+        return applyPlanCommand(store, body);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/releases$/.test(path)) {
+        return applyPublishRelease(store, body);
+      }
+      return jsonResponse({ code: 'STATIC_DEMO_UNSUPPORTED', message: '本地演示模式暂未模拟该写入接口。' }, 400);
     }
 
     if (path === '/api/v2/events') return jsonResponse([DEMO_EVENT]);
     if (path === '/api/v2/first-event') return jsonResponse({ allowed: false });
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts$/.test(path)) {
-      return jsonResponse([{ draftId: DEMO_DRAFT_ID, revision: DEMO_DRAFT_STATE.revision, roomName: DEMO_DOCUMENT.room.name }]);
+      return jsonResponse([{ draftId: DEMO_DRAFT_ID, revision: store.draftRevision, roomName: store.document.room.name }]);
     }
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+$/.test(path)) {
-      return jsonResponse(DEMO_DRAFT_STATE);
+      return jsonResponse(draftStateView(store));
     }
     if (/^\/api\/v2\/events\/[^/]+\/(presets|object-presets)$/.test(path)) return jsonResponse(DEMO_PRESETS);
     if (/^\/api\/v2\/events\/[^/]+\/people$/.test(path)) {
@@ -449,53 +804,59 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         : DEMO_PEOPLE;
       return jsonResponse({ totalCount: items.length, items });
     }
-    if (/^\/api\/v2\/events\/[^/]+\/plans$/.test(path)) return jsonResponse([DEMO_PLAN_SUMMARY]);
+    if (/^\/api\/v2\/events\/[^/]+\/plans$/.test(path)) return jsonResponse([planSummaryView(store)]);
     if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+$/.test(path)) {
-      return jsonResponse({
-        ...DEMO_PLAN_SUMMARY,
-        activeReleaseId: DEMO_RELEASE_ID,
-        document: DEMO_DOCUMENT,
-        people: DEMO_PEOPLE,
-        assignments: DEMO_ASSIGNMENTS,
-        seatStates: DEMO_SEAT_STATES,
-      });
+      return jsonResponse(planStateView(store));
     }
     if (/^\/api\/v2\/events\/[^/]+\/releases$/.test(path)) {
-      return jsonResponse({ activeReleaseId: DEMO_RELEASE_ID, items: [DEMO_RELEASE_SUMMARY] });
-    }
-    if (/^\/api\/v2\/events\/[^/]+\/releases\/(active|[^/]+)$/.test(path)) {
       return jsonResponse({
-        summary: DEMO_RELEASE_SUMMARY,
-        document: DEMO_DOCUMENT,
-        people: DEMO_PEOPLE,
-        assignments: DEMO_ASSIGNMENTS,
-        seatStates: DEMO_SEAT_STATES,
+        activeReleaseId: store.activeReleaseId,
+        items: store.releases.map((r) => r.summary),
       });
     }
-    if (/^\/api\/v2\/events\/[^/]+\/staff-seat-lookup$/.test(path)) {
-      return jsonResponse(handleLookup(parsed.searchParams.get('q') ?? ''));
+    const relMatch = path.match(/^\/api\/v2\/events\/[^/]+\/releases\/([^/]+)$/);
+    if (relMatch) {
+      const targetId = relMatch[1] === 'active' ? store.activeReleaseId : decodeURIComponent(relMatch[1]);
+      const found = store.releases.find((r) => r.summary.releaseId === targetId) ?? store.releases[store.releases.length - 1];
+      return jsonResponse(found);
     }
-    if (path.endsWith('/history')) return jsonResponse({ items: [], nextCursor: null });
+    if (/^\/api\/v2\/events\/[^/]+\/staff-seat-lookup$/.test(path)) {
+      return jsonResponse(handleLookupFromStore(store, parsed.searchParams.get('q') ?? '', parsed.searchParams.get('releaseId')));
+    }
+    if (path.endsWith('/history')) {
+      return jsonResponse({
+        items: [...store.undoStack].reverse().map((e) => ({ commandId: e.commandId, label: e.label })),
+        nextCursor: null,
+      });
+    }
     if (path.endsWith('/templates') || path.endsWith('/rule-presets') || path.endsWith('/showcase-cases') || path.endsWith('/spatial-reports')) {
       return jsonResponse([]);
     }
     return jsonResponse({ items: [] });
   };
 
-  /* 挂载醒目的演示模式角标及管理端/H5 互跳链接，遵守“演示与真实服务明确区分”约束。 */
+  /* 挂载醒目的本地交互演示角标、重置按钮及管理端/H5 互跳链接。 */
   const mountBadge = () => {
     if (document.getElementById('ssp-static-demo-badge')) return;
     const base = import.meta.env.BASE_URL || '/';
     const switchHref = appKind === 'admin' ? `${base}h5/` : base.replace(/h5\/?$/, '');
-    const switchLabel = appKind === 'admin' ? '打开 H5 查座演示' : '返回管理端演示';
+    const switchLabel = appKind === 'admin' ? 'H5 查座演示' : '管理端演示';
     const bar = document.createElement('div');
     bar.id = 'ssp-static-demo-badge';
     bar.setAttribute(
       'style',
       'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:rgba(15,23,42,.88);color:#f8fafc;font:500 12px/1.2 system-ui,-apple-system,sans-serif;box-shadow:0 4px 12px rgba(15,23,42,.2);backdrop-filter:blur(4px);',
     );
-    bar.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#38bdf8;"></span><span>静态演示 · 无需后端</span><a href="${switchHref}" style="color:#7dd3fc;text-decoration:none;border-left:1px solid rgba(148,163,184,.4);padding-left:8px;">${switchLabel}</a>`;
+    bar.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;"></span><span>本地演示 · 浏览器保存</span><button id="ssp-demo-reset" type="button" style="background:none;border:none;border-left:1px solid rgba(148,163,184,.4);padding:0 0 0 8px;color:#fca5a5;font:inherit;cursor:pointer;">重置</button><a href="${switchHref}" style="color:#7dd3fc;text-decoration:none;border-left:1px solid rgba(148,163,184,.4);padding-left:8px;">${switchLabel}</a>`;
     document.body.appendChild(bar);
+    bar.querySelector('#ssp-demo-reset')?.addEventListener('click', () => {
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // 忽略清理异常
+      }
+      window.location.reload();
+    });
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountBadge, { once: true });

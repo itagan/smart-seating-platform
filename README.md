@@ -36,7 +36,7 @@ VITE_BASE=/smart-seating-platform/ npm --prefix apps/admin-web run build:pages
 VITE_BASE=/smart-seating-platform/h5/ npm --prefix apps/h5-web run build:pages
 ```
 
-> 静态演示模式仅用于界面与渲染交互展示，写入操作已禁用，不等同于真实 Java/MySQL 后端能力或生产验收。
+> 静态演示模式支持在浏览器本地（`localStorage`）完整体验会场增删改、撤销重做、席位调整与发布快照，并通过角标「重置」恢复初始数据；不等同于真实 Java/MySQL 后端能力或生产验收。
 
 验收条目只编辑 CSV，修改后用 `python3 docs/scripts/render_acceptance.py` 生成 Markdown，再执行检查。图稿和演示不能替代生产能力、真实性能或首场验收。
 
