@@ -5,6 +5,7 @@ import vue from "@vitejs/plugin-vue";
 const apiProxy = { "/api": process.env.SEATING_API_TARGET || "http://127.0.0.1:8080" };
 
 export default defineConfig({
+  base: process.env.VITE_BASE || "/",
   build: {
     outDir: "dist",
   },

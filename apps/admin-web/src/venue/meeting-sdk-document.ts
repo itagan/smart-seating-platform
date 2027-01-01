@@ -58,6 +58,10 @@ export interface MeetingScene {
     featureId: string;
     kind: string;
     name: string;
+    outline?: readonly { x: number; y: number; z: number }[];
+    style?: VenueSpatialFeature['style'];
+    showLabel?: boolean;
+    locked?: boolean;
   })[];
 }
 

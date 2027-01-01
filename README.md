@@ -25,6 +25,19 @@
 python3 docs/scripts/check_docs.py
 ```
 
+## GitHub Pages 静态演示部署（无需后端）
+
+参考 `easy-events` 方案，仓库内置 `.github/workflows/deploy-pages.yml`，推送至 `main` 或手动触发即可在 GitHub Pages 部署免后端静态演示站点（管理端 `/` 与 H5 查座 `/h5/`），默认使用内存 Mock 数据（`VITE_DATA_SOURCE=mock`）并显示醒目的「静态演示 · 无需后端」角标与互跳入口。
+
+本地复现静态构建：
+
+```sh
+VITE_BASE=/smart-seating-platform/ npm --prefix apps/admin-web run build:pages
+VITE_BASE=/smart-seating-platform/h5/ npm --prefix apps/h5-web run build:pages
+```
+
+> 静态演示模式仅用于界面与渲染交互展示，写入操作已禁用，不等同于真实 Java/MySQL 后端能力或生产验收。
+
 验收条目只编辑 CSV，修改后用 `python3 docs/scripts/render_acceptance.py` 生成 Markdown，再执行检查。图稿和演示不能替代生产能力、真实性能或首场验收。
 
 

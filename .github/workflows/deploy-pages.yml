@@ -1,0 +1,70 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Install admin-web and h5-web dependencies
+        run: |
+          npm --prefix apps/admin-web ci
+          npm --prefix apps/h5-web ci
+
+      - name: Build admin-web and h5-web (Static Mock Showcase)
+        env:
+          VITE_DATA_SOURCE: mock
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          PC_BASE="/${REPO_NAME}/"
+          H5_BASE="/${REPO_NAME}/h5/"
+
+          VITE_BASE="$PC_BASE" npm --prefix apps/admin-web run build:pages
+          VITE_BASE="$H5_BASE" npm --prefix apps/h5-web run build:pages
+
+          rm -rf _site
+          mkdir -p _site/h5
+          cp -r apps/admin-web/dist/client/. _site/
+          cp -r apps/h5-web/dist/. _site/h5/
+          cp _site/index.html _site/404.html
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
