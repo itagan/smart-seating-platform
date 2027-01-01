@@ -5,9 +5,9 @@ import {
   type SeatVisualState,
   type VenueDocument,
   type VenueEntity,
-  type VenueSpatialFeature,
 } from '@itagan/venue-engine';
 import { yawRadToClockwiseDeg } from '@itagan/venue-engine/geometry';
+import { toSdkSpatialFeature } from '../../../shared/spatial-feature-projection';
 import {
   createEntityRegistry,
   createSceneViewer,
@@ -27,15 +27,6 @@ export const h5SeatColors = {
 } as const;
 
 const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = equipmentKinds;
-
-const FEATURE_ROLE_MAP: Record<string, VenueSpatialFeature['role']> = {
-  ZONE: 'zone',
-  ENTRANCE: 'entrance',
-  EMERGENCY_EXIT: 'exit',
-  CHANNEL: 'corridor',
-  COLUMN: 'obstacle',
-  NO_PLACEMENT: 'obstacle',
-};
 
 /**
  * 将 H5 查座端米制场景与投影席位直出为 v2 VenueDocument 与四态 SeatVisualState 表。
@@ -73,21 +64,7 @@ export function buildH5VenueDocument(
       height: scene.room.height,
       origin: 'northwest-floor',
     },
-    features: scene.features.map((f) => ({
-      id: f.featureId,
-      floorId,
-      role: FEATURE_ROLE_MAP[f.kind] ?? 'boundary',
-      name: f.name,
-      position: { x: f.x, y: 0, z: f.z },
-      rotation: 0,
-      width: f.width,
-      depth: f.depth,
-      /* 无损透传 REQ-020 可选多边形轮廓、样式、标签显隐与锁定状态，缺省时不写入额外键。 */
-      ...(f.outline ? { outline: f.outline.map((p) => ({ x: p.x, y: p.y, z: p.z })) } : {}),
-      ...(f.style ? { style: { ...f.style } } : {}),
-      ...(typeof f.showLabel === 'boolean' ? { showLabel: f.showLabel } : {}),
-      ...(typeof f.locked === 'boolean' ? { locked: f.locked } : {}),
-    })),
+    features: scene.features.map((f) => toSdkSpatialFeature(f, floorId)),
     floors: [{ id: floorId, name: scene.room.name, elevation: 0 }],
     entities: [],
     seats: [],

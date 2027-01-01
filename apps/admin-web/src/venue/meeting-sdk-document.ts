@@ -7,6 +7,7 @@ import {
   type VenueSpatialFeature,
 } from '@itagan/venue-engine';
 import { yawRadToClockwiseDeg } from '@itagan/venue-engine/geometry';
+import { toSdkSpatialFeature } from '../../../shared/spatial-feature-projection';
 
 export type FurnitureKind =
   | 'ROUND_TABLE'
@@ -97,15 +98,6 @@ const equipment: Equipment[] = [
 ];
 
 const equipmentKindMap: Record<string, VenueEntity['kind']> = equipmentKinds;
-
-const featureRoles: Record<string, VenueSpatialFeature['role']> = {
-  ZONE: 'zone',
-  ENTRANCE: 'entrance',
-  EMERGENCY_EXIT: 'exit',
-  COLUMN: 'obstacle',
-  NO_PLACEMENT: 'obstacle',
-  CHANNEL: 'corridor',
-};
 
 const range = (n: number, min: number, max: number) =>
   Number.isFinite(n) && n >= min && n <= max;
@@ -309,21 +301,7 @@ export function meetingDocumentWithStates(
       height: room.height,
       origin: 'northwest-floor',
     },
-    features: scene.features.map((f) => ({
-      id: f.featureId,
-      floorId,
-      role: featureRoles[f.kind] ?? 'boundary',
-      name: f.name,
-      position: position(f.x, f.z),
-      rotation: 0,
-      width: f.width,
-      depth: f.depth,
-      /* 无损透传 REQ-020 可选多边形轮廓、样式、标签显隐与锁定状态，缺省时不写入额外键。 */
-      ...(f.outline ? { outline: f.outline.map((p) => ({ x: p.x, y: p.y, z: p.z })) } : {}),
-      ...(f.style ? { style: { ...f.style } } : {}),
-      ...(typeof f.showLabel === 'boolean' ? { showLabel: f.showLabel } : {}),
-      ...(typeof f.locked === 'boolean' ? { locked: f.locked } : {}),
-    })),
+    features: scene.features.map((f) => toSdkSpatialFeature(f, floorId)),
     floors: [{ id: floorId, name: room.name, elevation: 0 }],
     entities: [],
     seats: [],

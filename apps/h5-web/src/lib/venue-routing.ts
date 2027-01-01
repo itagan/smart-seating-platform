@@ -6,6 +6,7 @@ import {
   type RoutingLayoutOptions,
 } from '@itagan/venue-engine/routing';
 import type { VenueDocument } from '@itagan/venue-engine';
+import { pointDistance } from '@itagan/venue-engine/geometry';
 import type { EntranceGuide } from './seating-projection';
 
 export type ResolvedGuideRoute = {
@@ -41,15 +42,16 @@ export function resolveEntranceGuideRoute(
   floorId = doc.floors[0]?.id,
 ): ResolvedGuideRoute {
   const fallback = (): ResolvedGuideRoute => {
-    const dx = guide.toX - guide.fromX;
-    const dz = guide.toZ - guide.fromZ;
     return {
       points: [
         { x: guide.fromX, z: guide.fromZ },
         { x: guide.toX, z: guide.toZ },
       ],
       routed: false,
-      distance: Math.hypot(dx, dz),
+      distance: pointDistance(
+        { x: guide.fromX, z: guide.fromZ },
+        { x: guide.toX, z: guide.toZ },
+      ),
     };
   };
 

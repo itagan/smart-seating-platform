@@ -1,4 +1,6 @@
+import { inside as sdkInside } from "@itagan/venue-engine/geometry";
 import type { RoomInput, VenueEntity } from "./venue-draft-api";
+import { pointInVenueFeature } from "../../../shared/spatial-feature-projection";
 
 export const featureKinds = { ZONE: "分区", ENTRANCE: "入口", EMERGENCY_EXIT: "消防出口", COLUMN: "柱体", NO_PLACEMENT: "禁放区", CHANNEL: "主通道" } as const;
 export type FeatureKind = keyof typeof featureKinds;
@@ -182,7 +184,7 @@ export function featureInputIssue(input: FeatureForm) {
 
 export function zoneMembership(feature: VenueFeature, entities: readonly VenueEntity[]) {
   if (feature.kind !== "ZONE") return;
-  const inside = entities.filter(item => item.x >= feature.x - feature.width / 2 && item.x <= feature.x + feature.width / 2
-    && item.z >= feature.z - feature.depth / 2 && item.z <= feature.z + feature.depth / 2);
+  /* 使用 SDK 射线法精确判断多边形轮廓内归属，避免凹多边形外接框误计入。 */
+  const inside = entities.filter(item => pointInVenueFeature(item.x, item.z, feature, sdkInside, 0));
   return { objects: inside.length, seats: inside.reduce((count, entity) => count + entity.anchors.length, 0) };
 }

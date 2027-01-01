@@ -4,8 +4,8 @@ import {
   type SeatVisualState,
   type VenueDocument,
   type VenueEntity,
-  type VenueSpatialFeature,
 } from '@itagan/venue-engine';
+import { toSdkSpatialFeature } from '../../../shared/spatial-feature-projection';
 import type { VenueView } from './venue-view-projection';
 
 export const VENUE_SDK_COLORS = {
@@ -25,15 +25,6 @@ const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = {
   音控台: 'x-av-desk',
   摄像机位: 'x-camera',
   签到台: 'x-reception',
-};
-
-const FEATURE_ROLE_MAP: Record<string, VenueSpatialFeature['role']> = {
-  ZONE: 'zone',
-  ENTRANCE: 'entrance',
-  EMERGENCY_EXIT: 'exit',
-  CHANNEL: 'corridor',
-  COLUMN: 'obstacle',
-  NO_PLACEMENT: 'obstacle',
 };
 
 export type SeatStatusSets = {
@@ -115,29 +106,7 @@ export function projectViewGeometry(view: VenueView, contextKey='venue'): VenueD
     },
     features: view.features
       .filter((f) => !f.muted && !f.removing)
-      .map((f) => ({
-        id: f.businessId ?? f.renderKey,
-        floorId,
-        role: FEATURE_ROLE_MAP[f.kind] ?? 'boundary',
-        name: f.name,
-        position: { x: f.x, y: 0, z: f.z },
-        rotation: 0,
-        width: f.width,
-        depth: f.depth,
-        /* 若视图项携带 REQ-020 扩展字段则无损透传。 */
-        ...('outline' in f && Array.isArray((f as { outline?: unknown }).outline)
-          ? { outline: ((f as { outline: { x: number; y: number; z: number }[] }).outline).map((p) => ({ x: p.x, y: p.y, z: p.z })) }
-          : {}),
-        ...('style' in f && (f as { style?: unknown }).style
-          ? { style: { ...(f as { style: Record<string, unknown> }).style } }
-          : {}),
-        ...('showLabel' in f && typeof (f as { showLabel?: unknown }).showLabel === 'boolean'
-          ? { showLabel: (f as { showLabel: boolean }).showLabel }
-          : {}),
-        ...('locked' in f && typeof (f as { locked?: unknown }).locked === 'boolean'
-          ? { locked: (f as { locked: boolean }).locked }
-          : {}),
-      })),
+      .map((f) => toSdkSpatialFeature(f as Parameters<typeof toSdkSpatialFeature>[0], floorId)),
     floors: [{ id: floorId, name: view.room.name, elevation: 0 }],
     entities: [],
     seats: [],

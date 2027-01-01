@@ -212,7 +212,7 @@ function zoomBy(factor: number) {
 }
 
 /**
- * 3D 筛选与禁用席着色（适配 @itagan/venue-three@0.47.0）：
+ * 3D 筛选与禁用席着色（适配 @itagan/venue-three@0.48.0）：
  * - 禁用席交由 mountThreeVenue 的 `theme.seat.disabled.color` 统一兜底着色，避免硬编码覆盖；
  * - 图例筛选激活时使用逐席 `SeatVisualState.alpha` 弱化非匹配席位，清空筛选后恢复 `alpha: 1`。
  */

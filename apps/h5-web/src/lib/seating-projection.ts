@@ -219,7 +219,9 @@ export function parseDeepLinkHash(hash: string): { eventId?: string; seatId?: st
 }
 
 /** 自适应米制网格步长，避免大型场馆缩放时屏幕网格过密产生摩尔纹。 */
+import { inside as sdkInside } from '@itagan/venue-engine/geometry';
 export { gridStep } from '@itagan/venue-engine/geometry';
+import { pointInVenueFeature } from '../../../shared/spatial-feature-projection';
 
 /** 按会场跨度计算允许的最大缩放倍数（8×–48×），保障万席场馆可从全场直达单席。 */
 export function maxZoomForRoom(width: number, depth: number): number {
@@ -229,15 +231,10 @@ export function maxZoomForRoom(width: number, depth: number): number {
 }
 
 /**
- * 判断点 (x, z) 是否落入平层矩形分区范围内。
+ * 判断点 (x, z) 是否落入分区范围内（支持 REQ-020 多边形轮廓精确判定与旧矩形回退）。
  */
 function pointInFeature(x: number, z: number, feature: VenueFeature): boolean {
-  const halfW = feature.width / 2;
-  const halfD = feature.depth / 2;
-  return x >= feature.x - halfW - 1e-6 &&
-    x <= feature.x + halfW + 1e-6 &&
-    z >= feature.z - halfD - 1e-6 &&
-    z <= feature.z + halfD + 1e-6;
+  return pointInVenueFeature(x, z, feature, sdkInside, 1e-6);
 }
 
 /**
