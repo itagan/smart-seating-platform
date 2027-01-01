@@ -738,7 +738,7 @@
 
 ### 2026-11-28 · PC-2 画布 Shift 加减选与扇形/圆弧阵列
 
-- `apps/admin-web`：[useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 分离 `toggleSelect`（支持 `Shift+Click`、`Ctrl+Click`、`Meta+Click` 加选/减选）与框选 `crossing`；[venue-batch.ts](apps/admin-web/src/venue/venue-batch.ts) 与 [VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue) 新增 `扇形`（`arc_array`）输入与校验。
+- `apps/admin-web`：`useVenuePointer.ts` 分离 `toggleSelect`（支持 `Shift+Click`、`Ctrl+Click`、`Meta+Click` 加选/减选）与框选 `crossing`；[venue-batch.ts](apps/admin-web/src/venue/venue-batch.ts) 与 [VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue) 新增 `扇形`（`arc_array`）输入与校验。
 - `services/api` & `contracts/`：[VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java)、[VenueDraftService.java](services/api/src/main/java/com/seating/venue/draft/VenueDraftService.java) 及 [venue-draft-api-v2.openapi.json](contracts/venue-draft-api-v2.openapi.json) 新增 `ARC_ARRAY` 模式（按圆心、半径、数量、起始角与扫掠角生成向心圆弧布局并规整朝向至 `[-π, π]`），分配全新 `entityId` / `seatId`。
 - **实测与限制**：`services/api` 隔离 MySQL 8.4 执行 `verify-mysql.sh`（**95/95** 通过）；`apps/admin-web` 执行 `npm run check`、`npm test`（52 文件 369/369 通过）与 `npm run build` 通过；`python3 docs/scripts/check_docs.py` 通过。真实 Chrome `1440×900` `/venue` 验收完成 `Shift+Click` 加减选与 `扇形` 圆弧阵列预览、保存（`修订 2 · 15 件物品 · 143 席`）及 `0` 报错验证。
 
@@ -762,7 +762,7 @@
 
 ### 2026-11-28 · PC 会场搭建 2D 磁吸参考线、居中/同类全选与空场引导
 
-- `apps/admin-web`：新增纯几何模块 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts)（支持 `computeDragSnapAndGuides` 与 `computePointSnapAndGuides`），为 [useVenuePointer.ts](apps/admin-web/src/venue/useVenuePointer.ts) 拖拽/复制及 `useVenuePlacementPointer.ts` 悬停放置提供实时 CAD 蓝色虚线辅助参考线（会场中线、邻近物品中心/外缘），并在 `VenueRoomCanvas.vue` 工具栏新增默认关闭的「吸附」开关（开启后可磁吸至中线、邻近中心/边沿及 `0.5` 米网格，关闭时完全保留原始坐标语义）。
+- `apps/admin-web`：新增纯几何模块 [venue-guides.ts](apps/admin-web/src/venue/venue-guides.ts)（支持 `computeDragSnapAndGuides` 与 `computePointSnapAndGuides`），为 `useVenuePointer.ts` 拖拽/复制及 `useVenuePlacementPointer.ts` 悬停放置提供实时 CAD 蓝色虚线辅助参考线（会场中线、邻近物品中心/外缘），并在 `VenueRoomCanvas.vue` 工具栏新增默认关闭的「吸附」开关（开启后可磁吸至中线、邻近中心/边沿及 `0.5` 米网格，关闭时完全保留原始坐标语义）。
 - `apps/admin-web`：在 [VenueSelectionShortcuts.vue](apps/admin-web/src/venue/VenueSelectionShortcuts.vue)「更多」菜单与 [VenueObjectContextMenu.vue](apps/admin-web/src/venue/VenueObjectContextMenu.vue) 右键菜单补充「水平居中到会场中线」（复用 `TransformObject` 单件提交链路）及「选中全部同类物品」；在 [ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue) 补充空白活动画布引导卡（`新建房间 / 百至万人案例 / 从模板库创建`）与多草稿筛选框。
 - **实测与限制**：`apps/admin-web` 执行 `npm run check`、`npm test`（50 文件，含新增 [venue-guides.test.ts](apps/admin-web/tests/venue-guides.test.ts) 3 项单测）、`npm run build` 与 `npm run test:sites`（4/4）通过；`python3 docs/scripts/check_docs.py` 通过（45 份文档一致）。真实 Chrome `1440×900` `/venue` 验收覆盖 `venue-event-b` 空场引导、`showcase-100`「吸附」开关状态切换、选中 `02号圆桌` 触发「选中全部同类物品」（共 12 件）、拖拽实时触发 `.smart-guides`「中轴中心对齐」参考线并保存，以及「水平居中到会场中线」精确更新中心至 `X = 19 米`（`0` 控制台报错与 `0` HTTP 异常）。提示：本次未重跑完整 Playwright全量套，`吸附` 状态为画布会话内偏好。
 
