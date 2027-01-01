@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5174",
     "build": "vite build",
+    "build:pages": "VITE_DATA_SOURCE=mock vite build",
     "preview": "vite preview --port 4174",
     "check": "vue-tsc --noEmit",
     "test": "vitest run --maxWorkers=2 tests/*.test.ts",

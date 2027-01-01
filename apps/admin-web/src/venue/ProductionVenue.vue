@@ -412,7 +412,19 @@ function onOutsideSceneManagement(event: PointerEvent) {
     closeSceneManagement(false);
   }
 }
-onMounted(() => window.addEventListener('pointerdown', onOutsideSceneManagement));
+onMounted(async () => {
+  window.addEventListener('pointerdown', onOutsideSceneManagement);
+  /* 静态演示模式免登录直接进入演示活动与会场草稿，无需真实后端。 */
+  if (import.meta.env.VITE_DATA_SOURCE === 'mock' && !signedIn.value) {
+    await signIn('demo', 'demo');
+    const demoEvent = events.value[0];
+    if (demoEvent) {
+      await chooseEvent(demoEvent.eventId);
+      const demoDraft = drafts.value[0];
+      if (demoDraft) await openDraft(demoDraft.draftId);
+    }
+  }
+});
 onBeforeUnmount(() => window.removeEventListener('pointerdown', onOutsideSceneManagement));
 
 /**

@@ -8,6 +8,7 @@ const apiProxy = {
 };
 
 export default defineConfig(() => ({
+  base: process.env.VITE_BASE || '/',
   build: {
     outDir: 'dist/client',
   },

@@ -1147,7 +1147,12 @@ async function probeAvailableEvents() {
 
 onMounted(() => {
   applyHashDeepLink();
-  if (!signedIn.value) void probeAvailableEvents();
+  if (import.meta.env.VITE_DATA_SOURCE === "mock" && !signedIn.value) {
+    /* 静态演示模式免登录直接进入演示会场查座视角。 */
+    void enterAsAttendee({ preferredEventId: "showcase-summit-2027" });
+  } else if (!signedIn.value) {
+    void probeAvailableEvents();
+  }
   window.addEventListener("hashchange", applyHashDeepLink);
 });
 
