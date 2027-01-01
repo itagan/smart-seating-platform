@@ -1,7 +1,7 @@
 # `@itagan/venue-engine` 0.13 接入与旧实现收敛计划
 
 > **适用仓库**：`smart-seating-platform`（当前分支 `docs/sdk-0.12-audit-plan`，已含 0.12 升级与旧渲染器清理改动；原 `main` @ `3e3355d` 已备份至远端 `archive/pre-sdk-0.12-cleanup` 与标签 `backup/pre-sdk-0.12-cleanup`）
-> **目标 SDK 基线**：本地 `/Users/agan/Desktop/events/venue-engine` 的 `main` 分支（最新提交 `f67d33e`，包含 `0.13` 全部迭代 T1–T6 及 `marquee`/`theme` 修复）
+> **目标 SDK 基线**：本地 `<HOME>/Desktop/events/venue-engine` 的 `main` 分支（最新提交 `f67d33e`，包含 `0.13` 全部迭代 T1–T6 及 `marquee`/`theme` 修复）
 > **核心原则**：本项目**不考虑历史兼容**；凡是 `venue-engine@f67d33e` 已原生覆盖的伪实体、过滤胶水、旧画布与临时绕过代码，本轮直接替换并删除；只保留当前 SDK 确实未覆盖的能力并回传给 `venue-engine@0.14`。
 
 ---
@@ -32,7 +32,7 @@
 
 ### Task 1（P0）：通过 `pack:all` 升级双端三包至 `venue-engine@f67d33e`
 - **操作**：
-  1. 在 `/Users/agan/Desktop/events/venue-engine` 执行 `npm run pack:all -- --out /Users/agan/Desktop/events/.sdk-local/0.13.0-f67d33e`（确保产物与 `f67d33e` 一致）。
+  1. 在 `<HOME>/Desktop/events/venue-engine` 执行 `npm run pack:all -- --out <HOME>/Desktop/events/.sdk-local/0.13.0-f67d33e`（确保产物与 `f67d33e` 一致）。
   2. 更新 `apps/admin-web/package.json`、`apps/h5-web/package.json` 及其 `package-lock.json` 指向新包。
   3. 将原从 `./scene` 绕道导入的 `EntityKind` / `BuiltinEntityKind` / `CustomEntityKind` 等基础文档类型统一收敛到根入口 `@itagan/venue-engine`（如更简洁）。
 - **验收**：`apps/admin-web` 与 `apps/h5-web` 安装、类型检查、单测与构建全部通过。
@@ -75,7 +75,7 @@
 ### Task 5（P1）：更新架构文档并向 `venue-engine` 输出 `0.14` 反馈
 - **改动要求**：
   1. 更新 `docs/architecture/SDK接入与迁移指南.md` 与 `docs/architecture/SDK渲染能力差距与边界清单.md` 至 `f67d33e` 基线。
-  2. 在 `/Users/agan/Desktop/events/venue-engine/docs/feedback-smart-seating-platform-0.14.md` 写入本轮实测反馈，结构包含：
+  2. 在 `<HOME>/Desktop/events/venue-engine/docs/feedback-smart-seating-platform-0.14.md` 写入本轮实测反馈，结构包含：
      - 接入 `f67d33e` 的验证结果与已删除的宿主胶水/旧实现清单；
      - 实际使用中暴露的新 Bug、性能问题或 API 易用性痛点（必须对照最新源码核实，附复现与文件位置）；
      - 仍留在项目里的原有实现中，哪些**已可用 0.13 替代**、哪些**建议由 SDK 0.14+ 提供支持**（严格区分通用底座能力与会务业务逻辑）。

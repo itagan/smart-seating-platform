@@ -1,6 +1,6 @@
 
 > admin-web@0.0.0 test:gate
-> node scripts/run-venue-gates.mjs --profile PERF-GMIX-VENUE-200 --backend native --labels adaptive --canvas-labels auto --tier venue --records /Users/agan/Desktop/smart-seating-platform/docs/planning/benchmarks/venue-experience-20261102-round4/formal-records.json
+> node scripts/run-venue-gates.mjs --profile PERF-GMIX-VENUE-200 --backend native --labels adaptive --canvas-labels auto --tier venue --records <HOME>/Desktop/smart-seating-platform/docs/planning/benchmarks/venue-experience-20261102-round4/formal-records.json
 
 {
   "profile": "PERF-GMIX-VENUE-200",

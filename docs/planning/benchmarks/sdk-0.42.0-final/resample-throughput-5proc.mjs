@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../../..");
-const baseScene = "/Users/agan/.gemini/antigravity/brain/a4bb390c-ec0c-4874-941c-870c21e5c085/scratch/cmp-0.41.0/engine/dist/scene.js";
+const baseScene = "<HOME>/.gemini/antigravity/brain/a4bb390c-ec0c-4874-941c-870c21e5c085/scratch/cmp-0.41.0/engine/dist/scene.js";
 const candScene = path.join(repoRoot, "apps/admin-web/node_modules/@itagan/venue-engine/dist/scene.js");
 
 const workerCode = `

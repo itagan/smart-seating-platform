@@ -131,7 +131,7 @@
 | 2 | **`SceneViewerOptions` 中 `drawEntity` 位于 `renderHooks` 下，而非顶层选项** | 在 `createSceneViewer(doc, { drawEntity })` 中传参触发 `TS2353`；文档与部分示例易误导为顶层字段 | `createSceneViewer` / `ViewerRenderHooks`（`./profiles`、`./viewer`） | 改用 `renderHooks: { drawEntity: drawH5EquipmentEntity }`；建议在 0.13 文档与 JSDoc 中显式标注挂载路径 |
 | 3 | **`createExtensions().begin().finish()` 仍硬编码 `kind: 'stage'` 且拒绝嵌套 `extension.fields`** | 检查 `scene.js` 源码发现 `finish()` 返回字面量 `{ ..., kind: "stage" }`，并对 `fields` 逐项做 `typeof A !== "string" && typeof A !== "boolean" && !Number.isFinite(A)` 校验，与 0.12 的 `x-*` 与嵌套 `extension.fields` 规范不一致 | `createExtensions`（`./scene`） | 宿主直构 `VenueEntity` 并写入 `x-*` + 嵌套 `extension.fields`；建议 0.13 同步修复 `createExtensions` |
 | 4 | **`createSceneViewer` 传入自定义 `onTexturePressure` 会覆盖而非串联预设默认的 `trimCaches()`** | 阅读 `profiles.js` 发现仅在 `(preset === "performance" || preset === "meeting") && !options.onTexturePressure` 时自动触发 `viewer.trimCaches()`；若宿主仅为了上报埋点而传入回调，会意外失去自动缓存裁剪 | `createSceneViewer`（`./profiles`） | 宿主当前不再传自定义 `onTexturePressure`，直接使用预设默认策略；建议 0.13 改为先执行默认裁剪或暴露 `trimCaches` 组合选项 |
-| 5 | **本地 `dist/` 打包前需确认与最新提交同步** | `/Users/agan/Desktop/events/venue-engine` 处于 `a6b5b7b`（11:50），但 `dist/` 残留 11:20 的旧构建产物 | 打包/发包流程 | 本轮先在本地重跑 `npm run build` 后再 `npm pack`（产物 shasum 变更已确认生效）；建议 0.13 建立正式 npm 发包或版本校验 |
+| 5 | **本地 `dist/` 打包前需确认与最新提交同步** | `<HOME>/Desktop/events/venue-engine` 处于 `a6b5b7b`（11:50），但 `dist/` 残留 11:20 的旧构建产物 | 打包/发包流程 | 本轮先在本地重跑 `npm run build` 后再 `npm pack`（产物 shasum 变更已确认生效）；建议 0.13 建立正式 npm 发包或版本校验 |
 
 ### 4.2 项目原有实现中「已可用当前 SDK 替代」的清单
 

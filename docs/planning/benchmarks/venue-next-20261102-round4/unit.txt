@@ -3,7 +3,7 @@
 > vitest run tests/*.test.ts
 
 
- RUN  v3.2.7 /Users/agan/Desktop/smart-seating-platform/apps/admin-web
+ RUN  v3.2.7 <HOME>/Desktop/smart-seating-platform/apps/admin-web
 
  ✓ tests/room-object-projection.test.ts (6 tests) 64ms
  ✓ tests/venue-editing.test.ts (28 tests) 68ms

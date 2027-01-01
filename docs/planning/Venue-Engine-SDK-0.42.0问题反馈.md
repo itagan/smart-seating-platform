@@ -6,7 +6,7 @@
 
 | 编号 | 级别 | 责任归属 | 问题概述 | 修复 / 验证证据 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| `BUG-002` | P0 | SDK `0.42.0` | 非 HTTPS 局域网 IP 调用 `crypto.randomUUID()` 报错 | `http://192.168.0.101:5180/` 下 1,400 ID 唯一、400/400 拆排稳定、不改全局 `crypto` | ✅ **已关闭** |
+| `BUG-002` | P0 | SDK `0.42.0` | 非 HTTPS 局域网 IP 调用 `crypto.randomUUID()` 报错 | `http://<LAN_IP>:5180/` 下 1,400 ID 唯一、400/400 拆排稳定、不改全局 `crypto` | ✅ **已关闭** |
 | `SS-042-APP-001` | P0 | Smart Seating 应用层 | 19 个文件 / 40 行 / **41 次**直调 `crypto.randomUUID()`（`useVenueDraft.ts` 19 次） | 新增 [apps/shared/uuid.ts](../../apps/shared/uuid.ts)，全部替换为 `createUuid()`（提交 `c5bae5a`），复扫 **0 处残留**，单测 `5 + 3 = 8` 项通过 | ✅ **已关闭** |
 | `BUG-003` | P1 | SDK `0.42.0` | `VenueEditor` 类型接受 `lod.showRowLabels` 但 RC.2 未应用 | 真实挂载 `VenueEditor` 逐像素检测：基础 3×5 `28→0` 红（蓝保持 `2,131`），复杂场景（旋转/镜像/弧排/多楼层/扇形新建/撤销重做/重载）全部 `0` 红 | ✅ **已关闭** |
 | `REQ-001` | P1 | SDK `0.42.0` | `lod.showRowLabels` 全局开关 | `656 → 0` 红像素，外部排号与点击命中正常，文档未变异 | ✅ **已关闭** |

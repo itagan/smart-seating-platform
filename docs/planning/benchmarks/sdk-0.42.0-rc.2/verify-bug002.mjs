@@ -71,7 +71,7 @@ try {
   {
     const page = await browser.newPage();
     await setupRoutes(page);
-    await page.goto("http://192.168.0.101:5180/");
+    await page.goto("http://<LAN_IP>:5180/");
     const res = await page.evaluate(async () => {
       const uuidBefore = typeof globalThis.crypto?.randomUUID;
       const getRandomBefore = typeof globalThis.crypto?.getRandomValues;

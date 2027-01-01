@@ -3,7 +3,7 @@
 > vitest run tests/*.test.ts
 
 
- RUN  v3.2.7 /Users/agan/Desktop/smart-seating-platform/apps/admin-web
+ RUN  v3.2.7 <HOME>/Desktop/smart-seating-platform/apps/admin-web
 
  ✓ tests/capacity-gates.test.ts (12 tests) 26ms
  ✓ tests/capacity-policy.test.ts (2 tests) 94ms

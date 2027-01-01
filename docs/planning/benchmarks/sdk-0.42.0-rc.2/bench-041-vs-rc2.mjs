@@ -5,7 +5,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../../..");
-const baseDir = "/Users/agan/.gemini/antigravity/brain/6c3f1dd6-1e4b-4136-b9fb-0acc006c3e0f/scratch/cmp-0.41.0/engine/dist";
+const baseDir = "<HOME>/.gemini/antigravity/brain/6c3f1dd6-1e4b-4136-b9fb-0acc006c3e0f/scratch/cmp-0.41.0/engine/dist";
 const candDir = path.join(repoRoot, "apps/admin-web/node_modules/@itagan/venue-engine/dist");
 
 const load = async (dir, file) => import(pathToFileURL(path.join(dir, file)).href);
