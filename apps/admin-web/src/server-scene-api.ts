@@ -1,3 +1,4 @@
+import { getApiTransport, type ApiTransport } from "../../shared/api-transport";
 import type { State, Command, Result } from "./server-scene-core";
 export class ApiError extends Error {
   constructor(
@@ -7,10 +8,10 @@ export class ApiError extends Error {
     super(code);
   }
 }
-export function sceneApi(credentials: string) {
+export function sceneApi(credentials: string, transport: ApiTransport = getApiTransport()) {
   const path = "/api/v1/events/golden-event/scene-drafts/draft-1";
   async function request<T>(suffix = "", command?: Command): Promise<T> {
-    const response = await fetch(path + suffix, {
+    const response = await transport(path + suffix, {
       method: command ? "POST" : "GET",
       headers: {
         Authorization: `Basic ${credentials}`,

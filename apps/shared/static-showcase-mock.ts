@@ -6,6 +6,7 @@
  * 普通构建（未设置 VITE_DATA_SOURCE=mock）不会引入或激活本模块。
  */
 
+import { registerApiTransport, type ApiTransport } from './api-transport';
 import {
   buildMeetingProposals,
   buildShowcaseDocument,
@@ -13,6 +14,18 @@ import {
   DEMO_SHOWCASE_CASES,
   runDemoSolver,
 } from './static-showcase-mock-helpers';
+
+export type MockStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+let activeStorage: MockStorage | null = null;
+
+function getStorage(): MockStorage | null {
+  if (activeStorage !== null) return activeStorage;
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    return window.sessionStorage;
+  }
+  return null;
+}
 
 const STORAGE_KEY = 'ssp-static-showcase-v1';
 const DEMO_EVENT_ID = 'showcase-summit-2027';
@@ -567,7 +580,7 @@ function resolveEventStore(root: LocalStore, path: string): LocalStore {
 
 function loadStore(): LocalStore {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = getStorage()?.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LocalStore>;
       if (parsed && parsed.document && Array.isArray(parsed.releases)) {
@@ -601,7 +614,7 @@ function loadStore(): LocalStore {
 
 function saveStore(store: LocalStore) {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    getStorage()?.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
     // 忽略浏览器隐私模式配额限制
   }
@@ -1263,26 +1276,44 @@ function applyPublishRelease(store: LocalStore, root: LocalStore, body: Record<s
 
 let installed = false;
 
-/**
- * 安装本地持久化演示 Fetch 拦截器与角标切换条（仅在 VITE_DATA_SOURCE=mock 下调用）。
- */
-export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
-  if (installed || typeof window === 'undefined') return;
-  installed = true;
+export interface StaticShowcaseTransportOptions {
+  /** 可选自定义存储（测试时可传入内存实现，默认为浏览器 `sessionStorage`）。 */
+  storage?: MockStorage | null;
+  /** 解析相对 URL 时使用的基准 Origin，默认读取 `window.location.origin`。 */
+  baseOrigin?: string;
+  /** 非 `/api/` 请求的兜底传输器，默认走 `globalThis.fetch`。 */
+  fallback?: ApiTransport;
+}
 
+/**
+ * 创建纯本地数据适配器（实现 `ApiTransport`），无需全局覆盖 `window.fetch`。
+ * - 生产部署通过 `VITE_DATA_SOURCE=mock` 调用 `registerApiTransport(createStaticShowcaseTransport())`；
+ * - 单元测试可直接传入内存 `storage` 并注入 `venueDraftApi` / `seatingApi` / `h5SeatingApi`。
+ */
+export function createStaticShowcaseTransport(
+  options: StaticShowcaseTransportOptions = {},
+): ApiTransport {
+  if (options.storage !== undefined) {
+    activeStorage = options.storage;
+  }
+  const baseOrigin =
+    options.baseOrigin ??
+    (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1');
+  const fallback: ApiTransport =
+    options.fallback ?? ((input, init) => globalThis.fetch(input, init));
   const rootStore = loadStore();
-  const originalFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     let parsed: URL;
     try {
-      parsed = new URL(urlStr, window.location.origin);
+      parsed = new URL(urlStr, baseOrigin);
     } catch {
-      return originalFetch(input, init);
+      return fallback(input, init);
     }
     const path = parsed.pathname;
     if (!path.startsWith('/api/')) {
-      return originalFetch(input, init);
+      return fallback(input, init);
     }
     const method = (init?.method ?? 'GET').toUpperCase();
     const store = resolveEventStore(rootStore, path);
@@ -1910,6 +1941,23 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     }
     return jsonResponse({ items: [] });
   };
+}
+
+/**
+ * 通过 `registerApiTransport` 注入本地数据适配器并挂载可折叠演示工具条
+ * （仅在 `VITE_DATA_SOURCE=mock` 下调用；不再全局覆盖 `window.fetch`）。
+ */
+export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
+  if (installed || typeof window === 'undefined') return;
+  installed = true;
+
+  registerApiTransport(
+    createStaticShowcaseTransport({
+      storage: window.sessionStorage,
+      baseOrigin: window.location.origin,
+      fallback: (input, init) => globalThis.fetch(input, init),
+    }),
+  );
 
   /*
    * 挂载可折叠的本地交互演示角标、重置按钮及双端互跳链接。

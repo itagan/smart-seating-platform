@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2027-01-02 · ApiTransport 传输层适配器重构（`feat/static-demo-full-flow`）
+
+- **移除全局 `window.fetch` monkey-patch**（[api-transport.ts](apps/shared/api-transport.ts)、[static-showcase-mock.ts](apps/shared/static-showcase-mock.ts)）：
+  - 新增 `apps/shared/api-transport.ts`（`ApiTransport`、`registerApiTransport`、`resetApiTransport`、`getApiTransport`），生产模式默认直连 `globalThis.fetch`。
+  - 新增纯工厂 `createStaticShowcaseTransport({ storage, baseOrigin, fallback })`，不再覆盖全局 `window.fetch`；`installStaticShowcaseFetchMock` 改为通过 `registerApiTransport` 注入该适配器并挂载可折叠演示角标。
+- **全量 API 客户端接入可注入 `transport`**（[venue-draft-api.ts](apps/admin-web/src/venue/venue-draft-api.ts)、[seating-api.ts](apps/admin-web/src/seating/seating-api.ts)、[server-scene-api.ts](apps/admin-web/src/server-scene-api.ts)、[seating-api.ts](apps/h5-web/src/lib/seating-api.ts)）：四个 API 客户端统一默认使用 `getApiTransport()` 并支持显式传入测试传输器。
+- **验证与构建隔离**：[static-showcase-mock.test.ts](apps/admin-web/tests/static-showcase-mock.test.ts) 新增纯 Node 适配器集成测试（直连真实 `venueDraftApi` 与 `seatingApi` 跑通空白活动创建、布局生成、桌型预览、导入、求解、落座、发布与默认活动隔离）。`admin-web` 与 `h5-web` 均确认 `build:pages` 包含 `static-showcase-mock` 分块、普通生产 `build` **不含** Mock 分块。
+
 ### 2027-01-02 · 静态展示模式全流程闭环：多活动隔离、布局生成、桌型重配、评审快照与本地求解（`feat/static-demo-full-flow`）
 
 - **纯函数辅助模块**（[static-showcase-mock-helpers.ts](apps/shared/static-showcase-mock-helpers.ts)）：

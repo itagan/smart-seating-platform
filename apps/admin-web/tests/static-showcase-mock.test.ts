@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { registerApiTransport, resetApiTransport } from '../../shared/api-transport';
+import { createStaticShowcaseTransport, DEMO_DRAFT_ID, DEMO_EVENT_ID, type MockStorage } from '../../shared/static-showcase-mock';
 import {
   buildMeetingProposals,
   buildShowcaseDocument,
@@ -6,6 +8,17 @@ import {
   DEMO_SHOWCASE_CASES,
   runDemoSolver,
 } from '../../shared/static-showcase-mock-helpers';
+import { venueDraftApi } from '../src/venue/venue-draft-api';
+import { seatingApi } from '../src/seating/seating-api';
+
+function createMemoryStorage(): MockStorage {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => { map.set(k, v); },
+    removeItem: (k) => { map.delete(k); },
+  };
+}
 
 describe('static-showcase-mock-helpers', () => {
   it('buildTableSlots 为圆桌、长桌和 VIP 沙发生成合理槽位与编号', () => {
@@ -92,5 +105,130 @@ describe('static-showcase-mock-helpers', () => {
     ]);
     expect(result.unseated).toHaveLength(1);
     expect(result.unseated[0]?.category).toBe('ELIGIBILITY');
+  });
+});
+
+describe('ApiTransport adapter integration', () => {
+  afterEach(() => {
+    resetApiTransport();
+  });
+
+  it('通过 registerApiTransport 注入本地适配器后，真实 venueDraftApi 与 seatingApi 可跑通完整闭环且不修改 window.fetch', async () => {
+    const storage = createMemoryStorage();
+    const transport = createStaticShowcaseTransport({
+      storage,
+      baseOrigin: 'https://demo.local',
+      fallback: async () => new Response('fallback', { status: 404 }),
+    });
+    registerApiTransport(transport);
+
+    const draftClient = venueDraftApi('Bearer demo');
+    const seatingClient = seatingApi('Bearer demo');
+
+    const defaultDraftBefore = await draftClient.load(DEMO_EVENT_ID, DEMO_DRAFT_ID);
+    const defaultPeopleBefore = await seatingClient.people(DEMO_EVENT_ID);
+
+    // 1. 创建空白活动（验证隔离）
+    const created = await seatingClient.createBlankEvent({
+      commandId: 'cmd-blank-1',
+      eventName: '适配器验证峰会',
+      width: 28,
+      depth: 18,
+      height: 5,
+    });
+    expect(created.eventId).toMatch(/^blank-/);
+
+    // 2. 在空白活动中生成宴会布局并重配桌型
+    const draft = await draftClient.load(created.eventId, created.draftId);
+    const meetingOpts = await draftClient.previewMeeting({
+      eventId: created.eventId,
+      draftId: created.draftId,
+      commandId: 'cmd-mo-1',
+      baseRevision: draft.revision,
+      meeting: {
+        version: 'standard-meeting-v1',
+        kind: 'BANQUET',
+        targetAttendance: 20,
+        includeStage: true,
+        unitSeatCount: 10,
+        workshopTableKind: null,
+        direction: 'AUTO',
+        targetFeatureId: null,
+      },
+      density: 'BALANCED',
+    });
+    expect(meetingOpts.proposals).toHaveLength(3);
+
+    const gen = await draftClient.commit({
+      eventId: created.eventId,
+      draftId: created.draftId,
+      commandId: 'cmd-gen-1',
+      baseRevision: draft.revision,
+      meeting: {
+        version: 'standard-meeting-v1',
+        kind: 'BANQUET',
+        targetAttendance: 20,
+        includeStage: true,
+        unitSeatCount: 10,
+        workshopTableKind: null,
+        direction: 'AUTO',
+        targetFeatureId: null,
+      },
+      density: 'BALANCED',
+    });
+    const tableEntity = gen.state.document.entities.find((e) => e.kind === 'ROUND_TABLE')!;
+    expect(tableEntity).toBeDefined();
+
+    const tablePreview = await draftClient.previewTable({
+      eventId: created.eventId,
+      draftId: created.draftId,
+      commandId: 'cmd-tp-1',
+      baseRevision: gen.state.revision,
+      entityId: tableEntity.entityId,
+      table: { width: 2.2, depth: 2.2, seatsA: 12, seatsB: 0, numberPrefix: 'VIP-', numberStart: 1 },
+    });
+    expect(tablePreview.retained).toBe(10);
+    expect(tablePreview.added).toBe(2);
+
+    // 3. 批量导入名单、本地求解、批量落座与发布
+    const imported = await seatingClient.batchImportPeople(created.eventId, {
+      commandId: 'cmd-imp-1',
+      mode: 'upsert',
+      items: [
+        { externalId: 'E1', name: '张总', department: '高管', title: 'CEO', vipLevel: 'VIP1', status: 'CONFIRMED' },
+        { externalId: 'E2', name: '陈总监', department: '产品', title: 'VP', vipLevel: 'STANDARD', status: 'CONFIRMED' },
+      ],
+    });
+    expect(imported.createdCount).toBe(2);
+
+    const plans = await seatingClient.plans(created.eventId);
+    const planId = plans[0]!.planId;
+    const solver = await seatingClient.createSolverTask(created.eventId, planId, { clearUnlocked: false, limit: 50 });
+    expect(solver.status).toBe('FEASIBLE');
+    expect(solver.pairs).toHaveLength(2);
+
+    const assigned = await seatingClient.executeCommand(created.eventId, planId, {
+      type: 'BatchAssignSeats',
+      commandId: 'cmd-assign-1',
+      baseRevision: plans[0]!.planRevision,
+      clearUnlocked: false,
+      assignments: solver.pairs.map(({ seatId, personId }) => ({ seatId, personId })),
+    });
+    expect(assigned.state.assignments).toHaveLength(2);
+
+    const published = await seatingClient.publishRelease(created.eventId, {
+      releaseId: 'rel-adapter-1',
+      commandId: 'cmd-pub-1',
+      planId,
+      baseRevision: assigned.state.planRevision,
+      name: '适配器发布版',
+    });
+    expect(published.summary.assignedCount).toBe(2);
+
+    // 4. 确认默认演示峰会未被污染
+    const defaultDraftAfter = await draftClient.load(DEMO_EVENT_ID, DEMO_DRAFT_ID);
+    const defaultPeopleAfter = await seatingClient.people(DEMO_EVENT_ID);
+    expect(defaultDraftAfter.revision).toBe(defaultDraftBefore.revision);
+    expect(defaultPeopleAfter.totalCount).toBe(defaultPeopleBefore.totalCount);
   });
 });

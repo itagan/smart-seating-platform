@@ -1,3 +1,4 @@
+import { getApiTransport, type ApiTransport } from "../../../shared/api-transport";
 import type { batchInput, BatchPreview } from "./venue-batch";
 import type { MeetingDensity, MeetingInput, MeetingOptions } from "./venue-meeting";
 import type { FeatureOperation, FeaturePreview, VenueFeature } from "./venue-features";
@@ -126,7 +127,7 @@ export class VenueHttpError extends Error {
  * the editing session must retain the command and explicitly look up an ambiguous outcome.
  */
 /** 验证页可注入仅本会话使用的传输层，正式入口仍走浏览器请求。 */
-export function venueDraftApi(authorization: string, transport: typeof fetch = fetch) {
+export function venueDraftApi(authorization: string, transport: ApiTransport = getApiTransport()) {
   const root = "/api/v2/events";
   const draftsPath = (eventId: string) => `${root}/${encodeURIComponent(eventId)}/scene-drafts`;
   const draftPath = (eventId: string, draftId: string) => `${draftsPath(eventId)}/${encodeURIComponent(draftId)}`;
