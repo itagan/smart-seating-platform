@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { registerApiTransport, resetApiTransport } from '../../shared/api-transport';
+import { getDataSourceMode, isMockDataSource, registerApiTransport, resetApiTransport } from '../../shared/api-transport';
 import { createStaticShowcaseTransport, DEMO_DRAFT_ID, DEMO_EVENT_ID, type MockStorage } from '../../shared/static-showcase-mock';
 import {
   buildMeetingProposals,
@@ -120,7 +120,11 @@ describe('ApiTransport adapter integration', () => {
       baseOrigin: 'https://demo.local',
       fallback: async () => new Response('fallback', { status: 404 }),
     });
-    registerApiTransport(transport);
+    expect(getDataSourceMode()).toBe('http');
+    expect(isMockDataSource()).toBe(false);
+    registerApiTransport(transport, 'mock');
+    expect(getDataSourceMode()).toBe('mock');
+    expect(isMockDataSource()).toBe(true);
 
     const draftClient = venueDraftApi('Bearer demo');
     const seatingClient = seatingApi('Bearer demo');

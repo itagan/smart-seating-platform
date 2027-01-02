@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMockDataSource } from "../../shared/api-transport";
 import { createUuid } from "../../shared/uuid";
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
@@ -1268,7 +1269,7 @@ onMounted(() => {
   window.addEventListener("resize", syncViewportWidth);
   window.addEventListener("keydown", onGlobalKeyDown);
   applyHashDeepLink();
-  if (import.meta.env.VITE_DATA_SOURCE === "mock" && !signedIn.value) {
+  if (isMockDataSource() && !signedIn.value) {
     /* 静态演示模式免登录直接进入演示会场查座视角。 */
     void enterAsAttendee({ preferredEventId: "showcase-summit-2027" });
   } else if (!signedIn.value) {

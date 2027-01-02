@@ -1957,6 +1957,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
       baseOrigin: window.location.origin,
       fallback: (input, init) => globalThis.fetch(input, init),
     }),
+    'mock',
   );
 
   /*
