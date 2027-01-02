@@ -199,10 +199,14 @@ it('3D 同数换席、改尺寸、改特征和切换候选都更新，单选与�
   const { SdkThreeEngine } = await import('../src/venue/venue-sdk-three-engine');
   const { Group } = await import('three');
   const update = vi.fn();
+  const projectMarkers = vi.fn(() => []);
+  const labels = vi.fn(() => [{ id: 'zone-1', text: 'VIP区', x: 120, y: 80 }]);
+  const switchFloor = vi.fn(() => true);
   const stub = { controls: { addEventListener: vi.fn(), removeEventListener: vi.fn() }, overlayGroup: new Group(),
     setRoomShellOptions: vi.fn(), setMaxPixelRatio: vi.fn(), setHideNearWall: vi.fn(), getRendererInfo: () => ({}),
-    setSeatStates: vi.fn(), patchSeatStates: vi.fn(), patchMarkers: vi.fn(), redraw: vi.fn(), setCamera: vi.fn(), dispose: vi.fn(), update };
-  vi.stubGlobal('document', { createElement: () => ({ style: {}, remove: vi.fn() }) });
+    setSeatStates: vi.fn(), patchSeatStates: vi.fn(), patchMarkers: vi.fn(), projectMarkers, labels, switchFloor,
+    redraw: vi.fn(), setCamera: vi.fn(), dispose: vi.fn(), update };
+  vi.stubGlobal('document', { createElement: () => ({ dataset: {}, style: {}, remove: vi.fn() }) });
   const sdk = await import('@itagan/venue-three');
   vi.mocked(sdk.mountThreeVenue).mockReturnValue(stub as unknown as ReturnType<typeof sdk.mountThreeVenue>);
   const prefs = { quality: 'standard' as const, hideNearWall: false, hideSeatLabels: false };
@@ -232,8 +236,12 @@ it('3D 同数换席、改尺寸、改特征和切换候选都更新，单选与�
     sync(resized);
     expect(update.mock.calls[3][0].features[0].width).toBe(12);
     expect(stub.setSeatStates).toHaveBeenCalledTimes(5);
+    expect(engine.switchFloor('venue:floor')).toBe(true);
+    expect(switchFloor).toHaveBeenCalledWith('venue:floor');
+    expect(labels).toHaveBeenCalledWith(40, 'feature');
   } finally {
     engine.dispose();
+    expect(engine.switchFloor('venue:floor')).toBe(false);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   }

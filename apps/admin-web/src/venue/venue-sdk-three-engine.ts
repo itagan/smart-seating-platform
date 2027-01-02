@@ -81,6 +81,8 @@ export class SdkThreeEngine {
   private sceneSync?: ReturnType<typeof createSceneSync>;
   /** 只复用当前可见标记节点，避免在每次相机移动时创建整套 DOM。 */
   private readonly pins: HTMLSpanElement[] = [];
+  /** 只复用当前可见参考区名称标签节点（REQ-037），与选中标记层分离避免互相挤压。 */
+  private readonly featurePins: HTMLSpanElement[] = [];
   private readonly screenGroup = new T.Group();
   private readonly screenTextures = new Map<string, { sig: string; mesh: T.Mesh; texture: T.CanvasTexture }>();
   private readonly equipmentAssets = createMeetingEquipmentAssets();
@@ -175,7 +177,10 @@ export class SdkThreeEngine {
     this.mount?.setLighting(toLightingPalette(theme));
   }
 
-  /** 用 CSS 像素对齐相机投影。节点不接收指针，仍由下层画布处理拾取和拖拽。 */
+  /**
+   * 同步选中标记与参考区名称标签（REQ-037 / REQ-021）。
+   * 使用 CSS 像素对齐当前相机投影；所有节点禁用指针事件，仍由底层画布处理拾取和拖拽。
+   */
   private drawSelection() {
     const items = this.mount ? this.mount.projectMarkers(20) : [];
     while (this.pins.length > items.length) this.pins.pop()?.remove();
@@ -183,7 +188,7 @@ export class SdkThreeEngine {
       let pin = this.pins[i];
       if (!pin) {
         pin = document.createElement('span');
-        pin.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;border-radius:11px;font:600 12px/22px system-ui,sans-serif';
+        pin.style.cssText = 'position:absolute;left:0;top:0;z-index:4;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;border-radius:11px;font:600 12px/22px system-ui,sans-serif';
         this.host.append(pin);
         this.pins.push(pin);
       }
@@ -196,6 +201,39 @@ export class SdkThreeEngine {
       pin.style.width = item.width + 'px';
       pin.style.transform = `translate(${item.x - item.width / 2}px,${item.y - item.height / 2}px)`;
     });
+
+    const featureItems = this.mount ? this.mount.labels(40, 'feature') : [];
+    while (this.featurePins.length > featureItems.length) this.featurePins.pop()?.remove();
+    const isDark = (this.appliedTheme ?? 'daylight') !== 'daylight';
+    featureItems.forEach((item, i) => {
+      let pin = this.featurePins[i];
+      if (!pin) {
+        pin = document.createElement('span');
+        pin.dataset.featureLabel = '';
+        pin.style.cssText = 'position:absolute;left:0;top:0;z-index:2;pointer-events:none;white-space:nowrap;max-width:160px;overflow:hidden;text-overflow:ellipsis;padding:1px 6px;border-radius:999px;font:500 11px/16px system-ui,sans-serif';
+        this.host.append(pin);
+        this.featurePins.push(pin);
+      }
+      if (pin.dataset.featureLabel !== item.id || pin.textContent !== item.text) {
+        pin.dataset.featureLabel = item.id;
+        pin.textContent = item.text;
+      }
+      pin.style.color = isDark ? '#e2e8f0' : '#1e293b';
+      pin.style.background = isDark ? 'rgba(15,23,42,0.76)' : 'rgba(255,255,255,0.84)';
+      pin.style.border = isDark ? '1px solid rgba(148,163,184,0.35)' : '1px solid rgba(100,116,139,0.28)';
+      pin.style.transform = `translate(${item.x}px,${item.y}px) translate(-50%,-50%)`;
+    });
+  }
+
+  /**
+   * 切换三维场景当前展示楼层（REQ-037），省略 `floorId` 时恢复展示全部楼层。
+   * 返回 `false` 表示实例已销毁或底层适配器不支持切层。
+   */
+  switchFloor(floorId?: string): boolean {
+    if (this.dead || !this.mount) return false;
+    const ok = this.mount.switchFloor(floorId);
+    if (ok) this.drawSelection();
+    return ok;
   }
 
   private rebuildFloor(width: number, depth: number, height: number, preferences: ThreePreferences) {
@@ -428,6 +466,7 @@ export class SdkThreeEngine {
     this.sceneSync?.reset();
     this.sceneSync = undefined;
     for (const pin of this.pins.splice(0)) pin.remove();
+    for (const pin of this.featurePins.splice(0)) pin.remove();
     this.clearScreens();
     this.equipmentAssets.dispose();
     if (this.mount) {
