@@ -55,6 +55,8 @@ const host = ref<HTMLElement>();
 const activeCameraMode = ref<"overview" | "seat" | "stage">("overview");
 const webglError = ref("");
 const markers = ref<ProjectedThreeMarker[]>([]);
+/** 参考区投影标签（REQ-037），独立于座位/标记避免挤占 limit。 */
+const featureLabels = ref<{ id: string; text: string; x: number; y: number }[]>([]);
 
 let mount: ThreeVenueMount | null = null;
 let sceneSync: ReturnType<typeof createSceneSync> | null = null;
@@ -120,9 +122,22 @@ function syncMarkersAndSelection() {
 function syncProjectedMarkers() {
   if (!mount) {
     markers.value = [];
+    featureLabels.value = [];
     return;
   }
   markers.value = mount.projectMarkers(20);
+  featureLabels.value = mount.labels(40, "feature");
+}
+
+/**
+ * 切换 3D 展示楼层（REQ-037），省略 `floorId` 时显示全部楼层。
+ * 切换后立即刷新参考区与标记投影，确保多楼层标签与当前可见楼层同步。
+ */
+function switchFloor(floorId?: string): boolean {
+  if (disposed || !mount) return false;
+  const ok = mount.switchFloor(floorId);
+  if (ok) syncProjectedMarkers();
+  return ok;
 }
 
 function clearScreens() {
@@ -489,6 +504,7 @@ function disposeScene() {
   sceneSync = null;
   currentDoc = null;
   markers.value = [];
+  featureLabels.value = [];
   if (mount) {
     mount.dispose();
     mount = null;
@@ -567,6 +583,7 @@ defineExpose({
   focusZone,
   stageView,
   zoomBy,
+  switchFloor,
   showMinimap: false,
 });
 </script>
@@ -583,6 +600,15 @@ defineExpose({
     :data-h5-selected-seat="selectedSeatId || ''"
     :data-h5-my-seat="mySeatId || ''"
   >
+    <div v-if="featureLabels.length" class="h5-3d-feature-labels" aria-hidden="true">
+      <span
+        v-for="label in featureLabels"
+        :key="label.id"
+        class="h5-3d-feature-label"
+        :data-feature-label="label.id"
+        :style="{ left: `${label.x}px`, top: `${label.y}px` }"
+      >{{ label.text }}</span>
+    </div>
     <div v-if="markers.length" class="h5-3d-labels" aria-hidden="true">
       <span
         v-for="marker in markers"
@@ -609,6 +635,36 @@ defineExpose({
   width: 100%;
   height: 100%;
   display: block;
+}
+
+.h5-3d-feature-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.h5-3d-feature-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+  color: #1e293b;
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(100, 116, 139, 0.28);
+}
+
+.theme-dark .h5-3d-feature-label {
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.76);
+  border-color: rgba(148, 163, 184, 0.35);
 }
 
 .h5-3d-labels {
