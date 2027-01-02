@@ -17,14 +17,21 @@ export function useVenueShowcase(options: {
   const showcaseDialogOpen = ref(false);
   const showcaseCases = ref<readonly ShowcaseCase[]>([]);
   const showcaseBusy = ref(false);
+  const showcaseLoading = ref(false);
+  const showcaseError = ref('');
 
   async function openShowcaseDialog() {
     showcaseDialogOpen.value = true;
     if (!showcaseCases.value.length) {
+      showcaseLoading.value = true;
+      showcaseError.value = '';
       try {
         showcaseCases.value = await options.loadShowcaseCases();
-      } catch {
+      } catch (err) {
         showcaseCases.value = [];
+        showcaseError.value = err instanceof Error ? err.message : '加载案例目录失败，请重试。';
+      } finally {
+        showcaseLoading.value = false;
       }
     }
   }
@@ -52,6 +59,8 @@ export function useVenueShowcase(options: {
     showcaseDialogOpen,
     showcaseCases,
     showcaseBusy,
+    showcaseLoading,
+    showcaseError,
     openShowcaseDialog,
     generateShowcase,
     switchToShowcaseEvent,

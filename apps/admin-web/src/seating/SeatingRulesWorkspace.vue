@@ -62,6 +62,56 @@ const ruleList = ref<HTMLElement>();
 /** 短屏仅折叠说明，六种添加入口始终可用，不参与规则草稿或试排基线。 */
 const templateHelp = ref(false);
 const templateDrawerOpen = ref(false);
+const leftRailOpen = ref(true);
+const rightRailOpen = ref(true);
+/** 显式画布拾取绑定开关：默认关闭，防止浏览/检视席位时误改当前选中规则。 */
+const canvasPickMode = ref(false);
+/** 最近一次被删除的单条规则（保留 6 秒撤销窗口）。 */
+const recentlyDeletedRule = ref<{ rule: SeatingRule; index: number } | null>(null);
+let deleteUndoTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearDeleteUndo() {
+  if (deleteUndoTimer) {
+    clearTimeout(deleteUndoTimer);
+    deleteUndoTimer = null;
+  }
+  recentlyDeletedRule.value = null;
+}
+
+function undoRemoveRule() {
+  const entry = recentlyDeletedRule.value;
+  if (!entry || !props.canEdit) return;
+  clearDeleteUndo();
+  const next = [...ruleSet.value.rules];
+  const insertAt = Math.min(entry.index, next.length);
+  next.splice(insertAt, 0, entry.rule);
+  updateRules(next);
+  selectedRuleId.value = entry.rule.id;
+  focusRule(entry.rule.id);
+  props.workspace.message.value = `已恢复规则「${entry.rule.name}」。`;
+}
+
+function isNarrowViewport() {
+  return typeof window !== 'undefined' && Math.min(window.innerWidth, document.documentElement.clientWidth) <= 1100;
+}
+
+function toggleLeftRail() {
+  const next = !leftRailOpen.value;
+  leftRailOpen.value = next;
+  if (next && isNarrowViewport()) rightRailOpen.value = false;
+}
+
+function toggleRightRail() {
+  const next = !rightRailOpen.value;
+  rightRailOpen.value = next;
+  if (next && isNarrowViewport()) leftRailOpen.value = false;
+}
+
+function syncRulesRailsForViewport() {
+  if (isNarrowViewport() && leftRailOpen.value && rightRailOpen.value) {
+    leftRailOpen.value = false;
+  }
+}
 const templateGrid = ref<HTMLElement>();
 const parameterRail = ref<HTMLElement>();
 const domainPanel = ref<InstanceType<typeof RuleDomainCapacity>>();
@@ -506,14 +556,39 @@ function moveRule(index: number, delta: -1 | 1) {
   focusRule(item.id);
 }
 
+const canPickOnCanvas = computed(
+  () =>
+    props.canEdit &&
+    !trialPreview.value &&
+    !!selectedRule.value &&
+    (selectedRule.value.type === 'FIXED_SEAT' ||
+      selectedRule.value.type === 'RESTRICT_DOMAIN' ||
+      selectedRule.value.type === 'RESERVED_SEAT_POLICY'),
+);
+watch([selectedRuleId, trialPreview, () => props.canEdit], () => {
+  if (!canPickOnCanvas.value) canvasPickMode.value = false;
+});
+watch(
+  () => ruleSet.value.rules,
+  (rules, prev) => {
+    if (prev && rules.length > prev.length && templateDrawerOpen.value) {
+      templateDrawerOpen.value = false;
+    }
+  },
+);
+
 function removeRule(ruleId: string) {
   if (!props.canEdit) return;
   const index = ruleSet.value.rules.findIndex(rule => rule.id === ruleId);
   if (index < 0) return;
+  const removed = ruleSet.value.rules[index];
   const next = ruleSet.value.rules.filter(rule => rule.id !== ruleId);
   const current = next.find(rule => rule.id === selectedRuleId.value) ?? next[index] ?? next[index - 1];
   updateRules(next);
   selectedRuleId.value = current?.id;
+  clearDeleteUndo();
+  recentlyDeletedRule.value = { rule: removed, index };
+  deleteUndoTimer = setTimeout(clearDeleteUndo, 6000);
   if (current) focusRule(current.id);
   else nextTick(() => templateGrid.value?.querySelector<HTMLButtonElement>('button')?.focus());
 }
@@ -550,13 +625,18 @@ const canvasGuidance = computed(() => {
   const rule = selectedRule.value;
   if (!props.canEdit) return rule ? '只读查看 · 绿框为命中范围，红框为规则冲突。' : '当前方案没有可查看的规则。';
   if (!rule) return '请在左侧选择或添加一条规则，即可在画布预览命中范围';
+  if (trialPreview.value) return '试排预览中：点击画布仅查看席位，不会修改规则。';
   if (rule.type === 'FIXED_SEAT') {
-    return `正在配置「${rule.name}」：直接点击 2D 画布任意席位即可绑定目标座位（绿框=命中，红框=冲突）`;
+    return canvasPickMode.value
+      ? `画布点选绑定已开启：点击 2D 席位即可绑定「${rule.name}」（再次点击开关退出）`
+      : `预览「${rule.name}」：点右侧下拉或开启「画布点选绑定」后点击席位`;
   }
   if (rule.type === 'RESTRICT_DOMAIN' || rule.type === 'RESERVED_SEAT_POLICY') {
-    return rule.type === 'RESTRICT_DOMAIN'
-      ? '点击桌台增减单独指定的范围。已选分区内的桌台由分区统一控制。'
-      : '点击桌台增减保留范围（绿框为命中，红框为冲突）。';
+    return canvasPickMode.value
+      ? rule.type === 'RESTRICT_DOMAIN'
+        ? '画布点选绑定已开启：点击桌台增减单独指定的范围。'
+        : '画布点选绑定已开启：点击桌台增减保留范围（绿框=命中，红框=冲突）。'
+      : `预览「${rule.name}」：点击画布仅检视席位，开启「画布点选绑定」后点击桌台增减`;
   }
   return `当前预览「${rule.name}」：绿框=命中分区/桌台，红框=规则冲突`;
 });
@@ -590,7 +670,8 @@ function clearAllRules() {
 }
 
 function toggleEntityInSelectedRule(entityId: string) {
-  if (!props.canEdit || !selectedRule.value) return;
+  if (!props.canEdit || !selectedRule.value || trialPreview.value) return;
+  if (!canvasPickMode.value) return;
   const tableName = tables.value.find(t => t.entityId === entityId)?.entityName ?? entityId;
   if (selectedRule.value.type === 'RESTRICT_DOMAIN') {
     const exists = selectedRule.value.params.allowedEntityIds.includes(entityId);
@@ -631,6 +712,12 @@ function toggleEntityInSelectedRule(entityId: string) {
 
 function onCanvasSelectSeat(seatId: string) {
   props.workspace.selectedSeatId.value = seatId;
+  inspectingSeat.value = true;
+  /*
+   * 试排预览期间或未开启显式画布点选绑定时，点击画布仅用于检视席位，
+   * 严禁改写规则触发自动保存而销毁尚未采纳的试排结果。
+   */
+  if (trialPreview.value || !canvasPickMode.value) return;
   const seat = projection.value?.seatsById.get(seatId);
   if (!seat || !props.canEdit || !selectedRule.value) return;
   if (selectedRule.value.type === 'FIXED_SEAT') {
@@ -659,17 +746,20 @@ async function locateSeat(id:string) {
   seatLookup.value?.focus();
 }
 
-function locateConflict(entityId?: string, seatId?: string, ruleId?: string) {
+async function locateConflict(entityId?: string, seatId?: string, ruleId?: string) {
   if (ruleId && ruleSet.value.rules.some(r => r.id === ruleId)) {
     selectedRuleId.value = ruleId;
   }
-  if (seatId) {
-    props.workspace.selectedSeatId.value = seatId;
-    return;
+  const activeProj = canvasProjection.value ?? projection.value;
+  let targetSeatId = seatId;
+  if (!targetSeatId && entityId && activeProj) {
+    targetSeatId = activeProj.seats.find(s => s.entityId === entityId)?.seatId;
   }
-  if (!entityId || !projection.value) return;
-  const seat = projection.value.seats.find(s => s.entityId === entityId);
-  if (seat) props.workspace.selectedSeatId.value = seat.seatId;
+  if (!targetSeatId) return;
+  props.workspace.selectedSeatId.value = targetSeatId;
+  inspectingSeat.value = true;
+  await nextTick();
+  if (viewMode.value === '2d') ruleCanvas.value?.locateSelection();
 }
 
 function onKeyDown(event: KeyboardEvent) {
@@ -680,11 +770,15 @@ function onKeyDown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  syncRulesRailsForViewport();
+  window.addEventListener('resize', syncRulesRailsForViewport);
   window.addEventListener('keydown', onKeyDown);
 });
 onBeforeUnmount(() => {
+  clearDeleteUndo();
   clearPreview();
   props.workspace.message.value = '';
+  window.removeEventListener('resize', syncRulesRailsForViewport);
   window.removeEventListener('keydown', onKeyDown);
 });
 
@@ -742,7 +836,7 @@ async function onImportFileChange(event: Event) {
     props.workspace.updateRuleSetV1(imported);
     trialPreview.value = null;
     props.workspace.error.value = '';
-    props.workspace.message.value = `已导入 ${imported.rules.length} 条规则（请点击「保存规则集」提交至服务端）。`;
+    props.workspace.message.value = `已导入 ${imported.rules.length} 条规则，系统将自动保存至服务端，请核对上方保存状态。`;
   } catch (err) {
     props.workspace.error.value = err instanceof Error ? err.message : '导入规则文件失败。';
   }
@@ -831,7 +925,9 @@ async function onImportFileChange(event: Event) {
         <ElButton size="small" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handleServerSolve">
           服务端独立求解
         </ElButton>
+        <ElButton size="small" class="rail-toggle-btn" :aria-pressed="leftRailOpen" @click="toggleLeftRail">{{ leftRailOpen ? '收起规则' : '规则' }}</ElButton>
         <ElButton size="small" @click="emit('backToSeating')">前往排座与发布 →</ElButton>
+        <ElButton size="small" class="rail-toggle-btn" :aria-pressed="rightRailOpen" @click="toggleRightRail">{{ rightRailOpen ? '收起参数' : '参数' }}</ElButton>
         <ElDropdown v-if="!awaitingRules" trigger="click" placement="bottom-end" @command="handleMoreCommand">
           <ElButton ref="moreMenuRef" size="small">更多 ▾</ElButton>
           <template #dropdown>
@@ -845,9 +941,17 @@ async function onImportFileChange(event: Event) {
       </div>
     </header>
 
-    <p v-if="workspace.error.value" class="rules-banner error" role="alert">{{ workspace.error.value }}
-      <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small"
-        @click="workspace.refreshOverview(activePlan.planId)">重新加载方案</ElButton>
+    <p v-if="workspace.error.value" class="rules-banner error" role="alert">
+      <span>{{ workspace.error.value }}</span>
+      <span class="banner-actions">
+        <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small"
+          @click="workspace.refreshOverview(activePlan.planId)">重新加载方案</ElButton>
+        <ElButton v-else size="small" link aria-label="关闭错误提示" @click="workspace.error.value = ''">×</ElButton>
+      </span>
+    </p>
+    <p v-else-if="recentlyDeletedRule" class="rules-banner warn" role="status">
+      <span>已删除规则「{{ recentlyDeletedRule.rule.name }}」，自动保存前可立即撤销。</span>
+      <ElButton size="small" type="primary" plain @click="undoRemoveRule">撤销删除</ElButton>
     </p>
     <p v-else-if="draftSwitched" class="rules-banner warn" role="status">
       <span>
@@ -895,9 +999,9 @@ async function onImportFileChange(event: Event) {
         <ElButton type="primary" @click="workspace.retryRuleLoad()">重新读取规则版本</ElButton>
       </template>
     </div>
-    <div v-else class="rules-body">
+    <div v-else class="rules-body" :class="{ 'left-collapsed': !leftRailOpen, 'right-collapsed': !rightRailOpen }">
       <!-- 左栏：场景预设、模板库与规则清单 -->
-      <aside class="rules-left-rail" aria-label="规则模板与清单">
+      <aside v-show="leftRailOpen" class="rules-left-rail" aria-label="规则模板与清单">
         <div class="rail-section">
           <div class="rail-title">场景预设</div>
           <RulePresetPanel :events="events" :workspace="workspace" :can-edit="canEdit" :departments="departments" />
@@ -963,7 +1067,7 @@ async function onImportFileChange(event: Event) {
                 <button type="button" class="rule-card-name" :title="rule.name" :aria-pressed="selectedRule?.id === rule.id"
                   @click.stop="selectedRuleId = rule.id">{{ rule.name }}</button>
                 <ElTag v-if="staleRefsByRule[rule.id]?.length" size="small" type="danger">引用失效</ElTag>
-                <ElTag size="small" :type="rule.strength === 'HARD' ? 'danger' : 'warning'">
+                <ElTag size="small" class="rule-strength-tag" :class="rule.strength === 'HARD' ? 'is-hard' : 'is-soft'" :type="rule.strength === 'HARD' ? 'danger' : 'warning'">
                   {{ rule.strength === 'HARD' ? '必须' : `尽量·${rule.priorityTier ?? 1}顺位` }}
                 </ElTag>
               </div>
@@ -982,8 +1086,8 @@ async function onImportFileChange(event: Event) {
                 </span>
                 <span class="rule-card-ops" @click.stop>
                   <button type="button" :disabled="!canEdit" title="复制规则" :aria-label="'复制规则 ' + rule.name" @click="duplicateRule(rule)">复制</button>
-                  <button type="button" :disabled="!canEdit || idx === 0" title="上移" :aria-label="'上移 ' + rule.name" @click="moveRule(idx, -1)">↑</button>
-                  <button type="button" :disabled="!canEdit || idx === ruleSet.rules.length - 1" title="下移" :aria-label="'下移 ' + rule.name" @click="moveRule(idx, 1)">↓</button>
+                  <button type="button" :disabled="!canEdit || idx === 0" title="上移（仅调整列表显示顺序，不影响求解优先级）" :aria-label="'上移 ' + rule.name" @click="moveRule(idx, -1)">↑</button>
+                  <button type="button" :disabled="!canEdit || idx === ruleSet.rules.length - 1" title="下移（仅调整列表显示顺序，不影响求解优先级）" :aria-label="'下移 ' + rule.name" @click="moveRule(idx, 1)">↓</button>
                   <button type="button" :disabled="!canEdit" class="danger" title="删除" :aria-label="'删除 ' + rule.name" @click="removeRule(rule.id)">×</button>
                 </span>
               </div>
@@ -1002,6 +1106,16 @@ async function onImportFileChange(event: Event) {
           @locate-table="locateTrialTable" @locate-seat="locateSeat" />
         <div v-else class="canvas-stage-bar">
           <span class="stage-tip">{{ canvasGuidance }}</span>
+          <ElButton
+            v-if="canPickOnCanvas"
+            size="small"
+            :type="canvasPickMode ? 'primary' : 'default'"
+            :plain="!canvasPickMode"
+            :aria-pressed="canvasPickMode"
+            @click="canvasPickMode = !canvasPickMode"
+          >
+            {{ canvasPickMode ? '退出画布点选' : '画布点选绑定' }}
+          </ElButton>
         </div>
 
         <div class="canvas-host-wrap">
@@ -1020,9 +1134,9 @@ async function onImportFileChange(event: Event) {
             @select="() => {}"
           >
             <template #observation>
-              <SeatLookup ref="seatLookup" :seats="(canvasProjection ?? projection).seats" :selected="workspace.selectedSeat.value" @locate="locateSeat"
+              <SeatLookup ref="seatLookup" :seats="(canvasProjection ?? projection).seats" :selected="workspace.selectedSeatId.value ? (canvasProjection ?? projection).seatsById.get(workspace.selectedSeatId.value) : undefined" @locate="locateSeat"
                 @exit="previewTrigger?.$el.focus()" />
-              <span class="rules-view-badge">{{ trialPreview && !trialPreview.timedOut ? '试排预览（未写入） · ' : '' }}{{ viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览' }}</span>
+              <span class="rules-view-badge" :title="`${trialPreview && !trialPreview.timedOut ? '试排预览（未写入） · ' : ''}${viewMode === '3d' ? '3D 规则命中预览' : '2D 规则编排与命中预览'}`">{{ trialPreview && !trialPreview.timedOut ? '试排预览 · ' : '' }}{{ viewMode === '3d' ? '3D 规则预览' : '2D 规则预览' }}</span>
             </template>
             <SeatingCanvas2D ref="ruleCanvas" :key="`${activePlan.planId}:${activePlan.draftId}`"
               :document="activePlan.document"
@@ -1030,7 +1144,7 @@ async function onImportFileChange(event: Event) {
               :revision="activePlan.planRevision"
               :seats="(canvasProjection ?? projection).seats"
               :selected-seat-id="workspace.selectedSeatId.value"
-              :table-pick-mode="canEdit && (selectedRule?.type === 'RESTRICT_DOMAIN' || selectedRule?.type === 'RESERVED_SEAT_POLICY')"
+              :table-pick-mode="canvasPickMode && !trialPreview && canEdit && (selectedRule?.type === 'RESTRICT_DOMAIN' || selectedRule?.type === 'RESERVED_SEAT_POLICY')"
               :highlighted-entity-ids="selectedHit?.matchedEntityIds"
               :highlighted-zone-ids="selectedHit?.matchedZoneIds"
               :conflict-entity-ids="conflictEntityIds"
@@ -1047,11 +1161,12 @@ async function onImportFileChange(event: Event) {
           <span><i class="dot available" />空闲可用</span>
           <span><i class="dot assigned" />已排座</span>
           <span><i class="dot locked" />已锁定</span>
+          <span><i class="dot disabled" />不可用</span>
         </div>
       </main>
 
       <!-- 右栏：规则参数编辑与冲突诊断 -->
-      <aside ref="parameterRail" class="rules-right-rail" aria-label="规则参数与冲突诊断">
+      <aside v-show="rightRailOpen" ref="parameterRail" class="rules-right-rail" aria-label="规则参数与冲突诊断">
         <div v-if="selectedRule" class="rail-section">
           <div class="rail-title" data-parameter-title tabindex="-1">{{ canEdit ? '规则参数编辑' : '规则参数（只读）' }}</div>
           <p v-if="selectedStaleRefs.length" class="stale-ref-alert" role="alert">
@@ -1322,7 +1437,7 @@ async function onImportFileChange(event: Event) {
           <div v-else class="conflict-list">
             <div v-for="(issue, idx) in filteredConflicts.slice(0, conflictLimit)" :key="`${issue.ruleId}-${idx}`" class="conflict-card">
               <div class="conflict-head">
-                <ElTag size="small" :type="issue.severity === 'ERROR' ? 'danger' : 'warning'">
+                <ElTag size="small" class="conflict-severity-tag" :class="issue.severity === 'ERROR' ? 'is-error' : 'is-warn'" :type="issue.severity === 'ERROR' ? 'danger' : 'warning'">
                   {{ issue.severity === 'ERROR' ? '阻断' : '提醒' }}
                 </ElTag>
                 <strong>{{ issue.ruleName }}</strong>
@@ -1420,8 +1535,28 @@ async function onImportFileChange(event: Event) {
   color: #1d4ed8;
 }
 .rules-banner.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   background: #fef2f2;
   color: #b91c1c;
+}
+.banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.rail-toggle-btn { margin-left: 0; padding: 0 7px; }
+.rule-strength-tag.is-hard,
+.conflict-severity-tag.is-error {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #fca5a5;
+  font-weight: 600;
+}
+.rule-strength-tag.is-soft,
+.conflict-severity-tag.is-warn {
+  color: #92400e;
+  background: #fef3c7;
+  border-color: #fcd34d;
+  font-weight: 600;
 }
 .rules-banner.warn {
   display: flex;
@@ -1484,10 +1619,23 @@ async function onImportFileChange(event: Event) {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(276px, 310px) minmax(0, 1fr) minmax(292px, 324px);
+  grid-template-columns: minmax(264px, 296px) minmax(0, 1fr) minmax(280px, 316px);
   gap: 10px;
   padding: 10px 12px;
   box-sizing: border-box;
+}
+.rules-body.left-collapsed { grid-template-columns: minmax(0, 1fr) minmax(280px, 316px); }
+.rules-body.right-collapsed { grid-template-columns: minmax(264px, 296px) minmax(0, 1fr); }
+.rules-body.left-collapsed.right-collapsed { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1280px) {
+  .rules-body { grid-template-columns: 244px minmax(0, 1fr) 268px; gap: 8px; padding: 8px; }
+  .rules-body.left-collapsed { grid-template-columns: minmax(0, 1fr) 268px; }
+  .rules-body.right-collapsed { grid-template-columns: 244px minmax(0, 1fr); }
+}
+@media (max-width: 1120px) {
+  .rules-body { grid-template-columns: 224px minmax(0, 1fr) 248px; gap: 6px; padding: 6px; }
+  .rules-body.left-collapsed { grid-template-columns: minmax(0, 1fr) 248px; }
+  .rules-body.right-collapsed { grid-template-columns: 224px minmax(0, 1fr); }
 }
 .rules-left-rail,
 .rules-right-rail {
@@ -1560,10 +1708,11 @@ async function onImportFileChange(event: Event) {
   color: #1d4ed8;
   font-weight: 600;
 }
-/* 保证极短视口下能滚到清单。模板说明展开时仍保留至少一张规则卡的操作区。 */
+/* 左栏统一单层滚动容器，避免短视口下出现嵌套双重滚动条。 */
 .rules-left-rail { overflow-y: auto; }
 .rules-left-rail > .rail-section { flex-shrink:0; }
-.rules-left-rail .rail-list-wrap { min-height:158px; }
+.rules-left-rail .rail-list-wrap { flex: none; overflow: visible; min-height: 0; }
+.rules-left-rail .rule-list { overflow: visible; }
 .rules-left-rail .rail-batch-ops button,
 .rule-card-ops button { min-height:28px; min-width:26px; }
 .template-title { display:flex; align-items:center; justify-content:space-between; }
@@ -1731,11 +1880,17 @@ async function onImportFileChange(event: Event) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 12px;
+  padding: 6px 12px;
   background: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
   font-size: 12px;
   color: #475569;
+}
+.stage-tip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .view-switch {
   display: inline-flex;
@@ -1768,10 +1923,13 @@ async function onImportFileChange(event: Event) {
   font-size: 12px;
   color: #475569;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .rules-legend {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   padding: 6px 12px;
   border-top: 1px solid #e2e8f0;
   background: #f8fafc;
@@ -1800,7 +1958,7 @@ async function onImportFileChange(event: Event) {
 }
 .rules-legend .dot.available {
   background: #fff;
-  border-color: #2563eb;
+  border-color: #138576;
 }
 .rules-legend .dot.assigned {
   background: #2563eb;
@@ -1810,21 +1968,49 @@ async function onImportFileChange(event: Event) {
   background: #f59e0b;
   border-color: #b45309;
 }
+.rules-legend .dot.disabled {
+  background: #cbd5e1;
+  border-color: #64748b;
+}
 /* 参数、核对名单和诊断共享一个可滚动侧栏，增加条件时画布及主操作保持原位。 */
 .rules-right-rail {
   overflow-y: auto;
+  overflow-x: hidden;
   scroll-padding-block: 12px;
 }
-.rules-right-rail .rail-section { flex: none; overflow: visible; }
+.rules-right-rail .rail-section { flex: none; overflow: visible; box-sizing: border-box; min-width: 0; }
 .rules-right-rail .conflict-list { overflow: visible; }
 .prop-form label:not(.el-checkbox) { margin: 0; min-width: 0; }
 .prop-form :deep(.el-input__inner) { min-height: 0; }
 .prop-form :deep(.el-input__wrapper),
-.prop-form :deep(.el-select__wrapper) { min-height: 30px; }
+.prop-form :deep(.el-select__wrapper) { min-height: 30px; min-width: 0; }
+.prop-form :deep(.el-input-number) { width: 100%; min-width: 0; max-width: 100%; }
+/* 允许右侧属性栏内较长的复选框文案自动换行，避免窄视口下被容器裁切。 */
+.prop-form :deep(.el-checkbox) {
+  display: inline-flex;
+  align-items: flex-start;
+  height: auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-right: 0;
+  white-space: normal;
+  line-height: 1.45;
+}
+.prop-form :deep(.el-checkbox__input) {
+  margin-top: 2px;
+}
+.prop-form :deep(.el-checkbox__label) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .prop-form :deep(.el-tag__close) { width: 14px; height: 14px; min-height: 0; padding: 0; }
 .prop-form :deep(.el-button), .prop-form .match-del { min-height: 28px; padding: 0 6px; }
 .prop-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 10px;
 }
 .prop-form label:not(.el-checkbox) {
@@ -1832,6 +2018,7 @@ async function onImportFileChange(event: Event) {
   gap: 4px;
   font-size: 12px;
   color: #334155;
+  overflow-wrap: anywhere;
 }
 .rule-summary-box {
   display: grid;
@@ -1843,12 +2030,14 @@ async function onImportFileChange(event: Event) {
   font-size: 12px;
   color: #334155;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .rule-summary-box b { color: #1e293b; font-weight: 600; }
 .capability-note { margin: 4px 0 0; color: #b45309; font-weight: 500; }
 .prop-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 .conflict-card {
@@ -1879,48 +2068,6 @@ async function onImportFileChange(event: Event) {
   display: flex;
   justify-content: flex-start;
   margin-top: 2px;
-}
-.field-tools {
-  display: flex;
-  gap: 6px;
-}
-.field-tools :deep(.el-button) {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-.match-builder {
-  display: grid;
-  gap: 6px;
-  padding: 8px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-}
-.match-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #475569;
-}
-.match-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 80px 22px;
-  gap: 4px;
-  align-items: center;
-}
-.match-row > .el-input { grid-column: 1 / 3; }
-.match-row > .match-del { grid-area: 1 / 3; }
-.match-del {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #dc2626;
-  border-radius: 4px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  cursor: pointer;
 }
 .empty-hint {
   font-size: 12px;

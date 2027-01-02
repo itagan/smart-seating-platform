@@ -71,7 +71,7 @@ defineExpose({open});
 </script>
 
 <template>
-  <ElDialog title="核对整桌操作" :model-value="!!preview" width="min(540px, 92vw)" append-to-body
+  <ElDialog class="seating-solid-dialog" title="核对整桌操作" :model-value="!!preview" width="min(540px, 92vw)" append-to-body
     :show-close="!workspace.busy.value" :close-on-click-modal="false" :close-on-press-escape="!workspace.busy.value"
     @update:model-value="value => { if (!value && !workspace.busy.value) preview = undefined }">
     <template v-if="preview">

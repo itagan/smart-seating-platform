@@ -217,10 +217,6 @@ function locateSeat(id:string) {
               <b>{{ issue.person.name }} · {{ issue.person.externalId || issue.person.personId }}</b>　{{ issue.reason }}
               <ElButton v-if="issue.ruleId" link type="primary" size="small" @click="locate(issue.ruleId)">定位规则</ElButton>
             </p>
-            <ElButton v-if="visible.length > unseatedLimit" size="small" plain
-              @click="unseatedLimit += UNSEATED_PAGE">
-              显示更多未排人员（还有 {{ visible.length - unseatedLimit }} 人）
-            </ElButton>
           </section>
           <template v-if="review.changes.length">
             <h4>

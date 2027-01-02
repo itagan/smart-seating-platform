@@ -221,7 +221,10 @@ async function adjust(text: NonNullable<typeof draft.value>) {
 .options button[aria-pressed=true] { border-color:#2563eb; color:#1d4ed8; background:#eff6ff; box-shadow:inset 0 0 0 1px #2563eb; }
 .options button:focus-visible { outline:2px solid #1e40af; outline-offset:2px; }
 .options span,p { font-size:13px; color:#52617b; line-height:1.5; margin:0; }
-.fields { grid-template-columns:repeat(4,minmax(0,1fr)); align-items:center; }
+@media (max-width: 680px) {
+  .options, .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.fields { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); align-items:center; }
 .fields label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; display:grid; gap:4px; font-size:13px; min-width:0; }
 .fields :deep(.el-select__input),.fields :deep(.el-input__inner) { min-height:0; }
 .fields :deep(.el-select__wrapper),.fields :deep(.el-input__wrapper) { min-height:38px; box-sizing:border-box; }

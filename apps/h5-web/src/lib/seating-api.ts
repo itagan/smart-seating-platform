@@ -44,7 +44,14 @@ export function h5SeatingApi(authorization: string) {
       },
     });
     const text = await response.text();
-    const payload = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+    let payload: Record<string, unknown> | null = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        payload = null;
+      }
+    }
     if (!response.ok) {
       const code = typeof payload?.code === "string" ? payload.code : `HTTP_${response.status}`;
       const message = typeof payload?.message === "string" ? payload.message : `请求失败 (${response.status})`;

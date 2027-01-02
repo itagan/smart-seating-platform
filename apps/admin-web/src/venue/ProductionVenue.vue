@@ -196,6 +196,8 @@ const {
   showcaseDialogOpen,
   showcaseCases,
   showcaseBusy,
+  showcaseLoading,
+  showcaseError,
   openShowcaseDialog,
   generateShowcase,
   switchToShowcaseEvent,
@@ -208,6 +210,14 @@ const {
   chooseEvent,
   openDraft,
 });
+const isMockShowcase = import.meta.env.VITE_DATA_SOURCE === 'mock';
+const navigationLockReason = computed(() =>
+  phase.value === 'unknown'
+    ? '上一条保存结果待确认，请先查回或处理'
+    : lockedNavigation.value
+      ? '请先应用保存或取消当前编辑/预览'
+      : undefined,
+);
 /**
  * H5 查座发布弹窗状态：允许将当前编辑草稿一键生成排座方案并冻结为 H5 参会人可见发布态。
  */
@@ -257,14 +267,47 @@ function exportFloorplan() {
 
 async function copyH5ShareLink() {
   h5ShareCopied.value = false;
+  h5PublishError.value = "";
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(h5PreviewUrl.value);
       h5ShareCopied.value = true;
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = h5PreviewUrl.value;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      if (!ok) throw new Error("浏览器未允许复制");
+      h5ShareCopied.value = true;
     }
   } catch {
     h5ShareCopied.value = false;
+    h5PublishError.value = `复制失败，请手动复制链接：${h5PreviewUrl.value}`;
   }
+}
+
+function focusEntryOrMenu(entryEl?: HTMLElement | null) {
+  if (entryEl?.getClientRects().length) {
+    entryEl.focus({ preventScroll: true });
+    return;
+  }
+  sceneManagement.value?.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+}
+
+async function closeH5Publish() {
+  h5PublishOpen.value = false;
+  await nextTick();
+  focusEntryOrMenu();
+}
+
+async function closeShowcase() {
+  showcaseDialogOpen.value = false;
+  await nextTick();
+  focusEntryOrMenu();
 }
 
 function openH5PublishDialog() {
@@ -336,6 +379,16 @@ const {
   getSceneManagement: () => sceneManagement.value,
   getWorkspaceHeading: () => workspaceHeading.value,
   show2d: () => sceneViewport.value?.show2d(),
+  openInspector: () => {
+    if (!inspectorVisible.value) togglePanel('inspector');
+  },
+  focusIssueTarget: ({ entityId, feature }) => {
+    if (entityId) {
+      pixiCanvas.value?.locateSelection();
+    } else if (feature) {
+      pixiCanvas.value?.locateBounds(featureBounds(feature));
+    }
+  },
   setPanelsForSpaces: () => {
     showSpaces.value = true;
     showLibrary.value = showObjects.value = false;
@@ -740,7 +793,7 @@ async function closeMeeting() {
 async function closeTemplates() {
   templates.close();
   await nextTick();
-  if (!templateView.value) templateButton.value?.ref?.focus();
+  if (!templateView.value) focusEntryOrMenu(templateButton.value?.ref);
 }
 async function openTemplateSourcesFromLibrary() {
   templates.close();
@@ -750,7 +803,7 @@ async function openTemplateSourcesFromLibrary() {
 async function closeInstance() {
   cancelEdit();
   await nextTick();
-  sourceButton.value?.ref?.focus();
+  focusEntryOrMenu(sourceButton.value?.ref);
 }
 async function closeDifferences() {
   showDifferences.value = false;
@@ -1926,7 +1979,8 @@ watch(featureForm, () => {
           <label for="venue-event">当前活动</label>
           <ElSelect id="venue-event" aria-label="当前活动" :model-value="event?.eventId || ''"
                     :placeholder="events.length ? '选择活动' : '暂无可访问活动'"
-                    :disabled="busy || phase === 'unknown' || !events.length" @change="chooseEvent">
+                    :disabled="busy || phase === 'unknown' || lockedNavigation || !events.length"
+                    :title="navigationLockReason" @change="chooseEvent">
             <ElOption v-for="item in events" :key="item.eventId" :value="item.eventId" :label="item.name" />
           </ElSelect>
         </div>
@@ -1940,8 +1994,9 @@ watch(featureForm, () => {
         </button>
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'rules' }"
                 :aria-current="workspaceTab === 'rules' ? 'page' : undefined"
-                :disabled="busy || phase === 'unknown'"
-                @click="if (editMode || candidate) cancelEdit(); workspaceTab = 'rules'">
+                :disabled="busy || phase === 'unknown' || lockedNavigation"
+                :title="navigationLockReason"
+                @click="workspaceTab = 'rules'">
           2. 规则编排
           <small v-if="seatingWorkspace.ruleBaselineReady.value && seatingWorkspace.ruleSetV1.value.rules.length" class="tab-badge">
             {{ seatingWorkspace.ruleSetV1.value.rules.length }}条
@@ -1949,8 +2004,9 @@ watch(featureForm, () => {
         </button>
         <button type="button" class="header-tab" :class="{ active: workspaceTab === 'seating' }"
                 :aria-current="workspaceTab === 'seating' ? 'page' : undefined"
-                :disabled="busy || phase === 'unknown'"
-                @click="if (editMode || candidate) cancelEdit(); workspaceTab = 'seating'">
+                :disabled="busy || phase === 'unknown' || lockedNavigation"
+                :title="navigationLockReason"
+                @click="workspaceTab = 'seating'">
           3. 排座与发布
           <small v-if="seatingWorkspace.projection.value" class="tab-badge">
             {{ seatingWorkspace.projection.value.counts.assignedSeats }}/{{ seatingWorkspace.projection.value.counts.totalSeats }}
@@ -1962,9 +2018,9 @@ watch(featureForm, () => {
         <EventTemplateFinder v-if="signedIn && !onboarding" :workspace="seatingWorkspace" :events="events"
           :current="event" :locked="lockedNavigation || seatingWorkspace.busy.value || !!seatingWorkspace.pendingCommandId.value || seatingWorkspace.conflictNeedsReload.value" />
         <span v-if="signedIn && ((event && !event.canEdit) || (!event && events.length > 0 && events.every(e => !e.canEdit)))" class="readonly-badge">只读</span>
-        <span class="local-badge">本地联调</span>
+        <span class="local-badge" :class="{ 'is-mock': isMockShowcase }">{{ isMockShowcase ? '静态演示' : '本地联调' }}</span>
         <a :href="h5PreviewUrl" target="_blank" rel="noopener">H5 查座端</a>
-        <ElButton v-if="signedIn" :disabled="busy || phase === 'unknown' || firstWriting" @click="signOut">退出</ElButton>
+        <ElButton v-if="signedIn" :disabled="busy || phase === 'unknown' || lockedNavigation || firstWriting" :title="navigationLockReason" @click="signOut">退出</ElButton>
       </div>
     </header>
     <!-- 权限来自服务返回的活动成员身份。专注模式在状态栏保留同一提示。 -->
@@ -1974,7 +2030,7 @@ watch(featureForm, () => {
 
     <main v-if="!signedIn" class="access">
       <h1>打开会场工作台</h1>
-      <p class="access-intro">使用本地联调账号连接 Java / MySQL，草稿数据保存在服务端。</p>
+      <p class="access-intro">{{ isMockShowcase ? '当前为静态演示模式（会话内存模拟数据），输入任意演示账号即可体验完整流程。' : '使用本地联调账号连接 Java\u00a0/\u00a0MySQL，草稿数据保存在服务端。' }}</p>
       <form class="access-form" @submit.prevent="connect">
         <label for="venue-account">服务账户</label>
         <ElInput id="venue-account" v-model="account" autocomplete="username" placeholder="请输入服务账户" required :disabled="busy" />
@@ -2050,8 +2106,8 @@ watch(featureForm, () => {
                           @click="closeSceneManagement(false); startTemplateInstance()">模板来源</ElButton>
                 <ElButton v-if="room" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); openReport($event)">空间检查报告</ElButton>
                 <ElButton v-if="room && !creatingRoom" ref="reviewButton" size="small" :disabled="lockedNavigation" @click="closeSceneManagement(true); reviews.open()">评审版本</ElButton>
-                <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation"
-                          @click="openH5PublishDialog">发布空场导览（不含座次）</ElButton>
+                <ElButton v-if="room && state && event?.canEdit && !creatingRoom" size="small" :disabled="lockedNavigation" :title="navigationLockReason"
+                          @click="openH5PublishDialog">发布 H5 查座快照</ElButton>
                 <ElButton v-if="room && !creatingRoom" size="small" :disabled="lockedNavigation"
                           @click="exportFloorplan">导出 2D 平面图</ElButton>
               </div>
@@ -2217,6 +2273,8 @@ watch(featureForm, () => {
                         title="依次单击起点和终点，Esc 退出" @click="pixiMeasure = !pixiMeasure">{{ pixiMeasure ? '退出测量' : '测量' }}</ElButton>
               <ElButton size="small" :aria-pressed="canvasDisplay.scale" @click="canvasDisplay.scale = !canvasDisplay.scale">标尺</ElButton>
               <ElButton size="small" :aria-pressed="pixiSnap" :disabled="!pixiEditable" @click="pixiSnap = !pixiSnap">{{ pixiSnap ? '吸附开' : '吸附关' }}</ElButton>
+              <ElButton size="small" aria-label="缩小画布" title="缩小" @click="pixiCanvas?.zoomBy(0.8)">−</ElButton>
+              <ElButton size="small" aria-label="放大画布" title="放大" @click="pixiCanvas?.zoomBy(1.25)">+</ElButton>
               <ElButton size="small" @click="pixiCanvas?.fit()">适应全场</ElButton>
             </template>
           </div>
@@ -2292,7 +2350,10 @@ watch(featureForm, () => {
               <p v-else-if="event.canEdit">新建房间后按人数生成标准会议布局，或逐件摆放桌椅。已有布局可从场馆模板复用。</p>
               <p v-else>当前活动只读，暂无会场草稿。</p>
               <div class="empty-canvas-actions">
-                <ElButton v-if="event?.canEdit" type="primary" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
+                <ElButton v-for="d in drafts.slice(0, 3)" :key="d.draftId" type="primary" :disabled="lockedNavigation" @click="openDraft(d.draftId)">
+                  打开「{{ d.roomName }}」
+                </ElButton>
+                <ElButton v-if="event?.canEdit" :type="drafts.length ? undefined : 'primary'" :disabled="lockedNavigation" @click="start('create')">新建房间</ElButton>
                 <ElButton :disabled="lockedNavigation" @click="openShowcaseDialog">百至万人案例</ElButton>
                 <ElButton :disabled="lockedNavigation" @click="templates.open">{{ event.canEdit ? '复用场馆模板' : '查看场馆模板' }}</ElButton>
               </div>
@@ -2346,21 +2407,24 @@ watch(featureForm, () => {
             </div>
             <ElButton size="small" @click="placingFeature = undefined; message = ''">取消放置</ElButton>
           </div>
+          <div v-if="lockedDragNotice" class="locked-drag-notice" role="status">
+            <span>「{{ lockedDragNotice.name }}」位置已锁定，不可移动</span>
+            <div class="locked-drag-actions">
+              <ElButton v-if="lockedDragNotice.entityId && event?.canEdit" size="small" type="warning" plain
+                        @click="unlockEntityFromNotice(lockedDragNotice.entityId)">立即解锁</ElButton>
+              <ElButton size="small" text @click="clearLockedDragNotice">知道了</ElButton>
+            </div>
+          </div>
         </template>
         </VenueSceneViewport>
 
-        <div v-if="lockedDragNotice" class="locked-drag-notice" role="status">
-          <span>「{{ lockedDragNotice.name }}」位置已锁定，不可移动</span>
-          <div class="locked-drag-actions">
-            <ElButton v-if="lockedDragNotice.entityId && event?.canEdit" size="small" type="warning" plain
-                      @click="unlockEntityFromNotice(lockedDragNotice.entityId)">立即解锁</ElButton>
-            <ElButton size="small" text @click="clearLockedDragNotice">知道了</ElButton>
-          </div>
+        <div v-if="error && !pointerCopy && !floatingCandidate && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error workspace-top-error" role="alert">
+          <span>{{ error }}</span>
+          <button type="button" class="error-dismiss-btn" aria-label="关闭错误提示" @click="error = ''">×</button>
         </div>
-        <p v-if="error && !pointerCopy && !floatingCandidate && ((!['meeting', 'template-instance'].includes(editMode ?? '')) || candidate)" class="error" role="alert">{{ error }}</p>
       </main>
 
-      <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || (!!candidate && !floatingCandidate)" class="inspector" aria-label="房间属性">
+      <aside id="production-inspector" ref="inspector" v-show="inspectorVisible || (!!candidate && !floatingCandidate)" class="inspector" aria-label="属性检查器">
         <Teleport v-if="candidate && !suppressSilentSaveOverlay" to="#venue-candidate-overlay" :disabled="!floatingCandidate">
           <section ref="candidatePanel" :class="floatingCandidate ? 'floating-candidate' : 'inline-candidate'"
                    :aria-label="floatingCandidate ? '画布候选确认' : undefined">
@@ -2654,7 +2718,7 @@ watch(featureForm, () => {
           </div>
           <ElButton v-if="(editMode === 'transform' || editMode === 'table') && phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
           <p v-if="(editMode === 'transform' || editMode === 'table') && previewIssue && !visibleTransformProblem" class="hint" role="status">{{ previewIssue }}</p>
-          <VenueObjectForm v-if="inspectorPose" :key="selectedId" :model-value="inspectorPose"
+          <VenueObjectForm v-if="inspectorPose" :key="'pose-' + selectedId" :model-value="inspectorPose"
                            :disabled="busy || phase !== 'ready' || editMode === 'table' || !selectedEntity || selectedEntity.locked"
                            :frozen="editMode === 'table'"
                            :can-preview="editMode === 'transform' && inspectorMode === '2d' && canPreview"
@@ -2665,7 +2729,7 @@ watch(featureForm, () => {
               <p class="object-dimensions">当前物品尺寸 {{ selectedDimensions }} · {{ selectedInventory.equipment ? '设备不产生席位' : `业务席位 ${selectedInventory.seats} 个` }}</p>
             </template>
           </VenueObjectForm>
-          <details v-if="inspectorTable" :key="selectedId" class="inline-table" :open="editMode === 'table' || undefined">
+          <details v-if="inspectorTable" :key="'table-' + selectedId" class="inline-table" :open="editMode === 'table' || undefined">
             <summary>{{ isEquipmentKind(selectedEntity?.kind) ? '设备尺寸配置' : '桌型、席位与编号' }}</summary>
             <VenueTableForm :model-value="inspectorTable" :round="selectedEntity?.kind === 'ROUND_TABLE'"
                             :equipment="isEquipmentKind(selectedEntity?.kind)" :single-row="selectedEntity?.kind === 'VIP_SOFA'"
@@ -2689,14 +2753,14 @@ watch(featureForm, () => {
               <ElButton v-if="selectedEntity.locked" size="small" :disabled="selectionHidden" @click="openShortcutBatch('unlock')">解锁物品</ElButton>
               <ElButton v-else size="small" :disabled="selectionHidden" @click="openShortcutBatch('lock')">锁定物品</ElButton>
               <ElButton v-if="!selectedEntity.locked" size="small" data-remove-object type="danger" plain
-                        :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">删除预览</ElButton>
+                        :disabled="selectionHidden || !!deleteIssue" @click="previewDelete">删除物品</ElButton>
             </div>
             <p v-if="event?.canEdit && !selectedEntity.locked && deleteIssue" class="hint">{{ deleteIssue }}</p>
             <details v-if="selectedEntity.anchors.length">
               <summary>查看席号</summary>
               <ul class="seat-codes"><li v-for="seat in selectedEntity.anchors" :key="seat.seatId">{{ seat.code }}</li></ul>
             </details>
-            <ElButton @click="selectObject()">返回物品列表</ElButton>
+            <ElButton @click="selectObject()">清空选择</ElButton>
           </template>
         </template>
         <template v-else-if="selectedObjects.length > 1">
@@ -2779,8 +2843,11 @@ watch(featureForm, () => {
       :events="events"
       :can-edit="!!event?.canEdit"
       :busy="showcaseBusy"
+      :loading="showcaseLoading"
+      :error="showcaseError"
       :locked-navigation="lockedNavigation"
-      @close="showcaseDialogOpen = false"
+      @close="closeShowcase"
+      @retry="openShowcaseDialog"
       @generate="generateShowcase"
       @open-event="switchToShowcaseEvent"
     />
@@ -2794,7 +2861,7 @@ watch(featureForm, () => {
       :share-copied="h5ShareCopied"
       :preview-url="h5PreviewUrl"
       :result="h5PublishedResult"
-      @close="h5PublishOpen = false"
+      @close="closeH5Publish"
       @confirm="confirmPublishToH5"
       @copy-link="copyH5ShareLink"
     />
@@ -2816,18 +2883,26 @@ watch(featureForm, () => {
  * 活动上下文和联调动作分居两侧，当前页面保持在整页中线。
  * 较窄时让活动选择器收缩，避免长活动名称挤动页面标记或退出入口。
  */
-.product-header { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; box-sizing:border-box; width:100%; max-width:100%; height:54px; padding:0 16px; border-bottom:1px solid #dce5f2; background:rgba(255,255,255,0.96); }
+.product-header { display:flex; align-items:center; justify-content:space-between; gap:10px; box-sizing:border-box; width:100%; max-width:100%; height:54px; padding:0 16px; border-bottom:1px solid #dce5f2; background:rgba(255,255,255,0.96); overflow:hidden; }
 .header-context,.header-actions { display:flex; align-items:center; gap:8px; min-width:0; }
-.header-context strong,.header-actions { white-space:nowrap; }
-.header-actions { justify-self:end; }
+.header-context { flex:1 1 auto; }
+.header-context strong,.header-actions { white-space:nowrap; flex-shrink:0; }
+.header-actions { justify-content:flex-end; flex:0 0 auto; }
 .header-current { display:grid; place-items:center; align-self:stretch; padding-inline:8px; border-bottom:2px solid var(--blue); color:var(--blue); font-weight:600; white-space:nowrap; }
-.header-tabs { display:flex; align-items:stretch; gap:12px; align-self:stretch; }
-.header-tab { display:inline-flex; align-items:center; gap:6px; padding:0 10px; border:0; border-bottom:2px solid transparent; background:transparent; color:#52617b; font-size:14px; font-weight:500; cursor:pointer; white-space:nowrap; }
+.header-tabs { display:flex; align-items:stretch; gap:8px; align-self:stretch; flex:0 0 auto; }
+.header-tab { display:inline-flex; align-items:center; gap:5px; min-height:0; padding:0 8px; border:0; border-radius:0; border-bottom:2px solid transparent; background:transparent; color:#52617b; font-size:13.5px; font-weight:500; cursor:pointer; white-space:nowrap; }
 .tab-badge { font-size:11px; padding:1px 6px; border-radius:999px; background:#e2e8f0; color:#334155; font-weight:600; }
 .header-tab.active .tab-badge { background:#dbeafe; color:#1d4ed8; }
-.header-tab:hover:not(:disabled) { color:var(--blue); }
+.header-tab:hover:not(:disabled) { color:var(--blue); background:transparent; }
 .header-tab.active { border-bottom-color:var(--blue); color:var(--blue); font-weight:600; }
 .header-tab:disabled { opacity:.5; cursor:not-allowed; }
+.local-badge.is-mock { color:#0f766e; border-color:#5eead4; background:#f0fdfa; }
+@media (max-width:1280px) {
+  .product-header { gap:6px; padding:0 10px; }
+  .product-header .activity-switch label { display:none; }
+  .header-tabs { gap:4px; }
+  .header-tab { padding:0 6px; font-size:13px; }
+}
 @media (max-width:760px) {
   .product-header { display:flex; flex-wrap:wrap; justify-content:space-between; height:auto; min-height:var(--product-header-height); gap:6px; padding:6px 8px; }
   .header-context,.header-actions { flex-wrap:wrap; gap:6px; }
@@ -2848,13 +2923,13 @@ watch(featureForm, () => {
  * 底栏固定占一行，输入、选择和候选变化不会挤压绘图区或覆盖操作反馈。
  */
 .workbench { display:grid; grid-template-columns:208px minmax(0,1fr) 272px; grid-template-rows:minmax(0,1fr) 32px; grid-template-areas:"library canvas inspector"; column-gap:8px; row-gap:6px; padding:6px 8px 0; box-sizing:border-box; background:#f3f6fb; height:calc(100dvh - var(--product-header-height)); min-height:0; max-height:none; }
-.draft-list,.inspector { display:flex; flex-direction:column; gap:12px; min-width:0; padding:14px; background:#ffffff; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.05); height:100%; min-height:0; box-sizing:border-box; overflow:auto; }
+.draft-list,.inspector { --inspector-pad-y:14px; --inspector-pad-x:14px; display:flex; flex-direction:column; gap:12px; min-width:0; padding:var(--inspector-pad-y) var(--inspector-pad-x); background:#ffffff; border:1px solid #dce5f2; border-radius:14px; box-shadow:0 8px 24px rgba(15, 23, 42, 0.05); height:100%; min-height:0; box-sizing:border-box; overflow:auto; }
 .library-nav { display:flex; flex-wrap:wrap; gap:8px; }
 .draft-list .placed-options { max-height:calc(100dvh - 260px); overflow:auto; padding-inline-end:4px; }
 .library-nav :deep(.el-button + .el-button) { margin-left:0; }
 .library-nav :deep(button[aria-pressed="true"]) { color:#3a50aa; background:#eef1ff; border-color:#8a9adb; }
 .inspector h2 { font-size:16px; }
-.inspector > h2.object-title { position:sticky; top:-14px; z-index:2; margin:-14px -14px 0; padding:12px 14px 8px; background:#ffffff; border-bottom:1px solid #eef2f8; }
+.inspector > h2.object-title { position:sticky; top:calc(var(--inspector-pad-y) * -1); z-index:2; margin:calc(var(--inspector-pad-y) * -1) calc(var(--inspector-pad-x) * -1) 0; padding:12px var(--inspector-pad-x) 8px; background:#ffffff; border-bottom:1px solid #eef2f8; }
 /*
  * 上下文属性按“标签—事实”横向阅读，避免单选后每个事实各占两行。
  * 只约束只读摘要，不改变表单输入、确认候选或业务校验。
@@ -2892,8 +2967,8 @@ watch(featureForm, () => {
 .draft-entry small { color:#52627e; }
 .draft-list .selected { background:#eef1ff; border-color:#8a9adb; }
 .workspace { position:relative; display:flex; flex-direction:column; padding:0; min-width:0; height:100%; min-height:0; }
-.workspace-heading { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; min-height:26px; margin-top:2px; margin-bottom:0; padding:2px 8px; background:#f8fafd; border:1px solid #e6edf7; border-radius:8px; }
-.workspace-heading h1 { flex:0 1 auto; min-width:84px; max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-heading { display:flex; align-items:center; gap:6px; flex-wrap:nowrap; min-width:0; max-width:100%; overflow:hidden; box-sizing:border-box; min-height:26px; margin-top:2px; margin-bottom:0; padding:2px 8px; background:#f8fafd; border:1px solid #e6edf7; border-radius:8px; }
+.workspace-heading h1 { flex:0 1 auto; min-width:56px; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media (max-width: 1360px) {
   .workspace-heading { gap:5px; padding:2px 6px; }
 }
@@ -3026,7 +3101,8 @@ watch(featureForm, () => {
 .candidate-object-details[open] .candidate-collapse { display:inline; }
 .compact-object-candidate .candidate-object-details summary { list-style:none; padding:4px 8px; min-height:26px; border:1px solid #cbdcf4; border-radius:4px; background:#fff; font-size:11px; }
 .compact-object-candidate .candidate-object-details summary::-webkit-details-marker { display:none; }
-.workspace > .error { position:absolute; inset:auto 24px 16px; margin:0; z-index:10; }
+.workspace > .error.workspace-top-error { position:absolute; top:10px; left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); margin:0; z-index:12; display:flex; align-items:center; gap:8px; padding:6px 12px; border:1px solid #fecaca; border-radius:8px; background:rgba(254, 242, 242, 0.96); color:#b91c1c; font-size:12px; box-shadow:0 4px 12px rgba(15,23,42,0.08); }
+.error-dismiss-btn { border:0; background:transparent; color:#b91c1c; font-size:15px; line-height:1; min-height:0; padding:0 2px; cursor:pointer; }
 .access { max-width:440px; margin:40px auto; padding:20px; border:1px solid #dbe2ee; border-radius:8px; background:#fff; }
 .access-intro { text-wrap:balance; }
 .access-hint { margin:0; font-size:12px; }
@@ -3054,7 +3130,7 @@ watch(featureForm, () => {
 .inspector { grid-area:inspector; }
 .inspector :deep(.el-button.is-plain.is-disabled) { color:#a84952; border-color:#e8b9be; background-color:#fdf2f3; }
 .workbench.inspector-hidden .inspector { position:fixed; right:16px; top:calc(var(--product-header-height) + 102px); width:272px; max-height:calc(100dvh - var(--product-header-height) - 126px); height:auto; z-index:20; border:1px solid #cbd6e6; border-radius:14px; box-shadow:0 10px 28px rgba(15, 23, 42, 0.12); }
-.activity-switch { display:flex; align-items:center; gap:6px; width:clamp(220px, 26vw, 340px); min-width:0; }
+.activity-switch { display:flex; align-items:center; gap:6px; width:clamp(150px, 18vw, 260px); min-width:0; }
 /*
  * 顶栏标签是紧凑导航，不使用全局业务表单标签的纵向外边距。
  * 保持选择器在54px顶栏内，避免活动选择器覆盖工作台入口。
@@ -3132,7 +3208,7 @@ watch(featureForm, () => {
  * 820–1040px 的 2D 工作区（1280–1440 视口且双栏展开）：把“面板/历史操作组”与“房间摘要”并为一行，
  * 画布上方由三行降为两行；分类明细在此区间折叠到 title，避免挤压空间检查状态。
  */
-@container venue-workspace (740px <= width < 1040px) {
+@container venue-workspace (width < 1120px) {
   .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three))) {
     display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; align-items:center;
   }
@@ -3140,14 +3216,15 @@ watch(featureForm, () => {
   .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three)) > .workspace-heading) { grid-column:2; }
   .workspace :deep(.viewport-chrome:has(> .view-toolbar:not(.is-three)) .inventory-detail) { display:none; }
 }
-@container venue-workspace (min-width: 1040px) {
+@container venue-workspace (min-width: 1120px) {
   .workspace-heading { min-height:28px; }
   .workspace :deep(.viewport-chrome) {
     display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; align-items:center;
   }
 }
-.confirmed-inventory { margin-inline-start:auto; display:flex; align-items:center; gap:8px; flex-shrink:0; }
-.workspace-check-status { display:none; white-space:nowrap; font-size:11px; color:#52617b; }
+.confirmed-inventory { margin-inline-start:auto; display:flex; align-items:center; gap:6px; flex:0 1 auto; min-width:0; overflow:hidden; white-space:nowrap; }
+.workspace-check-status { display:inline-flex; align-items:center; flex:0 1 auto; max-width:132px; min-width:0; white-space:nowrap; font-size:11px; color:#52617b; height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); padding:0 6px; margin:0; }
+.workspace-check-status :deep(span) { overflow:hidden; text-overflow:ellipsis; display:block; }
 /*
  * 双栏窄视口按原型把 2D/3D 切换和面板、历史置于同一条次行。
  * 两行高度只随工作区宽度改变，选择、输入和候选保持同一画布边界。
@@ -3174,7 +3251,7 @@ watch(featureForm, () => {
 .workspace :deep(.venue-viewport-toolbar .el-button) { padding:0 7px; }
 .space-lock-toggle { display:inline-flex; align-items:center; gap:5px; }
 .space-lock-toggle.locked { background:#eef1ff; border-color:#8a9adb; color:#3a50aa; }
-.locked-drag-notice { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border:1px solid #f0cf90; border-radius:10px; background:#fffbeb; color:#925812; font-size:13px; }
+.locked-drag-notice { position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:12; display:flex; align-items:center; justify-content:space-between; gap:12px; max-width:calc(100% - 24px); padding:6px 12px; border:1px solid #f0cf90; border-radius:10px; background:rgba(255, 251, 235, 0.96); color:#925812; font-size:12px; box-shadow:0 4px 12px rgba(15,23,42,0.08); }
 .locked-drag-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; }
 
 /* 笔记本视口紧凑适配：压缩顶栏、工具条与侧栏内边距，优先留出中间画布可视高度与宽度。 */
@@ -3190,7 +3267,7 @@ watch(featureForm, () => {
   /* 与短屏左右内边距匹配，避免切换 3D 时焦点将工作台横向滚动 2px。 */
   .editor-status { margin-inline:-6px; }
   .draft-list { padding:0; gap:0; border-radius:12px; }
-  .inspector { padding:10px 11px; gap:9px; border-radius:12px; }
+  .inspector { --inspector-pad-y:10px; --inspector-pad-x:11px; padding:var(--inspector-pad-y) var(--inspector-pad-x); gap:9px; border-radius:12px; }
   .workspace :deep(.view-toolbar .el-button) { height:var(--ui-control-h-sm, 28px); min-height:var(--ui-control-h-sm, 28px); }
   .editor-action-row { min-height:var(--ui-control-h-sm, 28px); }
   .editor-action-row :deep(.el-button),
@@ -3201,6 +3278,9 @@ watch(featureForm, () => {
   .workspace-heading { min-height:24px; padding:1px 6px; }
 }
 @media (max-width: 1380px) {
-  .workbench { --resource-width:240px; --inspector-width:256px; }
+  .workbench { --resource-width:236px; --inspector-width:256px; }
+}
+@media (max-width: 1100px) {
+  .workbench { --resource-width:190px; --inspector-width:256px; }
 }
 </style>

@@ -130,7 +130,7 @@ async function back() {
   <ElButton type="primary" plain aria-haspopup="dialog" :disabled="locked" @click="start">+ 新建活动 / 模板</ElButton>
   <ElDialog v-model="open" append-to-body destroy-on-close top="4vh" width="min(780px,92vw)"
     :title="builtin ? '内置场景 · 新建活动' : impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
-    :close-on-click-modal="false" :close-on-press-escape="!writing && !impact" :show-close="!writing">
+    :close-on-click-modal="false" :close-on-press-escape="!writing && !impact && !candidate && !builtin" :show-close="!writing">
     <BuiltinEventPanel v-if="builtin" :workspace="workspace" :current="current" :events="events" :attendance="attendance"
       @back="returnToPersonal" @writing="writing = $event"/>
     <TemplateImpact v-if="impact" :read="impact.impact" :preview="impact.previewMigration" :actions="impact.migration"

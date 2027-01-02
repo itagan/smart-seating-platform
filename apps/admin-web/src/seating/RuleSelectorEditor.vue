@@ -220,9 +220,11 @@ label { display: grid; gap: 4px; font-size: 12px; color: #334155; }
 label > span { font-weight: 500; color: #475569; }
 .match-builder { display: grid; gap: 6px; padding: 8px; border-radius: 6px; border: 1px solid #e2e8f0; background: #f8fafc; }
 .match-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #475569; }
-.match-row { display: grid; grid-template-columns: 1fr 78px 1fr 22px; gap: 4px; align-items: center; }
-.match-del { border: 1px solid #cbd5e1; border-radius: 4px; background: white; color: #64748b; cursor: pointer; height: 24px; }
+.match-row { display: grid; grid-template-columns: minmax(0, 1fr) 82px 24px; gap: 4px; align-items: center; }
+.match-row > :deep(.el-input) { grid-column: 1 / 3; }
+.match-row > .match-del { grid-area: 1 / 3; }
+.match-del { border: 1px solid #cbd5e1; border-radius: 4px; background: white; color: #b91c1c; cursor: pointer; height: 26px; min-height: 26px; padding: 0; }
 .match-del:disabled { opacity: 0.4; cursor: not-allowed; }
-.field-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.field-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .conflict-msg { color: #b91c1c; font-size: 12px; }
 </style>

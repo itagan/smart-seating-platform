@@ -1647,6 +1647,43 @@ tbody tr:hover {
   .table-cards article {
     break-inside: avoid;
   }
+  /* 桌签打印预览弹窗（Element Plus teleport 至 body）：仅打印完整桌签网格。 */
+  body.printing-table-cards #root,
+  body.printing-table-cards .el-overlay:not(:has(.seating-print-cards-dialog)),
+  body.printing-table-cards #ssp-static-demo-badge {
+    display: none !important;
+  }
+  body.printing-table-cards .el-overlay:has(.seating-print-cards-dialog) {
+    position: static !important;
+    background: none !important;
+    overflow: visible !important;
+  }
+  body.printing-table-cards .el-overlay-dialog {
+    position: static !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .seating-print-cards-dialog {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+  .seating-print-cards-dialog .el-dialog__header,
+  .seating-print-cards-dialog .el-dialog__footer,
+  .seating-print-cards-dialog .table-cards-toolbar {
+    display: none !important;
+  }
+  .seating-print-cards-dialog .el-dialog__body {
+    padding: 0 !important;
+  }
+  .seating-print-cards-dialog .table-cards-grid {
+    max-height: none !important;
+    overflow: visible !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
 }
 .canvas-host > canvas {
   position: absolute;
@@ -2290,3 +2327,8 @@ tbody tr:hover {
 .legacy-migration-notice { display:flex; align-items:center; justify-content:center; gap:10px; padding:5px 12px; background:#eff6ff; border-bottom:1px solid #bfdbfe; color:#1e40af; font-size:12px; flex-shrink:0; }
 .legacy-migration-notice a { padding:2px 8px; border:1px solid #93c5fd; border-radius:6px; background:#fff; color:#1d4ed8; font-weight:600; text-decoration:none; }
 .legacy-migration-notice a:hover { background:#dbeafe; }
+
+/* 排座与规则编排弹窗统一白底不透明样式（避免未挂载 SeatingWorkspace 时规则页失配）。 */
+.el-dialog.seating-solid-dialog {
+  background: #ffffff;
+}

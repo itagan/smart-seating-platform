@@ -34,7 +34,7 @@ const emit = defineEmits<{ close: [] }>();
 <style scoped>
 .subtitle { margin:0 0 12px; color:#52617b; }
 .table-scroll { max-height:calc(100dvh - 225px); overflow:auto; border:1px solid #dbe3ef; border-radius:8px; }
-table { width:100%; min-width:560px; table-layout:fixed; border-collapse:collapse; text-align:left; color:#24334c; }
+table { width:100%; min-width:560px; table-layout:fixed; border-collapse:collapse; border:0; border-radius:0; text-align:left; color:#24334c; }
 th, td { padding:9px 12px; border-bottom:1px solid #e1e7f1; vertical-align:top; overflow-wrap:anywhere; }
 thead th { position:sticky; top:0; background:#f0f3fa; }
 tbody th { font-weight:400; }

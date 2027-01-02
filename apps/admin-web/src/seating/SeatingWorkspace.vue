@@ -50,6 +50,32 @@ const quickDialog = ref<InstanceType<typeof QuickAssignDialog>>();
 const autoStrategy = ref<AutoAssignStrategy | 'rule-set'>('rule-set');
 const viewMode = ref<'2d' | '3d'>('2d');
 const tableCardsOpen = ref(false);
+const leftRailOpen = ref(true);
+const rightRailOpen = ref(true);
+const lastQuickAssignNotice = ref('');
+const lastQuickAssignWarnings = ref<string[]>([]);
+
+function syncSeatingRailsForViewport() {
+  if (typeof window !== 'undefined' && window.innerWidth <= 1100 && leftRailOpen.value && rightRailOpen.value) {
+    leftRailOpen.value = false;
+  }
+}
+
+function toggleLeftRail() {
+  const next = !leftRailOpen.value;
+  leftRailOpen.value = next;
+  if (next && typeof window !== 'undefined' && window.innerWidth <= 1100) {
+    rightRailOpen.value = false;
+  }
+}
+
+function toggleRightRail() {
+  const next = !rightRailOpen.value;
+  rightRailOpen.value = next;
+  if (next && typeof window !== 'undefined' && window.innerWidth <= 1100) {
+    leftRailOpen.value = false;
+  }
+}
 
 function handleMoreCommand(command: string) {
   if (!activePlan.value || !projection.value) return;
@@ -97,6 +123,32 @@ const ruleConflicts = computed(() =>
     ? evaluateRuleSetConflicts(projection.value, props.workspace.ruleSetV1.value, activePlan.value?.document)
     : [],
 );
+const conflictEntityIds = computed(() => {
+  const proj = projection.value;
+  if (!proj || !ruleConflicts.value.length) return [];
+  const ids = new Set<string>();
+  for (const issue of ruleConflicts.value) {
+    if (issue.seatId) {
+      const s = proj.seatsById.get(issue.seatId);
+      if (s) ids.add(s.entityId);
+    }
+  }
+  return Array.from(ids);
+});
+const lockedOccupiedCount = computed(() =>
+  projection.value ? projection.value.seats.filter(s => !s.disabled && s.locked && !!s.person).length : 0,
+);
+const lockedEmptyCount = computed(() =>
+  projection.value ? projection.value.seats.filter(s => !s.disabled && s.locked && !s.person).length : 0,
+);
+const quickAssignPersonName = computed(() => {
+  if (!quickAssignMode.value || !props.canEdit || viewMode.value !== '2d') return undefined;
+  const p = selectedPerson.value;
+  if (!p || !projection.value) return undefined;
+  if (projection.value.seatByPersonId.has(p.personId)) return undefined;
+  if (p.status === 'ABSENT' || p.status === 'CANCELLED') return undefined;
+  return p.name;
+});
 const addPersonOpen = ref(false);
 const tempPerson = ref({
   name: '',
@@ -159,7 +211,12 @@ const parsedBatchPeople = computed(() => {
     const department = parts[2] ?? '';
     const title = parts[3] ?? '';
     const vipRaw = (parts[4] ?? '').toUpperCase();
-    const vipLevel = vipRaw === 'VIP' || vipRaw === 'NONE' || vipRaw === 'STANDARD' ? vipRaw : 'STANDARD';
+    const vipLevel =
+      vipRaw === 'VIP' || vipRaw === '贵宾' || vipRaw === 'VVIP'
+        ? 'VIP'
+        : vipRaw === 'NONE' || vipRaw === '无'
+          ? 'NONE'
+          : 'STANDARD';
     let error: string | undefined;
     if (!name) error = '缺少姓名';
     else if (existingIds.has(externalId.toLowerCase()) || seenIds.has(externalId.toLowerCase())) error = '人员编号重复';
@@ -218,37 +275,53 @@ function onBatchCsvSelected(event: Event) {
   reader.readAsText(file);
 }
 
+const batchImportHadError = ref(false);
+
 async function submitBatchImport() {
   const list = validBatchPeople.value;
   if (!list.length || batchImporting.value || props.workspace.busy.value) return;
   batchImporting.value = true;
   batchImportResult.value = '';
+  batchImportHadError.value = false;
   let added = 0;
   let failed = 0;
+  const failedDetails: string[] = [];
+  props.workspace.busy.value = true;
   try {
     for (let i = 0; i < list.length; i++) {
       const row = list[i];
       batchImportProgress.value = `正在导入 ${i + 1} / ${list.length}：${row.name}`;
-      const ok = await props.workspace.addTemporaryPerson({
-        externalId: row.externalId,
-        name: row.name,
-        department: row.department,
-        title: row.title,
-        vipLevel: row.vipLevel,
-        status: 'CONFIRMED',
-        customFields: {},
-      });
+      const ok = await props.workspace.addTemporaryPerson(
+        {
+          externalId: row.externalId,
+          name: row.name,
+          department: row.department,
+          title: row.title,
+          vipLevel: row.vipLevel,
+          status: 'CONFIRMED',
+          customFields: {},
+        },
+        { skipRefresh: true, skipBusy: true },
+      );
       if (ok) added += 1;
-      else failed += 1;
+      else {
+        failed += 1;
+        failedDetails.push(`第 ${row.lineNo} 行「${row.name}」：${props.workspace.error.value || '导入失败'}`);
+      }
+    }
+    if (added > 0) {
+      await props.workspace.refreshOverview();
     }
     batchImportProgress.value = '';
+    batchImportHadError.value = failed > 0;
     batchImportResult.value = failed === 0
       ? `已成功导入 ${added} 位参会人员。`
-      : `导入完成：成功 ${added} 人，失败/跳过 ${failed} 人。`;
+      : `导入完成：成功 ${added} 人，失败 ${failed} 人（${failedDetails.slice(0, 3).join('；')}${failedDetails.length > 3 ? '…' : ''}）。`;
     if (added > 0 && failed === 0) {
       batchImportOpen.value = false;
     }
   } finally {
+    props.workspace.busy.value = false;
     batchImporting.value = false;
     batchImportProgress.value = '';
   }
@@ -387,14 +460,21 @@ function onWorkspaceKeyDown(event: KeyboardEvent) {
     void replayByKeyboard(true);
     return;
   }
-  if ((event.key === 'Delete' || event.key === 'Backspace') && selectedSeat.value?.person && !selectedSeat.value.locked) {
+  if (event.key === 'Delete' && selectedSeat.value?.person && !selectedSeat.value.locked) {
     event.preventDefault();
     void props.workspace.unassignSeat(selectedSeat.value.seatId);
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onWorkspaceKeyDown));
-onBeforeUnmount(() => window.removeEventListener('keydown', onWorkspaceKeyDown));
+onMounted(() => {
+  syncSeatingRailsForViewport();
+  window.addEventListener('resize', syncSeatingRailsForViewport);
+  window.addEventListener('keydown', onWorkspaceKeyDown);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncSeatingRailsForViewport);
+  window.removeEventListener('keydown', onWorkspaceKeyDown);
+});
 
 const highlightedSeatId = computed(() => {
   if (!selectedPerson.value || !projection.value) return undefined;
@@ -555,13 +635,27 @@ async function handleSeatClick(seatId: string) {
       props.workspace.error.value = impact.blockedReason;
       return;
     }
-    const assignedPersonId = selectedPerson.value.personId;
+    const assignedPerson = selectedPerson.value;
+    const assignedPersonId = assignedPerson.personId;
     const ok = await props.workspace.assignPersonToSeat(assignedPersonId, seatId);
     if (ok) {
-      const nextUnassigned = filteredPeople.value.find(
+      const nextIdx = filteredPeople.value.findIndex(
         p => p.personId !== assignedPersonId && !projection.value?.seatByPersonId.has(p.personId),
       );
+      const nextUnassigned = nextIdx >= 0 ? filteredPeople.value[nextIdx] : undefined;
       props.workspace.selectedPersonId.value = nextUnassigned?.personId;
+      lastQuickAssignWarnings.value = impact.softWarnings.map(w => `${w.ruleName}（${w.message}）`);
+      lastQuickAssignNotice.value = nextUnassigned
+        ? `已排入「${assignedPerson.name}」→ ${seat.entityName}·${seat.code}｜继续为「${nextUnassigned.name}」点选空席`
+        : `已排入「${assignedPerson.name}」→ ${seat.entityName}·${seat.code}｜当前列表已全部排完`;
+      if (nextIdx >= peopleVisibleLimit.value) {
+        peopleVisibleLimit.value = nextIdx + 20;
+      }
+      if (nextUnassigned) {
+        await nextTick();
+        const row = peopleList.value?.querySelector<HTMLElement>('.person-row.selected');
+        row?.scrollIntoView({ block: 'nearest' });
+      }
     }
     return;
   }
@@ -583,13 +677,24 @@ async function createFromCurrentDraft() {
 }
 
 function onPersonDragStart(event: DragEvent, personId: string) {
-  if (!props.canEdit || !activePlan.value || projection.value?.seatByPersonId.has(personId)) {
+  const p = props.workspace.peopleList.value.find(item => item.personId === personId);
+  if (
+    !props.canEdit
+    || !activePlan.value
+    || projection.value?.seatByPersonId.has(personId)
+    || p?.status === 'ABSENT'
+    || p?.status === 'CANCELLED'
+  ) {
     event.preventDefault();
     return;
   }
   event.dataTransfer?.setData('application/x-seating-person', personId);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
   props.workspace.selectedPersonId.value = personId;
+}
+
+function handleDropRejected(reason: string) {
+  props.workspace.error.value = reason;
 }
 
 async function handleDropPerson(personId: string, seatId: string) {
@@ -617,8 +722,8 @@ async function handleDragSwap(seatA: string, seatB: string) {
 </script>
 
 <template>
-  <div class="seating-workbench" aria-label="新版排座工作台">
-    <aside class="seating-left" aria-label="排座方案与人员清单">
+  <div class="seating-workbench" :class="{ 'left-collapsed': !leftRailOpen, 'right-collapsed': !rightRailOpen }" aria-label="新版排座工作台">
+    <aside v-show="leftRailOpen" class="seating-left" aria-label="排座方案与人员清单">
       <section class="seating-card">
         <div class="card-head">
           <h2>排座方案</h2>
@@ -692,14 +797,15 @@ async function handleDragSwap(seatA: string, seatB: string) {
         <ul ref="peopleList" class="people-list" :class="{ compact: compactPeople }" @keydown.esc.stop="peopleSearch?.focus()">
           <li v-for="person in visiblePeople" :key="person.personId">
             <button type="button" class="person-row"
-                    :class="{ selected: workspace.selectedPersonId.value === person.personId }"
-                    :draggable="canEdit && !!activePlan && !projection?.seatByPersonId.has(person.personId)"
+                    :class="{ selected: workspace.selectedPersonId.value === person.personId, 'is-inactive': person.status === 'ABSENT' || person.status === 'CANCELLED' }"
+                    :draggable="canEdit && !!activePlan && !projection?.seatByPersonId.has(person.personId) && person.status !== 'ABSENT' && person.status !== 'CANCELLED'"
                     @dragstart="onPersonDragStart($event, person.personId)"
                     :aria-pressed="workspace.selectedPersonId.value === person.personId"
                     @click="selectPerson(person.personId,$event)">
               <span class="person-main">
                 <strong>{{ person.name }}<small v-if="person.externalId" class="person-ext"> · {{ person.externalId }}</small></strong>
-                <small v-if="person.vipLevel && person.vipLevel !== 'NONE'" class="vip-tag">{{ person.vipLevel === 'STANDARD' ? '普通' : person.vipLevel }}</small>
+                <small v-if="person.status === 'ABSENT' || person.status === 'CANCELLED'" class="inactive-tag">{{ person.status === 'ABSENT' ? '缺席' : '已取消' }}</small>
+                <small v-else-if="person.vipLevel && person.vipLevel !== 'NONE' && person.vipLevel !== 'STANDARD'" class="vip-tag">{{ person.vipLevel }}</small>
               </span>
               <span class="person-sub-row">
                 <small class="person-meta">{{ person.department || '未分部门' }} · {{ person.title || '参会人' }}</small>
@@ -723,13 +829,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
     <main class="seating-center" aria-label="2D 分座画布区">
       <div class="seating-toolbar">
         <div v-if="projection" class="seating-stats">
-          <span><strong>{{ activePlan?.name }}</strong>（修订 {{ activePlan?.planRevision }}）</span>
+          <ElButton size="small" class="rail-toggle-btn" :aria-pressed="leftRailOpen" @click="toggleLeftRail">{{ leftRailOpen ? '收起人员' : '人员' }}</ElButton>
+          <span><strong>{{ activePlan?.name }}</strong>（r{{ activePlan?.planRevision }}）</span>
           <span>总席 {{ projection.counts.totalSeats }}</span>
-          <span class="stat-ok">已排 {{ projection.counts.assignedSeats }}</span>
+          <span class="stat-ok" :title="lockedOccupiedCount ? `含 ${lockedOccupiedCount} 席已锁定入座` : undefined">已排 {{ projection.counts.assignedSeats }}{{ lockedOccupiedCount ? `（锁${lockedOccupiedCount}）` : '' }}</span>
           <span>可用 {{ projection.counts.availableSeats }}</span>
-          <span>锁定 {{ projection.counts.lockedSeats }}</span>
+          <span :title="`已锁定入座 ${lockedOccupiedCount} + 锁定空席 ${lockedEmptyCount}`">锁定 {{ projection.counts.lockedSeats }}{{ lockedEmptyCount ? `（空${lockedEmptyCount}）` : '' }}</span>
           <span>不可用 {{ projection.counts.disabledSeats }}</span>
-          <span>未排人员 {{ projection.counts.unassignedPeople }}</span>
+          <span>未排 {{ projection.counts.unassignedPeople }}</span>
         </div>
         <div class="seating-toolbar-actions">
           <ElCheckbox v-if="canEdit && activePlan" v-model="quickAssignMode" size="small"
@@ -754,7 +861,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
             <ElOption value="department-cluster" label="同部门同桌聚拢" />
           </ElSelect>
           <ElButton v-if="canEdit && activePlan" type="primary" size="small"
-                    :disabled="workspace.busy.value || !projection?.counts.unassignedPeople || !projection?.counts.availableSeats"
+                    :disabled="autoStrategy === 'rule-set' ? workspace.busy.value : (workspace.busy.value || !projection?.counts.unassignedPeople || !projection?.counts.availableSeats)"
                     @click="autoStrategy === 'rule-set' ? emit('openRulesPlatform') : quickDialog?.preview({strategy:autoStrategy})">
             {{ autoStrategy === 'rule-set' ? '前往规则试排' : '预览智能补排' }}
           </ElButton>
@@ -781,9 +888,27 @@ async function handleDragSwap(seatA: string, seatB: string) {
               </ElDropdownMenu>
             </template>
           </ElDropdown>
+          <ElButton size="small" class="rail-toggle-btn" :aria-pressed="rightRailOpen" @click="toggleRightRail">{{ rightRailOpen ? '收起操作' : '操作' }}</ElButton>
         </div>
       </div>
 
+      <p v-if="!rightRailOpen" class="seating-banner info collapsed-right-strip" role="status">
+        <span>
+          <template v-if="selectedSeat">
+            当前席位：<strong>{{ selectedSeat.entityName }}·{{ selectedSeat.code }}</strong>（{{ selectedSeat.disabled ? '不可用' : selectedSeat.person ? selectedSeat.person.name : '空席' }}{{ selectedSeat.locked ? ' · 已锁定' : '' }}）
+          </template>
+          <template v-else-if="selectedPerson">当前人员：<strong>{{ selectedPerson.name }}</strong></template>
+          <template v-else>未选中席位或人员</template>
+        </span>
+        <ElButton size="small" link type="primary" @click="toggleRightRail">展开操作与发布</ElButton>
+      </p>
+      <p v-if="draftOutdated" class="seating-banner info draft-sync-banner" role="status">
+        <span>会场草稿「{{ currentDraftName }}」已更新至修订 {{ currentDraftRevision }}（当前方案基于修订 {{ activePlan?.draftRevision }}）。</span>
+        <ElButton v-if="canEdit && currentDraftId" size="small" :disabled="workspace.busy.value"
+                  @click="workspace.createPlanFromDraft(currentDraftId, `${currentDraftName || '会场'} · 同步方案`, true)">
+          同步新版会场并延续排座
+        </ElButton>
+      </p>
       <p v-if="swapSourceSeatId" class="seating-banner info" role="status">
         <span>正在互换席位：请点击目标席位完成对调（或按 Esc 取消）。</span>
         <ElButton size="small" @click="workspace.swapSourceSeatId.value = undefined">退出互换</ElButton>
@@ -798,22 +923,20 @@ async function handleDragSwap(seatA: string, seatB: string) {
                     @click="recoverSelection">查回命令结果</ElButton>
           <ElButton v-if="workspace.conflictNeedsReload.value && activePlan" size="small" :disabled="workspace.busy.value"
                     @click="recoverSelection">重新加载最新方案</ElButton>
+          <ElButton v-if="!workspace.pendingCommandId.value && !workspace.conflictNeedsReload.value"
+                    size="small" link aria-label="关闭错误提示" @click="workspace.error.value = ''">×</ElButton>
         </span>
       </p>
       <p v-else-if="quickAssignMode && canEdit && selectedPerson && !projection?.seatByPersonId.has(selectedPerson.personId)"
          class="seating-banner info" role="status">
         {{ viewMode === '3d'
           ? `3D 视图为只读观察模式：请切回 2D 后为「${selectedPerson.name}」点击空席安排。`
-          : `正在为「${selectedPerson.name}」选座：点击空席直接安排，或查找席位后确认。` }}
+          : (lastQuickAssignNotice || `正在为「${selectedPerson.name}」选座：点击空席直接安排，或查找席位后确认。`) }}
+        <span v-if="lastQuickAssignWarnings.length" class="quick-warn-inline">（提醒：{{ lastQuickAssignWarnings.join('；') }}）</span>
       </p>
-      <p v-else-if="draftOutdated" class="seating-banner info draft-sync-banner" role="status">
-        <span>会场草稿「{{ currentDraftName }}」已更新至修订 {{ currentDraftRevision }}（当前方案基于修订 {{ activePlan?.draftRevision }}）。</span>
-        <ElButton v-if="canEdit && currentDraftId" size="small" :disabled="workspace.busy.value"
-                  @click="workspace.createPlanFromDraft(currentDraftId, `${currentDraftName || '会场'} · 同步方案`, true)">
-          同步新版会场并延续排座
-        </ElButton>
+      <p v-else-if="lastQuickAssignNotice || workspace.message.value" class="seating-banner info" role="status">
+        {{ lastQuickAssignNotice || workspace.message.value }}
       </p>
-      <p v-else-if="workspace.message.value" class="seating-banner info" role="status">{{ workspace.message.value }}</p>
 
       <VenueSceneViewport v-if="activePlan && projection"
                           compact-observation :readonly="viewMode === '3d'"
@@ -836,25 +959,32 @@ async function handleDragSwap(seatA: string, seatB: string) {
                          :selected-seat-id="workspace.selectedSeatId.value"
                          :highlighted-seat-id="highlightedSeatId"
                          :swap-source-seat-id="swapSourceSeatId"
+                         :conflict-entity-ids="conflictEntityIds"
+                         :quick-assign-person-name="quickAssignPersonName"
                          @select-seat="handleSeatClick"
                          @drop-person="handleDropPerson"
-                         @drag-swap="handleDragSwap" />
+                         @drag-swap="handleDragSwap"
+                         @drop-rejected="handleDropRejected">
+          <template #legend>
+            <span class="seating-legend inline" aria-hidden="true">
+              <span><i class="dot available" />空闲可用</span>
+              <span><i class="dot assigned" />已排座</span>
+              <span><i class="dot vip" />VIP</span>
+              <span><i class="dot locked" />已锁定</span>
+              <span><i class="dot disabled" />不可用</span>
+              <span v-if="conflictEntityIds.length"><i class="dot conflict" />规则冲突</span>
+            </span>
+          </template>
+        </SeatingCanvas2D>
       </VenueSceneViewport>
       <div v-else class="seating-empty">
         <strong>{{ canEdit ? '请先在左侧选择或绑定会场草稿创建排座方案' : '当前活动暂无已创建的排座方案' }}</strong>
         <p>{{ canEdit ? '绑定后将冻结当前会场几何快照，人席分配与会场草稿相互独立、互不污染。' : '当前账号为只读权限，请联系活动编辑者绑定会场草稿并生成排座方案。' }}</p>
       </div>
-
-      <div class="seating-legend" aria-hidden="true">
-        <span><i class="dot available" />空闲可用</span>
-        <span><i class="dot assigned" />已排座</span>
-        <span><i class="dot locked" />已锁定</span>
-        <span><i class="dot disabled" />不可用</span>
-      </div>
     </main>
 
     <QuickAssignDialog ref="quickDialog" :workspace="workspace" :can-edit="canEdit"/>
-    <SeatingRightPanel ref="seatPanel" @assigned="focusOutcome" @back-to-lookup="seatLookup?.focus()"
+    <SeatingRightPanel v-show="rightRailOpen" ref="seatPanel" @assigned="focusOutcome" @back-to-lookup="seatLookup?.focus()"
       @locate-seat="locateSeat"
       @open-rules="emit('openRulesPlatform')"
       @preview-table="(entityId,department) => quickDialog?.preview({strategy:'table', entityId, department})"
@@ -1062,8 +1192,14 @@ async function handleDragSwap(seatA: string, seatB: string) {
             （{{ parsedBatchPeople.length - validBatchPeople.length }} 行有错误或编号重复将被跳过）
           </template>
         </p>
+        <ul v-if="parsedBatchPeople.some(r => r.error)" class="batch-error-list" role="alert">
+          <li v-for="row in parsedBatchPeople.filter(r => r.error).slice(0, 8)" :key="row.lineNo">
+            第 {{ row.lineNo }} 行「{{ row.name || '空' }}」：{{ row.error }}
+          </li>
+          <li v-if="parsedBatchPeople.filter(r => r.error).length > 8">… 另有 {{ parsedBatchPeople.filter(r => r.error).length - 8 }} 行异常</li>
+        </ul>
         <p v-if="batchImportProgress" class="hint" role="status" style="margin: 0; color: #1d4ed8;">{{ batchImportProgress }}</p>
-        <p v-if="batchImportResult" class="hint" role="status" style="margin: 0; color: #059669;">{{ batchImportResult }}</p>
+        <p v-if="batchImportResult" class="hint" role="status" :style="{ margin: 0, color: batchImportHadError ? '#b45309' : '#059669' }">{{ batchImportResult }}</p>
       </div>
       <template #footer>
         <ElButton :disabled="batchImporting" @click="batchImportOpen = false">关闭</ElButton>
@@ -1086,13 +1222,21 @@ async function handleDragSwap(seatA: string, seatB: string) {
   box-sizing: border-box;
   min-height: 0;
   display: grid;
-  grid-template-columns: 286px minmax(0, 1fr) 286px;
+  grid-template-columns: 272px minmax(0, 1fr) 288px;
   gap: 8px;
   padding: 8px 10px;
   background: #f1f5f9;
   overflow: hidden;
 }
-.seating-left, .seating-right {
+.seating-workbench.left-collapsed { grid-template-columns: minmax(0, 1fr) 288px; }
+.seating-workbench.right-collapsed { grid-template-columns: 272px minmax(0, 1fr); }
+.seating-workbench.left-collapsed.right-collapsed { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1280px) {
+  .seating-workbench { grid-template-columns: 244px minmax(0, 1fr) 264px; }
+  .seating-workbench.left-collapsed { grid-template-columns: minmax(0, 1fr) 264px; }
+  .seating-workbench.right-collapsed { grid-template-columns: 244px minmax(0, 1fr); }
+}
+.seating-left {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1108,7 +1252,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
   border: 1px solid #dbe2ee;
   border-radius: 12px;
 }
-.people-card, .releases-card {
+.people-card {
   flex: 1;
   min-height: 0;
 }
@@ -1134,8 +1278,10 @@ async function handleDragSwap(seatA: string, seatB: string) {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  max-height: 112px;
+  max-height: 82px;
+  padding-bottom: 4px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .dept-pill {
   display: inline-flex;
@@ -1235,6 +1381,12 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .person-main strong { flex: 1 1 auto; font-size: 13px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .person-sub-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-width: 0; }
 .vip-tag { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 600; }
+.inactive-tag { flex-shrink: 0; padding: 1px 5px; border-radius: 4px; background: #fee2e2; color: #991b1b; font-size: 10px; font-weight: 600; }
+.person-row.is-inactive { opacity: 0.65; cursor: pointer; }
+.rail-toggle-btn { margin-left: 0; padding: 0 7px; }
+.collapsed-right-strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quick-warn-inline { color: #92400e; font-weight: 500; }
+.batch-error-list { margin: 0; padding: 6px 10px 6px 24px; max-height: 110px; overflow-y: auto; border-radius: 6px; background: #fef2f2; color: #b91c1c; font-size: 12px; }
 .person-meta { font-size: 11px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .person-seat { flex-shrink: 0; font-size: 11px; color: #94a3b8; white-space: nowrap; }
 .person-seat.assigned { color: #1d4ed8; font-weight: 500; }
@@ -1314,35 +1466,21 @@ async function handleDragSwap(seatA: string, seatB: string) {
 }
 .seating-legend {
   display: flex;
-  gap: 14px;
-  padding: 6px 12px;
-  border-top: 1px solid #e2e8f0;
-  background: #f8fafc;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   font-size: 11px;
   color: #475569;
 }
-.seating-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.seating-legend.inline { padding: 0; border: 0; background: transparent; }
+.seating-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .seating-legend .dot { width: 9px; height: 9px; border-radius: 999px; display: inline-block; border: 1.5px solid transparent; }
-.seating-legend .dot.available { background: #fff; border-color: #2563eb; }
+.seating-legend .dot.available { background: #fff; border-color: #138576; }
 .seating-legend .dot.assigned { background: #2563eb; border-color: #1e40af; }
+.seating-legend .dot.vip { background: #2563eb; border-color: #d97706; }
 .seating-legend .dot.locked { background: #f59e0b; border-color: #b45309; }
 .seating-legend .dot.disabled { background: #cbd5e1; border-color: #64748b; }
-.release-list li {
-  display: grid;
-  gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  font-size: 12px;
-}
-.release-list li.active { border-color: #16a34a; background: #f0fdf4; }
-.detail-box, .person-focus-box, .table-batch-box { display: grid; gap: 6px; }
-.table-batch-box { margin-top: 6px; padding-top: 8px; border-top: 1px dashed #cbd5e1; }
-.table-batch-box :deep(.el-button) { margin-left: 0; justify-content: center; }
-.table-lock-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.table-lock-row :deep(.el-button) { justify-content: center; }
-.h5-link { display: inline-flex; align-items: center; height: 24px; line-height: 1; font-size: 12px; color: #1d4ed8; text-decoration: none; font-weight: 500; }
-.h5-link:hover { text-decoration: underline; }
+.seating-legend .dot.conflict { background: #fee2e2; border-color: #dc2626; }
 .draft-sync-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .seating-view-badge { font-size: 12px; color: #475569; font-weight: 500; }
 .swap-summary { margin: 0 0 6px; font-size: 13px; color: #0f172a; }

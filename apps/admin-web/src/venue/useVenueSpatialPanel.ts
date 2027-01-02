@@ -24,6 +24,8 @@ export function useVenueSpatialPanel(options: {
   getSceneManagement: () => HTMLElement | undefined;
   getWorkspaceHeading: () => HTMLElement | undefined;
   show2d: () => void;
+  openInspector?: () => void;
+  focusIssueTarget?: (target: { entityId?: string; feature?: SpaceFeatureItem }) => void;
   setPanelsForSpaces: () => void;
   toggleFeatureLayer: (kind: FeatureKind, value: boolean) => void;
   selectFeature: (featureId?: string) => void;
@@ -43,25 +45,38 @@ export function useVenueSpatialPanel(options: {
       : options.spatial.report.value?.issues.filter(i => i.status !== 'PASS' && i.x !== null && i.z !== null) ?? [],
   );
 
-  const spatialSummary = computed(() =>
-    !options.spatial.report.value
-      ? '尚未检查'
-      : options.spatial.stale.value
-        ? '上次报告已过期，请重检'
-        : '已完成基础排布检查（现场项待核验）',
-  );
+  const issueCounts = computed(() => {
+    const issues = options.spatial.report.value?.issues ?? [];
+    let failCount = 0;
+    let unknownCount = 0;
+    for (const item of issues) {
+      if (item.status === 'FAIL') failCount += 1;
+      else if (item.status === 'UNKNOWN') unknownCount += 1;
+    }
+    return { failCount, unknownCount };
+  });
+
+  const spatialSummary = computed(() => {
+    if (!options.spatial.report.value) return '尚未检查';
+    if (options.spatial.stale.value) return '上次报告已过期，请重检';
+    const { failCount, unknownCount } = issueCounts.value;
+    if (failCount > 0) return `发现 ${failCount} 项空间问题待处理`;
+    if (unknownCount > 0) return `受限检查完成（${unknownCount} 项未知待现场核验）`;
+    return '已完成受限基础检查（现场项待核验）';
+  });
 
   /**
    * 状态条上的短文案：完整说明保留在 aria-label 与 title，视觉上不再被固定宽度截断。
-   * 文案只描述报告状态，不暗示“通过”，避免把受限检查说成场地认证。
+   * 严格按报告 FAIL / UNKNOWN 如实表达，避免把受限检查或存在未知项说成“无碰撞”。
    */
-  const spatialBadge = computed(() =>
-    !options.spatial.report.value
-      ? '尚未检查'
-      : options.spatial.stale.value
-        ? '已过期·请重检'
-        : '基础无碰撞·当前',
-  );
+  const spatialBadge = computed(() => {
+    if (!options.spatial.report.value) return '尚未检查';
+    if (options.spatial.stale.value) return '已过期·请重检';
+    const { failCount, unknownCount } = issueCounts.value;
+    if (failCount > 0) return `有 ${failCount} 项问题`;
+    if (unknownCount > 0) return `${unknownCount} 项未知·待核验`;
+    return '受限检查·当前';
+  });
 
   async function openReport(click: MouseEvent) {
     reportTrigger = click.currentTarget instanceof HTMLElement ? click.currentTarget : undefined;
@@ -99,12 +114,18 @@ export function useVenueSpatialPanel(options: {
       options.setPanelsForSpaces();
       options.toggleFeatureLayer(feature.kind, true);
       options.selectFeature(feature.featureId);
+      options.openInspector?.();
+      await nextTick();
+      options.focusIssueTarget?.({ feature });
     } else if (entity) {
       options.changeLayer(entityDisplayLayer(entity), true);
       options.selectObject(entity.entityId);
+      options.openInspector?.();
+      await nextTick();
+      options.focusIssueTarget?.({ entityId: entity.entityId });
     }
     await nextTick();
-    document.querySelector<HTMLElement>('.room-canvas')?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>('.inspector .object-title, .pixi-surface')?.focus({ preventScroll: true });
   }
 
   async function inputForReport(kind: FeatureKind) {

@@ -42,8 +42,11 @@ let generation = 0;
 let listRequest = 0;
 let retry: {commandId: string; name: string; baseVersion: number; ruleSet: RuleSetV1} | undefined;
 
-/** 切换活动、方案或编辑基线时关闭旧对话框；迟到的请求不能操作新现场。 */
-watch([plan, rules, () => props.workspace.eventId.value, () => props.canEdit], () => { open.value = false; }, {flush:'sync'});
+/** 切换活动、方案或编辑权限时关闭旧对话框；后台规则刷新不中断正在浏览的模板/组合窗口。 */
+watch([() => plan.value?.planId, () => props.workspace.eventId.value, () => props.canEdit], () => { open.value = false; }, {flush:'sync'});
+watch(rules, () => {
+  if (mode.value !== 'combination' && mode.value !== 'library') open.value = false;
+}, {flush:'sync'});
 watch(open, visible => {
   generation++;
   if (!visible) {
@@ -203,7 +206,7 @@ function apply() {
           <div v-for="(rule, label) in {原规则:change.before, 新规则:change.after}" :key="label">
             <template v-if="rule"><strong>{{ label }}</strong> · {{ summary(rule) }}<br>
               {{ rule.enabled ? '已启用' : '已暂停' }} · {{ rule.strength === 'HARD' ? '必须满足' : '尽量满足' }} · 优先层 {{ rule.priorityTier }} · 权重 {{ rule.weight }}
-              <pre>{{ JSON.stringify(rule, null, 2) }}</pre></template>
+              <details class="raw-json-details"><summary>查看原始 JSON 配置</summary><pre>{{ JSON.stringify(rule, null, 2) }}</pre></details></template>
           </div>
         </details>
       </li></ol>
@@ -229,7 +232,9 @@ function apply() {
 </template>
 <style scoped>
 .presets { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
-.personal-btn { border-style:dashed; background:#f8fafc; }
+.personal-btn { border-style:dashed; background:#f8fafc; height:24px; min-height:24px; padding:0 10px; font-size:12px; }
+.raw-json-details { margin-top:4px; font-size:11px; color:#64748b; }
+.raw-json-details summary { cursor:pointer; }
 .pill {
   display: inline-flex;
   align-items: center;

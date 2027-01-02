@@ -40,6 +40,21 @@ const roleMode = ref<"attendee" | "staff">("attendee");
 const attendeeEventChoice = ref("venue-event-a");
 const attendeeTicketInput = ref("");
 const availableEventIds = ref<string[]>([]);
+const availableEvents = ref<EventSummary[]>([]);
+const isDesktopWide = ref(typeof window !== "undefined" ? window.innerWidth >= 900 : false);
+function syncViewportWidth() {
+  isDesktopWide.value = window.innerWidth >= 900;
+}
+function onGlobalKeyDown(event: KeyboardEvent) {
+  if (event.key === "Escape") {
+    if (lookupOpen.value) { lookupOpen.value = false; return; }
+    if (legendOpen.value) { legendOpen.value = false; return; }
+    if (eventSheetOpen.value) { eventSheetOpen.value = false; return; }
+    if (releaseSheetOpen.value) { releaseSheetOpen.value = false; return; }
+    if (planSheetOpen.value) { planSheetOpen.value = false; return; }
+    if (statsOpen.value) { statsOpen.value = false; return; }
+  }
+}
 
 const authorization = ref("");
 const signedIn = ref(false);
@@ -149,7 +164,9 @@ const mySeat = computed(() =>
 );
 
 const peerSeats = computed(() =>
-  projection.value && selectedSeat.value ? findPeerSeats(projection.value, selectedSeat.value, 6) : [],
+  roleMode.value === "attendee" && projection.value && selectedSeat.value
+    ? findPeerSeats(projection.value, selectedSeat.value, 6)
+    : [],
 );
 
 const peerSeatIds = computed(() => peerSeats.value.map(item => item.seatId));
@@ -253,6 +270,8 @@ function resetSessionData() {
 
 async function enterAsAttendee(options?: { query?: string; targetSeatId?: string; preferredEventId?: string }) {
   if (busy.value) return;
+  // 必须在 loadEventContext() 调用 resetSessionData() 清空输入框前捕获初始查座词。
+  const initialQuery = (options?.query ?? attendeeTicketInput.value).trim();
   busy.value = true;
   authError.value = "";
   roleMode.value = "attendee";
@@ -262,6 +281,8 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
     const list = await client.listEvents();
     authorization.value = token;
     events.value = list;
+    availableEvents.value = list;
+    availableEventIds.value = list.map(e => e.eventId);
     signedIn.value = true;
     const requestedEvent = options?.preferredEventId ?? attendeeEventChoice.value;
     const matchedEvent = requestedEvent ? list.find(e => e.eventId === requestedEvent) : list[0];
@@ -291,10 +312,9 @@ async function enterAsAttendee(options?: { query?: string; targetSeatId?: string
       return;
     }
 
-    const q = (options?.query ?? attendeeTicketInput.value).trim();
-    if (q) {
-      searchQuery.value = q;
-      await runAttendeeLookup(q);
+    if (initialQuery) {
+      searchQuery.value = initialQuery;
+      await runAttendeeLookup(initialQuery);
     } else if (eventId.value === "venue-event-a" || eventId.value.startsWith("showcase-")) {
       pickRepresentativeSeat();
     } else {
@@ -338,10 +358,15 @@ function disconnect() {
   signedIn.value = false;
   events.value = [];
   eventId.value = "";
+  mode.value = "release";
   statusMessage.value = "";
   statsOpen.value = false;
   legendOpen.value = false;
   resetSessionData();
+  if (window.location.hash) {
+    history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+  void probeAvailableEvents();
 }
 
 async function loadEventContext() {
@@ -575,9 +600,9 @@ async function runAttendeeLookup(q: string) {
     return;
   }
   const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
-  let matches = reply.matches;
-  let total = reply.totalMatches;
-  let truncated = reply.truncated;
+  let matches: readonly SeatLookupMatch[] = Array.isArray(reply.matches) ? reply.matches : [];
+  let total = typeof reply.totalMatches === "number" ? reply.totalMatches : matches.length;
+  let truncated = Boolean(reply.truncated);
   if (!matches.length && projection.value) {
     const localMatches = searchPlanProjection(projection.value, q, 50);
     if (localMatches.length) {
@@ -594,7 +619,13 @@ async function runAttendeeLookup(q: string) {
     promptPickMe: matches.length > 1,
   };
   if (matches.length === 1) {
-    await setMySeatAndFocus(matches[0].seatId);
+    if (!mySeatId.value) await setMySeatAndFocus(matches[0].seatId);
+    else {
+      selectedSeatId.value = matches[0].seatId;
+      activeZoneId.value = matches[0].zoneId;
+      await nextTick();
+      canvasRef.value?.focusSeat(matches[0].seatId);
+    }
   } else {
     lookupOpen.value = true;
     statusMessage.value = matches.length
@@ -605,6 +636,7 @@ async function runAttendeeLookup(q: string) {
 
 async function switchMode(nextMode: "release" | "plan") {
   if (mode.value === nextMode || roleMode.value === "attendee") return;
+  clearUndoAction();
   const previousSeatId = selectedSeatId.value;
   mode.value = nextMode;
   swapSourceSeatId.value = null;
@@ -670,6 +702,7 @@ function syncPlanSummary(state: SeatingPlanState) {
 
 async function selectPlan(nextPlanId: string) {
   if (!api.value || !eventId.value || !nextPlanId) return;
+  clearUndoAction();
   busy.value = true;
   actionError.value = "";
   conflictNotice.value = "";
@@ -727,9 +760,9 @@ async function runSearch() {
         await runAttendeeLookup(q);
       } else {
         const reply = await api.value.staffSeatLookup(eventId.value, q, selectedReleaseId.value || undefined);
-        let matches = reply.matches;
-        let total = reply.totalMatches;
-        let truncated = reply.truncated;
+        let matches: readonly SeatLookupMatch[] = Array.isArray(reply.matches) ? reply.matches : [];
+        let total = typeof reply.totalMatches === "number" ? reply.totalMatches : matches.length;
+        let truncated = Boolean(reply.truncated);
         if (!matches.length && projection.value) {
           const localMatches = searchPlanProjection(projection.value, q, 50);
           if (localMatches.length) {
@@ -766,7 +799,7 @@ async function runSearch() {
 }
 
 async function focusMatch(match: SeatLookupMatch) {
-  if (roleMode.value === "attendee") {
+  if (roleMode.value === "attendee" && !mySeatId.value) {
     await setMySeatAndFocus(match.seatId);
     return;
   }
@@ -979,6 +1012,7 @@ async function handleSetTableLocked(entityId: string, locked: boolean) {
     statusMessage.value = locked ? "本桌可用席位已全部锁定。" : "本桌暂无需要解锁的席位。";
     return;
   }
+  clearUndoAction();
   busy.value = true;
   actionError.value = "";
   conflictNotice.value = "";
@@ -1002,10 +1036,11 @@ async function handleSetTableLocked(entityId: string, locked: boolean) {
     pendingRecovery.value = null;
     statusMessage.value = `${locked ? "已锁定" : "已解锁"}本桌 ${doneCount} 个席位 · 方案修订 ${current.planRevision}`;
   } catch (error) {
+    const partial = doneCount > 0 ? `（已完成 ${doneCount}/${targets.length} 席）` : "";
     if (error instanceof SeatingHttpError && error.status === 409 && error.code === "REVISION_CONFLICT") {
-      conflictNotice.value = `${error.message}（当前服务端修订 ${error.currentRevision ?? "-"}）`;
+      conflictNotice.value = `${error.message}${partial}（当前服务端修订 ${error.currentRevision ?? "-"}）`;
     } else {
-      actionError.value = error instanceof Error ? error.message : "整桌批量锁定失败";
+      actionError.value = `${error instanceof Error ? error.message : "整桌批量锁定失败"}${partial}`;
     }
   } finally {
     busy.value = false;
@@ -1135,6 +1170,7 @@ function applyHashDeepLink() {
 async function probeAvailableEvents() {
   try {
     const list = await h5SeatingApi(basicToken("viewer", "viewer-local")).listEvents();
+    availableEvents.value = list;
     const ids = list.map(e => e.eventId);
     availableEventIds.value = ids;
     if (ids.length && !ids.includes(attendeeEventChoice.value)) {
@@ -1146,6 +1182,9 @@ async function probeAvailableEvents() {
 }
 
 onMounted(() => {
+  syncViewportWidth();
+  window.addEventListener("resize", syncViewportWidth);
+  window.addEventListener("keydown", onGlobalKeyDown);
   applyHashDeepLink();
   if (import.meta.env.VITE_DATA_SOURCE === "mock" && !signedIn.value) {
     /* 静态演示模式免登录直接进入演示会场查座视角。 */
@@ -1174,6 +1213,8 @@ watch(
   theme,
   (value) => {
     document.documentElement.classList.toggle("h5-dark", value === "dark");
+    // 同步 Vant 暗黑主题类至根节点，确保 teleport="body" 的弹窗/底部抽屉正确切换暗色。
+    document.documentElement.classList.toggle("van-theme-dark", value === "dark");
   },
   { immediate: true },
 );
@@ -1182,6 +1223,9 @@ onUnmounted(() => {
   viewRequest++;
   clearUndoAction();
   document.documentElement.classList.remove("h5-dark");
+  document.documentElement.classList.remove("van-theme-dark");
+  window.removeEventListener("resize", syncViewportWidth);
+  window.removeEventListener("keydown", onGlobalKeyDown);
   window.removeEventListener("hashchange", applyHashDeepLink);
 });
 </script>
@@ -1195,6 +1239,7 @@ onUnmounted(() => {
       :theme="theme"
       :busy="busy"
       :auth-error="authError"
+      :available-events="availableEvents"
       :available-event-ids="availableEventIds"
       @toggle-theme="theme = theme === 'dark' ? 'light' : 'dark'"
       @clear-auth-error="authError = ''"
@@ -1255,7 +1300,7 @@ onUnmounted(() => {
               show-action
               class="h5-van-search"
               maxlength="80"
-              :placeholder="roleMode === 'attendee' ? '搜姓名 / 票号 / 席位（重置我的座位）' : '搜姓名 / 工号 / 部门 / 席号…'"
+              :placeholder="roleMode === 'attendee' ? '搜姓名 / 票号 / 席位' : '搜姓名 / 工号 / 部门 / 席号…'"
               aria-label="搜索人员或席位"
               @search="runSearch"
               @clear="lookupOpen = false; lookupMatches = []"
@@ -1300,7 +1345,7 @@ onUnmounted(() => {
               <span class="pill-caret" aria-hidden="true">▾</span>
             </button>
             <VanButton v-if="canEdit && drafts.length" size="small" :disabled="busy" @click="openBindDraftDialog">
-              绑定新会场
+              绑定草稿
             </VanButton>
             <VanButton
               v-if="canEdit && planState"
@@ -1328,7 +1373,7 @@ onUnmounted(() => {
             >
               空 {{ projection.totals.availableSeats }}
             </button>
-            <span v-if="projection.totals.disabledSeats">· 停 {{ projection.totals.disabledSeats }}</span>
+            <span v-if="projection.totals.disabledSeats">· 不可用 {{ projection.totals.disabledSeats }}</span>
           </div>
           <button
             type="button"
@@ -1379,6 +1424,20 @@ onUnmounted(() => {
       </section>
 
       <main class="h5-stage">
+        <div
+          v-if="!sheetVisible && (actionError || conflictNotice)"
+          class="stage-global-alert"
+          :class="{ 'is-conflict': !!conflictNotice && !actionError }"
+          role="alert"
+        >
+          <span>{{ actionError || conflictNotice }}</span>
+          <button
+            type="button"
+            class="stage-alert-close"
+            aria-label="关闭提示"
+            @click="actionError = ''; conflictNotice = ''"
+          >×</button>
+        </div>
         <template v-if="activeDocument && projection">
           <H5SdkCanvas2D
             v-if="viewMode === '2d'"
@@ -1395,7 +1454,7 @@ onUnmounted(() => {
             :theme="theme"
             :show-zones="showZones"
             :legend-filter="legendFilter"
-            :bottom-inset="sheetVisible ? 260 : 0"
+            :bottom-inset="sheetVisible && !isDesktopWide ? 260 : 0"
             @select-seat="handleCanvasSelectSeat"
             @select-table="handleCanvasSelectTable"
             @fallback="handleSdk2DFallback"
@@ -1415,10 +1474,11 @@ onUnmounted(() => {
             :theme="theme"
             :show-zones="showZones"
             :legend-filter="legendFilter"
-            :bottom-inset="sheetVisible ? 260 : 0"
+            :bottom-inset="sheetVisible && !isDesktopWide ? 260 : 0"
             @select-seat="handleCanvasSelectSeat"
             @failed="handle3DFailed"
           />
+          <div v-if="loading3D" class="stage-3d-loading" role="status">正在加载 3D 立体视图…</div>
 
           <!-- 右侧浮动操控条（复刻原型 .fc 工具栏 + 2D/3D 立体看台切换，单手拇指易触达） -->
           <div class="fc-bar" role="group" aria-label="画布导览控制" @pointerdown.stop @pointerup.stop>
@@ -1536,7 +1596,7 @@ onUnmounted(() => {
               :class="{ on: legendFilter === 'disabled' }"
               @click="toggleLegendFilter('disabled')"
             >
-              <i class="dot disabled" /><span>停用</span><b>{{ legendCounts.disabled }}</b>
+              <i class="dot disabled" /><span>不可用</span><b>{{ legendCounts.disabled }}</b>
             </button>
             <button v-if="legendFilter" type="button" class="legend-clear" @click="legendFilter = null">
               清除状态筛选
@@ -1580,6 +1640,7 @@ onUnmounted(() => {
           @focus-seat="id => canvasRef?.focusSeat(id)"
           @jump-to-seat="jumpToSeat"
           @back-to-my-seat="mySeatId && setMySeatAndFocus(mySeatId)"
+          @set-my-seat="id => setMySeatAndFocus(id)"
           @start-swap="id => { swapSourceSeatId = id; selectedSeatId = null; searchQuery = ''; }"
           @cancel-swap="if (swapSourceSeatId) selectedSeatId = swapSourceSeatId; swapSourceSeatId = null;"
           @confirm-swap="handleConfirmSwap"
@@ -1596,18 +1657,20 @@ onUnmounted(() => {
         />
       </main>
 
-      <footer v-if="load3DError || statusMessage" class="h5-status" role="status">
-        <span class="status-text">{{ load3DError || statusMessage }}</span>
+      <div v-if="roleMode === 'staff' && mode === 'plan' && lastUndoAction" class="h5-undo-toast" :class="{ 'above-sheet': sheetVisible }" role="status">
+        <span class="h5-undo-text">已完成「{{ lastUndoAction.label }}」</span>
         <VanButton
-          v-if="roleMode === 'staff' && mode === 'plan' && lastUndoAction"
           size="mini"
           type="primary"
-          plain
+          class="h5-undo-btn"
           :disabled="busy"
           @click="executeUndoLast"
         >
-          撤销
+          撤销{{ lastUndoAction.label }}
         </VanButton>
+      </div>
+      <footer v-if="load3DError || statusMessage" class="h5-status" role="status">
+        <span class="status-text">{{ load3DError || statusMessage }}</span>
         <button
           v-if="roleMode === 'staff' && hasUnpublishedChanges && mode === 'release' && canEdit"
           type="button"
@@ -1649,6 +1712,8 @@ onUnmounted(() => {
         v-model:publish-name="publishName"
         :plan-revision="planState?.planRevision"
         :busy="busy"
+        :error="actionError"
+        :summary-text="projection ? `已排 ${projection.totals.occupiedSeats} / ${projection.totals.totalSeats} 席 · 空闲 ${projection.totals.availableSeats} · 锁定 ${projection.totals.lockedSeats}` : ''"
         @confirm="confirmPublishRelease"
       />
 
@@ -1658,6 +1723,7 @@ onUnmounted(() => {
         v-model:plan-name="bindPlanName"
         :drafts="drafts"
         :busy="busy"
+        :error="actionError"
         @confirm="confirmCreatePlan"
       />
       <VanActionSheet
@@ -1756,7 +1822,7 @@ onUnmounted(() => {
 .h5-topbar {
   display: grid;
   gap: 6px;
-  padding: 8px 10px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
   background: rgba(255, 255, 255, 0.96);
   border-bottom: 1px solid #dbe4f2;
   z-index: 15;
@@ -2016,9 +2082,9 @@ onUnmounted(() => {
 
 .lookup-dropdown {
   position: absolute;
-  top: 126px;
+  top: calc(96px + env(safe-area-inset-top, 0px));
   left: 10px;
-  right: 88px;
+  right: 10px;
   max-width: 480px;
   z-index: 40;
   border-radius: 14px;
@@ -2076,6 +2142,7 @@ onUnmounted(() => {
 
 .lookup-main {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -2152,6 +2219,7 @@ onUnmounted(() => {
   z-index: 12;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 5px;
 }
 
@@ -2359,7 +2427,11 @@ onUnmounted(() => {
 
 .dot.available {
   background: #ffffff;
-  border: 1px solid #64748b;
+  border: 1.5px solid #64748b;
+}
+.is-dark .dot.available {
+  background: transparent;
+  border: 1.5px solid #cbd5e1;
 }
 
 .dot.locked {
@@ -2403,12 +2475,95 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 12px;
+  padding: 5px 12px calc(5px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid #dbe4f2;
   background: #ffffff;
   font-size: 11px;
   color: #475569;
   min-width: 0;
+}
+.h5-undo-toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 5px 10px 5px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(2, 6, 23, 0.35);
+}
+.h5-undo-toast.above-sheet {
+  top: calc(108px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+.h5-undo-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h5-undo-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.stage-global-alert {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: rgba(254, 242, 242, 0.98);
+  color: #b91c1c;
+  font-size: 12px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+}
+.stage-global-alert.is-conflict {
+  border-color: #fde68a;
+  background: rgba(255, 251, 235, 0.98);
+  color: #92400e;
+}
+.is-dark .stage-global-alert {
+  border-color: #7f1d1d;
+  background: rgba(69, 10, 10, 0.95);
+  color: #fca5a5;
+}
+.stage-alert-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+.stage-3d-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  background: rgba(248, 250, 252, 0.72);
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 500;
+}
+.is-dark .stage-3d-loading {
+  background: rgba(15, 23, 42, 0.78);
+  color: #e2e8f0;
 }
 
 .h5-root.is-dark .h5-status {
@@ -2460,6 +2615,8 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 .status-tag-warn {
+  padding: 2px 8px;
+  border-radius: 999px;
   background: #fef3c7;
   color: #92400e;
   border: 1px solid #f59e0b;
@@ -2561,6 +2718,8 @@ body,
   border-color: #334155 !important;
 }
 .status-tag-warn {
+  padding: 2px 8px;
+  border-radius: 999px;
   background: #fef3c7;
   color: #92400e;
   border: 1px solid #f59e0b;
@@ -2570,6 +2729,60 @@ body,
   background: rgba(245, 158, 11, 0.2);
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.5);
+}
+
+/* 加固 Vant Teleport 弹窗与底部抽屉的不透明纯色背景、暗黑对比度与视口高度上限，
+ * 避免底层 WebGL/Pixi 画布透底以及 844px 手机视口下底部按钮被推出屏幕外。 */
+html.van-theme-dark {
+  --van-text-color-2: #94a3b8;
+  --van-background-2: #171d2b;
+  --van-background: #0f172a;
+  --van-border-color: #2f3a52;
+}
+.van-dialog,
+.van-dialog.h5-solid-dialog {
+  background: #ffffff !important;
+  opacity: 1 !important;
+}
+html.van-theme-dark .van-dialog,
+html.van-theme-dark .van-dialog.h5-solid-dialog {
+  background: #171d2b !important;
+  color: #f1f5f9 !important;
+  border: 1px solid #2f3a52;
+}
+.van-popup,
+.van-action-sheet {
+  background: #ffffff !important;
+  max-height: 78dvh !important;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+html.van-theme-dark .van-popup,
+html.van-theme-dark .van-action-sheet {
+  background: #171d2b !important;
+  color: #f1f5f9 !important;
+}
+html.van-theme-dark .van-action-sheet__item,
+html.van-theme-dark .van-action-sheet__cancel,
+html.van-theme-dark .van-action-sheet__header {
+  background: #171d2b !important;
+  color: #f1f5f9 !important;
+}
+html.van-theme-dark .van-action-sheet__gap {
+  background: #0f172a !important;
+}
+html.van-theme-dark .van-button--primary.van-button--disabled {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #64748b !important;
+  opacity: 0.72 !important;
+}
+html.van-theme-dark .van-field {
+  background: transparent;
+}
+html.van-theme-dark .van-field__control {
+  color: #f1f5f9;
 }
 
 .el-dialog {

@@ -217,7 +217,7 @@ async function createEvent() {
     </label>
     <small v-if="builtin">返回调整参数会保留名称和名单，分区需要按新布局重画。</small>
     <small>依次为编号、姓名、部门、职务、嘉宾等级、状态。前两列必填。</small>
-    <details ref="columnPanel" :open="!!columnNames || !!roster.errors.length">
+    <details ref="columnPanel" :open="!!columnNames || !!roster.errors.length || undefined">
       <summary>自定义人员字段（可选）</summary>
       <label>第 7 列起的列名
         <ElInput ref="columnInput" v-model="columnNames" aria-label="自定义列名" placeholder="例如 代表团，参会方式"/>
@@ -261,7 +261,10 @@ async function createEvent() {
     </label>
 
     <section v-if="checked" ref="resultsPanel" tabindex="-1" aria-label="本地预检结果" aria-live="polite">
-      <p v-if="canEdit">新活动：{{ eventName.trim() || '请先填写新活动名称' }}</p>
+      <p v-if="canEdit">
+        新活动：{{ eventName.trim() || '请先填写新活动名称' }}
+        <ElButton v-if="!eventName.trim()" link type="primary" size="small" @click="($event.currentTarget as HTMLElement)?.closest('.content')?.querySelector<HTMLInputElement>('input[aria-label=新活动名称]')?.focus()">去填写名称</ElButton>
+      </p>
       <b>本地预检 · {{ checked.issues.filter(i => i.severity === 'ERROR').length }} 项阻断</b>
       <p v-for="rule in mapped?.rules.filter(r => r.enabled !== false)" :key="rule.id">
         {{ rule.name }} · 命中 {{ checked.hits[rule.id]?.matchedPersonIds.length ?? 0 }} 人

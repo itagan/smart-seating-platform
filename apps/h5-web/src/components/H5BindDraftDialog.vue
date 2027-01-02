@@ -13,6 +13,7 @@ const props = defineProps<{
   draftId: string;
   planName: string;
   busy: boolean;
+  error?: string;
 }>();
 
 const emit = defineEmits<{
@@ -38,7 +39,11 @@ const draftActions = computed(() =>
 );
 
 function onSelectDraft(action: { value?: string }) {
-  if (action.value) emit("update:draftId", action.value);
+  if (action.value) {
+    emit("update:draftId", action.value);
+    const hit = props.drafts.find(item => item.draftId === action.value);
+    if (hit) emit("update:planName", `${hit.roomName} · 现场调座`);
+  }
   pickerOpen.value = false;
 }
 </script>
@@ -46,13 +51,15 @@ function onSelectDraft(action: { value?: string }) {
 <template>
   <VanDialog
     :show="open"
-    title="从会场草稿创建排座方案"
+    title="绑定会场草稿"
+    class-name="h5-solid-dialog"
     :show-confirm-button="false"
     :show-cancel-button="false"
+    :close-on-click-overlay="false"
     teleport="body"
     @update:show="emit('update:open', Boolean($event))"
   >
-    <div class="dialog-stack">
+    <form class="dialog-stack" @submit.prevent="!busy && draftId && planName.trim() && emit('confirm')">
       <p class="dialog-desc">读取当前活动在桌面会场端已保存的房间与席位骨架，保留全部桌台与席位编号对应关系。</p>
       <VanField
         :model-value="selectedDraftLabel"
@@ -60,7 +67,8 @@ function onSelectDraft(action: { value?: string }) {
         placeholder="请选择会场草稿"
         readonly
         is-link
-        @click="pickerOpen = true"
+        :disabled="busy"
+        @click="!busy && (pickerOpen = true)"
       />
       <VanField
         :model-value="planName"
@@ -68,15 +76,17 @@ function onSelectDraft(action: { value?: string }) {
         placeholder="请输入方案名称"
         maxlength="120"
         clearable
+        :disabled="busy"
         @update:model-value="emit('update:planName', $event)"
       />
+      <p v-if="error" class="dialog-error" role="alert">{{ error }}</p>
       <div class="dialog-actions">
-        <VanButton size="small" block @click="emit('update:open', false)">取消</VanButton>
-        <VanButton size="small" type="primary" block :disabled="busy || !draftId || !planName.trim()" @click="emit('confirm')">
+        <VanButton size="small" block :disabled="busy" @click="emit('update:open', false)">取消</VanButton>
+        <VanButton native-type="submit" size="small" type="primary" block :loading="busy" :disabled="busy || !draftId || !planName.trim()">
           创建方案
         </VanButton>
       </div>
-    </div>
+    </form>
   </VanDialog>
 
   <VanActionSheet
@@ -92,14 +102,19 @@ function onSelectDraft(action: { value?: string }) {
 <style scoped>
 .dialog-stack {
   display: grid;
-  gap: 8px;
-  padding: 8px 12px 14px;
+  gap: 10px;
+  padding: 10px 14px 16px;
 }
 .dialog-desc {
   margin: 0;
   font-size: 12px;
   color: var(--van-text-color-2, #475569);
   line-height: 1.5;
+}
+.dialog-error {
+  margin: 0;
+  font-size: 12px;
+  color: #dc2626;
 }
 .dialog-actions {
   display: grid;

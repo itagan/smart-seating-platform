@@ -878,34 +878,46 @@ export function useSeatingWorkspace(options: {
     return executePublish(eventId, payload, ruleRevision);
   }
 
-  async function addTemporaryPerson(input: {
-    externalId: string;
-    name: string;
-    department: string;
-    title: string;
-    vipLevel: string;
-    status: string;
-    customFields: Readonly<Record<string, string>>;
-  }) {
+  async function addTemporaryPerson(
+    input: {
+      externalId: string;
+      name: string;
+      department: string;
+      title: string;
+      vipLevel: string;
+      status: string;
+      customFields: Readonly<Record<string, string>>;
+    },
+    opts?: { skipRefresh?: boolean; skipBusy?: boolean },
+  ) {
     const client = api();
     const eventId = options.eventId.value;
-    if (!client || !eventId || !options.canEdit.value || busy.value) return null;
-    busy.value = true;
+    if (!client || !eventId || !options.canEdit.value) return null;
+    if (!opts?.skipBusy && busy.value) return null;
+    if (pendingCommandId.value || conflictNeedsReload.value) {
+      error.value = '请先查回上一条命令或重新加载最新方案后再添加人员。';
+      return null;
+    }
+    if (!opts?.skipBusy) busy.value = true;
     error.value = '';
     try {
       const reply = await client.addPerson(eventId, {
         commandId: nextId('addp'),
         ...input,
       });
-      await refreshOverview();
-      selectedPersonId.value = reply.person.personId;
-      message.value = `已临时补录「${reply.person.name}」（${reply.person.externalId}），可直接安排座位。`;
+      if (options.eventId.value !== eventId) return null;
+      if (!opts?.skipRefresh) {
+        await refreshOverview();
+        if (options.eventId.value !== eventId) return null;
+        selectedPersonId.value = reply.person.personId;
+        message.value = `已临时补录「${reply.person.name}」（${reply.person.externalId}），可直接安排座位。`;
+      }
       return reply.person;
     } catch (err) {
-      error.value = describeError(err);
+      if (options.eventId.value === eventId) error.value = describeError(err);
       return null;
     } finally {
-      busy.value = false;
+      if (!opts?.skipBusy) busy.value = false;
     }
   }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElButton } from '../ep';
 import type { PlacementInput } from './venue-draft-api';
 import { buildPlacementHoverPreview } from './pixi-overlays';
@@ -159,17 +159,27 @@ function onSurfaceContextMenu(event: MouseEvent) {
   }
   const rect = surface.value.getBoundingClientRect();
   const menuW = 196;
-  const menuH = 290;
+  const estMenuH = 360;
   const toolsEl = surface.value.querySelector<HTMLElement>('.canvas-tools');
   const bottomReserve = toolsEl ? toolsEl.offsetHeight + 24 : 16;
   const maxX = Math.max(8, rect.width - menuW - 8);
-  const maxY = Math.max(8, rect.height - bottomReserve - menuH);
+  const maxY = Math.max(8, rect.height - bottomReserve - estMenuH);
   const relX = event.clientX - rect.left;
   const relY = event.clientY - rect.top;
   const x = Math.max(8, Math.min(relX, maxX));
-  const rawY = relY + menuH > rect.height - bottomReserve ? relY - menuH : relY;
+  const rawY = relY + estMenuH > rect.height - bottomReserve ? relY - estMenuH : relY;
   const y = Math.max(8, Math.min(rawY, maxY));
   contextMenu.value = { x, y };
+  void nextTick(() => {
+    const menuEl = surface.value?.querySelector<HTMLElement>('.pixi-context-menu');
+    if (menuEl && surface.value) {
+      const actualH = menuEl.offsetHeight || estMenuH;
+      const adjustedMaxY = Math.max(8, rect.height - bottomReserve - actualH);
+      const nextY = relY + actualH > rect.height - bottomReserve ? relY - actualH : relY;
+      contextMenu.value = { x, y: Math.max(8, Math.min(nextY, adjustedMaxY)) };
+      menuEl.querySelector<HTMLElement>('[role="menuitem"]:not([disabled]):not([aria-disabled="true"])')?.focus();
+    }
+  });
 }
 
 function onHostPointerMove(event: PointerEvent) {
@@ -508,8 +518,51 @@ defineExpose({
   },
   fitCandidate: (_bottom?: number) => {
     if (!editor) return false;
+    const previews = props.previews ?? [];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const shape of previews) {
+      if (shape.kind === 'polygon') {
+        for (const p of shape.points) {
+          if (Number.isFinite(p.x) && Number.isFinite(p.z)) {
+            minX = Math.min(minX, p.x);
+            maxX = Math.max(maxX, p.x);
+            minZ = Math.min(minZ, p.z);
+            maxZ = Math.max(maxZ, p.z);
+          }
+        }
+      } else if (shape.kind === 'circle') {
+        const r = Math.max(0.2, shape.radius);
+        if (Number.isFinite(shape.x) && Number.isFinite(shape.z)) {
+          minX = Math.min(minX, shape.x - r);
+          maxX = Math.max(maxX, shape.x + r);
+          minZ = Math.min(minZ, shape.z - r);
+          maxZ = Math.max(maxZ, shape.z + r);
+        }
+      } else if ('width' in shape && 'depth' in shape && Number.isFinite(shape.x) && Number.isFinite(shape.z)) {
+        const hx = Math.max(0.2, shape.width / 2);
+        const hz = Math.max(0.2, shape.depth / 2);
+        minX = Math.min(minX, shape.x - hx);
+        maxX = Math.max(maxX, shape.x + hx);
+        minZ = Math.min(minZ, shape.z - hz);
+        maxZ = Math.max(maxZ, shape.z + hz);
+      }
+    }
+    if (Number.isFinite(minX)) {
+      editor.focusBounds({ minX, maxX, minZ, maxZ }, { padding: 64 });
+      return true;
+    }
     editor.fit();
     return true;
+  },
+  zoomBy: (factor: number) => {
+    if (!editor) return;
+    const vp = editor.getViewport();
+    if (!vp) return;
+    const nextScale = Math.max(0.15, Math.min(8, vp.scale * factor));
+    editor.setViewport({ scale: nextScale, center: vp.center });
   },
   focusPlacement: () => {
     host.value?.querySelector<HTMLElement>('canvas')?.focus();

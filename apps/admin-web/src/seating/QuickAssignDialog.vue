@@ -55,26 +55,40 @@ function preview(scope:Scope) {
     : scope.strategy === 'zone'
       ? planZoneAutoAssignments(projection, resolveZoneEntityIds([scope.zoneId], plan.document), scope.department)
       : planAutoAssignments(projection, 50, scope.strategy).pairs;
-  // 按已保存规则逐一校验硬约束，避免推荐出提交即报 422 的违规名单。
+  // 仅当规则已保存（ruleRevision > 0）时按服务端基线复核硬约束，避免混入未保存本地建议。
+  const effectiveRules = workspace.ruleSetRevision.value > 0
+    ? workspace.ruleSetV1.value
+    : { schemaVersion: 1 as const, rules: [] };
   let simPlan: PlanState = plan;
   let simProjection = projection;
   const pairs: Array<(typeof rawPairs)[number]> = [];
+  const blockedReasons = new Map<string, string>();
   for (const pair of rawPairs) {
-    const impact = previewManualAssign(simPlan, simProjection, workspace.ruleSetV1.value, pair.person.personId, pair.seat.seatId);
-    if (impact.blockedReason) continue;
+    const impact = previewManualAssign(simPlan, simProjection, effectiveRules, pair.person.personId, pair.seat.seatId);
+    if (impact.blockedReason) {
+      if (!blockedReasons.has(pair.person.personId)) {
+        blockedReasons.set(pair.person.personId, impact.blockedReason);
+      }
+      continue;
+    }
     pairs.push(pair);
     simPlan = {
       ...simPlan,
       assignments: [...simPlan.assignments, { personId: pair.person.personId, seatId: pair.seat.seatId, locked: false }],
     };
-    simProjection = projectSeatingState(simPlan);
+    // 仅当存在已保存规则时才需要重建中间态投影以复核同桌/容量类约束
+    if (effectiveRules.rules.length > 0) {
+      simProjection = projectSeatingState(simPlan);
+    }
   }
-  // 快捷策略只解释本次筛选和可用空席，保存规则由提交事务复核。
+  // 快捷策略只解释本次筛选、硬规则阻断与可用空席，保存规则由提交事务复核。
   const assigned = new Set(pairs.map(p => p.person.personId));
   const department = scope.strategy === 'table' || scope.strategy === 'zone' ? scope.department?.trim() : undefined;
   const remaining = projection.unassignedPeople.filter(p => !assigned.has(p.personId)).map(person => {
     const status = eligibilityIssue(person);
     if (status) return {person,reason:status};
+    const blocked = blockedReasons.get(person.personId);
+    if (blocked) return {person,reason:blocked};
     if (department && person.department !== department) return {person,reason:'不在所选部门，请调整部门筛选。'};
     if (scope.strategy === 'table') return {person,reason:'本桌没有剩余可用席位，请换桌或检查锁定、停用状态。'};
     if (scope.strategy === 'zone') return {person,reason:`「${scope.zoneName}」没有剩余可用席位，请换区或检查锁定、停用状态。`};

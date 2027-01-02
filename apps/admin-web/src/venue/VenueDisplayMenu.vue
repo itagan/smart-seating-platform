@@ -190,8 +190,8 @@ onBeforeUnmount(() => window.removeEventListener('pointerdown', onOutsidePointer
       <template v-if="view === '2d'">
         <!-- 非传送下拉不能被原生label包裹，否则点选option会再次激活input并重开下拉。
              控件已有独立aria-label，行标题用span保持可读关联。 -->
-        <div class="display-row"><span>名称</span><ElSelect class="mode-select" aria-label="2D名称显示" :model-value="display.names" :teleported="false" @update:model-value="updateNames"><ElOption value="auto" label="自动避让" /><ElOption value="hidden" label="隐藏" /></ElSelect></div>
-        <div class="display-row"><span>席号</span><ElSelect class="mode-select" aria-label="2D席号显示" :model-value="display.seats" :teleported="false" @update:model-value="updateSeats"><ElOption value="auto" label="自动避让" /><ElOption value="hidden" label="隐藏" /><ElOption value="full" label="全席号压力对照" /></ElSelect></div>
+        <div class="display-row"><span>名称</span><ElSelect class="mode-select" aria-label="2D名称显示" :model-value="display.names" @update:model-value="updateNames"><ElOption value="auto" label="自动避让" /><ElOption value="hidden" label="隐藏" /></ElSelect></div>
+        <div class="display-row"><span>席号</span><ElSelect class="mode-select" aria-label="2D席号显示" :model-value="display.seats" @update:model-value="updateSeats"><ElOption value="auto" label="自动避让" /><ElOption value="hidden" label="隐藏" /><ElOption value="full" label="全席号压力对照" /></ElSelect></div>
         <ElCheckbox class="grid-choice" :model-value="display.grid" aria-label="显示画布网格" @update:model-value="updateGrid">显示网格</ElCheckbox>
         <ElCheckbox class="grid-choice" :model-value="display.scale" aria-label="显示标尺与刻度" @update:model-value="updateScale">显示标尺与刻度</ElCheckbox>
       </template>

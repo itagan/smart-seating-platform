@@ -262,14 +262,29 @@ watch(() => props.selectedSeat?.entityId, () => {
 });
 
 const shareCopied = ref(false);
+const shareCopyError = ref('');
 async function copyH5Url() {
   if (!props.h5Url) return;
+  shareCopyError.value = '';
   try {
-    await navigator.clipboard.writeText(props.h5Url);
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(props.h5Url);
+    } else {
+      const textarea = document.createElement('textarea');
+      textarea.value = props.h5Url;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (!ok) throw new Error('浏览器未允许复制');
+    }
     shareCopied.value = true;
     setTimeout(() => { shareCopied.value = false; }, 2000);
   } catch {
     shareCopied.value = false;
+    shareCopyError.value = '复制失败，请手动打开或复制 H5 链接';
   }
 }
 
@@ -302,25 +317,61 @@ function locateNextAvailableSeat() {
   }
 }
 
-async function executeTableTransfer() {
+const transferPreview = shallowRef<{
+  sourceTable: string;
+  targetTable: string;
+  pairs: readonly { personId: string; seatId: string; label: string }[];
+  softWarnings: readonly { ruleName: string; message: string }[];
+} | null>(null);
+
+function requestTableTransferPreview() {
   const currentPlan = plan.value;
   const proj = props.projection;
   const seat = props.selectedSeat;
   if (!currentPlan || !proj || !seat || !transferTargetId.value || props.workspace.busy.value) return;
+  if (props.workspace.pendingCommandId.value || props.workspace.conflictNeedsReload.value || rulesPending.value) {
+    props.workspace.error.value = '请先完成规则读取/保存或处理待恢复命令后再迁移整桌。';
+    return;
+  }
   const result = planTableTransfer(currentPlan, proj, props.workspace.ruleSetV1.value, seat.entityId, transferTargetId.value);
   if (result.blockedReason) {
     props.workspace.error.value = result.blockedReason;
     return;
   }
   if (!result.pairs.length) return;
+  const targetSeat = proj.seats.find(s => s.entityId === transferTargetId.value);
+  transferPreview.value = {
+    sourceTable: seat.entityName,
+    targetTable: targetSeat?.entityName ?? transferTargetId.value,
+    pairs: result.pairs.map((p) => {
+      const person = currentPlan.people.find(item => item.personId === p.personId);
+      const fromSeat = proj.seatByPersonId.get(p.personId);
+      const toSeat = proj.seatsById.get(p.seatId);
+      return {
+        personId: p.personId,
+        seatId: p.seatId,
+        label: `${person?.name ?? p.personId}：${fromSeat?.code ?? '?'} → ${toSeat?.entityName ?? ''}·${toSeat?.code ?? p.seatId}`,
+      };
+    }),
+    softWarnings: [],
+  };
+}
+
+async function confirmTableTransfer() {
+  const currentPlan = plan.value;
+  const current = transferPreview.value;
+  if (!currentPlan || !current || props.workspace.busy.value) return;
   const applied = await props.workspace.applyRuleCandidate(
     currentPlan,
     props.workspace.ruleSetRevision.value,
-    result.pairs,
+    current.pairs.map(p => ({ personId: p.personId, seatId: p.seatId, reason: `整桌迁移：${current.sourceTable} → ${current.targetTable}` })),
     false,
     createUuid(),
   );
-  if (applied) transferTargetId.value = '';
+  if (applied || props.workspace.conflictNeedsReload.value) {
+    transferPreview.value = null;
+    if (applied) transferTargetId.value = '';
+  }
 }
 
 async function showBasis(id: string) {
@@ -502,8 +553,8 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
               <ElOption v-for="t in transferTargets" :key="t.entityId" :value="t.entityId"
                         :label="`${t.entityName}（空${t.available}席）`" />
             </ElSelect>
-            <ElButton size="small" :disabled="workspace.busy.value || !transferTargetId" @click="executeTableTransfer">
-              迁移
+            <ElButton size="small" :disabled="workspace.busy.value || !transferTargetId" @click="requestTableTransferPreview">
+              预览迁移
             </ElButton>
           </div>
           <div class="table-lock-row">
@@ -540,6 +591,16 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
         </ElButton>
       </div>
       </template>
+      <template v-else>
+        <p class="collapsed-context-strip" role="status">
+          <template v-if="selectedSeat">
+            <strong>{{ selectedSeat.entityName }}·{{ selectedSeat.code }}</strong>
+            <span>{{ selectedSeat.disabled ? '不可用' : selectedSeat.person ? selectedSeat.person.name : '空席' }}{{ selectedSeat.locked ? ' · 已锁定' : '' }}</span>
+          </template>
+          <span v-else-if="selectedPerson">已选：{{ selectedPerson.name }}</span>
+          <span v-else>尚未选中席位或人员</span>
+        </p>
+      </template>
     </section>
 
     <section class="seating-card releases-card">
@@ -557,6 +618,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
           </a>
         </div>
       </div>
+      <div v-if="shareCopyError" class="impact-warn" role="status">{{ shareCopyError }}</div>
       <div v-if="live" class="release-context" :class="{ switching }" role="status">
         <strong>查座使用 v{{ live.versionNumber }} · {{ sourceName }} r{{ live.planRevision }}</strong>
         <span v-if="switching">编辑 r{{ plan?.planRevision }} · {{ plan?.name }}</span>
@@ -566,7 +628,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <section v-if="preflight" class="preflight-box" aria-label="发布前核对">
         <div><b>编辑方案：</b>{{ preflight.planName }}（座次 r{{ preflight.planRevision }} · 已排 {{ preflight.assignedCount }}/{{ preflight.totalSeats }}）</div>
         <div><b>查座生效：</b>{{ preflight.liveVersionLabel }}</div>
-        <div><b>规则与校验：</b>r{{ preflight.ruleRevision }} · {{ preflight.validationSourceLabel }}</div>
+        <div><b>规则与校验：</b>{{ preflight.ruleRevision ? `r${preflight.ruleRevision}` : '暂无已保存规则' }} · {{ preflight.validationSourceLabel }}</div>
         <div><b>未排人数：</b>{{ preflight.unassignedCount }} 人（不阻断发布）</div>
         <div v-if="!workspace.ruleBaselineReady.value && workspace.ruleSyncStatus.value === 'loading'" class="hint" role="status">
           正在读取规则基线…
@@ -622,13 +684,17 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
         <div v-if="reviewing && live && plan" ref="reviewBox" tabindex="-1" role="group"
           aria-label="确认切换查座方案" class="publish-review" @keydown.esc.stop.prevent="cancelReview">
           <strong>将切换至另一方案</strong>
-          <span>发布后，查座端将使用「{{ plan.name }}」的 {{ plan.assignments.length }} 人座次（r{{ plan.planRevision }} · 规则 r{{ workspace.ruleSetRevision.value }}）。v{{ live.versionNumber }} 保留在历史版本中。</span>
+          <span>发布后，查座端将使用「{{ plan.name }}」的 {{ plan.assignments.length }} 人座次（r{{ plan.planRevision }} · {{ workspace.ruleSetRevision.value ? `规则 r${workspace.ruleSetRevision.value}` : '无已保存规则' }}）。v{{ live.versionNumber }} 保留在历史版本中。</span>
+          <span v-if="preflight && preflight.unassignedCount > 0">仍有 {{ preflight.unassignedCount }} 位人员尚未入座。</span>
+          <span v-if="preflight && preflight.validationSource !== 'SERVER_SYNCED'">校验提示：{{ preflight.validationSourceLabel }}</span>
           <div>
             <ElButton size="small" @click="cancelReview">取消</ElButton>
             <ElButton type="primary" size="small" @click="handlePublish(true)">确认切换并发布</ElButton>
           </div>
         </div>
-        <ElButton v-else ref="publishButton" type="primary" size="small" :disabled="blocked || !!workspace.pendingPublish.value || !preflight?.canPublish"
+        <ElButton v-else ref="publishButton" type="primary" size="small"
+                  :disabled="blocked || !!workspace.pendingPublish.value || !preflight?.canPublish"
+                  :title="workspace.pendingPublish.value ? '请先查回或取消上一条发布请求' : preflight?.blockers[0]?.message || (blocked ? '请先处理当前操作或重新加载方案' : undefined)"
                   @click="handlePublish()">
           {{ switching ? '核对并切换发布方案' : '发布为当前查座版' }}
         </ElButton>
@@ -664,6 +730,32 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <p v-else class="hint">尚未发布正式排座版本。</p>
     </section>
     <TableBatchDialog ref="tableDialog" :workspace="workspace" :can-edit="canEdit" />
+    <ElDialog
+      class="seating-solid-dialog"
+      title="核对整桌迁移"
+      :model-value="!!transferPreview"
+      width="min(480px, 92vw)"
+      append-to-body
+      :show-close="!workspace.busy.value"
+      :close-on-click-modal="false"
+      @update:model-value="v => { if (!v && !workspace.busy.value) transferPreview = null; }"
+    >
+      <template v-if="transferPreview">
+        <p class="hint" style="margin-bottom: 8px">
+          将从「<b>{{ transferPreview.sourceTable }}</b>」迁移 <b>{{ transferPreview.pairs.length }}</b> 位未锁定人员至「<b>{{ transferPreview.targetTable }}</b>」：
+        </p>
+        <ul class="preflight-list">
+          <li v-for="p in transferPreview.pairs" :key="p.personId">{{ p.label }}</li>
+        </ul>
+        <p v-if="workspace.error.value" class="impact-block" role="alert">{{ workspace.error.value }}</p>
+      </template>
+      <template #footer>
+        <ElButton :disabled="workspace.busy.value" @click="transferPreview = null">取消</ElButton>
+        <ElButton type="primary" :loading="workspace.busy.value" :disabled="workspace.busy.value" @click="confirmTableTransfer">
+          确认迁移
+        </ElButton>
+      </template>
+    </ElDialog>
     <ElDialog v-model="publishConfirmOpen" class="seating-solid-dialog" title="确认发布当前查座版" width="min(480px, 92vw)" append-to-body>
       <div v-if="preflight" class="publish-confirm-body">
         <p>
@@ -805,6 +897,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
 .release-list {
   flex: 1;
   min-height: 0;
+  max-height: 260px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -812,6 +905,18 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
   display: grid;
   gap: 4px;
   align-content: start;
+}
+.collapsed-context-strip {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
 }
 .release-list li {
   display: grid;

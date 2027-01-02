@@ -33,12 +33,20 @@ const visibleGroups = computed(() => {
 });
 
 function printCards() {
+  document.body.classList.add('printing-table-cards');
+  const cleanup = () => {
+    document.body.classList.remove('printing-table-cards');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
   window.print();
+  // 某些浏览器或取消打印可能不触发 afterprint，兜底清理
+  setTimeout(cleanup, 2000);
 }
 </script>
 
 <template>
-  <ElDialog class="seating-solid-dialog" :model-value="true" :title="`桌签打印预览 · ${planName}（r${revision}）`"
+  <ElDialog class="seating-solid-dialog seating-print-cards-dialog" :model-value="true" :title="`桌签打印预览 · ${planName}（r${revision}）`"
             width="min(92vw, 820px)" append-to-body @close="emit('close')">
     <div class="table-cards-toolbar">
       <ElCheckbox v-model="onlyAssigned">仅显示已有人员入座的桌组</ElCheckbox>

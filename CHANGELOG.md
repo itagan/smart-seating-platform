@@ -2,6 +2,15 @@
 
 ## 未发布
 
+### 2027-01-02 · 智能排座平台双端 UI 与交互流程全面检查与优化（`feat/ui-ux-comprehensive-polish`）
+
+- **静态演示适配器与浮标体验**（[static-showcase-mock.ts](apps/shared/static-showcase-mock.ts)）：修复 H5 搜索返回契约（对齐 `SeatLookupReply`，解决 `TypeError` 崩溃并支持同名消歧）；修复 `SetSeatLock` 解锁未同步 `assignment.locked` 导致预锁席位无法解锁；预留 3 位未排人员与一对同名「张伟」；补齐规则集 GET/PUT/validate、临时加人、绑定草稿、空间检查报告、命令回执与批量排座命令 Mock 路由；演示角标改为默认折叠的紧凑胶囊并避开 PC 状态栏/右栏与 H5 顶栏/底栏/SeatSheet。
+- **PC 会场搭建工作台**（[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[VenueH5PublishDialog.vue](apps/admin-web/src/venue/VenueH5PublishDialog.vue)、[useVenueSpatialPanel.ts](apps/admin-web/src/venue/useVenueSpatialPanel.ts)、[useVenuePanels.ts](apps/admin-web/src/venue/useVenuePanels.ts) 等）：修复空间检查顶栏徽标误报「基础无碰撞」（如实区分 `FAIL` / `UNKNOWN` / `受限检查`）；修复空间问题定位失效；将 `lockedDragNotice` 与错误条移入画布内绝对浮层避免触发重排；守卫顶栏导航切换防静默丢失未保存编辑；修复 H5 发布弹窗横向溢出、文案矛盾与关闭保护；区分静态演示与本地联调徽标；修复 `1440/1280/1100px` 顶栏与 `规则编排 →` 溢出、窄屏侧栏互斥与笔记本 Sticky 标题裁切；补齐 2D 缩放控制与 `fitCandidate` 真实包围盒聚焦；优化 3D 大屏文字防裁切、房间单列尺寸输入、历史菜单外部点击关闭、批量模式快捷切换、多选快捷条收纳、案例弹窗加载/重试态与弹窗回焦辅助。
+- **PC 排座工作台**（[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue) 等）：移除父级覆盖右栏滚动的死 CSS 规则，确保笔记本高度下发布按钮与版本列表可达；新增左右栏独立收起与单行上下文摘要条；解耦 `draftOutdated` 提示并保留快速排座合并反馈；补齐冲突高亮透传、VIP/锁定/不可用清晰标识、拖拽换座防平移与拒绝提示、批量 CSV 导入单次刷新与逐行错误展示、整桌迁移确认预览、桌签打印 `@media print` 样式及全局 `.seating-solid-dialog`。
+- **PC 规则编排与向导弹窗**（[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)、[RuleSelectorEditor.vue](apps/admin-web/src/seating/RuleSelectorEditor.vue)、[RuleTrialReview.vue](apps/admin-web/src/seating/RuleTrialReview.vue) 等）：试排预览期间保护画布点击不误改规则，新增显式「画布点选绑定」开关；修复冲突定位不移动画布视角、条件行横向挤压、`RuleTrialReview` 重复分页按钮与试排期间 `SeatLookup` 滞后；提升「必须」「提醒」徽标对比度，补齐图例灰色「不可用」态，增加单条规则删除 6 秒撤销与左右栏折叠；优化预设/模板/迁移/字段/首场弹窗的 `Esc` 安全性与禁用原因提示。
+- **H5 移动端查座与轻量调座**（[App.vue](apps/h5-web/src/App.vue)、[H5LoginGate.vue](apps/h5-web/src/components/H5LoginGate.vue)、[H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue)、[H5SdkCanvas2D.vue](apps/h5-web/src/components/H5SdkCanvas2D.vue)、[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue) 等）：修复入口查座词被清空、活动选择器写死演示项、未选座时全局错误不可见、Vant `teleport` 弹窗穿底与暗黑对比度缺陷（同步 `van-theme-dark` 至根节点并加固背景与 `78dvh` 高度上限）；通过几何签名比对保留工作人员改座后的 2D 缩放视野；修复 3D `stageView` 真实席位视角、分区背景切换、`safe-area-inset-*`、`.fc-bar` 紧凑对齐与撤销独立浮层；新增「设为我的座位」与离线导览卡文本折行及长按保存预览弹窗；统一跨端术语与状态标签语义，移除残留无效 `.el-*` 样式。
+- **实测验证**：`apps/admin-web`（`check`、62/329 单测、`build`、4/4 `test:sites`、`build:pages`）与 `apps/h5-web`（`check`、8/28 单测、`build`、`build:pages`）全部通过；真实 Chromium 复验 PC（`1440×900` & `1100×800`）与 H5（`390×844` 浅色/深色），零控制台或未捕获异常。未覆盖项：真实 Java/MySQL 后端并发、真机 iOS/Android 微信 WebView 实机回归。
+
 ### Venue Engine SDK 0.47.0 正式版升级与适配
 
 - `apps/admin-web`（`@itagan/venue-engine`、`@itagan/venue-seating`、`@itagan/venue-three`）与 `apps/h5-web`（`@itagan/venue-engine`、`@itagan/venue-three`）精确升级至 npm 官方正式版 `0.47.0`，无重复 PixiJS/Three.js 与临时引用。

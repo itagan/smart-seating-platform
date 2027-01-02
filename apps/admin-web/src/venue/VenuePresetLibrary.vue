@@ -285,6 +285,7 @@ function choose(preset: ObjectPreset) {
 }
 .preset-category-tabs button {
   height: 24px;
+  min-height: 0;
   padding: 0 4px;
   border: 0;
   border-radius: 6px;
