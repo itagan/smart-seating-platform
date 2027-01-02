@@ -147,11 +147,21 @@ export function buildH5VenueDocument(
 
   for (const seat of seats) {
     const owner = entityById.get(seat.entityId);
-    // 圆桌、长桌、课桌按相对桌心/对边朝向；剧院排座与 U 形桌在 2D 平面保持与桌体/行向对齐，避免直排席位因径向偏角呈现锯齿菱形。
-    const facingDeg =
-      owner && (owner.kind === 'THEATER' || owner.kind === 'U_SHAPE')
-        ? yawRadToClockwiseDeg(owner.rotationY)
-        : yawRadToClockwiseDeg(computeSeatFacingYaw(seat, owner, focalStage));
+    /*
+     * 朝向约定桥接：
+     * - SDK（@itagan/venue-engine / @itagan/venue-three）默认座椅正面朝向 -Z（靠背在 +Z），
+     *   故 `rotation = 0°` 面向正北（舞台方向），与 THEATER / U_SHAPE 桌体朝向一致；
+     * - `computeSeatFacingYaw` 来自 `three-furniture.ts`，其旧椅模约定正面朝向 +Z（靠背在 -Z），
+     *   转换为 SDK 角度时必须加 180° 并归一化到 (-180, 180]，否则圆桌/长桌/课桌座椅全部背对桌子。
+     */
+    let facingDeg: number;
+    if (owner && (owner.kind === 'THEATER' || owner.kind === 'U_SHAPE')) {
+      facingDeg = yawRadToClockwiseDeg(owner.rotationY);
+    } else {
+      const rawDeg = yawRadToClockwiseDeg(computeSeatFacingYaw(seat, owner, focalStage)) + 180;
+      const wrapped = ((((rawDeg + 180) % 360) + 360) % 360) - 180;
+      facingDeg = wrapped === -180 ? 180 : wrapped;
+    }
     doc.seats.push({
       id: seat.seatId,
       anchorId: seat.anchorId,

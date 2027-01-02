@@ -151,13 +151,14 @@ describe('venue-sdk-viewer', () => {
     expect(document.entities.find((e) => e.id === 'sofa-1')?.appearance?.parts).toHaveLength(1);
   });
 
-  it('圆桌席位按相对桌心朝向输出 rotation，剧院排座与 U 形桌保持行向对齐', () => {
+  it('圆桌席位按 SDK -Z 正向朝向桌心输出 rotation，剧院排座与 U 形桌保持行向对齐', () => {
     const { document } = buildH5VenueDocument(scene, seats);
-    // rt-1 位于 (6, 6)，s-1 在东侧 (6.9, 6) 应朝西（+90°），s-2 在西侧 (5.1, 6) 应朝东（-90°）
+    // SDK 椅模靠背在 +Z、正面朝 -Z：rt-1 位于 (6, 6)，
+    // s-1 在东侧 (6.9, 6) 应朝西（rotation = -90°），s-2 在西侧 (5.1, 6) 应朝东（rotation = +90°）
     const s1 = document.seats.find((s) => s.id === 's-1');
     const s2 = document.seats.find((s) => s.id === 's-2');
-    expect(s1?.rotation).toBe(90);
-    expect(s2?.rotation).toBe(-90);
+    expect(s1?.rotation).toBe(-90);
+    expect(s2?.rotation).toBe(90);
 
     const { document: theaterDoc } = buildH5VenueDocument(
       {
