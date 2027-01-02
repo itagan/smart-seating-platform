@@ -56,7 +56,9 @@ const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = equipmentKinds;
 export function buildH5VenueDocument(
   scene: VenueSceneDocument,
   seats: readonly ProjectedSeat[] = [],
+  options: { showZones?: boolean } = {},
 ): { document: VenueDocument; seatStates: Map<string, SeatVisualState> } {
+  const showZones = options.showZones !== false;
   const floorId = scene.room.roomId;
   const doc: VenueDocument = {
     id: scene.sceneId,
@@ -84,7 +86,9 @@ export function buildH5VenueDocument(
       height: scene.room.height,
       origin: 'northwest-floor',
     },
-    features: scene.features.map((f) => toSdkSpatialFeature(f, floorId)),
+    features: scene.features
+      .filter((f) => showZones || f.kind !== 'ZONE')
+      .map((f) => toSdkSpatialFeature(f, floorId)),
     floors: [{ id: floorId, name: scene.room.name, elevation: 0 }],
     entities: [],
     seats: [],

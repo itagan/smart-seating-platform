@@ -5,6 +5,7 @@ import {
   type VenueDocument,
   type VenueEntity,
 } from '@itagan/venue-engine';
+import { meetingTableParts } from '../../../shared/meeting-geometry';
 import { toSdkSpatialFeature } from '../../../shared/spatial-feature-projection';
 import type { VenueView } from './venue-view-projection';
 
@@ -25,6 +26,12 @@ const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = {
   音控台: 'x-av-desk',
   摄像机位: 'x-camera',
   签到台: 'x-reception',
+};
+
+const TABLE_PART_KIND_MAP: Record<string, string> = {
+  'U 型': 'U_SHAPE',
+  课桌式: 'CLASSROOM',
+  贵宾沙发: 'VIP_SOFA',
 };
 
 export type SeatStatusSets = {
@@ -134,6 +141,11 @@ export function projectViewGeometry(view: VenueView, contextKey='venue'): VenueD
       appearance: {
         color: '#314d69',
         tableShape: e.kind === '圆桌' ? 'circle' : 'rect',
+        parts: meetingTableParts({
+          kind: TABLE_PART_KIND_MAP[e.kind] ?? e.kind,
+          width: e.width,
+          depth: e.depth,
+        }),
         objectType: e.kind,
       },
       ...(isCustomEquip
