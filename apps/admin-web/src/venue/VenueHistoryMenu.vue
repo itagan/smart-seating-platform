@@ -195,8 +195,21 @@ watch(
   }
 );
 const onWindowResize = () => fixHorizontalPosition();
-onMounted(() => window.addEventListener("resize", onWindowResize));
-onBeforeUnmount(() => window.removeEventListener("resize", onWindowResize));
+const onWindowPointerDown = (event: PointerEvent) => {
+  if (!props.visible) return;
+  const target = event.target as Node | null;
+  if (target && root.value && !root.value.contains(target)) {
+    emit("update:visible", false);
+  }
+};
+onMounted(() => {
+  window.addEventListener("resize", onWindowResize);
+  window.addEventListener("pointerdown", onWindowPointerDown);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onWindowResize);
+  window.removeEventListener("pointerdown", onWindowPointerDown);
+});
 </script>
 
 <template>

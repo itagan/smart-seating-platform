@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { VanButton, VanNoticeBar, VanSearch, VanTag } from "../lib/vant";
+import { VanButton, VanNoticeBar, VanPopup, VanSearch, VanTag } from "../lib/vant";
 import { renderQrSvg } from "../lib/qrcode";
 import { exportSeatCardPng } from "../lib/seat-card-export";
 import {
@@ -45,6 +45,7 @@ const emit = defineEmits<{
   focusSeat: [seatId: string];
   jumpToSeat: [seatId: string];
   backToMySeat: [];
+  setMySeat: [seatId: string];
   startSwap: [seatId: string];
   cancelSwap: [];
   confirmSwap: [seatA: string, seatB: string];
@@ -64,15 +65,20 @@ const pickingPerson = ref(false);
 const personKeyword = ref("");
 const qrOpen = ref(false);
 const peersExpanded = ref(false);
+const sheetExpanded = ref(false);
 const copyHint = ref("");
 const savingCard = ref(false);
+const cardPreviewUrl = ref("");
+const cardPreviewFile = ref("");
 
 async function saveSeatCard() {
   if (!props.seat || savingCard.value) return;
   savingCard.value = true;
   try {
-    const file = await exportSeatCardPng(props.seat, routeText.value, props.shareUrl);
-    const msg = `已导出离线导览卡：${file}`;
+    const res = await exportSeatCardPng(props.seat, routeText.value, props.shareUrl);
+    cardPreviewUrl.value = res.dataUrl;
+    cardPreviewFile.value = res.fileName;
+    const msg = `已生成离线导览卡：${res.fileName}`;
     copyHint.value = msg;
     emit("notify", msg);
   } catch {
@@ -91,14 +97,15 @@ watch(
     personKeyword.value = "";
     qrOpen.value = false;
     peersExpanded.value = false;
+    sheetExpanded.value = false;
     copyHint.value = "";
   },
 );
 
 watch(
-  () => props.seat?.person?.personId,
-  (personId) => {
-    if (personId) pickingPerson.value = false;
+  () => [props.seat?.person?.personId, props.seat?.disabled, props.seat?.locked],
+  ([personId, disabled, locked]) => {
+    if (personId || disabled || locked) pickingPerson.value = false;
   },
 );
 
@@ -122,12 +129,12 @@ const statusLabel = computed(() => {
   if (props.seat.disabled) return "不可用";
   if (props.seat.locked) return "已锁定";
   if (props.seat.person) return "已排座";
-  return "空座可排";
+  return "空闲可用";
 });
 
-const statusTagType = computed<"primary" | "warning" | "success" | "danger">(() => {
+const statusTagType = computed<"default" | "primary" | "warning" | "success" | "danger">(() => {
   if (!props.seat) return "primary";
-  if (props.seat.disabled) return "primary";
+  if (props.seat.disabled) return "default";
   if (props.seat.locked) return "warning";
   if (props.seat.person) return "success";
   return "primary";
@@ -175,16 +182,25 @@ async function copyShareLink() {
   <aside
     v-if="seat || swapSourceSeat || pendingRecovery"
     class="h5-sheet"
-    :class="{ 'is-dark': theme === 'dark' }"
+    :class="{ 'is-dark': theme === 'dark', 'is-expanded': sheetExpanded }"
     aria-label="席位详情与导览"
   >
     <div class="sheet-sticky-top">
+    <button
+      type="button"
+      class="sheet-grab-bar"
+      :aria-expanded="sheetExpanded"
+      :aria-label="sheetExpanded ? '收起详情面板' : '展开详情面板'"
+      @click="sheetExpanded = !sheetExpanded"
+    >
+      <span />
+    </button>
     <header class="sheet-head">
       <div class="sheet-title">
         <span v-if="isMySeat" class="my-badge">我的座位</span>
-        <strong class="seat-code-hero">{{ seat ? seat.code : `待交换 ${swapSourceSeat?.code}` }}</strong>
+        <strong class="seat-code-hero">{{ swapSourceSeat && seat && roleMode === 'staff' ? `换座确认 · ${swapSourceSeat.code} ⇄ ${seat.code}` : seat ? seat.code : `待交换 ${swapSourceSeat?.code}` }}</strong>
         <VanTag v-if="seat && roleMode === 'staff'" :type="statusTagType" round>{{ statusLabel }}</VanTag>
-        <VanTag v-if="seat && isVipPerson(seat.person?.vipLevel)" type="warning" round>VIP</VanTag>
+        <VanTag v-if="seat && isVipPerson(seat.person?.vipLevel)" type="primary" round>VIP</VanTag>
         <span class="sheet-sub">
           {{ seat ? `${seat.entityName}${seat.zoneName ? ` · ${seat.zoneName}` : ""}` : "请在图上点击第二个席位完成对照" }}
         </span>
@@ -198,8 +214,8 @@ async function copyShareLink() {
     <VanNoticeBar
       v-if="conflictNotice"
       class="sheet-alert"
-      color="#b45309"
-      background="#fffbeb"
+      :color="theme === 'dark' ? '#fcd34d' : '#b45309'"
+      :background="theme === 'dark' ? 'rgba(120, 53, 15, 0.35)' : '#fffbeb'"
       left-icon="warning-o"
       wrapable
       :scrollable="false"
@@ -213,8 +229,8 @@ async function copyShareLink() {
     <VanNoticeBar
       v-if="pendingRecovery"
       class="sheet-alert"
-      color="#b91c1c"
-      background="#fef2f2"
+      :color="theme === 'dark' ? '#fca5a5' : '#b91c1c'"
+      :background="theme === 'dark' ? 'rgba(127, 29, 29, 0.38)' : '#fef2f2'"
       left-icon="info-o"
       wrapable
       :scrollable="false"
@@ -232,8 +248,8 @@ async function copyShareLink() {
       v-if="actionError"
       class="sheet-alert"
       mode="closeable"
-      color="#b91c1c"
-      background="#fef2f2"
+      :color="theme === 'dark' ? '#fca5a5' : '#b91c1c'"
+      :background="theme === 'dark' ? 'rgba(127, 29, 29, 0.38)' : '#fef2f2'"
       left-icon="warning-o"
       wrapable
       :scrollable="false"
@@ -301,8 +317,8 @@ async function copyShareLink() {
         </p>
         <p v-if="routeText" class="route-steps">路线指引：{{ routeText }}</p>
 
-        <!-- 同桌 / 同部门同行人员跳转列表（默认最多显示 2 位，避免挤压二维码/导览卡首屏操作区） -->
-        <div v-if="peerSeats.length" class="peer-strip">
+        <!-- 同桌 / 同部门同行人员跳转列表（仅参会者模式展示，默认最多显示 2 位） -->
+        <div v-if="roleMode === 'attendee' && peerSeats.length" class="peer-strip">
           <span class="peer-label">同行 {{ peerSeats.length }} 位：</span>
           <button
             v-for="peer in (peersExpanded ? peerSeats : peerSeats.slice(0, 2))"
@@ -324,9 +340,18 @@ async function copyShareLink() {
         </div>
       </section>
 
-      <!-- 普通参会人操作区：分享二维码 / 回到我的座位 -->
+      <!-- 普通参会人操作区：设为我的座位 / 分享二维码 / 回到我的座位 -->
       <section v-if="roleMode === 'attendee'" class="attendee-actions">
         <div class="sheet-actions">
+          <VanButton
+            v-if="seat && !isMySeat"
+            type="primary"
+            plain
+            size="small"
+            @click="emit('setMySeat', seat.seatId)"
+          >
+            设为我的座位
+          </VanButton>
           <VanButton
             v-if="mySeatId && !isMySeat"
             type="primary"
@@ -355,13 +380,29 @@ async function copyShareLink() {
         </div>
         <p v-if="copyHint" class="copy-hint">{{ copyHint }}</p>
         <div v-if="qrOpen && qrSvgMarkup" ref="qrCardRef" class="qr-card">
-          <div class="qr-box" v-html="qrSvgMarkup" />
+          <div class="qr-box" role="img" :aria-label="`${seat.code} 座位分享二维码`" v-html="qrSvgMarkup" />
           <div class="qr-meta">
             <strong>{{ seat.code }} · {{ seat.person?.name ?? "现场席位" }}</strong>
             <span>微信或相机扫码，在移动会场中自动定位该座位与入口指引路线。</span>
             <code class="share-url-text">{{ shareUrl }}</code>
           </div>
         </div>
+        <VanPopup
+          :show="!!cardPreviewUrl"
+          position="center"
+          round
+          closeable
+          safe-area-inset-bottom
+          teleport="body"
+          style="width: min(90vw, 360px); padding: 14px; background: var(--van-background-2, #ffffff);"
+          @update:show="v => { if (!v) cardPreviewUrl = ''; }"
+        >
+          <div class="card-preview-box">
+            <strong>离线导览卡预览</strong>
+            <img :src="cardPreviewUrl" :alt="`${seat.code} 离线座位导览卡`" class="card-preview-img" />
+            <small>桌面端已自动下载；手机/微信内可长按图片保存到相册。</small>
+          </div>
+        </VanPopup>
       </section>
 
       <!-- 发布态只读提示（工作人员浏览发布态时显示） -->
@@ -403,6 +444,7 @@ async function copyShareLink() {
           <VanButton
             size="small"
             :disabled="busy || seat.disabled || !!pendingRecovery"
+            :title="seat.disabled ? '不可用席位无法锁定，请先恢复可用' : undefined"
             @click="emit('setLocked', seat.seatId, !seat.locked)"
           >
             {{ seat.locked ? "解除锁定" : "锁定席位" }}
@@ -978,7 +1020,57 @@ async function copyShareLink() {
   background: #1e293b;
 }
 
-.h5-sheet.is-dark :deep(.el-button--default) {
+.h5-sheet.is-expanded {
+  max-height: min(68dvh, 520px);
+}
+.sheet-grab-bar {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 2px 0 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.sheet-grab-bar span {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+.h5-sheet.is-dark .sheet-grab-bar span {
+  background: #475569;
+}
+.card-preview-box {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  color: var(--van-text-color, #0f172a);
+}
+.card-preview-img {
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+.card-preview-box small {
+  font-size: 12px;
+  color: var(--van-text-color-2, #64748b);
+}
+.h5-sheet.is-dark .guard-note {
+  color: #fca5a5;
+}
+.h5-sheet.is-dark :deep(.van-button--danger.van-button--plain) {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(127, 29, 29, 0.28);
+}
+.h5-sheet.is-dark :deep(.van-button--warning.van-button--plain) {
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(120, 53, 15, 0.28);
+}
+.h5-sheet.is-dark :deep(.van-button--default) {
   background: #232d42;
   border-color: #3b4b6b;
   color: #e2e8f0;

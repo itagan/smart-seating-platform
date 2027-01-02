@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { VanActionSheet, VanButton, VanField, VanTab, VanTabs, VanTag } from "../lib/vant";
+import type { EventSummary } from "../types/seating";
 
 /**
  * H5 登录与身份选择入口：
- * 优先面向普通参会人提供案例选择、姓名/票号查座与一键示范入口，
+ * 优先展示服务端/演示环境真实返回的活动列表，仅在开发或静态演示模式提供快捷示例入口，
  * 同时支持工作人员/管理员凭服务凭据进入现场轻量调座工作台。
  */
 const DEMO_EVENT_PRESETS = [
@@ -15,20 +16,39 @@ const DEMO_EVENT_PRESETS = [
   { eventId: "showcase-100", label: "百人圆桌宴会厅 (120席)", sampleTicket: "B100-00003" },
 ] as const;
 
+const isDemoEnv = import.meta.env.DEV || import.meta.env.VITE_DATA_SOURCE === "mock";
+
 const props = defineProps<{
   theme: "light" | "dark";
   busy: boolean;
   authError: string;
   eventChoice: string;
   ticketInput: string;
+  availableEvents?: readonly EventSummary[];
   availableEventIds?: readonly string[];
 }>();
 
+const mergedEventOptions = computed(() => {
+  if (props.availableEvents?.length) {
+    return props.availableEvents.map(ev => ({
+      eventId: ev.eventId,
+      label: ev.name,
+      available: true,
+    }));
+  }
+  return DEMO_EVENT_PRESETS.map(item => ({
+    eventId: item.eventId,
+    label: item.label,
+    available: isEventReady(item.eventId),
+  }));
+});
+
 function isEventReady(id: string) {
+  if (props.availableEvents?.length) return props.availableEvents.some(e => e.eventId === id);
   return !props.availableEventIds?.length || props.availableEventIds.includes(id);
 }
 const hasUnavailablePresets = computed(() =>
-  DEMO_EVENT_PRESETS.some((item) => !isEventReady(item.eventId)),
+  isDemoEnv && DEMO_EVENT_PRESETS.some((item) => !isEventReady(item.eventId)),
 );
 
 const emit = defineEmits<{
@@ -43,18 +63,19 @@ const emit = defineEmits<{
 const loginTab = ref<"attendee" | "staff">("attendee");
 const account = ref("");
 const password = ref("");
+const showPassword = ref(false);
 const eventPickerOpen = ref(false);
 
 const selectedEventLabel = computed(() => {
-  const hit = DEMO_EVENT_PRESETS.find(item => item.eventId === props.eventChoice);
-  return hit ? hit.label : "请选择活动";
+  const hit = mergedEventOptions.value.find(item => item.eventId === props.eventChoice);
+  return hit ? hit.label : mergedEventOptions.value[0]?.label ?? "请选择活动";
 });
 
 const eventActions = computed(() =>
-  DEMO_EVENT_PRESETS.map(item => ({
-    name: isEventReady(item.eventId) ? item.label : `${item.label}（需先在 PC 端初始化）`,
+  mergedEventOptions.value.map(item => ({
+    name: item.available ? item.label : `${item.label}（暂未初始化）`,
     value: item.eventId,
-    disabled: !isEventReady(item.eventId),
+    disabled: !item.available,
     color: item.eventId === props.eventChoice ? "#1989fa" : undefined,
   })),
 );
@@ -72,10 +93,11 @@ function onSelectEvent(action: { value?: string; disabled?: boolean }) {
     <div class="login-card">
       <header class="login-head">
         <div class="badge-row">
-          <VanTag type="primary" plain round>H5 现场排座导览</VanTag>
+          <VanTag type="primary" plain round class="login-badge">H5 现场排座导览</VanTag>
           <VanButton
             size="small"
             class="icon-btn"
+            aria-label="切换浅色或深色主题"
             title="切换浅色/深色风格"
             @click="emit('toggleTheme')"
           >
@@ -147,48 +169,22 @@ function onSelectEvent(action: { value?: string; disabled?: boolean }) {
           {{ busy ? "正在加载会场…" : "进入查看我的座位" }}
         </VanButton>
 
-        <div class="quick-demo-box">
-          <span>一键快速体验不同场景：</span>
+        <div v-if="isDemoEnv" class="quick-demo-box">
+          <span>一键快速体验演示场景：</span>
           <div class="quick-demo-btns">
             <button
+              v-for="ev in mergedEventOptions.filter(i => i.available).slice(0, 2)"
+              :key="ev.eventId"
               type="button"
               class="demo-chip"
-              :disabled="busy || !isEventReady('venue-event-a')"
-              :title="isEventReady('venue-event-a') ? '' : '需先在 PC 端初始化并发布该活动'"
-              @click="emit('enterAttendee', { preferredEventId: 'venue-event-a', query: '张伟' })"
+              :disabled="busy"
+              @click="emit('enterAttendee', { preferredEventId: ev.eventId, query: '张伟' })"
             >
-              ✨ 演示会场 · 张伟(同名消歧)
-            </button>
-            <button
-              type="button"
-              class="demo-chip"
-              :disabled="busy || !isEventReady('showcase-10000')"
-              :title="isEventReady('showcase-10000') ? '' : '需先在 PC 端初始化并发布该案例'"
-              @click="emit('enterAttendee', { preferredEventId: 'showcase-10000', query: '张伟' })"
-            >
-              🏟️ 万人场 · 张伟(同名消歧)
-            </button>
-            <button
-              type="button"
-              class="demo-chip"
-              :disabled="busy || !isEventReady('showcase-100')"
-              :title="isEventReady('showcase-100') ? '' : '需先在 PC 端初始化并发布该案例'"
-              @click="emit('enterAttendee', { preferredEventId: 'showcase-100', query: 'B100-00003' })"
-            >
-              🍽️ 百人圆桌 · VIP 席位
-            </button>
-            <button
-              type="button"
-              class="demo-chip"
-              :disabled="busy || !isEventReady('showcase-1000')"
-              :title="isEventReady('showcase-1000') ? '' : '需先在 PC 端初始化并发布该案例'"
-              @click="emit('enterAttendee', { preferredEventId: 'showcase-1000', query: 'K1000-00028' })"
-            >
-              🎤 千人峰会 · 我的座位
+              ✨ {{ ev.label.slice(0, 12) }} · 张伟(消歧)
             </button>
           </div>
           <small v-if="hasUnavailablePresets" class="demo-unavailable-hint">
-            灰置案例需先在 PC 管理端「1. 会场搭建 → 百至万人案例」初始化并发布 H5 查座版。
+            未显示的案例需先在 PC 管理端初始化并发布 H5 查座版。
           </small>
         </div>
 
@@ -213,18 +209,20 @@ function onSelectEvent(action: { value?: string; disabled?: boolean }) {
           id="h5-password"
           v-model="password"
           label="登录密码"
-          type="password"
+          :type="showPassword ? 'text' : 'password'"
+          :right-icon="showPassword ? 'eye-o' : 'closed-eye'"
           autocomplete="current-password"
           placeholder="请输入登录密码"
           clearable
           :disabled="busy"
           class="van-field-boxed"
+          @click-right-icon="showPassword = !showPassword"
         />
         <p v-if="authError" class="login-error" role="alert">{{ authError }}</p>
         <VanButton native-type="submit" type="primary" block round :loading="busy" :disabled="busy || !account.trim() || !password">
           {{ busy ? "连接中…" : "登录现场工作台" }}
         </VanButton>
-        <div class="quick-demo-btns">
+        <div v-if="isDemoEnv" class="quick-demo-btns">
           <button
             type="button"
             class="demo-chip"
@@ -272,8 +270,12 @@ function onSelectEvent(action: { value?: string; disabled?: boolean }) {
 @media (max-width: 639px) {
   .h5-login {
     align-items: flex-start;
-    padding: 12px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px));
   }
+}
+.login-badge {
+  padding: 4px 10px;
+  font-weight: 600;
 }
 
 @media (max-width: 360px) {
@@ -438,6 +440,9 @@ function onSelectEvent(action: { value?: string; disabled?: boolean }) {
   margin: 0;
   font-size: 12px;
   color: #dc2626;
+}
+.h5-login.is-dark .login-error {
+  color: #f87171;
 }
 
 .quick-demo-box {

@@ -57,7 +57,7 @@ function onMenuFocusOut(event: FocusEvent) {
 <template>
   <div class="selection-shortcuts" role="group" aria-label="选中快捷操作">
     <strong :title="name">{{ name }}</strong>
-    <span v-if="pendingInput" class="pending-input">输入未预览</span>
+    <span v-if="pendingInput" class="pending-input">属性未保存</span>
     <ElButton size="small" :aria-label="hidden ? '显示并定位所选' : '快捷定位所选'" :disabled="pendingInput && hidden" @click="emit('locate')">
       {{ hidden ? '显示并定位' : '定位所选' }}
     </ElButton>
@@ -65,11 +65,17 @@ function onMenuFocusOut(event: FocusEvent) {
       <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'move')">整体移动</ElButton>
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
       <ElButton size="small" :disabled="locked || hidden" @click="emit('rotate', 15)">旋转 +15°</ElButton>
-      <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'align')">排列</ElButton>
-      <ElButton size="small" :disabled="locked || hidden" @click="emit('batch', 'numbering')">连续编号</ElButton>
-      <ElButton v-if="!allLocked" size="small" :disabled="hidden" @click="emit('batch', 'lock')">锁定所选</ElButton>
-      <ElButton v-if="locked" size="small" :disabled="hidden" @click="emit('batch', 'unlock')">解锁所选</ElButton>
-      <ElButton size="small" :disabled="hidden || !!deleteIssue" :title="deleteIssue" @click="emit('batch', 'delete')">批量删除预览</ElButton>
+      <ElButton size="small" @click="emit('inspect')">批量属性</ElButton>
+      <details ref="menu" @keydown.esc="onMenuEscape" @focusout="onMenuFocusOut">
+        <summary>更多</summary>
+        <div class="selection-menu">
+          <ElButton size="small" :disabled="locked || hidden" @click="closeMenu(false); emit('batch', 'align')">排列</ElButton>
+          <ElButton size="small" :disabled="locked || hidden" @click="closeMenu(false); emit('batch', 'numbering')">连续编号</ElButton>
+          <ElButton v-if="!allLocked" size="small" :disabled="hidden" @click="closeMenu(false); emit('batch', 'lock')">锁定所选</ElButton>
+          <ElButton v-if="locked" size="small" :disabled="hidden" @click="closeMenu(false); emit('batch', 'unlock')">解锁所选</ElButton>
+          <ElButton size="small" :disabled="hidden || !!deleteIssue" :title="deleteIssue" @click="closeMenu(false); emit('batch', 'delete')">批量删除预览</ElButton>
+        </div>
+      </details>
     </template>
     <template v-if="editable && !multiple">
       <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('rotate', -15)">旋转 −15°</ElButton>
@@ -77,8 +83,7 @@ function onMenuFocusOut(event: FocusEvent) {
       <ElButton size="small" :disabled="pendingInput || hidden || locked" aria-label="在画布放置副本" title="在画布放置副本" @click="emit('copy')">复制</ElButton>
       <ElButton size="small" :disabled="pendingInput || locked || hidden" @click="emit('array')">阵列</ElButton>
     </template>
-    <ElButton v-if="multiple" size="small" @click="emit('inspect')">批量属性</ElButton>
-    <details v-else ref="menu" @keydown.esc="onMenuEscape"
+    <details v-if="!multiple" ref="menu" @keydown.esc="onMenuEscape"
              @focusout="onMenuFocusOut">
       <summary>更多</summary>
       <div class="selection-menu">
@@ -93,8 +98,8 @@ function onMenuFocusOut(event: FocusEvent) {
         <ElButton v-else-if="editable && locked" size="small" :disabled="pendingInput || hidden"
                   @click="closeMenu(false); emit('batch', 'unlock')">解锁物品</ElButton>
         <ElButton v-if="editable" size="small" :disabled="pendingInput || hidden || !!deleteIssue"
-                  :title="pendingInput ? '请先预览或还原输入' : deleteIssue" @click="closeMenu(false); emit('remove')">删除预览</ElButton>
-        <small v-if="editable">{{ pendingInput ? '请先预览或还原输入。' : deleteIssue || '确认前不会删除物品。' }}</small>
+                  :title="pendingInput ? '请先应用保存或还原输入' : deleteIssue" @click="closeMenu(false); emit('remove')">删除物品</ElButton>
+        <small v-if="editable">{{ pendingInput ? '请先应用保存或还原输入。' : deleteIssue || '确认前不会删除物品。' }}</small>
       </div>
     </details>
     <span v-if="!editable" class="selection-access">只读</span>
@@ -109,7 +114,7 @@ function onMenuFocusOut(event: FocusEvent) {
  * 快捷动作沿用原型的轻量按钮。展开菜单继续使用自身样式，
  * 悬停和键盘焦点通过底色与轮廓反馈，禁用状态沿用组件颜色。
  */
-.selection-shortcuts :deep(> .el-button) { height:30px; min-height:30px; padding-inline:6px; margin:0; border:0; border-radius:8px; background:transparent; }
+.selection-shortcuts :deep(> .el-button) { height:30px; min-height:30px; padding-inline:6px; margin:0; border:0; border-radius:8px; background:transparent; white-space:nowrap; }
 .selection-shortcuts :deep(> .el-button:not(:disabled):hover),
 .selection-shortcuts summary:hover { background:#edf3ff; }
 .selection-shortcuts :deep(> .el-button:focus-visible),

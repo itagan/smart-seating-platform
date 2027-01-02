@@ -32,6 +32,8 @@ const props = defineProps<{
   swapSourceSeatId?: string;
   canEdit?: boolean;
   tablePickMode?: boolean;
+  /** 快速点选排座模式开启且当前选中未排人员姓名，用于在悬停空席时明确预告点击即排入。 */
+  quickAssignPersonName?: string;
   highlightedEntityIds?: readonly string[];
   conflictEntityIds?: readonly string[];
   highlightedZoneIds?: readonly string[];
@@ -42,6 +44,7 @@ const emit = defineEmits<{
   selectEntity: [entityId: string];
   dropPerson: [personId: string, seatId: string];
   dragSwap: [seatA: string, seatB: string];
+  dropRejected: [reason: string];
 }>();
 
 const host = ref<HTMLElement>();
@@ -116,10 +119,14 @@ function buildSeatOverlays(seats: readonly ProjectedSeat[] = props.seats): Map<s
     else if (seat.seatId === props.selectedSeatId) ringColor = '#0f172a';
     else if (seat.seatId === props.highlightedSeatId) ringColor = '#059669';
     if (label || ringColor) {
+      const isVipAssigned = !!seat.person && seat.person.vipLevel === 'VIP';
+      const isLockedOccupied = seat.status === 'locked' && !!seat.person;
       overlays.set(seat.seatId, {
         label,
-        ringColor,
-        badgeColor: seat.status === 'locked' ? '#f59e0b' : undefined,
+        ringColor: ringColor ?? (isVipAssigned && seat.status === 'assigned' ? '#d97706' : undefined),
+        badgeColor: seat.status === 'locked'
+          ? (isLockedOccupied ? '#b45309' : '#fbbf24')
+          : isVipAssigned ? '#d97706' : undefined,
       });
     }
   }
@@ -344,7 +351,16 @@ function onPersonDrop(event: DragEvent) {
   const personId = event.dataTransfer?.getData('application/x-seating-person');
   if (!personId) return;
   const target = seatById.value.get(targetId);
-  if (target?.status === 'available') emit('dropPerson', personId, targetId);
+  if (!target) return;
+  if (target.status === 'available') {
+    emit('dropPerson', personId, targetId);
+  } else if (target.disabled) {
+    emit('dropRejected', `「${target.entityName} · ${target.code}」不可用，请选择其他空席。`);
+  } else if (target.locked) {
+    emit('dropRejected', `「${target.entityName} · ${target.code}」已锁定，请先解锁后再排入。`);
+  } else if (target.person) {
+    emit('dropRejected', `「${target.entityName} · ${target.code}」已排给 ${target.person.name}，如需调换请先取消排座或使用互换。`);
+  }
 }
 
 function onHostPointerDown(event: PointerEvent) {
@@ -354,6 +370,8 @@ function onHostPointerDown(event: PointerEvent) {
   const seat = seatById.value.get(seatId);
   if (seat?.status !== 'assigned') return;
   dragOrigin = { seatId: seat.seatId, x: event.clientX, y: event.clientY, moved: false };
+  // 拦截指针事件冒泡至 PixiJS 画布平移控制器，避免拖拽席位互换时整张地图跟着漂移。
+  event.stopPropagation();
 }
 
 function onHostPointerMove(event: PointerEvent) {
@@ -505,17 +523,16 @@ defineExpose({ locateSelection });
 </script>
 
 <template>
-  <div
-    class="seating-canvas-host"
-    aria-label="2D 分座画布"
-    @dragover.prevent="onPersonDragOver"
-    @dragleave="dragOverSeatId = undefined"
-    @drop.prevent="onPersonDrop"
-    @pointerdown="onHostPointerDown"
-    @pointermove="onHostPointerMove"
-    @pointerup="onHostPointerUp"
-    @pointercancel="dragOrigin = null; dragSourceSeatId = undefined; dragOverSeatId = undefined"
-  >
+    <div class="seating-canvas-host"
+      aria-label="2D 分座画布"
+      @dragover.prevent="onPersonDragOver"
+      @dragleave="dragOverSeatId = undefined"
+      @drop.prevent="onPersonDrop"
+      @pointerdown.capture="onHostPointerDown"
+      @pointermove="onHostPointerMove"
+      @pointerup="onHostPointerUp"
+      @pointercancel="dragOrigin = null; dragSourceSeatId = undefined; dragOverSeatId = undefined"
+    >
     <div class="seating-toolbar" role="toolbar" aria-label="2D 分座视口工具">
       <ElButton size="small" aria-label="缩小" @click="zoomByFactor(0.8)">-</ElButton>
       <span class="zoom-value">{{ zoomPercent }}%</span>
@@ -542,7 +559,7 @@ defineExpose({ locateSelection });
     </div>
 
     <div class="seating-stage" :aria-busy="!ready && !renderError">
-      <div ref="host" class="seating-pixi-host" :class="{ 'table-pick': tablePickMode }"></div>
+      <div ref="host" class="seating-pixi-host" :class="{ 'table-pick': tablePickMode, 'quick-assign-armed': !tablePickMode && !!quickAssignPersonName && hoveredSeat?.status === 'available' }"></div>
       <div v-if="projectedLabels.length" class="seating-labels" aria-hidden="true">
         <span
           v-for="label in projectedLabels"
@@ -560,13 +577,17 @@ defineExpose({ locateSelection });
     </div>
 
     <div class="seating-caption">
-      {{ document.room.name }} · {{ document.room.width }} × {{ document.room.depth }} 米 · {{ seats.length }} 席
+      <span>{{ document.room.name }} · {{ document.room.width }} × {{ document.room.depth }} 米 · {{ seats.length }} 席</span>
+      <slot name="legend" />
     </div>
 
     <div v-if="hoveredSeat" class="seat-hover-tip" role="status">
       <strong>{{ hoveredSeat.entityName }} · {{ hoveredSeat.code }} 号席</strong>
       <span>{{ seatStatusLabel(hoveredSeat) }}</span>
       <span v-if="hoveredSeat.person?.department">{{ hoveredSeat.person.department }}</span>
+      <span v-if="quickAssignPersonName && hoveredSeat.status === 'available'" class="quick-assign-hint">
+        点击立即排入：{{ quickAssignPersonName }}
+      </span>
     </div>
   </div>
 </template>
@@ -646,8 +667,16 @@ defineExpose({ locateSelection });
   inset: 0;
   touch-action: none;
 }
-.seating-pixi-host.table-pick {
+.seating-pixi-host.table-pick,
+.seating-pixi-host.quick-assign-armed {
   cursor: pointer;
+}
+.quick-assign-hint {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-weight: 600;
 }
 .seating-labels {
   position: absolute;
@@ -689,9 +718,14 @@ defineExpose({ locateSelection });
   color: #991b1b;
 }
 .seating-caption {
-  padding: 2px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 4px 10px;
   border-top: 1px solid #eef2f8;
-  background: #ffffff;
+  background: #f8fafc;
   color: #64748b;
   font-size: 11px;
 }

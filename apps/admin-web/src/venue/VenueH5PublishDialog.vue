@@ -44,6 +44,9 @@ const emit = defineEmits<{
     append-to-body
     align-center
     :lock-scroll="false"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
     @close="emit('close')"
   >
     <div class="h5-publish-form">
@@ -78,7 +81,7 @@ const emit = defineEmits<{
       </div>
     </div>
     <template #footer>
-      <ElButton @click="emit('close')">{{ result ? "关闭" : "取消" }}</ElButton>
+      <ElButton :disabled="busy" @click="emit('close')">{{ result ? "关闭" : "取消" }}</ElButton>
       <ElButton
         v-if="!result"
         type="primary"
@@ -95,8 +98,20 @@ const emit = defineEmits<{
 .h5-publish-form {
   display: grid;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.h5-publish-form .hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #475569;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .h5-publish-form label {
+  margin: 0;
   font-size: 12px;
   font-weight: 600;
   color: #334155;
@@ -104,12 +119,21 @@ const emit = defineEmits<{
 .h5-carryover-check {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
   font-weight: 400 !important;
   cursor: pointer;
 }
-.h5-carryover-check input {
+.h5-carryover-check :deep(.el-checkbox__input) {
   margin-top: 2px;
+  flex-shrink: 0;
+}
+.h5-carryover-check :deep(.el-checkbox__label) {
+  white-space: normal;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 .h5-publish-error {
   margin: 0;

@@ -13,11 +13,14 @@ defineProps<{
   events: readonly { eventId: string }[];
   canEdit: boolean;
   busy: boolean;
+  loading?: boolean;
+  error?: string;
   lockedNavigation: boolean;
 }>();
 
 const emit = defineEmits<{
   close: [];
+  retry: [];
   generate: [item: ShowcaseCase];
   openEvent: [item: ShowcaseCase];
 }>();
@@ -31,9 +34,20 @@ const emit = defineEmits<{
     append-to-body
     align-center
     :lock-scroll="false"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!busy"
+    :show-close="!busy"
     @close="emit('close')"
   >
-    <div class="showcase-grid">
+    <div v-if="loading" class="showcase-state" role="status">正在加载案例目录…</div>
+    <div v-else-if="error" class="showcase-state error" role="alert">
+      <p>{{ error }}</p>
+      <ElButton size="small" @click="emit('retry')">重新加载</ElButton>
+    </div>
+    <div v-else-if="!cases.length" class="showcase-state">
+      <p>当前环境暂无预设规模案例。</p>
+    </div>
+    <div v-else class="showcase-grid">
       <p class="hint">可将对应百人至万人规模结构生成到当前活动下作为新草稿编辑；若当前账号已存在对应示例活动，也可直接打开检视。</p>
       <article v-for="item in cases" :key="item.caseKey" class="showcase-card">
         <header>
@@ -64,16 +78,27 @@ const emit = defineEmits<{
       </article>
     </div>
     <template #footer>
-      <ElButton @click="emit('close')">关闭</ElButton>
+      <ElButton :disabled="busy" @click="emit('close')">关闭</ElButton>
     </template>
   </ElDialog>
 </template>
 
 <style scoped>
+.showcase-state {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 16px;
+  color: #52617b;
+  font-size: 13px;
+}
+.showcase-state.error { color: #b91c1c; }
 .showcase-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+  max-height: calc(100dvh - 190px);
+  overflow-y: auto;
 }
 .showcase-grid > p.hint {
   grid-column: 1 / -1;

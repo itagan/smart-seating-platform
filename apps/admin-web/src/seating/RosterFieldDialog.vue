@@ -206,7 +206,9 @@ async function apply() {
       <div v-if="!review" class="editor">
         <nav aria-label="本场自定义字段">
           <ElButton v-if="editable" :disabled="busy || dirty || columns.length >= 12" :aria-pressed="!source"
+            :title="dirty ? '请先保存或放弃当前字段修改' : columns.length >= 12 ? '已达 12 个自定义字段上限' : undefined"
             @click="choose('')">＋ 新增字段</ElButton>
+          <p v-if="dirty" class="hint" role="status" style="margin: 4px 0; font-size: 11px; color: #b45309;">当前列有未保存修改，请先保存或放弃后再切换。</p>
           <button v-for="column in columns" :key="column" type="button" :aria-pressed="source === column"
             :disabled="busy || dirty" @click="choose(column)">
             <strong>{{ column }}</strong>

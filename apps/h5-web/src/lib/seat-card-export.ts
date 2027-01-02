@@ -36,15 +36,25 @@ export function buildSeatCardModel(
   };
 }
 
+/** 按最大宽度测量截断中文与英文文本，避免长部门或长路线在离线导览卡上溢出边框。 */
+function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let end = text.length;
+  while (end > 0 && ctx.measureText(`${text.slice(0, end)}…`).width > maxWidth) {
+    end -= 1;
+  }
+  return end > 0 ? `${text.slice(0, end)}…` : "";
+}
+
 /**
- * 在纯前端 Canvas 2D 上绘制 720×960 高清离线座位导览卡并导出 PNG 下载。
- * 无外部字体或网络请求，确保会场弱网/离线场景下仍可稳定保存至手机相册。
+ * 在纯前端 Canvas 2D 上绘制 720×960 高清离线座位导览卡，返回 PNG dataUrl 与文件名。
+ * 同时尝试触发浏览器下载（桌面/Android）；微信或 iOS WebView 由上层展示图片供长按保存。
  */
 export async function exportSeatCardPng(
   seat: ProjectedSeat,
   routeText: string,
   shareUrl: string,
-): Promise<string> {
+): Promise<{ fileName: string; dataUrl: string }> {
   const model = buildSeatCardModel(seat, routeText, shareUrl);
   const canvas = document.createElement("canvas");
   canvas.width = 720;
@@ -64,15 +74,15 @@ export async function exportSeatCardPng(
 
   ctx.fillStyle = "rgba(255,255,255,0.85)";
   ctx.font = "600 24px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText("智能排座 · 参会人座位导览卡", 48, 64);
+  ctx.fillText("智能排座 · 参会人座位导览卡", 48, 64, 624);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "800 72px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText(model.seatCode, 48, 162);
+  ctx.fillText(fitText(ctx, model.seatCode, 624), 48, 162, 624);
 
   ctx.fillStyle = "#dbeafe";
   ctx.font = "500 26px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText(model.locationLine, 48, 214);
+  ctx.fillText(fitText(ctx, model.locationLine, 624), 48, 214, 624);
 
   // 主体信息白卡
   ctx.fillStyle = "#ffffff";
@@ -83,20 +93,36 @@ export async function exportSeatCardPng(
 
   ctx.fillStyle = "#0f172a";
   ctx.font = "700 40px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText(model.attendeeName, 76, 360);
+  ctx.fillText(fitText(ctx, model.attendeeName, 568), 76, 360, 568);
 
   ctx.fillStyle = "#64748b";
   ctx.font = "500 24px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText(model.attendeeMeta, 76, 404);
+  ctx.fillText(fitText(ctx, model.attendeeMeta, 568), 76, 404, 568);
 
   ctx.fillStyle = "#f1f5f9";
-  ctx.fillRect(76, 434, 568, 92);
+  ctx.fillRect(76, 434, 568, 108);
   ctx.fillStyle = "#047857";
   ctx.font = "600 24px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText("进场路线指引", 100, 472);
+  ctx.fillText("进场路线指引", 100, 470);
   ctx.fillStyle = "#1e293b";
-  ctx.font = "500 22px -apple-system, BlinkMacSystemFont, sans-serif";
-  ctx.fillText(model.routeLine.slice(0, 34), 100, 508);
+  ctx.font = "500 21px -apple-system, BlinkMacSystemFont, sans-serif";
+  const maxRouteW = 520;
+  const fullRoute = model.routeLine;
+  let line1 = "";
+  let rest = fullRoute;
+  for (let i = 1; i <= fullRoute.length; i++) {
+    if (ctx.measureText(fullRoute.slice(0, i)).width > maxRouteW) {
+      line1 = fullRoute.slice(0, i - 1);
+      rest = fullRoute.slice(i - 1);
+      break;
+    }
+  }
+  if (!line1) {
+    ctx.fillText(fullRoute, 100, 506, maxRouteW);
+  } else {
+    ctx.fillText(line1, 100, 498, maxRouteW);
+    ctx.fillText(fitText(ctx, rest, maxRouteW), 100, 526, maxRouteW);
+  }
 
   if (model.qrSvg) {
     const svgBlob = new Blob([model.qrSvg], { type: "image/svg+xml;charset=utf-8" });
@@ -109,8 +135,8 @@ export async function exportSeatCardPng(
         image.src = svgUrl;
       });
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(240, 558, 240, 240);
-      ctx.drawImage(img, 250, 568, 220, 220);
+      ctx.fillRect(240, 564, 240, 240);
+      ctx.drawImage(img, 250, 574, 220, 220);
     } finally {
       URL.revokeObjectURL(svgUrl);
     }
@@ -119,14 +145,18 @@ export async function exportSeatCardPng(
   ctx.fillStyle = "#64748b";
   ctx.font = "500 20px -apple-system, BlinkMacSystemFont, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("微信扫码直达本人席位 · 支持现场离线保存", 360, 848);
+  ctx.fillText("微信扫码直达本人席位 · 长按图片可保存至相册", 360, 854, 600);
 
   const dataUrl = canvas.toDataURL("image/png");
-  const link = document.createElement("a");
-  link.href = dataUrl;
-  link.download = model.fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  return model.fileName;
+  try {
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = model.fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch {
+    // 微信/受限 WebView 忽略程序化下载，由上层预览弹窗兜底长按保存
+  }
+  return { fileName: model.fileName, dataUrl };
 }

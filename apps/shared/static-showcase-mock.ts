@@ -269,10 +269,13 @@ const NAMES = [
   ['赵静怡', '商业运营部', '经理', 'STANDARD'],
   ['孙浩然', '数据分析部', '主管', 'STANDARD'],
   ['徐嘉琪', '华东大区', '区域总监', 'VIP'],
-  ['马文博', '华南大区', '高级顾问', 'STANDARD'],
-  ['胡佳宁', '华北大区', '解决方案经理', 'STANDARD'],
+  ['张伟', '华南大区', '高级顾问', 'STANDARD'],
+  ['张伟', '华北大区', '解决方案经理', 'STANDARD'],
   ['朱天宇', '国际业务部', '负责人', 'VIP'],
   ['高诗涵', '开发者关系', '经理', 'STANDARD'],
+  ['何明轩', 'AI 平台部', '算法专家', 'VIP'],
+  ['沈嘉悦', '品牌公关部', '高级经理', 'STANDARD'],
+  ['邓宇轩', '企业服务部', '顾问', 'STANDARD'],
 ];
 
 const DEMO_PEOPLE = NAMES.map(([name, department, title, vipLevel], i) => ({
@@ -287,11 +290,18 @@ const DEMO_PEOPLE = NAMES.map(([name, department, title, vipLevel], i) => ({
 
 const ALL_SEATS = DEMO_DOCUMENT.entities.flatMap((e) => e.anchors);
 
-const DEMO_ASSIGNMENTS = DEMO_PEOPLE.map((person, i) => ({
-  seatId: ALL_SEATS[i]?.seatId ?? '',
-  personId: person.personId,
-  locked: i === 0,
-})).filter((a) => a.seatId);
+/*
+ * 预留末尾 3 位参会人作为未排名单，便于在静态演示中直接体验 PC 补排、
+ * 快速点选入座以及 H5 工作人员端「指派人员」流程；同时保留一对同名「张伟」
+ * 供重名消歧查座演示。
+ */
+const DEMO_ASSIGNMENTS = DEMO_PEOPLE.slice(0, DEMO_PEOPLE.length - 3)
+  .map((person, i) => ({
+    seatId: ALL_SEATS[i]?.seatId ?? '',
+    personId: person.personId,
+    locked: i === 0,
+  }))
+  .filter((a) => a.seatId);
 
 const DEMO_SEAT_STATES = [
   { seatId: ALL_SEATS[0].seatId, locked: true, disabled: false },
@@ -366,41 +376,6 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function handleLookup(q: string) {
-  const kw = q.trim().toLowerCase();
-  const matches = DEMO_PEOPLE.filter((p) => {
-    if (!kw) return true;
-    const assign = DEMO_ASSIGNMENTS.find((a) => a.personId === p.personId);
-    const seat = assign ? ALL_SEATS.find((s) => s.seatId === assign.seatId) : null;
-    return (
-      p.name.toLowerCase().includes(kw) ||
-      p.department.toLowerCase().includes(kw) ||
-      p.externalId.toLowerCase().includes(kw) ||
-      (seat?.code.toLowerCase().includes(kw) ?? false)
-    );
-  }).map((person) => {
-    const assign = DEMO_ASSIGNMENTS.find((a) => a.personId === person.personId);
-    const seat = assign ? ALL_SEATS.find((s) => s.seatId === assign.seatId) : null;
-    const entity = seat ? DEMO_DOCUMENT.entities.find((e) => e.anchors.some((a) => a.seatId === seat.seatId)) : null;
-    return {
-      person,
-      seatId: seat?.seatId ?? null,
-      seatCode: seat?.code ?? null,
-      entityId: entity?.entityId ?? null,
-      entityName: entity?.name ?? null,
-      assigned: Boolean(assign),
-      locked: Boolean(assign?.locked),
-    };
-  });
-  return {
-    releaseId: DEMO_RELEASE_ID,
-    releaseName: DEMO_RELEASE_SUMMARY.name,
-    query: q,
-    totalMatches: matches.length,
-    items: matches,
-  };
-}
-
 type AnyDoc = typeof DEMO_DOCUMENT & Record<string, any>;
 type DraftEntry = { commandId: string; label: string; snapshot: AnyDoc };
 
@@ -409,9 +384,24 @@ interface LocalStore {
   document: AnyDoc;
   undoStack: DraftEntry[];
   redoStack: DraftEntry[];
+  planId: string;
+  planName: string;
   planRevision: number;
+  people: {
+    personId: string;
+    externalId: string;
+    name: string;
+    department: string;
+    title: string;
+    vipLevel: string;
+    status: string;
+    customFields?: Record<string, string>;
+  }[];
   assignments: { seatId: string; personId: string; locked: boolean }[];
   seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
+  ruleRevision: number;
+  ruleSet: Record<string, any>;
+  lastSpaceReport: Record<string, any> | null;
   activeReleaseId: string;
   releases: {
     summary: typeof DEMO_RELEASE_SUMMARY;
@@ -420,7 +410,36 @@ interface LocalStore {
     assignments: { seatId: string; personId: string; locked: boolean }[];
     seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
   }[];
+  commandReceipts: Record<string, Record<string, any>>;
   seq: number;
+}
+
+function createInitialRuleSet() {
+  return {
+    schemaVersion: 1,
+    rules: [
+      {
+        id: 'rule-vip-front',
+        name: 'VIP 优先前排入座',
+        enabled: true,
+        strength: 'SOFT',
+        priorityTier: 1,
+        weight: 80,
+        type: 'VIP_FRONT_TABLES',
+        params: { frontTableCount: 2 },
+      },
+      {
+        id: 'rule-dept-cluster',
+        name: '同部门尽量同桌',
+        enabled: true,
+        strength: 'SOFT',
+        priorityTier: 2,
+        weight: 50,
+        type: 'CLUSTER_BY_DEPARTMENT',
+        params: { maxTablesPerDepartment: 2 },
+      },
+    ],
+  };
 }
 
 function cloneJson<T>(value: T): T {
@@ -429,6 +448,7 @@ function cloneJson<T>(value: T): T {
 
 function createInitialStore(): LocalStore {
   const initialDoc = cloneJson(DEMO_DOCUMENT) as AnyDoc;
+  const initialPeople = cloneJson(DEMO_PEOPLE);
   const initialAssignments = cloneJson(DEMO_ASSIGNMENTS);
   const initialSeatStates = cloneJson(DEMO_SEAT_STATES);
   return {
@@ -436,19 +456,26 @@ function createInitialStore(): LocalStore {
     document: initialDoc,
     undoStack: [],
     redoStack: [],
+    planId: DEMO_PLAN_ID,
+    planName: DEMO_PLAN_SUMMARY.name,
     planRevision: DEMO_PLAN_SUMMARY.planRevision,
+    people: initialPeople,
     assignments: initialAssignments,
     seatStates: initialSeatStates,
+    ruleRevision: 1,
+    ruleSet: createInitialRuleSet(),
+    lastSpaceReport: null,
     activeReleaseId: DEMO_RELEASE_ID,
     releases: [
       {
         summary: cloneJson(DEMO_RELEASE_SUMMARY),
         document: cloneJson(initialDoc),
-        people: cloneJson(DEMO_PEOPLE),
+        people: cloneJson(initialPeople),
         assignments: cloneJson(initialAssignments),
         seatStates: cloneJson(initialSeatStates),
       },
     ],
+    commandReceipts: {},
     seq: 1,
   };
 }
@@ -457,8 +484,21 @@ function loadStore(): LocalStore {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as LocalStore;
-      if (parsed && parsed.document && Array.isArray(parsed.releases)) return parsed;
+      const parsed = JSON.parse(raw) as Partial<LocalStore>;
+      if (parsed && parsed.document && Array.isArray(parsed.releases)) {
+        const fallback = createInitialStore();
+        return {
+          ...fallback,
+          ...parsed,
+          planId: parsed.planId || fallback.planId,
+          planName: parsed.planName || fallback.planName,
+          people: Array.isArray(parsed.people) ? parsed.people : fallback.people,
+          ruleRevision: typeof parsed.ruleRevision === 'number' ? parsed.ruleRevision : fallback.ruleRevision,
+          ruleSet: parsed.ruleSet || fallback.ruleSet,
+          lastSpaceReport: parsed.lastSpaceReport ?? null,
+          commandReceipts: parsed.commandReceipts ?? {},
+        };
+      }
     }
   } catch {
     // 忽略损坏的会话缓存并回退初始演示数据
@@ -495,8 +535,8 @@ function draftStateView(store: LocalStore) {
 function planStateView(store: LocalStore) {
   const seats = allSeatsOf(store.document);
   return {
-    planId: DEMO_PLAN_ID,
-    name: DEMO_PLAN_SUMMARY.name,
+    planId: store.planId,
+    name: store.planName,
     draftId: DEMO_DRAFT_ID,
     draftRevision: store.draftRevision,
     planRevision: store.planRevision,
@@ -505,7 +545,7 @@ function planStateView(store: LocalStore) {
     updatedAt: new Date().toISOString(),
     activeReleaseId: store.activeReleaseId,
     document: store.document,
-    people: DEMO_PEOPLE,
+    people: store.people,
     assignments: store.assignments,
     seatStates: store.seatStates,
   };
@@ -514,8 +554,8 @@ function planStateView(store: LocalStore) {
 function planSummaryView(store: LocalStore) {
   const seats = allSeatsOf(store.document);
   return {
-    planId: DEMO_PLAN_ID,
-    name: DEMO_PLAN_SUMMARY.name,
+    planId: store.planId,
+    name: store.planName,
     draftId: DEMO_DRAFT_ID,
     draftRevision: store.draftRevision,
     planRevision: store.planRevision,
@@ -525,47 +565,190 @@ function planSummaryView(store: LocalStore) {
   };
 }
 
+function pointInPolygon(x: number, z: number, outline: { x: number; z: number }[]) {
+  let inside = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const xi = outline[i].x;
+    const zi = outline[i].z;
+    const xj = outline[j].x;
+    const zj = outline[j].z;
+    const intersect = zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function locateZoneForPoint(doc: AnyDoc, x: number, z: number) {
+  const zones = ((doc.features ?? []) as any[]).filter((f) => f.kind === 'ZONE');
+  for (const zone of zones) {
+    if (Array.isArray(zone.outline) && zone.outline.length >= 3) {
+      if (pointInPolygon(x, z, zone.outline)) return zone;
+    } else if (
+      Math.abs(x - zone.x) <= zone.width / 2 &&
+      Math.abs(z - zone.z) <= zone.depth / 2
+    ) {
+      return zone;
+    }
+  }
+  return null;
+}
+
+/**
+ * 对齐 contracts/seating-h5-api-v2.openapi.json 中的 SeatLookupReply 结构，
+ * 确保参会者搜姓名、工号、部门或席位号时返回完整 matches 字段与同名消歧计数。
+ */
 function handleLookupFromStore(store: LocalStore, q: string, releaseId?: string | null) {
   const rel =
     store.releases.find((r) => r.summary.releaseId === (releaseId || store.activeReleaseId)) ??
     store.releases[store.releases.length - 1];
-  const seats = allSeatsOf(rel.document);
+  const entities = (rel.document.entities ?? []) as any[];
   const kw = q.trim().toLowerCase();
-  const matches = rel.people
-    .filter((p) => {
-      if (!kw) return true;
-      const assign = rel.assignments.find((a) => a.personId === p.personId);
-      const seat = assign ? seats.find((s) => s.seatId === assign.seatId) : null;
-      return (
-        p.name.toLowerCase().includes(kw) ||
-        p.department.toLowerCase().includes(kw) ||
-        p.externalId.toLowerCase().includes(kw) ||
-        (seat?.code.toLowerCase().includes(kw) ?? false)
-      );
-    })
-    .map((person) => {
-      const assign = rel.assignments.find((a) => a.personId === person.personId);
-      const seat = assign ? seats.find((s) => s.seatId === assign.seatId) : null;
-      const entity = seat
-        ? (rel.document.entities as any[]).find((e) => e.anchors.some((a: any) => a.seatId === seat.seatId))
-        : null;
-      return {
-        person,
-        seatId: seat?.seatId ?? null,
-        seatCode: seat?.code ?? null,
-        entityId: entity?.entityId ?? null,
-        entityName: entity?.name ?? null,
-        assigned: Boolean(assign),
-        locked: Boolean(assign?.locked),
-      };
-    });
+
+  // 统计当前发布版本中已落座人员的同名频次
+  const nameCounts = new Map<string, number>();
+  for (const a of rel.assignments) {
+    const p = rel.people.find((item) => item.personId === a.personId);
+    if (p) {
+      const key = p.name.trim();
+      nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+    }
+  }
+
+  const allMatches: Record<string, any>[] = [];
+  for (const entity of entities) {
+    const cos = Math.cos(entity.rotationY ?? 0);
+    const sin = Math.sin(entity.rotationY ?? 0);
+    for (const anchor of (entity.anchors ?? []) as any[]) {
+      const assign = rel.assignments.find((a) => a.seatId === anchor.seatId);
+      const person = assign ? rel.people.find((p) => p.personId === assign.personId) ?? null : null;
+      const worldX = Number((entity.x + cos * anchor.x + sin * anchor.z).toFixed(3));
+      const worldZ = Number((entity.z - sin * anchor.x + cos * anchor.z).toFixed(3));
+      const zone = locateZoneForPoint(rel.document, worldX, worldZ);
+      const seatCode = String(anchor.code ?? '');
+      const hit =
+        !kw ||
+        seatCode.toLowerCase().includes(kw) ||
+        String(entity.name ?? '').toLowerCase().includes(kw) ||
+        Boolean(
+          person &&
+            (person.name.toLowerCase().includes(kw) ||
+              person.department.toLowerCase().includes(kw) ||
+              person.externalId.toLowerCase().includes(kw)),
+        );
+      if (!hit) continue;
+      if (kw && !person && !seatCode.toLowerCase().includes(kw) && !String(entity.name ?? '').toLowerCase().includes(kw)) {
+        continue;
+      }
+      if (!person && kw) {
+        // 按席位号/桌名搜索时允许返回空席
+      } else if (!person) {
+        continue;
+      }
+      const sameNameCount = person ? nameCounts.get(person.name.trim()) ?? 1 : 0;
+      allMatches.push({
+        personId: person?.personId ?? null,
+        externalId: person?.externalId ?? null,
+        name: person?.name ?? null,
+        department: person?.department ?? null,
+        title: person?.title ?? null,
+        vipLevel: person?.vipLevel ?? null,
+        ambiguous: sameNameCount > 1,
+        sameNameCount,
+        seatId: anchor.seatId,
+        seatCode,
+        entityId: entity.entityId,
+        entityName: entity.name,
+        zoneId: zone?.featureId ?? null,
+        zoneName: zone?.name ?? null,
+        x: worldX,
+        z: worldZ,
+      });
+    }
+  }
+  const truncated = allMatches.length > 50;
   return {
     releaseId: rel.summary.releaseId,
     releaseName: rel.summary.name,
+    planVersionId: rel.summary.planVersionId,
+    publishedAt: rel.summary.publishedAt,
     query: q,
-    totalMatches: matches.length,
-    items: matches,
+    totalMatches: allMatches.length,
+    truncated,
+    matches: truncated ? allMatches.slice(0, 50) : allMatches,
   };
+}
+
+function buildDemoSpaceReport(store: LocalStore) {
+  const features = (store.document.features ?? []) as any[];
+  const entities = (store.document.entities ?? []) as any[];
+  const report = {
+    reportId: `sr-local-${store.seq++}`,
+    baseRevision: store.draftRevision,
+    inputHash: `local-${store.draftRevision}-${entities.length}-${features.length}`,
+    generatedAt: new Date().toISOString(),
+    checkVersion: 'mock-1.0',
+    proxyVersion: 'mock-proxy-1',
+    gridResolutionMeters: 0.25,
+    sources: {
+      room: store.document.room.source,
+      syntheticFeatures: features.filter((f) => f.source?.kind === 'SYNTHETIC').length,
+      unverifiedFeatures: features.filter((f) => f.source?.kind === 'USER_UNVERIFIED').length,
+      surveyedFeatures: features.filter((f) => f.source?.kind === 'SURVEYED').length,
+    },
+    targets: [
+      ...entities.map((e) => ({
+        id: e.entityId,
+        category: 'ENTITY',
+        kind: e.kind,
+        name: e.name,
+        x: e.x,
+        z: e.z,
+        source: store.document.room.source,
+      })),
+      ...features.map((f) => ({
+        id: f.featureId,
+        category: 'FEATURE',
+        kind: f.kind,
+        name: f.name,
+        x: f.x,
+        z: f.z,
+        source: f.source ?? store.document.room.source,
+      })),
+    ],
+    issues: [
+      {
+        issueId: 'iss-sp01',
+        checkId: 'SP01',
+        status: 'PASS',
+        title: '桌台边界检查（演示）',
+        detail: `已扫描 ${entities.length} 个场馆对象，未超出 ${store.document.room.width}×${store.document.room.depth} 米演示大厅范围。`,
+        objectIds: [],
+        featureIds: [],
+        x: null,
+        z: null,
+        measured: `${entities.length} 个对象`,
+        expected: '均在房间边界内',
+        next: '如调整过桌台位置，可重新运行基础检查确认。',
+      },
+      {
+        issueId: 'iss-sp04',
+        checkId: 'SP04',
+        status: 'UNKNOWN',
+        title: '疏散与无障碍宽度待现场核验',
+        detail: '当前为静态演示合成数据，不含现场柱位及消防核验来源。',
+        objectIds: [],
+        featureIds: features.filter((f) => f.kind === 'CHANNEL').map((f) => f.featureId),
+        x: 15,
+        z: 14.5,
+        measured: '未实测',
+        expected: '≥ 1.8 米',
+        next: '正式活动前请以现场测绘数据复核。',
+      },
+    ],
+  };
+  store.lastSpaceReport = report;
+  saveStore(store);
+  return { currentRevision: store.draftRevision, report };
 }
 
 function parseBody(init?: RequestInit): Record<string, any> {
@@ -688,20 +871,57 @@ function applyPlanCommand(store: LocalStore, body: Record<string, any>) {
     if (a) store.assignments.push({ ...a, seatId: String(body.seatB) });
     if (b) store.assignments.push({ ...b, seatId: String(body.seatA) });
   } else if (type === 'SetSeatLock') {
+    const locked = Boolean(body.locked);
     const prev = store.seatStates.find((s) => s.seatId === body.seatId);
-    if (prev) prev.locked = Boolean(body.locked);
-    else store.seatStates.push({ seatId: String(body.seatId), locked: Boolean(body.locked), disabled: false });
+    if (prev) prev.locked = locked;
+    else store.seatStates.push({ seatId: String(body.seatId), locked, disabled: false });
+    /*
+     * 投影层同时合并 assignment.locked 与 seatState.locked；
+     * 解锁时必须同步更新已排记录上的 locked 标志，否则预锁席位无法真正解锁。
+     */
+    const assign = store.assignments.find((a) => a.seatId === body.seatId);
+    if (assign) assign.locked = locked;
   } else if (type === 'SetSeatDisabled') {
     const prev = store.seatStates.find((s) => s.seatId === body.seatId);
     if (prev) prev.disabled = Boolean(body.disabled);
     else store.seatStates.push({ seatId: String(body.seatId), locked: false, disabled: Boolean(body.disabled) });
     if (body.disabled) store.assignments = store.assignments.filter((a) => a.seatId !== body.seatId);
+  } else if (type === 'BatchAssignSeats' || type === 'ApplyRuleCandidate') {
+    if (body.clearUnlocked) {
+      const lockedSeats = new Set(
+        store.seatStates.filter((s) => s.locked).map((s) => s.seatId),
+      );
+      store.assignments = store.assignments.filter((a) => a.locked || lockedSeats.has(a.seatId));
+    }
+    const pairs = Array.isArray(body.assignments) ? body.assignments : [];
+    for (const pair of pairs) {
+      store.assignments = store.assignments.filter(
+        (a) => a.seatId !== pair.seatId && a.personId !== pair.personId,
+      );
+      store.assignments.push({ seatId: String(pair.seatId), personId: String(pair.personId), locked: false });
+    }
+  } else if (type === 'AdjustTableSeats') {
+    const targets = Array.isArray(body.targets) ? body.targets : [];
+    for (const t of targets) {
+      if (body.action === 'CLEAR') {
+        store.assignments = store.assignments.filter((a) => a.seatId !== t.seatId || a.locked);
+      } else if (body.action === 'LOCK' || body.action === 'UNLOCK') {
+        const nextLocked = body.action === 'LOCK';
+        const prev = store.seatStates.find((s) => s.seatId === t.seatId);
+        if (prev) prev.locked = nextLocked;
+        else store.seatStates.push({ seatId: String(t.seatId), locked: nextLocked, disabled: false });
+        const assign = store.assignments.find((a) => a.seatId === t.seatId);
+        if (assign) assign.locked = nextLocked;
+      }
+    }
   } else {
     return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持排座命令：${type}` }, 400);
   }
   store.planRevision += 1;
+  const receipt = { commandId, state: planStateView(store) };
+  store.commandReceipts[commandId] = cloneJson(receipt);
   saveStore(store);
-  return jsonResponse({ commandId, state: planStateView(store) });
+  return jsonResponse(receipt);
 }
 
 function applyPublishRelease(store: LocalStore, body: Record<string, any>) {
@@ -712,7 +932,7 @@ function applyPublishRelease(store: LocalStore, body: Record<string, any>) {
     releaseId,
     versionNumber,
     name: String(body.name ?? `本地发布版 v${versionNumber}`),
-    planId: DEMO_PLAN_ID,
+    planId: store.planId,
     planRevision: store.planRevision,
     planVersionId: `pv-local-${versionNumber}`,
     seatCount: seats.length,
@@ -723,7 +943,7 @@ function applyPublishRelease(store: LocalStore, body: Record<string, any>) {
   const detail = {
     summary,
     document: cloneJson(store.document),
-    people: cloneJson(DEMO_PEOPLE),
+    people: cloneJson(store.people),
     assignments: cloneJson(store.assignments),
     seatStates: cloneJson(store.seatStates),
   };
@@ -776,8 +996,63 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
           seatCount: seats.length,
         });
       }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/space-reports$/.test(path)) {
+        return jsonResponse(buildDemoSpaceReport(store));
+      }
       if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/commands$/.test(path)) {
         return applyDraftCommand(store, body);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/people$/.test(path)) {
+        const commandId = String(body.commandId ?? `addp-${Date.now()}-${store.seq++}`);
+        const ext = String(body.externalId ?? '').trim();
+        if (!String(body.name ?? '').trim()) {
+          return jsonResponse({ code: 'INVALID_PERSON', message: '姓名不能为空' }, 400);
+        }
+        if (ext && store.people.some((p) => p.externalId.toLowerCase() === ext.toLowerCase())) {
+          return jsonResponse({ code: 'DUPLICATE_EXTERNAL_ID', message: `编号 ${ext} 已存在` }, 409);
+        }
+        const person = {
+          personId: `p-local-${store.seq++}`,
+          externalId: ext || `TEMP-${store.seq}`,
+          name: String(body.name).trim(),
+          department: String(body.department ?? '').trim(),
+          title: String(body.title ?? '').trim(),
+          vipLevel: String(body.vipLevel ?? 'STANDARD'),
+          status: String(body.status ?? 'CONFIRMED'),
+          customFields: body.customFields && typeof body.customFields === 'object' ? body.customFields : {},
+        };
+        store.people.push(person);
+        saveStore(store);
+        return jsonResponse({ commandId, person });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/plans$/.test(path)) {
+        const commandId = String(body.commandId ?? `mkplan-${Date.now()}-${store.seq++}`);
+        store.planId = String(body.planId ?? `plan-local-${store.seq++}`);
+        store.planName = String(body.name ?? '新建演示方案').trim() || '新建演示方案';
+        if (!parsed.searchParams.get('carryOverAssignments')) {
+          store.assignments = [];
+        }
+        store.planRevision += 1;
+        const receipt = { commandId, state: planStateView(store) };
+        store.commandReceipts[commandId] = cloneJson(receipt);
+        saveStore(store);
+        return jsonResponse(receipt);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rules\/validate$/.test(path)) {
+        return jsonResponse({ issues: [] });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rules$/.test(path)) {
+        store.ruleSet = cloneJson(body.ruleSet ?? store.ruleSet);
+        store.ruleRevision += 1;
+        saveStore(store);
+        return jsonResponse({
+          eventId: DEMO_EVENT_ID,
+          planId: store.planId,
+          ruleRevision: store.ruleRevision,
+          ruleSet: store.ruleSet,
+          updatedBy: '本地演示用户',
+          updatedAt: new Date().toISOString(),
+        });
       }
       if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/commands$/.test(path)) {
         return applyPlanCommand(store, body);
@@ -793,6 +1068,9 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts$/.test(path)) {
       return jsonResponse([{ draftId: DEMO_DRAFT_ID, revision: store.draftRevision, roomName: store.document.room.name }]);
     }
+    if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/space-reports\/latest$/.test(path)) {
+      return jsonResponse({ currentRevision: store.draftRevision, report: store.lastSpaceReport });
+    }
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+$/.test(path)) {
       return jsonResponse(draftStateView(store));
     }
@@ -800,9 +1078,26 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     if (/^\/api\/v2\/events\/[^/]+\/people$/.test(path)) {
       const q = (parsed.searchParams.get('q') ?? '').trim().toLowerCase();
       const items = q
-        ? DEMO_PEOPLE.filter((p) => p.name.toLowerCase().includes(q) || p.department.toLowerCase().includes(q))
-        : DEMO_PEOPLE;
+        ? store.people.filter((p) => p.name.toLowerCase().includes(q) || p.department.toLowerCase().includes(q))
+        : store.people;
       return jsonResponse({ totalCount: items.length, items });
+    }
+    const cmdMatch = path.match(/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/commands\/([^/]+)$/);
+    if (cmdMatch) {
+      const cid = decodeURIComponent(cmdMatch[1]);
+      const found = store.commandReceipts[cid];
+      if (found) return jsonResponse(found);
+      return jsonResponse({ code: 'COMMAND_NOT_FOUND', message: '未找到该命令回执' }, 404);
+    }
+    if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rules$/.test(path)) {
+      return jsonResponse({
+        eventId: DEMO_EVENT_ID,
+        planId: store.planId,
+        ruleRevision: store.ruleRevision,
+        ruleSet: store.ruleSet,
+        updatedBy: '本地演示用户',
+        updatedAt: new Date().toISOString(),
+      });
     }
     if (/^\/api\/v2\/events\/[^/]+\/plans$/.test(path)) return jsonResponse([planSummaryView(store)]);
     if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+$/.test(path)) {
@@ -835,28 +1130,48 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     return jsonResponse({ items: [] });
   };
 
-  /* 挂载醒目的本地交互演示角标、重置按钮及管理端/H5 互跳链接。 */
+  /*
+   * 挂载可折叠的本地交互演示角标、重置按钮及双端互跳链接。
+   * 默认折叠为极小胶囊，避开 PC 底栏/人员列表/规则卡片以及 H5 底部状态栏/撤销/SeatSheet，
+   * 点击后展开完整重置与切换操作。
+   */
   const mountBadge = () => {
     if (document.getElementById('ssp-static-demo-badge')) return;
     const base = import.meta.env.BASE_URL || '/';
     const switchHref = appKind === 'admin' ? `${base}h5/` : base.replace(/h5\/?$/, '');
-    const switchLabel = appKind === 'admin' ? 'H5 查座演示' : '管理端演示';
+    const switchLabel = appKind === 'admin' ? 'H5 查座' : '管理端';
     const bar = document.createElement('div');
     bar.id = 'ssp-static-demo-badge';
+    const posStyle =
+      appKind === 'h5'
+        ? 'position:fixed;left:8px;bottom:calc(34px + env(safe-area-inset-bottom, 0px));z-index:10;'
+        : 'position:fixed;right:8px;bottom:0;z-index:1200;';
     bar.setAttribute(
       'style',
-      'position:fixed;left:12px;bottom:12px;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;background:rgba(15,23,42,.88);color:#f8fafc;font:500 12px/1.2 system-ui,-apple-system,sans-serif;box-shadow:0 4px 12px rgba(15,23,42,.2);backdrop-filter:blur(4px);',
+      `${posStyle}display:flex;align-items:center;gap:6px;padding:1px 6px;border-radius:999px;background:rgba(15,23,42,.82);color:#f8fafc;font:500 11px/1.2 system-ui,-apple-system,sans-serif;box-shadow:0 2px 8px rgba(15,23,42,.18);backdrop-filter:blur(4px);`,
     );
-    bar.innerHTML = `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;"></span><span>会话演示 · 关标签即重置</span><button id="ssp-demo-reset" type="button" style="background:none;border:none;border-left:1px solid rgba(148,163,184,.4);padding:0 0 0 8px;color:#fca5a5;font:inherit;cursor:pointer;">重置</button><a href="${switchHref}" style="color:#7dd3fc;text-decoration:none;border-left:1px solid rgba(148,163,184,.4);padding-left:8px;">${switchLabel}</a>`;
-    document.body.appendChild(bar);
-    bar.querySelector('#ssp-demo-reset')?.addEventListener('click', () => {
-      try {
-        window.sessionStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // 忽略清理异常
+    let expanded = false;
+    const render = () => {
+      if (!expanded) {
+        bar.innerHTML = `<button id="ssp-demo-toggle" type="button" aria-expanded="false" aria-label="展开演示工具条" style="display:flex;align-items:center;gap:5px;background:none;border:none;color:#f8fafc;font:inherit;min-height:24px;padding:0 4px;cursor:pointer;"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#34d399;"></span><span>演示</span></button>`;
+      } else {
+        bar.innerHTML = `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#34d399;margin-left:4px;"></span><span>会话演示</span><button id="ssp-demo-reset" type="button" style="background:none;border:none;border-left:1px solid rgba(148,163,184,.4);min-height:26px;padding:0 6px;color:#fca5a5;font:inherit;cursor:pointer;">重置</button><a href="${switchHref}" style="display:inline-flex;align-items:center;min-height:26px;color:#7dd3fc;text-decoration:none;border-left:1px solid rgba(148,163,184,.4);padding:0 6px;">${switchLabel}</a><button id="ssp-demo-toggle" type="button" aria-expanded="true" aria-label="收起演示工具条" style="background:none;border:none;border-left:1px solid rgba(148,163,184,.4);min-height:26px;padding:0 6px;color:#cbd5e1;font:inherit;cursor:pointer;">×</button>`;
       }
-      window.location.reload();
-    });
+      bar.querySelector('#ssp-demo-toggle')?.addEventListener('click', () => {
+        expanded = !expanded;
+        render();
+      });
+      bar.querySelector('#ssp-demo-reset')?.addEventListener('click', () => {
+        try {
+          window.sessionStorage.removeItem(STORAGE_KEY);
+        } catch {
+          // 忽略清理异常
+        }
+        window.location.reload();
+      });
+    };
+    render();
+    document.body.appendChild(bar);
   };
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountBadge, { once: true });

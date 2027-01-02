@@ -51,6 +51,7 @@ const emit = defineEmits<{
 
 const host = ref<HTMLElement>();
 const ready = ref(false);
+const renderFailure = ref("");
 const cursor = ref<{ x: number; y: number; label: string }>();
 const markers = ref<ProjectedMarker[]>([]);
 const labels = ref<ProjectedLabel2D[]>([]);
@@ -89,7 +90,7 @@ function appearance(): SceneAppearance {
           rowLabelColor: "#94a3b8",
           room: { stroke: "#475569", fill: "#1e293b", fillAlpha: 0.25 },
           seat: {
-            labelColor: "#0f172a",
+            labelColor: "#f8fafc",
             disabled: { color: "#475569", strike: true, showNote: false },
           },
           features: {
@@ -278,9 +279,24 @@ function cleanupViewer() {
 function triggerFallback(error: unknown) {
   if (disposed) return;
   ready.value = false;
+  const reason = error instanceof Error ? error.message : "SDK 2D 渲染不可用";
+  renderFailure.value = reason;
   cleanupViewer();
-  emit("fallback", error instanceof Error ? error.message : "SDK 2D 渲染不可用");
+  emit("fallback", reason);
 }
+
+function docGeometrySignature(doc: VenueSceneDocument): string {
+  return [
+    doc.room.roomId,
+    doc.room.width,
+    doc.room.depth,
+    doc.entities.length,
+    doc.features.length,
+    ...doc.entities.map(e => `${e.entityId}:${e.x},${e.z},${e.rotationY},${e.width}x${e.depth}:${e.anchors.length}`),
+    ...doc.features.map(f => `${f.featureId}:${f.kind}:${f.x},${f.z},${f.width}x${f.depth}:${f.outline?.length ?? 0}`),
+  ].join("|");
+}
+let lastDocSig = "";
 
 /**
  * 按当前图例筛选生成席位状态；筛选激活时将非匹配席位半透明弱化，便于高亮目标状态。
@@ -379,7 +395,9 @@ async function mountViewer() {
     viewer = instance;
     sceneSync = createSceneSync(instance);
     currentVenueDoc = vDoc;
+    lastDocSig = docGeometrySignature(props.document);
     lastRouteKey = "";
+    renderFailure.value = "";
     if (appearanceDirty) instance.patchAppearance(appearance());
     syncVisualStates(seatStates);
     syncRoutes();
@@ -477,13 +495,21 @@ watch(
   ([doc, seats], [previous, oldSeats]) => {
     if (disposed) return;
     /**
-     * 人员与锁定变化只同步四态。相同数量的换席或改号仍必须更新几何。
+     * 人员、锁定与禁用状态变更仅走增量着色，不重建 WebGL 实例，
+     * 从而在工作人员调座后保持用户当前的缩放与视野焦点。
+     * 通过几何签名（而非严格引用相等）兼容服务端返回的新 JSON 文档对象。
      */
-    if (viewer && doc === previous && seats.length === oldSeats.length && seats.every((seat, index) => {
-      const old = oldSeats[index];
-      return seat.seatId === old.seatId && seat.anchorId === old.anchorId && seat.code === old.code &&
-        seat.entityId === old.entityId && seat.x === old.x && seat.z === old.z;
-    })) {
+    const nextSig = docGeometrySignature(doc);
+    if (
+      viewer &&
+      (doc === previous || nextSig === lastDocSig) &&
+      seats.length === oldSeats.length &&
+      seats.every((seat, index) => {
+        const old = oldSeats[index];
+        return seat.seatId === old.seatId && seat.anchorId === old.anchorId && seat.code === old.code &&
+          seat.entityId === old.entityId && seat.x === old.x && seat.z === old.z;
+      })
+    ) {
       syncVisualStates(new Map(seats.map(seat => [seat.seatId, { colorKey: seatColorKey(seat) }])));
       return;
     }
@@ -491,7 +517,20 @@ watch(
   },
 );
 
-watch(() => props.showZones, refreshLabels);
+watch(() => props.showZones, () => {
+  if (viewer) {
+    viewer.patchAppearance({
+      theme: {
+        features: props.showZones
+          ? appearance().theme?.features
+          : {
+              zone: { stroke: "transparent", fill: "transparent", fillAlpha: 0 },
+            },
+      },
+    });
+  }
+  refreshLabels();
+});
 
 /**
  * 显隐变更保留路线与席位提示记录，切回时直接使用最新数据。
@@ -570,7 +609,11 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
         {{ item.text }}
       </span>
     </div>
-    <span v-if="!ready" class="h5-sdk-loading" role="status">正在加载 SDK 画布…</span>
+    <div v-if="renderFailure" class="h5-sdk-error" role="alert">
+      <p>2D 平面图加载失败：{{ renderFailure }}</p>
+      <button type="button" class="h5-sdk-retry-btn" @click="renderFailure = ''; mountViewer()">重试加载 2D</button>
+    </div>
+    <span v-else-if="!ready" class="h5-sdk-loading" role="status">正在加载平面席位图…</span>
     <span v-if="cursor" class="keyboard-cursor" role="status"
       :style="{ left: cursor.x + 'px', top: cursor.y + 'px' }">{{ cursor.label }}</span>
   </section>
@@ -682,5 +725,35 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
   text-align: center;
   font-size: 13px;
   color: #52617b;
+}
+.h5-sdk-canvas.dark .h5-sdk-loading {
+  color: #cbd5e1;
+}
+.h5-sdk-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: #b91c1c;
+  background: rgba(254, 242, 242, 0.96);
+}
+.h5-sdk-canvas.dark .h5-sdk-error {
+  color: #fca5a5;
+  background: rgba(15, 23, 42, 0.94);
+}
+.h5-sdk-retry-btn {
+  justify-self: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 </style>

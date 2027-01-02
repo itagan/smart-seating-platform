@@ -170,14 +170,15 @@ export function findPeerSeats(
   maxCount = 6,
 ): readonly ProjectedSeat[] {
   if (!targetSeat || !targetSeat.person) return [];
-  const dept = targetSeat.person.department;
+  const dept = targetSeat.person.department?.trim();
   const sameUnit: ProjectedSeat[] = [];
   const sameDeptZone: ProjectedSeat[] = [];
   for (const seat of projection.seats) {
     if (seat.seatId === targetSeat.seatId || !seat.person || seat.disabled) continue;
-    if (seat.entityId === targetSeat.entityId && seat.person.department === dept) {
+    const peerDept = seat.person.department?.trim();
+    if (seat.entityId === targetSeat.entityId && (!dept || peerDept === dept)) {
       sameUnit.push(seat);
-    } else if (seat.person.department === dept && (!targetSeat.zoneId || seat.zoneId === targetSeat.zoneId)) {
+    } else if (dept && peerDept === dept && (!targetSeat.zoneId || seat.zoneId === targetSeat.zoneId)) {
       sameDeptZone.push(seat);
     }
   }
@@ -293,7 +294,7 @@ export function buildSeatingProjection(
 
       if (disabled) disabledSeats += 1;
       else if (person) occupiedSeats += 1;
-      else availableSeats += 1;
+      else if (!locked) availableSeats += 1;
       if (locked) lockedSeats += 1;
 
       if (zone) {
@@ -301,7 +302,7 @@ export function buildSeatingProjection(
         entry.total += 1;
         if (disabled) entry.disabled += 1;
         else if (person) entry.occupied += 1;
-        else entry.available += 1;
+        else if (!locked) entry.available += 1;
         if (locked) entry.locked += 1;
       }
 

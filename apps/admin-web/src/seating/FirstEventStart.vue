@@ -59,14 +59,16 @@ onBeforeUnmount(() => { active = false; });
           <li>粘贴名单，检查配置后创建活动</li>
           <li>核对规则和试排结果，确认后发布</li>
         </ol>
-        <ElButton type="primary" aria-haspopup="dialog" @click="open = true">选择内置场景</ElButton>
       </template>
       <p v-else-if="status === 'checking'" role="status">正在检查账号权限…</p>
       <p v-else-if="status === 'failed'" role="alert">无法读取活动或首场权限，请检查连接后重试。</p>
       <p v-else role="status">请联系管理员加入已有活动或申请首场创建权限，再重新检查。</p>
-      <p v-if="checkFeedback && status === 'denied'" class="check-feedback" role="status">{{ checkFeedback }}</p>
-      <ElButton v-if="status !== 'checking'" :type="status === 'ready' ? 'default' : 'primary'"
-        @click="check(true)">重新检查权限</ElButton>
+      <p v-if="checkFeedback" class="check-feedback" role="status">{{ checkFeedback }}</p>
+      <div class="first-actions">
+        <ElButton v-if="status === 'ready'" type="primary" aria-haspopup="dialog" @click="open = true">选择内置场景</ElButton>
+        <ElButton v-if="status !== 'checking'" :type="status === 'ready' ? 'default' : 'primary'"
+          @click="check(true)">重新检查权限</ElButton>
+      </div>
     </section>
     <ElDialog v-model="open" @closed="emit('closed')" title="创建首场活动" append-to-body destroy-on-close top="4vh"
       width="min(780px,92vw)" :close-on-click-modal="false" :close-on-press-escape="!writing" :show-close="!writing">
@@ -84,4 +86,6 @@ h1 { margin:8px 0 12px; font-size:24px; color:#17243a; }
 p,ol { font-size:14px; line-height:1.8; color:#475569; margin:0 0 20px; }
 ol { background:#f4f8ff; border-radius:8px; padding:12px 16px 12px 36px; }
 li::marker { font-weight:600; color:#1d4ed8; }
+.first-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.first-actions :deep(.el-button + .el-button) { margin-left:0; }
 </style>

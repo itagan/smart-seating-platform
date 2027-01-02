@@ -250,11 +250,14 @@ function submitForm() {
       </div>
     </div>
 
-    <div v-if="!snapshotCopy && !pristine" class="batch-modes" role="group" aria-label="批量模式">
-      <ElButton v-for="option in modeOptions" :key="option.value" native-type="button" size="small"
+    <div v-if="!snapshotCopy" class="batch-modes" role="group" aria-label="批量模式">
+      <ElButton v-for="option in modeOptions.filter(o => o.value !== 'delete')" :key="option.value" native-type="button" size="small"
                 :aria-pressed="mode === option.value" :disabled="disabled || !modeAllowed(option.value)"
                 @click="mode = option.value">{{ option.label }}</ElButton>
     </div>
+    <ElButton v-if="!snapshotCopy && modeAllowed('delete')" native-type="button" size="small" type="danger" plain
+              class="batch-delete-mode" :aria-pressed="mode === 'delete'" :disabled="disabled"
+              @click="mode = 'delete'">批量删除预览</ElButton>
     <div class="actions">
       <ElButton native-type="submit" type="primary" :disabled="!canPreview || disabled">
         {{ model.mode === 'delete' ? '预览删除' : pristine ? '应用移动' : '应用批量操作' }}
@@ -277,6 +280,7 @@ function submitForm() {
 .direction-options { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 .batch-modes :deep(.el-button) { margin:0; min-height:30px; padding-inline:4px; }
 .batch-modes :deep([aria-pressed="true"]) { background:#edf3ff; border-color:#9cb6ed; color:#204fa5; }
+.batch-delete-mode { width:100%; margin:0; }
 /* 标签与字段共用组件内间距，覆盖原型的全局表单外边距。 */
 .batch-form label:not(.el-checkbox):not(.el-radio):not(.el-switch) { margin:0; color:#485770; font-size:12px; line-height:1.4; }
 .batch-form :deep(.el-input__wrapper), .batch-form :deep(.el-select__wrapper) { min-height:32px; }

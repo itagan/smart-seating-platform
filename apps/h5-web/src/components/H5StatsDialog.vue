@@ -40,6 +40,8 @@ const emit = defineEmits<{
     position="bottom"
     round
     closeable
+    safe-area-inset-bottom
+    class="h5-stats-popup"
     teleport="body"
     @update:show="emit('update:open', Boolean($event))"
   >
@@ -47,8 +49,8 @@ const emit = defineEmits<{
       <h3 class="stats-title">全场上座率统计</h3>
       <p class="stats-overall">
         总上座率 <strong>{{ overallOccupancyPct }}%</strong>（已排 {{ projection.totals.occupiedSeats }} /
-        {{ projection.totals.totalSeats }} 席 · 空闲可排 {{ projection.totals.availableSeats }} · 锁定
-        {{ projection.totals.lockedSeats }} · 停用 {{ projection.totals.disabledSeats }}）
+        {{ projection.totals.totalSeats }} 席 · 空闲可用 {{ projection.totals.availableSeats }} · 锁定
+        {{ projection.totals.lockedSeats }} · 不可用 {{ projection.totals.disabledSeats }}）
       </p>
       <ul v-if="projection.zones.length || unzonedSummary" class="stats-zone-list">
         <li v-for="zone in projection.zones" :key="zone.featureId">
@@ -104,7 +106,10 @@ const emit = defineEmits<{
 .stats-dialog {
   display: grid;
   gap: 10px;
-  padding: 16px 16px 18px;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  max-height: 78dvh;
+  box-sizing: border-box;
+  overflow: auto;
 }
 
 .stats-title {
@@ -155,8 +160,20 @@ const emit = defineEmits<{
 .stats-zone-row {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   color: var(--van-text-color, #1e293b);
+}
+.stats-zone-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats-zone-row span {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .stats-bar {

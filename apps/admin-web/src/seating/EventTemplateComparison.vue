@@ -70,7 +70,7 @@ function describe(rule: SeatingRule) {
           <div v-for="([title,obj]) in [['原物品',row.old],['新物品',row.item]] as const" :key="title">
             <template v-if="obj">{{ title }} · {{ obj.name }} · 位置 ({{ obj.x }}, {{ obj.z }}) · 尺寸 {{ obj.width }} × {{ obj.depth }} × {{ obj.height }}</template>
           </div>
-          <details><summary>完整物品参数</summary><pre>{{ JSON.stringify({原物品:row.old,新物品:row.item}, null, 2) }}</pre></details>
+          <details><summary>完整物品参数（JSON）</summary><pre>{{ JSON.stringify({原物品:row.old,新物品:row.item}, null, 2) }}</pre></details>
         </details>
       </details>
       <p v-else>物品无变化</p>

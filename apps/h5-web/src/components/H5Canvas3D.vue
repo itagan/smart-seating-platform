@@ -9,7 +9,7 @@ import {
   type ThreeVenueMount,
 } from "@itagan/venue-three";
 import { type SeatVisualState, type VenueDocument } from "@itagan/venue-engine";
-import { buildH5VenueDocument } from "../lib/venue-sdk-viewer";
+import { buildH5VenueDocument, seatColorKey } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
 import {
   seatMatchesLegendFilter,
@@ -70,12 +70,22 @@ function syncMarkersAndSelection() {
   if (!mount || !sceneSync) return;
   const map = new Map<string, VenueMarker>();
   if (props.mySeatId) {
+    const me = seatById.value.get(props.mySeatId);
     map.set("personal", {
       id: "personal",
       anchor: { kind: "seat", id: props.mySeatId },
-      label: "我",
+      label: me?.person?.name ? `我 · ${me.person.name}` : "我",
       style: "personal",
       priority: 100,
+    });
+  }
+  if (props.entranceGuide) {
+    map.set("entrance", {
+      id: "entrance",
+      anchor: { kind: "point", floorId: props.document.room.roomId, x: props.entranceGuide.fromX, z: props.entranceGuide.fromZ },
+      label: props.entranceGuide.entranceName || "入口",
+      style: "guide",
+      priority: 75,
     });
   }
   if (props.swapSourceSeatId && props.swapSourceSeatId !== props.mySeatId) {
@@ -190,20 +200,26 @@ function focusZone(featureId: string) {
   );
 }
 
-function stageView(_seatId?: string | null) {
+function stageView(seatId?: string | null) {
   if (!mount) return;
-  activeCameraMode.value = "stage";
-  const stage = props.document.entities.find((e) => e.kind === "STAGE");
-  const { width, depth } = props.document.room;
-  if (stage) {
-    mount.setCamera(
-      { x: width * 0.5, y: Math.max(4, depth * 0.32), z: depth * 0.88 },
-      { x: stage.x, y: Math.max(0.6, stage.height * 0.5), z: stage.z },
-      true,
-    );
-  } else {
+  const stage =
+    props.document.entities.find((e) => e.kind === "STAGE") ??
+    props.document.entities.find((e) => e.kind === "SCREEN");
+  if (!stage) {
     fitRoom(true);
+    return;
   }
+  activeCameraMode.value = "stage";
+  const targetSeat = seatId ? seatById.value.get(seatId) : props.mySeatId ? seatById.value.get(props.mySeatId) : undefined;
+  const { width, depth } = props.document.room;
+  const camX = targetSeat ? targetSeat.x : width * 0.5;
+  const camZ = targetSeat ? targetSeat.z : depth * 0.85;
+  const camY = targetSeat ? 1.35 : Math.max(4, depth * 0.32);
+  mount.setCamera(
+    { x: camX, y: camY, z: camZ },
+    { x: stage.x, y: Math.max(0.8, stage.height * 0.65), z: stage.z },
+    true,
+  );
 }
 
 function zoomBy(factor: number) {
@@ -211,8 +227,13 @@ function zoomBy(factor: number) {
   const target = mount.controls.target;
   const pos = mount.camera.position;
   const offset = pos.clone().sub(target);
-  const scale = factor > 1 ? 1 / factor : Math.abs(factor) > 0 ? 1 / factor : 1;
+  const scale = factor > 0 ? 1 / factor : 1;
   offset.multiplyScalar(Math.max(0.4, Math.min(2.2, scale)));
+  const len = offset.length();
+  const minD = 3;
+  const maxD = Math.max(props.document.room.width, props.document.room.depth, 20) * 2.5;
+  if (len < minD) offset.setLength(minD);
+  else if (len > maxD) offset.setLength(maxD);
   mount.setCamera(
     { x: target.x + offset.x, y: Math.max(1.2, target.y + offset.y), z: target.z + offset.z },
     { x: target.x, y: target.y, z: target.z },
@@ -345,8 +366,11 @@ watch(
   () => [props.seats, props.legendFilter],
   () => {
     if (!mount || !sceneSync) return;
-    const { seatStates } = buildH5VenueDocument(props.document, props.seats);
-    sceneSync.seatStates.update(buildFilteredSeatStates(seatStates));
+    // 直接映射四态避免切换图例筛选时全量重建 VenueDocument
+    const baseStates = new Map<string, SeatVisualState>(
+      props.seats.map((seat) => [seat.seatId, { colorKey: seatColorKey(seat) }]),
+    );
+    sceneSync.seatStates.update(buildFilteredSeatStates(baseStates));
   },
 );
 

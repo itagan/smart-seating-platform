@@ -191,6 +191,10 @@ function submitForm() {
   gap: 4px;
   min-width: 0;
 }
+.field > label {
+  margin: 0;
+  line-height: 1.3;
+}
 .room-scale-presets {
   display: grid;
   gap: 4px;
@@ -204,12 +208,14 @@ function submitForm() {
   gap: 4px;
 }
 .scale-pill {
+  min-height: 24px;
   padding: 2px 7px;
   border-radius: 999px;
   border: 1px solid #d4dfef;
   background: #f6f9ff;
   color: #365293;
   font-size: 11px;
+  line-height: 1.2;
   cursor: pointer;
 }
 .scale-pill:hover:not(:disabled) {
@@ -218,8 +224,13 @@ function submitForm() {
 }
 .venue-room-dimensions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.venue-room-dimensions .field {
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
 }
 /* Numeric fields share the same compact width; the unit stays outside the input. */
 .control { display:flex; align-items:center; gap:4px; }

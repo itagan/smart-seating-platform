@@ -109,7 +109,7 @@ onBeforeUnmount(() => { generation++; });
     <template v-else>
       <div class="identity">
         <strong>{{ snapshot.fixed.template.name }} · 固定来源 v{{ snapshot.fixed.template.version }}</strong>
-        <ElSelect v-if="snapshot.next" size="small" aria-label="对照组合版本" :model-value="snapshot.next.template.version"
+        <ElSelect v-if="snapshot.next" size="small" aria-label="对照组合版本" :disabled="busy" :model-value="snapshot.next.template.version"
           @change="read">
           <ElOption v-for="v in versions" :key="v" :value="v" :label="'对照 v' + v + (v === snapshot.latest ? '（最新）' : '')"/>
         </ElSelect>

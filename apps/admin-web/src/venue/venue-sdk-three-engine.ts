@@ -253,14 +253,20 @@ export class SdkThreeEngine {
         ctx.fillStyle = palette.screenAccent;
         ctx.fillRect(0, canvas.height - 6, canvas.width, 6);
         ctx.fillStyle = palette.screenText;
-        ctx.font = 'bold 42px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(title, canvas.width / 2, subtitle ? 82 : 96);
+        const maxTextWidth = canvas.width - 48;
+        let titleFontSize = 42;
+        ctx.font = `bold ${titleFontSize}px system-ui, -apple-system, sans-serif`;
+        while (titleFontSize > 22 && ctx.measureText(title).width > maxTextWidth) {
+          titleFontSize -= 2;
+          ctx.font = `bold ${titleFontSize}px system-ui, -apple-system, sans-serif`;
+        }
+        ctx.fillText(title, canvas.width / 2, subtitle ? 82 : 96, maxTextWidth);
         if (subtitle) {
           ctx.fillStyle = palette.screenSubtext;
           ctx.font = '24px system-ui, -apple-system, sans-serif';
-          ctx.fillText(subtitle, canvas.width / 2, 134);
+          ctx.fillText(subtitle, canvas.width / 2, 134, maxTextWidth);
         }
       }
       const texture = new T.CanvasTexture(canvas);

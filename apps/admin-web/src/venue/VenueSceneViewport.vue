@@ -174,7 +174,10 @@ defineExpose({ show2d, focusThreeTool });
       <slot v-if="mode === '3d' && status === 'ready' && hasSelection && !view?.preview"
             name="selection-shortcut" :locate="locate" />
       <slot name="overlay" />
-      <p v-if="notice" class="view-notice" role="status">{{ notice }}</p>
+      <p v-if="notice" class="view-notice" role="status">
+        <span>{{ notice }}</span>
+        <button type="button" class="view-notice-close" aria-label="关闭提示" @click="notice = ''">×</button>
+      </p>
     </div>
   </section>
 </template>
@@ -214,5 +217,6 @@ defineExpose({ show2d, focusThreeTool });
  */
 .canvas-candidate-status { position:absolute; top:12px; right:12px; padding:5px 9px; min-width:132px; max-width:calc(100% - 24px); border:1px solid #b7cdf1; border-radius:10px; background:rgba(239, 245, 255, 0.94); backdrop-filter:blur(8px); box-shadow:0 6px 18px rgba(15, 23, 42, 0.08); color:#17457f; font-size:11px; line-height:1.35; pointer-events:none; }
 .view-status :deep([data-mode=failed]) { pointer-events:auto; }
-.view-notice { position:absolute; left:8px; right:8px; bottom:8px; margin:0; padding:6px 10px; color:#725313; background:#fff8e8; font-size:13px; }
+.view-notice { position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:12; display:flex; align-items:center; gap:8px; max-width:calc(100% - 24px); margin:0; padding:5px 10px; border:1px solid #f0cf8b; border-radius:8px; color:#725313; background:rgba(255, 248, 232, 0.96); box-shadow:0 4px 12px rgba(15,23,42,0.08); font-size:12px; }
+.view-notice-close { border:0; background:transparent; color:#725313; cursor:pointer; font-size:14px; line-height:1; min-height:0; padding:0 2px; }
 </style>
