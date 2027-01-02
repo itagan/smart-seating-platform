@@ -110,7 +110,13 @@ export function buildH5VenueDocument(
       height: e.height,
       rotation: yawRadToClockwiseDeg(e.rotationY),
       appearance: {
-        color: '#314d69',
+        // 3D 自定义顶点色模型（圆桌/长桌/舞台/大屏/演讲台/音控台/摄像机/签到台）需传浅白避免 instanceColor 压暗固有色。
+        color:
+          kind === 'stage' ||
+          isCustomEquip ||
+          (kind === 'table' && e.kind !== 'U_SHAPE' && e.kind !== 'CLASSROOM' && e.kind !== 'VIP_SOFA')
+            ? '#f8fafc'
+            : '#314d69',
         tableShape: e.kind === 'ROUND_TABLE' ? 'circle' : 'rect',
         parts: meetingTableParts(e),
         objectType: e.kind,
