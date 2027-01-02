@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createSceneSync } from "@itagan/venue-engine/scene";
 import type { ProjectedMarker, SceneAppearance, VenueMarker } from "@itagan/venue-engine/profiles";
 import type { ProjectedLabel2D, SeatOverlay } from "@itagan/venue-engine/viewer";
-import { buildH5VenueDocument, createCompactH5Viewer } from "../lib/venue-sdk-viewer";
+import { buildH5VenueDocument, createCompactH5Viewer, seatColorKey } from "../lib/venue-sdk-viewer";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
 import {
   seatMatchesLegendFilter,
@@ -83,8 +83,13 @@ function appearance(): SceneAppearance {
           background: "#0f172a",
           gridColor: "#243247",
           showTableLabels: false,
+          tableFill: "#1e293b",
+          tableStroke: "#64748b",
+          tableLabelColor: "#e2e8f0",
+          rowLabelColor: "#94a3b8",
           room: { stroke: "#475569", fill: "#1e293b", fillAlpha: 0.25 },
           seat: {
+            labelColor: "#0f172a",
             disabled: { color: "#475569", strike: true, showNote: false },
           },
           features: {
@@ -92,6 +97,7 @@ function appearance(): SceneAppearance {
             entrance: { stroke: "#f59e0b", fill: "#b45309", fillAlpha: 0.22 },
             exit: { stroke: "#34d399", fill: "#047857", fillAlpha: 0.22 },
             corridor: { stroke: "#fbbf24", fill: "#d97706", fillAlpha: 0.12 },
+            obstacle: { stroke: "#94a3b8", fill: "#334155", fillAlpha: 0.5 },
           },
         }
       : {
@@ -107,6 +113,7 @@ function appearance(): SceneAppearance {
             entrance: { stroke: "#d97706", fill: "#fef3c7", fillAlpha: 0.35 },
             exit: { stroke: "#15803d", fill: "#dcfce7", fillAlpha: 0.35 },
             corridor: { stroke: "#ca8a04", fill: "#fef08a", fillAlpha: 0.25 },
+            obstacle: { stroke: "#64748b", fill: "#cbd5e1", fillAlpha: 0.45 },
           },
         },
     markers: {
@@ -227,14 +234,21 @@ function refreshLabels() {
     limit: 100,
     reservedAreas: markers.value,
     avoidOverlap: true,
-    gap: 0,
+    gap: 4,
     priority: item => {
       if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
       if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
       if (item.role === "entrance" && item.id === entranceId) return false;
       return item.role === "entrance" ? 1 : 0;
     },
-    measure: item => ({ width: item.text.length * 12 + 16, height: 24 }),
+    measure: item => {
+      // 区分 ASCII 半角与中文全角字符宽度，减少胶囊碰撞误判。
+      let textWidth = 0;
+      for (const ch of item.text) {
+        textWidth += ch.charCodeAt(0) <= 0x7f ? 7 : 12;
+      }
+      return { width: Math.min(160, textWidth + 16), height: 24 };
+    },
   });
 }
 
@@ -272,15 +286,11 @@ function triggerFallback(error: unknown) {
  * 按当前图例筛选生成席位状态；筛选激活时将非匹配席位半透明弱化，便于高亮目标状态。
  */
 function buildFilteredSeatStates(baseStates?: Map<string, SeatVisualState>): Map<string, SeatVisualState> {
-  const source = baseStates ?? new Map<string, SeatVisualState>(
-    props.seats.map((seat) => {
-      const isVip =
-        seat.status === "occupied" &&
-        Boolean(seat.person?.vipLevel && seat.person.vipLevel !== "NORMAL" && seat.person.vipLevel !== "STANDARD");
-      const colorKey = isVip ? "vip" : seat.status === "occupied" ? "assigned" : seat.status;
-      return [seat.seatId, { colorKey }];
-    }),
-  );
+  const source =
+    baseStates ??
+    new Map<string, SeatVisualState>(
+      props.seats.map((seat) => [seat.seatId, { colorKey: seatColorKey(seat) }]),
+    );
   if (!props.legendFilter) return source;
   const seatMap = new Map(props.seats.map((s) => [s.seatId, s]));
   const filtered = new Map<string, SeatVisualState>();
@@ -393,13 +403,20 @@ async function mountViewer() {
 
 function fitRoom() {
   pendingFocus = undefined;
+  if (!viewer) return;
   /**
-   * 入口可能在最外侧桌椅之外。导航时按完整房间适配，保留入口锚点。
+   * 始终按完整房间包围盒（含入口、出口、柱体与边缘桌椅）与 bottomInset 适配，
+   * 避免默认 viewer.fit() 将场馆边缘要素裁切出视口或被底部抽屉遮挡。
    */
-  if (viewer && props.entranceGuide) {
-    const { width, depth } = props.document.room;
-    viewer.focusBounds({ minX: 0, minZ: 0, maxX: width, maxZ: depth }, { padding: 16, bottomInset: props.bottomInset });
-  } else viewer?.fit();
+  const { width, depth } = props.document.room;
+  if (Number.isFinite(width) && width > 0 && Number.isFinite(depth) && depth > 0) {
+    viewer.focusBounds(
+      { minX: 0, minZ: 0, maxX: width, maxZ: depth },
+      { padding: 20, bottomInset: props.bottomInset },
+    );
+  } else {
+    viewer.fit();
+  }
   refreshLabels();
 }
 
@@ -423,15 +440,29 @@ function focusZone(featureId: string) {
   }
   const feature = props.document.features.find((f) => f.featureId === featureId);
   if (feature) {
-    viewer.focusBounds(
-      {
-        minX: feature.x - feature.width / 2,
-        maxX: feature.x + feature.width / 2,
-        minZ: feature.z - feature.depth / 2,
-        maxZ: feature.z + feature.depth / 2,
-      },
-      { bottomInset: props.bottomInset },
-    );
+    if (feature.outline && feature.outline.length >= 3) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const p of feature.outline) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+      viewer.focusBounds({ minX, maxX, minZ, maxZ }, { bottomInset: props.bottomInset });
+    } else {
+      viewer.focusBounds(
+        {
+          minX: feature.x - feature.width / 2,
+          maxX: feature.x + feature.width / 2,
+          minZ: feature.z - feature.depth / 2,
+          maxZ: feature.z + feature.depth / 2,
+        },
+        { bottomInset: props.bottomInset },
+      );
+    }
   } else {
     viewer.fit();
   }
@@ -453,7 +484,7 @@ watch(
       return seat.seatId === old.seatId && seat.anchorId === old.anchorId && seat.code === old.code &&
         seat.entityId === old.entityId && seat.x === old.x && seat.z === old.z;
     })) {
-      syncVisualStates(new Map(seats.map(seat => [seat.seatId, { colorKey: seat.status === "occupied" ? "assigned" : seat.status }])));
+      syncVisualStates(new Map(seats.map(seat => [seat.seatId, { colorKey: seatColorKey(seat) }])));
       return;
     }
     void mountViewer();
@@ -585,11 +616,14 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
 .h5-sdk-pill {
   position: absolute;
   transform: translate(-50%, -50%);
+  max-width: 160px;
   padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
   line-height: 1.3;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
 }
@@ -625,6 +659,21 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
   background: rgba(248, 250, 252, 0.92);
   color: #475569;
   border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-zone {
+  background: rgba(30, 58, 138, 0.85);
+  color: #bfdbfe;
+  border-color: rgba(96, 165, 250, 0.45);
+}
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-entrance {
+  background: rgba(120, 53, 15, 0.88);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-feature {
+  background: rgba(30, 41, 59, 0.88);
+  color: #cbd5e1;
+  border-color: rgba(100, 116, 139, 0.45);
 }
 .h5-sdk-loading {
   position: absolute;
