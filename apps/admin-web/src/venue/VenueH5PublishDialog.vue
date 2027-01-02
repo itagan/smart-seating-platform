@@ -20,6 +20,7 @@ defineProps<{
   roomName?: string;
   publishName: string;
   carryOverAssignments: boolean;
+  hasActiveSeating?: boolean;
   busy: boolean;
   error: string;
   shareCopied: boolean;
@@ -33,6 +34,7 @@ const emit = defineEmits<{
   "update:carryOverAssignments": [value: boolean];
   confirm: [];
   copyLink: [];
+  goSeating: [];
 }>();
 </script>
 
@@ -50,6 +52,12 @@ const emit = defineEmits<{
     @close="emit('close')"
   >
     <div class="h5-publish-form">
+      <div v-if="hasActiveSeating && !result" class="h5-preflight-tip" role="status">
+        <span>检测到本活动已有排座方案或生效发布。在此直接发布会新建无规则方案并覆盖线上 H5；建议先前往「3. 排座与发布」完成同步与规则预检后再发布。</span>
+        <ElButton size="small" type="warning" plain :disabled="busy" @click="emit('goSeating')">
+          前往「3. 排座与发布」执行预检发布
+        </ElButton>
+      </div>
       <p class="hint">将从当前草稿（{{ roomName }}）生成查座方案并冻结为只读 H5 查座版本。<strong>注意：确认后将更新参会人 H5 查座端当前生效版本</strong>；精细规则与人工分座发布请在「3. 排座与发布」中操作。</p>
       <label for="pc-h5-release-name">发布版本名称</label>
       <ElInput
@@ -101,6 +109,18 @@ const emit = defineEmits<{
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+}
+.h5-preflight-tip {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .h5-publish-form .hint {
   margin: 0;

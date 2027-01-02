@@ -2,6 +2,7 @@ import { createUuid } from '../../../shared/uuid';
 import { nextTick, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue';
 import type { ElButton } from '../ep';
 import { planRuleTrial, type RuleTrial, type TrialIssue } from './rule-candidate';
+import { resolveZoneEntityIds } from './rule-matching';
 import { compareUnseated, type UnseatedComparison } from './rule-trial-recovery';
 import type { SeatingProjection } from './seating-projection';
 import { estimateTrialConflictDelta } from './seating-rules';
@@ -38,6 +39,8 @@ export interface UseRuleTrialLifecycleOptions {
  */
 export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
   const clearUnlockedOnTrial = ref(false);
+  /** 可选局部重排目标分区 ID（空串表示仅补排未落位人员；勾了清空未锁定重排时以全场为准）。 */
+  const trialZoneId = ref('');
   const trialPreview = shallowRef<RuleTrial | null>(null);
   const solverMeta = ref<SolverMeta | null>(null);
   const trialComparison = ref<UnseatedComparison | null>(null);
@@ -59,6 +62,7 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
       options.activePlan,
       options.ruleSet,
       clearUnlockedOnTrial,
+      trialZoneId,
       options.currentDraftRevision,
       options.canEdit,
     ],
@@ -132,8 +136,14 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
       options.workspace.error.value = '整场重排超过 5000 人批量上限，请保留原分配。';
       return;
     }
+    const clearEntityIds = !clear && trialZoneId.value
+      ? resolveZoneEntityIds([trialZoneId.value], plan.document)
+      : undefined;
     generation++;
-    const trial = planRuleTrial(proj, options.ruleSet.value, plan.document, { clearUnlocked: clear });
+    const trial = planRuleTrial(proj, options.ruleSet.value, plan.document, {
+      clearUnlocked: clear,
+      clearEntityIds,
+    });
     applyTrialSnapshot(plan, proj, clear, trial, null);
   }
 
@@ -180,6 +190,19 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
     if (!pairs?.length || trialPreview.value?.timedOut || !plan || !options.canEdit() || options.workspace.busy.value) {
       return;
     }
+    const clearedIds = trialPreview.value?.clearedPersonIds ?? [];
+    if (clearedIds.length && !clearUnlockedOnTrial.value) {
+      const seatedNext = new Set(pairs.map(p => p.personId));
+      const dropped = clearedIds.filter(pid => !seatedNext.has(pid));
+      if (dropped.length) {
+        const names = dropped
+          .slice(0, 4)
+          .map(pid => plan.people.find(p => p.personId === pid)?.name ?? pid)
+          .join('、');
+        options.workspace.error.value = `分区局部重排未能重新安置原已入座人员（${names}${dropped.length > 4 ? ' 等' : ''}），请调整规则或扩容后再应用。`;
+        return;
+      }
+    }
     const rules = options.ruleSet.value;
     const mode = clearUnlockedOnTrial.value;
     const commandId = candidateCommandId;
@@ -221,6 +244,7 @@ export function useRuleTrialLifecycle(options: UseRuleTrialLifecycleOptions) {
 
   return {
     clearUnlockedOnTrial,
+    trialZoneId,
     trialPreview,
     solverMeta,
     trialComparison,

@@ -58,7 +58,7 @@ export function seatingApi(authorization: string) {
     url: string,
     body?: object,
     commandId?: string,
-    methodOverride?: 'GET' | 'POST' | 'PUT',
+    methodOverride?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     ruleRevision?: number,
   ): Promise<T> {
     const method = methodOverride ?? (body ? 'POST' : 'GET');
@@ -108,12 +108,18 @@ export function seatingApi(authorization: string) {
       eventId: string,
       input: { planId: string; commandId: string; draftId: string; name: string },
       carryOverAssignments = false,
-    ) =>
-      request<SeatingCommandResult>(
-        `${eventRoot(eventId)}/plans${carryOverAssignments ? '?carryOverAssignments=true' : ''}`,
+      sourcePlanId?: string,
+    ) => {
+      const params = new URLSearchParams();
+      if (carryOverAssignments) params.set('carryOverAssignments', 'true');
+      if (sourcePlanId?.trim()) params.set('sourcePlanId', sourcePlanId.trim());
+      const query = params.toString();
+      return request<SeatingCommandResult>(
+        `${eventRoot(eventId)}/plans${query ? `?${query}` : ''}`,
         input,
         input.commandId,
-      ),
+      );
+    },
     executeCommand: (eventId: string, planId: string, command: SeatingCommand) =>
       request<SeatingCommandResult>(
         `${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/commands`,
@@ -142,6 +148,13 @@ export function seatingApi(authorization: string) {
       return snapshot.ruleBasis ?? null;
     },
     releases: (eventId: string) => request<ReleaseList>(`${eventRoot(eventId)}/releases`),
+    activateRelease: (eventId: string, releaseId: string) =>
+      request<ReleaseList>(
+        `${eventRoot(eventId)}/releases/${encodeURIComponent(releaseId)}/activate`,
+        {},
+        undefined,
+        'POST',
+      ),
     publishRelease: (
       eventId: string,
       input: { releaseId: string; commandId: string; planId: string; baseRevision: number; name: string },
@@ -171,6 +184,20 @@ export function seatingApi(authorization: string) {
     createBuiltin: (eventId: string | undefined, settings: BuiltinSettings, candidate: CreateTemplateEvent) =>
       request<CreatedTemplateEvent>(builtinRoot(eventId) + '/create',
         {settings,candidate}, candidate.commandId),
+    createBlankEvent: (input: {
+      commandId: string;
+      eventName: string;
+      roomName?: string;
+      width?: number;
+      depth?: number;
+      height?: number;
+    }) =>
+      request<CreatedTemplateEvent>(
+        `${root}/blank`,
+        input,
+        input.commandId,
+        'POST',
+      ),
     eventTemplates: (eventId: string) =>
       request<EventTemplateVersion[]>(eventRoot(eventId) + '/event-templates'),
     createTemplateEvent: (eventId: string, input: CreateTemplateEvent) =>
@@ -205,6 +232,59 @@ export function seatingApi(authorization: string) {
       eventRoot(eventId) + '/people',
       input,
       input.commandId,
+    ),
+    updatePerson: (
+      eventId: string,
+      personId: string,
+      input: {
+        commandId: string;
+        externalId: string;
+        name: string;
+        department: string;
+        title: string;
+        vipLevel: string;
+        status: string;
+        customFields?: Readonly<Record<string, string>>;
+      },
+    ) => request<{ commandId: string; person: PersonSummary; removedAssignmentCount: number }>(
+      `${eventRoot(eventId)}/people/${encodeURIComponent(personId)}`,
+      input,
+      input.commandId,
+      'PATCH',
+    ),
+    deletePerson: (eventId: string, personId: string) =>
+      request<{ deleted: boolean; personId: string; removedAssignmentCount: number }>(
+        `${eventRoot(eventId)}/people/${encodeURIComponent(personId)}`,
+        undefined,
+        undefined,
+        'DELETE',
+      ),
+    batchImportPeople: (
+      eventId: string,
+      input: {
+        commandId: string;
+        mode: 'skip' | 'upsert';
+        items: readonly {
+          externalId: string;
+          name: string;
+          department: string;
+          title: string;
+          vipLevel: string;
+          status: string;
+          customFields?: Readonly<Record<string, string>>;
+        }[];
+      },
+    ) => request<{
+      commandId: string;
+      createdCount: number;
+      updatedCount: number;
+      skippedCount: number;
+      people: readonly PersonSummary[];
+    }>(
+      `${eventRoot(eventId)}/people/batch`,
+      input,
+      input.commandId,
+      'POST',
     ),
     getPlanRules: (eventId: string, planId: string) =>
       request<PlanRuleSetState>(`${eventRoot(eventId)}/plans/${encodeURIComponent(planId)}/rules`),

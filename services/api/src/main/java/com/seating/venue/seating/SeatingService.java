@@ -127,6 +127,288 @@ class SeatingService {
         return SeatingJson.tree(SeatingJson.write(result));
     }
 
+    /**
+     * 更新单个参会人员资料：支持修改姓名、工号、部门、职务、VIP 等级、参会状态及已登记自定义字段；
+     * 若状态变更为缺席或取消，存在锁定席位时拒绝，未锁定分配自动释放并同步推进全活动方案修订。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode updatePerson(String event, String personId, String actor, String key, String body)
+            throws JsonProcessingException {
+        lockEventForWrite(event, actor);
+        UpdatePersonRequest input = SeatingJson.request(body, UpdatePersonRequest.class);
+        requireKey(key, input.commandId());
+        String hash = SeatingJson.hash(Map.of("personId", personId, "request", input));
+        Receipt receipt = repository.personReceipt(event, key).orElse(null);
+        if (receipt != null) {
+            return replay(receipt, actor, hash, null);
+        }
+        Person existing = repository.findPerson(event, personId)
+                .orElseThrow(() -> missing("PERSON_NOT_FOUND", "活动内没有此人员"));
+        String externalId = normalizeExternalId(input.externalId());
+        String name = normalizePersonName(input.name());
+        String department = normalizeShortText(input.department(), "部门");
+        String title = normalizeShortText(input.title(), "职务");
+        String vipLevel = normalizeVipLevel(input.vipLevel());
+        String status = normalizePersonStatus(input.status());
+        if (repository.existsExternalIdExcluding(event, externalId, personId)) {
+            throw new SeatingFailure(409, "DUPLICATE_EXTERNAL_ID", "该人员编号已存在：" + externalId, null);
+        }
+        Map<String, String> customFields;
+        if (input.customFields() == null) {
+            customFields = existing.customFields();
+        } else {
+            Set<String> registered = registeredCustomColumns(event);
+            customFields = validateCustomFields(input.customFields(), registered, 1);
+        }
+        int removedAssignmentCount = 0;
+        if (!"CONFIRMED".equals(status)) {
+            List<String> lockedPlans = repository.findLockedAssignmentPlanIds(event, personId);
+            if (!lockedPlans.isEmpty()) {
+                throw invalid("PERSON_LOCKED_IN_PLAN",
+                        "该人员在方案（" + String.join("、", lockedPlans) + "）中处于锁定席位，请先解锁后再标记为缺席或取消");
+            }
+            removedAssignmentCount = repository.deleteAssignmentsForPerson(event, personId);
+        }
+        Person updatedPerson = new Person(personId, externalId, name, department, title, vipLevel, status, customFields);
+        repository.updatePerson(event, updatedPerson);
+        bumpAllPlanRevisions(event);
+        UpdatePersonResult result = new UpdatePersonResult(key, updatedPerson, removedAssignmentCount);
+        repository.recordPersonReceipt(event, actor, hash, result);
+        return SeatingJson.tree(SeatingJson.write(result));
+    }
+
+    /**
+     * 删除单个参会人员：若在任意方案占据锁定席位或被已保存规则显式引用则拒绝，
+     * 否则清理其未锁定分配并推进全活动方案修订。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public DeletePersonResult deletePerson(String event, String personId, String actor) {
+        lockEventForWrite(event, actor);
+        repository.findPerson(event, personId)
+                .orElseThrow(() -> missing("PERSON_NOT_FOUND", "活动内没有此人员"));
+        List<String> lockedPlans = repository.findLockedAssignmentPlanIds(event, personId);
+        if (!lockedPlans.isEmpty()) {
+            throw invalid("PERSON_LOCKED_IN_PLAN",
+                    "该人员在方案（" + String.join("、", lockedPlans) + "）中处于锁定席位，请先解锁后再删除");
+        }
+        String ruleRef = findPersonRuleReference(event, personId);
+        if (ruleRef != null) {
+            throw invalid("PERSON_REFERENCED_IN_RULES", "该人员已被排座规则引用（" + ruleRef + "），请先修改或移除相关规则后再删除");
+        }
+        int removedAssignmentCount = repository.deleteAssignmentsForPerson(event, personId);
+        repository.deletePerson(event, personId);
+        bumpAllPlanRevisions(event);
+        return new DeletePersonResult(true, personId, removedAssignmentCount);
+    }
+
+    /**
+     * 原子批量导入参会人员：单事务内前置校验全部行（支持 skip 跳过与 upsert 按工号更新），
+     * 避免逐条请求造成 N+1 往返与半批数据脏写。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode batchImportPeople(String event, String actor, String key, String body)
+            throws JsonProcessingException {
+        lockEventForWrite(event, actor);
+        BatchPeopleRequest input = SeatingJson.request(body, BatchPeopleRequest.class);
+        requireKey(key, input.commandId());
+        String mode = input.mode() == null || input.mode().isBlank() ? "skip" : input.mode().strip().toLowerCase();
+        if (!Set.of("skip", "upsert").contains(mode)) {
+            throw invalid("INVALID_IMPORT_MODE", "导入模式仅支持 skip 或 upsert");
+        }
+        if (input.items() == null || input.items().isEmpty() || input.items().size() > 500) {
+            throw invalid("INVALID_BATCH_ITEMS", "批量导入每次须包含 1 到 500 条人员记录");
+        }
+        String hash = SeatingJson.hash(Map.of("mode", mode, "request", input));
+        Receipt receipt = repository.personReceipt(event, key).orElse(null);
+        if (receipt != null) {
+            return replay(receipt, actor, hash, null);
+        }
+        List<Person> currentPeople = repository.people(event);
+        Set<String> registered = currentPeople.stream()
+                .flatMap(p -> p.customFields().keySet().stream())
+                .collect(Collectors.toSet());
+        Map<String, Person> byExternalId = new LinkedHashMap<>();
+        for (Person p : currentPeople) {
+            byExternalId.put(p.externalId(), p);
+        }
+        Set<String> seenBatchIds = new HashSet<>();
+        List<Person> toInsert = new ArrayList<>();
+        List<Person> toUpdate = new ArrayList<>();
+        List<String> toClearAssignments = new ArrayList<>();
+        int skippedCount = 0;
+        List<Person> resultPeople = new ArrayList<>();
+
+        for (int i = 0; i < input.items().size(); i++) {
+            int rowNo = i + 1;
+            BatchPersonItem item = input.items().get(i);
+            if (item == null) {
+                throw invalid("INVALID_PERSON", "第 " + rowNo + " 行人员记录不能为空");
+            }
+            String externalId = normalizeExternalId(item.externalId(), "第 " + rowNo + " 行");
+            if (!seenBatchIds.add(externalId.toLowerCase())) {
+                throw invalid("DUPLICATE_EXTERNAL_ID", "第 " + rowNo + " 行人员编号在当前批次内重复：" + externalId);
+            }
+            String name = normalizePersonName(item.name(), "第 " + rowNo + " 行");
+            String department = normalizeShortText(item.department(), "第 " + rowNo + " 行部门");
+            String title = normalizeShortText(item.title(), "第 " + rowNo + " 行职务");
+            String vipLevel = normalizeVipLevel(item.vipLevel(), "第 " + rowNo + " 行");
+            String status = normalizePersonStatus(item.status(), "第 " + rowNo + " 行");
+            Map<String, String> providedCustom = item.customFields() == null
+                    ? null
+                    : validateCustomFields(item.customFields(), registered, rowNo);
+            Person existing = byExternalId.get(externalId);
+            if (existing != null) {
+                if ("skip".equals(mode)) {
+                    skippedCount += 1;
+                    continue;
+                }
+                if (!"CONFIRMED".equals(status)) {
+                    List<String> lockedPlans = repository.findLockedAssignmentPlanIds(event, existing.personId());
+                    if (!lockedPlans.isEmpty()) {
+                        throw invalid("PERSON_LOCKED_IN_PLAN",
+                                "第 " + rowNo + " 行人员「" + existing.name() + "」在方案中处于锁定席位，请先解锁后再标记缺席或取消");
+                    }
+                    toClearAssignments.add(existing.personId());
+                }
+                Map<String, String> mergedFields = new LinkedHashMap<>(existing.customFields());
+                if (providedCustom != null) {
+                    mergedFields.putAll(providedCustom);
+                }
+                Person updated = new Person(existing.personId(), externalId, name, department, title, vipLevel, status, mergedFields);
+                toUpdate.add(updated);
+                resultPeople.add(updated);
+            } else {
+                Person created = new Person("p-" + UUID.randomUUID(), externalId, name, department, title, vipLevel, status,
+                        providedCustom == null ? Map.of() : providedCustom);
+                toInsert.add(created);
+                resultPeople.add(created);
+            }
+        }
+        for (String personId : toClearAssignments) {
+            repository.deleteAssignmentsForPerson(event, personId);
+        }
+        for (Person person : toInsert) {
+            repository.insertPerson(event, person);
+        }
+        for (Person person : toUpdate) {
+            repository.updatePerson(event, person);
+        }
+        if (!toInsert.isEmpty() || !toUpdate.isEmpty()) {
+            bumpAllPlanRevisions(event);
+        }
+        BatchPeopleResult result = new BatchPeopleResult(key, toInsert.size(), toUpdate.size(), skippedCount, resultPeople);
+        repository.recordPersonReceipt(event, actor, hash, result);
+        return SeatingJson.tree(SeatingJson.write(result));
+    }
+
+    /**
+     * 校验活动内已登记自定义字段列名，供新增/更新/批量导入共享。
+     */
+    private Set<String> registeredCustomColumns(String event) {
+        return repository.people(event).stream()
+                .flatMap(p -> p.customFields().keySet().stream())
+                .collect(Collectors.toSet());
+    }
+
+    private static Map<String, String> validateCustomFields(Map<String, String> input, Set<String> registered, int rowNo) {
+        Map<String, String> customFields = new LinkedHashMap<>();
+        if (input == null || input.isEmpty()) {
+            return customFields;
+        }
+        for (var entry : input.entrySet()) {
+            if (!registered.contains(entry.getKey())) {
+                throw invalid("UNKNOWN_CUSTOM_FIELD", "第 " + rowNo + " 行引用了未登记的名单字段：" + entry.getKey());
+            }
+            String value = entry.getValue() == null ? "" : entry.getValue().strip();
+            if (!value.isEmpty()) {
+                customFields.put(entry.getKey(), value);
+            }
+        }
+        if (!customFields.isEmpty()) {
+            PersonFields.validateRow(customFields, registered, rowNo);
+        }
+        return customFields;
+    }
+
+    private String findPersonRuleReference(String event, String personId) {
+        for (SeatingRepository.RuleSetRef ref : repository.findRuleSetsForEvent(event)) {
+            JsonNode rulesNode = SeatingJson.tree(ref.rulesJson());
+            if (!rulesNode.isArray()) continue;
+            for (JsonNode rule : rulesNode) {
+                String paramPid = rule.path("params").path("personId").asText("");
+                String selPid = rule.path("selector").path("personId").asText("");
+                if (personId.equals(paramPid) || personId.equals(selPid)) {
+                    String ruleName = rule.path("name").asText(rule.path("id").asText("未命名规则"));
+                    return "方案 " + ref.planId() + " · 规则「" + ruleName + "」";
+                }
+            }
+        }
+        return null;
+    }
+
+    private void bumpAllPlanRevisions(String event) {
+        Instant updated = now();
+        for (RosterFieldChange.Plan plan : repository.fieldPlans(event, true)) {
+            repository.touchPlan(event, plan.id(), plan.revision() + 1, updated);
+        }
+    }
+
+    private static String normalizeExternalId(String raw) {
+        return normalizeExternalId(raw, "");
+    }
+
+    private static String normalizeExternalId(String raw, String prefix) {
+        String value = raw == null ? "" : raw.strip();
+        if (value.isEmpty() || value.codePointCount(0, value.length()) > 64) {
+            throw invalid("INVALID_EXTERNAL_ID", (prefix.isEmpty() ? "" : prefix) + "人员编号须包含 1 到 64 个字符");
+        }
+        return value;
+    }
+
+    private static String normalizePersonName(String raw) {
+        return normalizePersonName(raw, "");
+    }
+
+    private static String normalizePersonName(String raw, String prefix) {
+        String value = raw == null ? "" : raw.strip();
+        if (value.isEmpty() || value.codePointCount(0, value.length()) > 120) {
+            throw invalid("INVALID_NAME", (prefix.isEmpty() ? "" : prefix) + "姓名须包含 1 到 120 个字符");
+        }
+        return value;
+    }
+
+    private static String normalizeShortText(String raw, String label) {
+        String value = raw == null ? "" : raw.strip();
+        if (value.codePointCount(0, value.length()) > 120) {
+            throw invalid("INVALID_PERSON", label + "不能超过 120 个字符");
+        }
+        return value;
+    }
+
+    private static String normalizeVipLevel(String raw) {
+        return normalizeVipLevel(raw, "");
+    }
+
+    private static String normalizeVipLevel(String raw, String prefix) {
+        String value = raw == null || raw.isBlank() ? "STANDARD" : raw.strip().toUpperCase();
+        if (!Set.of("NONE", "STANDARD", "VIP").contains(value)) {
+            throw invalid("INVALID_PERSON", (prefix.isEmpty() ? "" : prefix) + "嘉宾等级仅支持 NONE、STANDARD 或 VIP");
+        }
+        return value;
+    }
+
+    private static String normalizePersonStatus(String raw) {
+        return normalizePersonStatus(raw, "");
+    }
+
+    private static String normalizePersonStatus(String raw, String prefix) {
+        String value = raw == null || raw.isBlank() ? "CONFIRMED" : raw.strip().toUpperCase();
+        if (!Set.of("CONFIRMED", "ABSENT", "CANCELLED").contains(value)) {
+            throw invalid("INVALID_PERSON", (prefix.isEmpty() ? "" : prefix) + "参会状态仅支持 CONFIRMED、ABSENT 或 CANCELLED");
+        }
+        return value;
+    }
+
     List<PlanSummary> plans(String event, String actor) {
         authorize(event, actor, false);
         return repository.plans(event);
@@ -154,15 +436,38 @@ class SeatingService {
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
     public JsonNode create(String event, String actor, String key, String body, boolean carryOverAssignments)
             throws JsonProcessingException {
+        return create(event, actor, key, body, carryOverAssignments, null);
+    }
+
+    /**
+     * 创建时方案行可能尚未存在，先锁活动行串行化同活动内的创建。
+     * 草稿共享锁将几何和来源修订固定在同一次读取；
+     * 当 carryOverAssignments 为真时，优先从显式指定的 sourcePlanId 延续分配，
+     * 未指定时优先延续最新编辑过的已排方案，仅在其为空时才回退至当前生效发布，避免静默回滚未发布的人工调整。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode create(String event, String actor, String key, String body, boolean carryOverAssignments,
+                           String sourcePlanId)
+            throws JsonProcessingException {
         lockEventForWrite(event, actor);
         CreatePlan input = SeatingJson.request(body, CreatePlan.class);
         requireKey(key, input.commandId());
         requireId(input.planId(), "planId");
         requireId(input.draftId(), "draftId");
         requireName(input.name());
-        String hash = carryOverAssignments
-                ? SeatingJson.hash(Map.of("request", input, "carryOverAssignments", true))
-                : SeatingJson.hash(input);
+        String normalizedSourcePlanId = sourcePlanId == null || sourcePlanId.isBlank() ? null : sourcePlanId.strip();
+        if (normalizedSourcePlanId != null) {
+            requireId(normalizedSourcePlanId, "sourcePlanId");
+        }
+        String hash;
+        if (normalizedSourcePlanId != null) {
+            hash = SeatingJson.hash(Map.of("request", input, "carryOverAssignments", carryOverAssignments,
+                    "sourcePlanId", normalizedSourcePlanId));
+        } else if (carryOverAssignments) {
+            hash = SeatingJson.hash(Map.of("request", input, "carryOverAssignments", true));
+        } else {
+            hash = SeatingJson.hash(input);
+        }
         Plan existing = repository.plan(event, input.planId(), true).orElse(null);
         if (existing != null) {
             Receipt receipt = repository.receipt(event, existing.id(), key).orElse(null);
@@ -188,37 +493,43 @@ class SeatingService {
         }
         repository.saveSeatStatesBatch(event, created.id(), initialStates);
         if (carryOverAssignments) {
-            carryOverValidAssignments(event, created.id(), validSeatIds, anchorLockedIds);
+            carryOverValidAssignments(event, created.id(), normalizedSourcePlanId, validSeatIds, anchorLockedIds);
         }
         return record(event, created.id(), actor, key, hash, null, state(event, created), null);
     }
 
     /**
-     * 从活动生效发布（若生效发布尚无人员分配，则回退读取最新已排方案）中提取有效人席与席位状态，
+     * 提取待延续的人席与席位状态，优先级为：显式指定的 sourcePlanId > 最新已排工作方案 > 生效发布快照。
      * 仅将仍存在于目标草稿席位集合中的分配批量写入新方案，避免跨几何变更留下孤儿 seatId。
      */
-    private void carryOverValidAssignments(String event, String targetPlanId,
+    private void carryOverValidAssignments(String event, String targetPlanId, String sourcePlanId,
                                            Set<String> validSeatIds, Set<String> anchorLockedIds) {
         if (validSeatIds.isEmpty()) return;
         List<Assignment> sourceAssignments = List.of();
         List<SeatState> sourceSeatStates = List.of();
 
-        String activeReleaseId = repository.activeReleaseId(event);
-        if (activeReleaseId != null) {
-            JsonNode activeJson = repository.release(event, activeReleaseId).orElse(null);
-            if (activeJson != null) {
-                ReleaseDetail detail = SeatingJson.release(activeJson);
-                if (!detail.assignments().isEmpty()) {
-                    sourceAssignments = detail.assignments();
-                    sourceSeatStates = detail.seatStates();
-                }
+        if (sourcePlanId != null) {
+            Plan sourcePlan = requirePlan(event, sourcePlanId, false);
+            sourceAssignments = repository.assignments(event, sourcePlan.id());
+            sourceSeatStates = repository.seatStates(event, sourcePlan.id());
+        } else {
+            String latestPlanId = repository.latestAssignedPlanId(event, targetPlanId).orElse(null);
+            if (latestPlanId != null) {
+                sourceAssignments = repository.assignments(event, latestPlanId);
+                sourceSeatStates = repository.seatStates(event, latestPlanId);
             }
-        }
-        if (sourceAssignments.isEmpty()) {
-            String fallbackPlanId = repository.latestAssignedPlanId(event, targetPlanId).orElse(null);
-            if (fallbackPlanId != null) {
-                sourceAssignments = repository.assignments(event, fallbackPlanId);
-                sourceSeatStates = repository.seatStates(event, fallbackPlanId);
+            if (sourceAssignments.isEmpty()) {
+                String activeReleaseId = repository.activeReleaseId(event);
+                if (activeReleaseId != null) {
+                    JsonNode activeJson = repository.release(event, activeReleaseId).orElse(null);
+                    if (activeJson != null) {
+                        ReleaseDetail detail = SeatingJson.release(activeJson);
+                        if (!detail.assignments().isEmpty()) {
+                            sourceAssignments = detail.assignments();
+                            sourceSeatStates = detail.seatStates();
+                        }
+                    }
+                }
             }
         }
         if (sourceAssignments.isEmpty() && sourceSeatStates.isEmpty()) {
@@ -405,6 +716,19 @@ class SeatingService {
     JsonNode release(String event, String releaseId, String actor) {
         authorizePublishedRead(event, actor, false);
         return frozenRelease(event, releaseId);
+    }
+
+    /**
+     * 回滚或重新激活指定历史发布版本为当前生效查座版本，历史快照内容保持不可变。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ReleaseList activateRelease(String event, String releaseId, String actor) {
+        lockEventForWrite(event, actor);
+        requireId(releaseId, "releaseId");
+        repository.release(event, releaseId)
+                .orElseThrow(() -> missing("RELEASE_NOT_FOUND", "活动内没有此发布"));
+        repository.activateRelease(event, releaseId, now());
+        return new ReleaseList(releaseId, repository.releases(event));
     }
 
     /**

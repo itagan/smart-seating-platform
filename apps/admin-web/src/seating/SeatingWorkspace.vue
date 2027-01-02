@@ -16,7 +16,10 @@ import SeatingCanvas2D from './SeatingCanvas2D.vue';
 import QuickAssignDialog from './QuickAssignDialog.vue';
 import SeatingRightPanel from './SeatingRightPanel.vue';
 import SeatingTableCardsDialog from './SeatingTableCardsDialog.vue';
-import { downloadSeatingCsv } from './seating-export';
+import { downloadCheckInCsv, downloadSeatingCsv } from './seating-export';
+import { buildDepartmentColorMap, type SeatingColorLens } from './seating-lens';
+import { downloadAnnotatedSeatMapPng, downloadAnnotatedSeatMapSvg } from './seating-map-export';
+import { parseBatchRosterText } from './roster-csv';
 import { groupSeatsByTable, summarizeDepartmentProgress, summarizeTableSeats, type AutoAssignStrategy } from './seating-projection';
 import { evaluateRuleSetConflicts } from './seating-rules';
 import type { useSeatingWorkspace } from './useSeatingWorkspace';
@@ -77,10 +80,32 @@ function toggleRightRail() {
   }
 }
 
-function handleMoreCommand(command: string) {
+const colorLens = ref<SeatingColorLens>('status');
+const fastDragSwap = ref(false);
+const departmentColors = computed(() => buildDepartmentColorMap(props.workspace.peopleList.value));
+
+async function handleMoreCommand(command: string) {
   if (!activePlan.value || !projection.value) return;
   if (command === 'csv') {
     downloadSeatingCsv(activePlan.value, projection.value);
+  } else if (command === 'checkin') {
+    downloadCheckInCsv(activePlan.value, projection.value);
+  } else if (command === 'map-svg') {
+    downloadAnnotatedSeatMapSvg(activePlan.value, projection.value, {
+      eventTitle: props.eventTitle,
+      colorLens: colorLens.value,
+      departmentColors: departmentColors.value,
+    });
+  } else if (command === 'map-png') {
+    try {
+      await downloadAnnotatedSeatMapPng(activePlan.value, projection.value, {
+        eventTitle: props.eventTitle,
+        colorLens: colorLens.value,
+        departmentColors: departmentColors.value,
+      });
+    } catch (err) {
+      props.workspace.error.value = err instanceof Error ? err.message : '导出高清 PNG 排座图失败';
+    }
   } else if (command === 'cards') {
     tableCardsOpen.value = true;
   }
@@ -103,6 +128,31 @@ const draftOutdated = computed(() =>
   && !!props.currentDraftRevision
   && props.currentDraftRevision > activePlan.value.draftRevision,
 );
+const draftSwitched = computed(() =>
+  !!activePlan.value
+  && !!props.currentDraftId
+  && props.currentDraftId !== activePlan.value.draftId,
+);
+/** 当按部门筛选或输入搜索关键词时，自动收集对应已排人员席位 ID，联动 2D 画布批量高亮。 */
+const highlightedSeatIds = computed(() => {
+  const proj = projection.value;
+  if (!proj) return [] as string[];
+  const q = peopleQuery.value.trim().toLowerCase();
+  if (!deptFilter.value && !q) return [] as string[];
+  const ids: string[] = [];
+  for (const p of props.workspace.peopleList.value) {
+    const matchDept = !deptFilter.value || p.department.trim() === deptFilter.value;
+    const matchQuery = !q
+      || p.name.toLowerCase().includes(q)
+      || p.externalId.toLowerCase().includes(q)
+      || p.department.toLowerCase().includes(q)
+      || p.title.toLowerCase().includes(q);
+    if (!matchDept || !matchQuery) continue;
+    const seat = proj.seatByPersonId.get(p.personId);
+    if (seat) ids.push(seat.seatId);
+  }
+  return ids;
+});
 
 const departments = computed(() => {
   const set = new Set<string>();
@@ -180,77 +230,115 @@ function openAddPerson() {
 
 const batchImportOpen = ref(false);
 const batchImportText = ref('');
+const batchImportMode = ref<'skip' | 'upsert'>('skip');
 const batchImporting = ref(false);
 const batchImportProgress = ref('');
 const batchImportResult = ref('');
 const batchCsvInputRef = ref<HTMLInputElement>();
+const batchIdSuffix = ref('');
 
-const parsedBatchPeople = computed(() => {
-  const lines = batchImportText.value
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(Boolean);
-  const existingIds = new Set(props.workspace.peopleList.value.map(p => p.externalId.trim().toLowerCase()));
-  const seenIds = new Set<string>();
-  const rows: {
-    lineNo: number;
-    name: string;
-    externalId: string;
-    department: string;
-    title: string;
-    vipLevel: string;
-    error?: string;
-  }[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    const parts = raw.split(/[,\t，]+/).map(p => p.trim());
-    // 跳过常见表头行
-    if (i === 0 && (parts[0] === '姓名' || parts[0].toLowerCase() === 'name')) continue;
-    const name = parts[0] ?? '';
-    const externalId = parts[1] || `IMP-${String(i + 1).padStart(3, '0')}-${String(Date.now()).slice(-3)}`;
-    const department = parts[2] ?? '';
-    const title = parts[3] ?? '';
-    const vipRaw = (parts[4] ?? '').toUpperCase();
-    const vipLevel =
-      vipRaw === 'VIP' || vipRaw === '贵宾' || vipRaw === 'VVIP'
-        ? 'VIP'
-        : vipRaw === 'NONE' || vipRaw === '无'
-          ? 'NONE'
-          : 'STANDARD';
-    let error: string | undefined;
-    if (!name) error = '缺少姓名';
-    else if (existingIds.has(externalId.toLowerCase()) || seenIds.has(externalId.toLowerCase())) error = '人员编号重复';
-    seenIds.add(externalId.toLowerCase());
-    rows.push({ lineNo: i + 1, name, externalId, department, title, vipLevel, error });
-  }
-  return rows;
-});
-
+const parsedBatchRoster = computed(() =>
+  parseBatchRosterText(batchImportText.value, {
+    existingExternalIds: new Set(props.workspace.peopleList.value.map(p => p.externalId.trim().toLowerCase())),
+    registeredCustomColumns: registeredCustomCols.value,
+    mode: batchImportMode.value,
+    idSuffix: batchIdSuffix.value,
+  }),
+);
+const parsedBatchPeople = computed(() => parsedBatchRoster.value.rows);
 const validBatchPeople = computed(() => parsedBatchPeople.value.filter(r => !r.error));
+
+const editPersonOpen = ref(false);
+const editPersonTargetId = ref('');
+const editPersonForm = ref({
+  name: '',
+  externalId: '',
+  department: '',
+  title: '',
+  vipLevel: 'STANDARD',
+  status: 'CONFIRMED',
+  customFields: {} as Record<string, string>,
+});
+const deletePersonConfirmOpen = ref(false);
+const deletePersonTarget = shallowRef<{ personId: string; name: string; externalId: string } | null>(null);
+
+function openEditPerson(person: { personId: string; name: string; externalId: string; department: string; title: string; vipLevel: string; status: string; customFields?: Readonly<Record<string, string>> }) {
+  props.workspace.error.value = '';
+  editPersonTargetId.value = person.personId;
+  const cf: Record<string, string> = {};
+  for (const col of registeredCustomCols.value) {
+    cf[col] = person.customFields?.[col] ?? '';
+  }
+  editPersonForm.value = {
+    name: person.name,
+    externalId: person.externalId,
+    department: person.department,
+    title: person.title,
+    vipLevel: person.vipLevel === 'NONE' || person.vipLevel === 'VIP' ? person.vipLevel : 'STANDARD',
+    status: person.status === 'ABSENT' || person.status === 'CANCELLED' ? person.status : 'CONFIRMED',
+    customFields: cf,
+  };
+  editPersonOpen.value = true;
+}
+
+async function submitEditPerson() {
+  const form = editPersonForm.value;
+  if (!editPersonTargetId.value || !form.name.trim() || !form.externalId.trim() || props.workspace.busy.value) return;
+  const res = await props.workspace.updatePerson(editPersonTargetId.value, {
+    externalId: form.externalId.trim(),
+    name: form.name.trim(),
+    department: form.department.trim(),
+    title: form.title.trim(),
+    vipLevel: form.vipLevel,
+    status: form.status,
+    customFields: registeredCustomCols.value.length ? form.customFields : undefined,
+  });
+  if (res) editPersonOpen.value = false;
+}
+
+function openDeletePerson(person: { personId: string; name: string; externalId: string }) {
+  props.workspace.error.value = '';
+  deletePersonTarget.value = person;
+  deletePersonConfirmOpen.value = true;
+}
+
+async function confirmDeletePerson() {
+  const target = deletePersonTarget.value;
+  if (!target || props.workspace.busy.value) return;
+  const ok = await props.workspace.deletePerson(target.personId, target.name);
+  if (ok) {
+    deletePersonConfirmOpen.value = false;
+    deletePersonTarget.value = null;
+  }
+}
 
 function openBatchImport() {
   props.workspace.swapSourceSeatId.value = undefined;
   batchImportText.value = '';
+  batchImportMode.value = 'skip';
+  batchIdSuffix.value = String(Date.now()).slice(-4);
   batchImportProgress.value = '';
   batchImportResult.value = '';
+  batchImportHadError.value = false;
   batchImportOpen.value = true;
 }
 
 function fillSampleBatchImport() {
   const stamp = String(Date.now()).slice(-3);
   batchImportText.value = [
-    '姓名,编号,部门,职务,等级',
-    `王敏,IMP-${stamp}1,研发中心,架构师,普通`,
-    `李明,IMP-${stamp}2,市场商务,总监,VIP`,
-    `陈静,IMP-${stamp}3,会务支持,统筹,普通`,
+    '姓名,编号,部门,职务,等级,状态',
+    `王敏,IMP-${stamp}1,研发中心,架构师,普通,CONFIRMED`,
+    `李明,IMP-${stamp}2,市场商务,"总监, 华东",VIP,CONFIRMED`,
+    `陈静,,会务支持,统筹,普通,CONFIRMED`,
   ].join('\n');
 }
 
 function downloadBatchCsvTemplate() {
+  const header = ['姓名', '编号', '部门', '职务', '等级', '状态', ...registeredCustomCols.value].join(',');
   const csv = '\uFEFF' + [
-    '姓名,编号,部门,职务,等级',
-    '张三,P-001,研发中心,工程师,普通',
-    '李四,P-002,市场商务,总监,VIP',
+    header,
+    ['张三', 'P-001', '研发中心', '工程师', '普通', 'CONFIRMED', ...registeredCustomCols.value.map(() => '')].join(','),
+    ['李四', 'P-002', '市场商务', '总监', 'VIP', 'CONFIRMED', ...registeredCustomCols.value.map(() => '')].join(','),
   ].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -283,45 +371,29 @@ async function submitBatchImport() {
   batchImporting.value = true;
   batchImportResult.value = '';
   batchImportHadError.value = false;
-  let added = 0;
-  let failed = 0;
-  const failedDetails: string[] = [];
-  props.workspace.busy.value = true;
+  batchImportProgress.value = `正在原子提交 ${list.length} 位人员…`;
   try {
-    for (let i = 0; i < list.length; i++) {
-      const row = list[i];
-      batchImportProgress.value = `正在导入 ${i + 1} / ${list.length}：${row.name}`;
-      const ok = await props.workspace.addTemporaryPerson(
-        {
-          externalId: row.externalId,
-          name: row.name,
-          department: row.department,
-          title: row.title,
-          vipLevel: row.vipLevel,
-          status: 'CONFIRMED',
-          customFields: {},
-        },
-        { skipRefresh: true, skipBusy: true },
-      );
-      if (ok) added += 1;
-      else {
-        failed += 1;
-        failedDetails.push(`第 ${row.lineNo} 行「${row.name}」：${props.workspace.error.value || '导入失败'}`);
-      }
-    }
-    if (added > 0) {
-      await props.workspace.refreshOverview();
-    }
+    const reply = await props.workspace.batchImportPeople(
+      batchImportMode.value,
+      list.map(row => ({
+        externalId: row.externalId,
+        name: row.name,
+        department: row.department,
+        title: row.title,
+        vipLevel: row.vipLevel,
+        status: row.status,
+        customFields: Object.keys(row.customFields).length ? row.customFields : undefined,
+      })),
+    );
     batchImportProgress.value = '';
-    batchImportHadError.value = failed > 0;
-    batchImportResult.value = failed === 0
-      ? `已成功导入 ${added} 位参会人员。`
-      : `导入完成：成功 ${added} 人，失败 ${failed} 人（${failedDetails.slice(0, 3).join('；')}${failedDetails.length > 3 ? '…' : ''}）。`;
-    if (added > 0 && failed === 0) {
-      batchImportOpen.value = false;
+    if (!reply) {
+      batchImportHadError.value = true;
+      batchImportResult.value = props.workspace.error.value || '批量导入未完成，请核对错误后重试。';
+      return;
     }
+    batchImportResult.value = `导入成功：新增 ${reply.createdCount} 人 · 更新 ${reply.updatedCount} 人 · 跳过 ${reply.skippedCount} 人。`;
+    batchImportOpen.value = false;
   } finally {
-    props.workspace.busy.value = false;
     batchImporting.value = false;
     batchImportProgress.value = '';
   }
@@ -717,6 +789,23 @@ async function handleDropPerson(personId: string, seatId: string) {
 
 async function handleDragSwap(seatA: string, seatB: string) {
   if (!props.canEdit || props.workspace.busy.value) return;
+  if (fastDragSwap.value && activePlan.value && projection.value) {
+    const impact = previewManualSwap(
+      activePlan.value,
+      projection.value,
+      props.workspace.ruleSetV1.value,
+      seatA,
+      seatB,
+    );
+    if (!impact.blockedReason && impact.softWarnings.length === 0) {
+      const ok = await props.workspace.swapSeats(seatA, seatB);
+      if (ok) {
+        lastQuickAssignNotice.value = '已直接完成无冲突换座（可按 Ctrl/Cmd+Z 撤销）。';
+        lastQuickAssignWarnings.value = [];
+      }
+      return;
+    }
+  }
   openSwapPreview(seatA, seatB);
 }
 </script>
@@ -795,7 +884,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
           </button>
         </div>
         <ul ref="peopleList" class="people-list" :class="{ compact: compactPeople }" @keydown.esc.stop="peopleSearch?.focus()">
-          <li v-for="person in visiblePeople" :key="person.personId">
+          <li v-for="person in visiblePeople" :key="person.personId" class="person-item-wrap">
             <button type="button" class="person-row"
                     :class="{ selected: workspace.selectedPersonId.value === person.personId, 'is-inactive': person.status === 'ABSENT' || person.status === 'CANCELLED' }"
                     :draggable="canEdit && !!activePlan && !projection?.seatByPersonId.has(person.personId) && person.status !== 'ABSENT' && person.status !== 'CANCELLED'"
@@ -816,6 +905,12 @@ async function handleDragSwap(seatA: string, seatB: string) {
                 </small>
               </span>
             </button>
+            <div v-if="canEdit && activePlan" class="person-row-ops">
+              <button type="button" class="mini-op-btn" :title="`编辑 ${person.name}`" :disabled="workspace.busy.value"
+                      @click.stop="openEditPerson(person)">编辑</button>
+              <button type="button" class="mini-op-btn danger" :title="`删除 ${person.name}`" :disabled="workspace.busy.value"
+                      @click.stop="openDeletePerson(person)">删除</button>
+            </div>
           </li>
           <li v-if="remainingPeopleCount > 0" class="people-more-row">
             <ElButton size="small" plain @click="peopleVisibleLimit += PEOPLE_PAGE_SIZE">
@@ -843,6 +938,15 @@ async function handleDragSwap(seatA: string, seatB: string) {
                       title="选中未排人员后，点击画布空席立即安排并自动跳至下一位">
             点选空席即排
           </ElCheckbox>
+          <ElCheckbox v-if="canEdit && activePlan" v-model="fastDragSwap" size="small"
+                      title="开启后，无硬阻断与软提醒的拖拽换座直接生效（可通过撤销撤回）">
+            直换免确认
+          </ElCheckbox>
+          <ElSelect v-if="activePlan && projection" v-model="colorLens" size="small" class="lens-select" aria-label="画布染色视图">
+            <ElOption value="status" label="染色：状态" />
+            <ElOption value="department" label="染色：部门" />
+            <ElOption value="vip" label="染色：VIP" />
+          </ElSelect>
           <ElButton v-if="canEdit && activePlan" size="small"
                     :disabled="!workspace.canUndo.value"
                     :title="workspace.lastUndoLabel.value ? `撤销：${workspace.lastUndoLabel.value}（Ctrl/Cmd+Z）` : '暂无可撤销操作'"
@@ -883,7 +987,10 @@ async function handleDragSwap(seatA: string, seatB: string) {
             <ElButton size="small" class="more-menu-trigger">更多 ▾</ElButton>
             <template #dropdown>
               <ElDropdownMenu>
+                <ElDropdownItem command="map-png">导出可视化排座图 (PNG)</ElDropdownItem>
+                <ElDropdownItem command="map-svg">导出可视化排座图 (SVG)</ElDropdownItem>
                 <ElDropdownItem command="csv">导出名单 CSV</ElDropdownItem>
+                <ElDropdownItem command="checkin">导出签到表 CSV</ElDropdownItem>
                 <ElDropdownItem command="cards">桌签预览</ElDropdownItem>
               </ElDropdownMenu>
             </template>
@@ -905,9 +1012,20 @@ async function handleDragSwap(seatA: string, seatB: string) {
       <p v-if="draftOutdated" class="seating-banner info draft-sync-banner" role="status">
         <span>会场草稿「{{ currentDraftName }}」已更新至修订 {{ currentDraftRevision }}（当前方案基于修订 {{ activePlan?.draftRevision }}）。</span>
         <ElButton v-if="canEdit && currentDraftId" size="small" :disabled="workspace.busy.value"
-                  @click="workspace.createPlanFromDraft(currentDraftId, `${currentDraftName || '会场'} · 同步方案`, true)">
+                  @click="workspace.createPlanFromDraft(currentDraftId, `${currentDraftName || '会场'} · 同步方案`, true, activePlan?.planId)">
           同步新版会场并延续排座
         </ElButton>
+      </p>
+      <p v-else-if="draftSwitched" class="seating-banner info draft-sync-banner" role="status">
+        <span>会场搭建已切换至草稿「{{ currentDraftName || currentDraftId }}」，当前排座仍基于旧草稿（r{{ activePlan?.draftRevision }}）。</span>
+        <ElButton v-if="canEdit && currentDraftId" size="small" :disabled="workspace.busy.value"
+                  @click="workspace.createPlanFromDraft(currentDraftId, `${currentDraftName || '会场'} · 同步方案`, true, activePlan?.planId)">
+          绑定新版草稿并延续排座
+        </ElButton>
+      </p>
+      <p v-if="workspace.syncDroppedPeople.value.length" class="seating-banner error" role="status">
+        <span>上次同步会场时，以下 {{ workspace.syncDroppedPeople.value.length }} 位原已排人员因席位删除或变更转为待重排：{{ workspace.syncDroppedPeople.value.slice(0, 8).join('、') }}{{ workspace.syncDroppedPeople.value.length > 8 ? '…' : '' }}</span>
+        <ElButton size="small" link aria-label="关闭同步遗落提醒" @click="workspace.syncDroppedPeople.value = []">×</ElButton>
       </p>
       <p v-if="swapSourceSeatId" class="seating-banner info" role="status">
         <span>正在互换席位：请点击目标席位完成对调（或按 Esc 取消）。</span>
@@ -958,6 +1076,9 @@ async function handleDragSwap(seatA: string, seatB: string) {
                          :can-edit="canEdit && !!activePlan"
                          :selected-seat-id="workspace.selectedSeatId.value"
                          :highlighted-seat-id="highlightedSeatId"
+                         :highlighted-seat-ids="highlightedSeatIds"
+                         :color-lens="colorLens"
+                         :department-colors="departmentColors"
                          :swap-source-seat-id="swapSourceSeatId"
                          :conflict-entity-ids="conflictEntityIds"
                          :quick-assign-person-name="quickAssignPersonName"
@@ -966,7 +1087,13 @@ async function handleDragSwap(seatA: string, seatB: string) {
                          @drag-swap="handleDragSwap"
                          @drop-rejected="handleDropRejected">
           <template #legend>
-            <span class="seating-legend inline" aria-hidden="true">
+            <span v-if="colorLens === 'department' && departmentColors.size" class="seating-legend inline" aria-hidden="true">
+              <span v-for="[dept, color] in Array.from(departmentColors.entries()).slice(0, 8)" :key="'dl-' + dept">
+                <i class="dot" :style="{ background: color, borderColor: color }" />{{ dept }}
+              </span>
+              <span v-if="departmentColors.size > 8">+{{ departmentColors.size - 8 }} 部门</span>
+            </span>
+            <span v-else class="seating-legend inline" aria-hidden="true">
               <span><i class="dot available" />空闲可用</span>
               <span><i class="dot assigned" />已排座</span>
               <span><i class="dot vip" />VIP</span>
@@ -1171,10 +1298,23 @@ async function handleDragSwap(seatA: string, seatB: string) {
     >
       <div class="temp-person-form">
         <p class="hint" style="margin: 0">
-          支持上传 CSV 文件或直接粘贴多行名单，格式：<code>姓名,编号(留空自动生成),部门,职务,等级(普通/VIP)</code>
+          支持上传 CSV/TSV 或粘贴多行名单，保留空列（如 <code>张三,,研发部,总监,VIP</code>）与引号内逗号；含表头时自动识别 <code>姓名</code>/<code>工号</code> 列序及已登记自定义列。
         </p>
+        <div class="batch-mode-row">
+          <ElButton size="small" :type="batchImportMode === 'skip' ? 'primary' : 'default'" :plain="batchImportMode !== 'skip'"
+                    :disabled="batchImporting" @click="batchImportMode = 'skip'">
+            跳过已有工号
+          </ElButton>
+          <ElButton size="small" :type="batchImportMode === 'upsert' ? 'primary' : 'default'" :plain="batchImportMode !== 'upsert'"
+                    :disabled="batchImporting" @click="batchImportMode = 'upsert'">
+            按工号增量更新
+          </ElButton>
+          <span v-if="parsedBatchRoster.detectedCustomColumns.length" class="hint">
+            已识别自定义列：{{ parsedBatchRoster.detectedCustomColumns.join('、') }}
+          </span>
+        </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <input ref="batchCsvInputRef" type="file" accept=".csv,.txt,text/csv" style="display: none" @change="onBatchCsvSelected" />
+          <input ref="batchCsvInputRef" type="file" accept=".csv,.txt,.tsv,text/csv" style="display: none" @change="onBatchCsvSelected" />
           <ElButton size="small" :disabled="batchImporting" @click="batchCsvInputRef?.click()">选择 CSV 文件</ElButton>
           <ElButton size="small" :disabled="batchImporting" @click="downloadBatchCsvTemplate">下载 CSV 模板</ElButton>
           <ElButton size="small" :disabled="batchImporting" @click="fillSampleBatchImport">填入示例名单</ElButton>
@@ -1184,12 +1324,12 @@ async function handleDragSwap(seatA: string, seatB: string) {
           type="textarea"
           :rows="6"
           :disabled="batchImporting"
-          placeholder="姓名,编号,部门,职务,等级&#10;张三,P-001,研发中心,工程师,普通&#10;李四,P-002,市场部,总监,VIP"
+          placeholder="姓名,编号,部门,职务,等级,状态&#10;张三,P-001,研发中心,工程师,普通,CONFIRMED&#10;李四,,市场部,&quot;总监, 华东&quot;,VIP,CONFIRMED"
         />
         <p v-if="parsedBatchPeople.length" class="hint" style="margin: 0">
-          已识别 {{ parsedBatchPeople.length }} 行，其中可导入 <b>{{ validBatchPeople.length }}</b> 人
+          已识别 {{ parsedBatchPeople.length }} 行，其中可提交 <b>{{ validBatchPeople.length }}</b> 人
           <template v-if="parsedBatchPeople.length > validBatchPeople.length">
-            （{{ parsedBatchPeople.length - validBatchPeople.length }} 行有错误或编号重复将被跳过）
+            （{{ parsedBatchPeople.length - validBatchPeople.length }} 行异常或将被跳过）
           </template>
         </p>
         <ul v-if="parsedBatchPeople.some(r => r.error)" class="batch-error-list" role="alert">
@@ -1209,7 +1349,93 @@ async function handleDragSwap(seatA: string, seatB: string) {
           :disabled="batchImporting || !validBatchPeople.length"
           @click="submitBatchImport"
         >
-          导入 {{ validBatchPeople.length }} 人
+          {{ batchImportMode === 'upsert' ? `导入/更新 ${validBatchPeople.length} 人` : `导入 ${validBatchPeople.length} 人` }}
+        </ElButton>
+      </template>
+    </ElDialog>
+    <ElDialog
+      class="seating-solid-dialog"
+      title="编辑嘉宾信息"
+      :model-value="editPersonOpen"
+      width="min(460px, 92vw)"
+      append-to-body
+      :show-close="!workspace.busy.value"
+      :close-on-click-modal="false"
+      @update:model-value="v => { if (!workspace.busy.value) editPersonOpen = Boolean(v); }"
+    >
+      <div class="temp-person-form">
+        <label>
+          <span>姓名（必填）</span>
+          <ElInput v-model="editPersonForm.name" size="small" :disabled="workspace.busy.value" />
+        </label>
+        <label>
+          <span>人员编号（必填，同活动内唯一）</span>
+          <ElInput v-model="editPersonForm.externalId" size="small" :disabled="workspace.busy.value" />
+        </label>
+        <label>
+          <span>部门</span>
+          <ElInput v-model="editPersonForm.department" size="small" :disabled="workspace.busy.value" />
+        </label>
+        <label>
+          <span>职务</span>
+          <ElInput v-model="editPersonForm.title" size="small" :disabled="workspace.busy.value" />
+        </label>
+        <div class="prop-row-2">
+          <label>
+            <span>嘉宾等级</span>
+            <ElSelect v-model="editPersonForm.vipLevel" size="small" :disabled="workspace.busy.value">
+              <ElOption value="STANDARD" label="普通" />
+              <ElOption value="VIP" label="VIP 嘉宾" />
+              <ElOption value="NONE" label="无等级（NONE）" />
+            </ElSelect>
+          </label>
+          <label>
+            <span>参会状态</span>
+            <ElSelect v-model="editPersonForm.status" size="small" :disabled="workspace.busy.value">
+              <ElOption value="CONFIRMED" label="确认参会" />
+              <ElOption value="ABSENT" label="缺席（自动释放未锁定席位）" />
+              <ElOption value="CANCELLED" label="已取消（自动释放未锁定席位）" />
+            </ElSelect>
+          </label>
+        </div>
+        <label v-for="col in registeredCustomCols" :key="'edit-' + col">
+          <span>{{ col }}</span>
+          <ElInput v-model="editPersonForm.customFields[col]" size="small" placeholder="可选" :disabled="workspace.busy.value" />
+        </label>
+        <p v-if="workspace.error.value" class="swap-block" role="alert">{{ workspace.error.value }}</p>
+      </div>
+      <template #footer>
+        <ElButton :disabled="workspace.busy.value" @click="editPersonOpen = false">取消</ElButton>
+        <ElButton
+          type="primary"
+          :loading="workspace.busy.value"
+          :disabled="workspace.busy.value || !editPersonForm.name.trim() || !editPersonForm.externalId.trim()"
+          @click="submitEditPerson"
+        >
+          保存修改
+        </ElButton>
+      </template>
+    </ElDialog>
+    <ElDialog
+      class="seating-solid-dialog"
+      title="确认删除嘉宾"
+      :model-value="deletePersonConfirmOpen"
+      width="min(420px, 92vw)"
+      append-to-body
+      :show-close="!workspace.busy.value"
+      :close-on-click-modal="false"
+      @update:model-value="v => { if (!workspace.busy.value) deletePersonConfirmOpen = Boolean(v); }"
+    >
+      <template v-if="deletePersonTarget">
+        <p class="hint" style="line-height: 1.55">
+          将从当前活动中永久删除「<b>{{ deletePersonTarget.name }}</b>」（{{ deletePersonTarget.externalId }}）并释放其未锁定席位。若处于锁定席位或被排座规则引用，系统将拒绝删除。
+        </p>
+        <p v-if="workspace.error.value" class="swap-block" role="alert">{{ workspace.error.value }}</p>
+      </template>
+      <template #footer>
+        <ElButton :disabled="workspace.busy.value" @click="deletePersonConfirmOpen = false">取消</ElButton>
+        <ElButton type="danger" :loading="workspace.busy.value" :disabled="workspace.busy.value" @click="confirmDeletePerson">
+          确认删除
         </ElButton>
       </template>
     </ElDialog>
@@ -1446,6 +1672,7 @@ async function handleDragSwap(seatA: string, seatB: string) {
 }
 .seating-toolbar-actions :deep(.el-dropdown) { display: inline-flex; align-items: center; }
 .strategy-select { width: 132px; }
+.lens-select { width: 108px; }
 .seating-banner {
   margin: 0;
   padding: 6px 12px;
@@ -1496,6 +1723,22 @@ async function handleDragSwap(seatA: string, seatB: string) {
 .temp-person-form { display: grid; gap: 8px; }
 .temp-person-form label { display: grid; gap: 3px; font-size: 12px; color: #334155; }
 .prop-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.batch-mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.person-item-wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 2px; }
+.person-row-ops { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding-right: 2px; }
+.mini-op-btn {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.mini-op-btn:hover:not(:disabled) { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; }
+.mini-op-btn.danger:hover:not(:disabled) { border-color: #dc2626; color: #b91c1c; background: #fef2f2; }
+.mini-op-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .hint { margin: 0; font-size: 12px; color: #64748b; }
 :global(.el-dialog.seating-solid-dialog) {
   background: #ffffff;

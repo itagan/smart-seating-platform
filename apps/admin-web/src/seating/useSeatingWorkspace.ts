@@ -53,6 +53,8 @@ export function useSeatingWorkspace(options: {
   const pendingCommandId = ref<string>();
   const overviewLoaded = ref(false);
   const autoInitAttemptedKey = ref('');
+  /** 记录最近一次会场同步时因席位被删/不可用而未能延续的人员姓名，供界面显式提示待重排。 */
+  const syncDroppedPeople = ref<readonly string[]>([]);
 
   /** 人工分座及整批操作共用有界撤销/重做栈（上限 30 步，切换方案或遇到 409 冲突时清空）。 */
   type UndoEntry = Readonly<{
@@ -264,11 +266,13 @@ export function useSeatingWorkspace(options: {
     }
   }
 
-  async function createPlanFromDraft(draftId: string, name: string, carryOverAssignments = true) {
+  async function createPlanFromDraft(draftId: string, name: string, carryOverAssignments = true, sourcePlanId?: string) {
     const client = api();
     const eventId = options.eventId.value;
     if (!client || !eventId || !options.canEdit.value) return null;
-    const previousRuleSet = activePlan.value && ruleSetV1.value.rules.length > 0 ? ruleSetV1.value : null;
+    const prevPlan = activePlan.value;
+    const previousRuleSet = prevPlan && ruleSetV1.value.rules.length > 0 ? ruleSetV1.value : null;
+    const effectiveSourcePlanId = sourcePlanId?.trim() || prevPlan?.planId;
     busy.value = true;
     error.value = '';
     swapSourceSeatId.value = undefined;
@@ -283,7 +287,18 @@ export function useSeatingWorkspace(options: {
           name: name.trim() || '新建排座方案',
         },
         carryOverAssignments,
+        carryOverAssignments ? effectiveSourcePlanId : undefined,
       );
+
+      if (carryOverAssignments && prevPlan) {
+        const carriedPersonIds = new Set(result.state.assignments.map(a => a.personId));
+        const peopleById = new Map(result.state.people.map(p => [p.personId, p]));
+        syncDroppedPeople.value = prevPlan.assignments
+          .filter(a => !carriedPersonIds.has(a.personId))
+          .map(a => peopleById.get(a.personId)?.name ?? a.personId);
+      } else {
+        syncDroppedPeople.value = [];
+      }
 
       let ruleNotice = '';
       if (previousRuleSet) {
@@ -302,9 +317,12 @@ export function useSeatingWorkspace(options: {
           : `；已同步继承 ${rebased.ruleSet.rules.length} 条规则`;
       }
 
+      const droppedNotice = syncDroppedPeople.value.length > 0
+        ? `；有 ${syncDroppedPeople.value.length} 位原已排人员因席位变更变为待重排`
+        : '';
       activePlan.value = result.state;
       plans.value = await client.plans(eventId);
-      message.value = `已绑定会场草稿创建排座方案「${result.state.name}」${ruleNotice}。`;
+      message.value = `已绑定会场草稿创建排座方案「${result.state.name}」${ruleNotice}${droppedNotice}。`;
       return result.state;
     } catch (err) {
       error.value = describeError(err);
@@ -921,6 +939,140 @@ export function useSeatingWorkspace(options: {
     }
   }
 
+  async function updatePerson(
+    personId: string,
+    input: {
+      externalId: string;
+      name: string;
+      department: string;
+      title: string;
+      vipLevel: string;
+      status: string;
+      customFields?: Readonly<Record<string, string>>;
+    },
+  ) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !options.canEdit.value || busy.value) return null;
+    if (pendingCommandId.value || conflictNeedsReload.value) {
+      error.value = '请先查回上一条命令或重新加载最新方案后再编辑人员。';
+      return null;
+    }
+    busy.value = true;
+    error.value = '';
+    try {
+      const reply = await client.updatePerson(eventId, personId, {
+        commandId: nextId('updp'),
+        ...input,
+      });
+      if (options.eventId.value !== eventId) return null;
+      await refreshOverview();
+      if (options.eventId.value !== eventId) return null;
+      const freedNote = reply.removedAssignmentCount > 0 ? `，已自动释放 ${reply.removedAssignmentCount} 处未锁定席位` : '';
+      message.value = `已更新「${reply.person.name}」（${reply.person.externalId}）${freedNote}。`;
+      return reply;
+    } catch (err) {
+      if (options.eventId.value === eventId) error.value = describeError(err);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function deletePerson(personId: string, displayName: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !options.canEdit.value || busy.value) return false;
+    if (pendingCommandId.value || conflictNeedsReload.value) {
+      error.value = '请先查回上一条命令或重新加载最新方案后再删除人员。';
+      return false;
+    }
+    busy.value = true;
+    error.value = '';
+    try {
+      const reply = await client.deletePerson(eventId, personId);
+      if (options.eventId.value !== eventId) return false;
+      if (selectedPersonId.value === personId) selectedPersonId.value = undefined;
+      await refreshOverview();
+      if (options.eventId.value !== eventId) return false;
+      const freedNote = reply.removedAssignmentCount > 0 ? `（同步释放 ${reply.removedAssignmentCount} 处未锁定席位）` : '';
+      message.value = `已删除人员「${displayName}」${freedNote}。`;
+      return true;
+    } catch (err) {
+      if (options.eventId.value === eventId) error.value = describeError(err);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function batchImportPeople(
+    mode: 'skip' | 'upsert',
+    items: readonly {
+      externalId: string;
+      name: string;
+      department: string;
+      title: string;
+      vipLevel: string;
+      status: string;
+      customFields?: Readonly<Record<string, string>>;
+    }[],
+  ) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !options.canEdit.value || busy.value) return null;
+    if (pendingCommandId.value || conflictNeedsReload.value) {
+      error.value = '请先查回上一条命令或重新加载最新方案后再批量导入。';
+      return null;
+    }
+    busy.value = true;
+    error.value = '';
+    try {
+      const reply = await client.batchImportPeople(eventId, {
+        commandId: nextId('batchp'),
+        mode,
+        items,
+      });
+      if (options.eventId.value !== eventId) return null;
+      await refreshOverview();
+      if (options.eventId.value !== eventId) return null;
+      message.value = `批量导入完成：新增 ${reply.createdCount} 人 · 更新 ${reply.updatedCount} 人 · 跳过 ${reply.skippedCount} 人。`;
+      return reply;
+    } catch (err) {
+      if (options.eventId.value === eventId) error.value = describeError(err);
+      return null;
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  /**
+   * 将历史不可变发布版本重新设为当前线上生效查座版本（回滚），不修改任何历史快照。
+   */
+  async function activateRelease(releaseId: string, label?: string) {
+    const client = api();
+    const eventId = options.eventId.value;
+    if (!client || !eventId || !options.canEdit.value || busy.value) return false;
+    busy.value = true;
+    error.value = '';
+    try {
+      const list = await client.activateRelease(eventId, releaseId);
+      if (options.eventId.value !== eventId) return false;
+      releases.value = list.items;
+      activeReleaseId.value = list.activeReleaseId;
+      if (activePlan.value) {
+        activePlan.value = { ...activePlan.value, activeReleaseId: list.activeReleaseId };
+      }
+      message.value = `已回滚并启用历史发布版本${label ? `「${label}」` : ''}。`;
+      return true;
+    } catch (err) {
+      if (options.eventId.value === eventId) error.value = describeError(err);
+      return false;
+    } finally {
+      busy.value = false;
+    }
+  }
+
   function discardPendingPublish() {
     pendingPublish.value = null;
     error.value = '';
@@ -999,6 +1151,21 @@ export function useSeatingWorkspace(options: {
     validateRuleSetOnServer,
     fieldSession,
     firstEvent, templateSource,
+    async createBlankEvent(input: { eventName: string; roomName?: string; width?: number; depth?: number; height?: number }) {
+      const auth = options.getAuth();
+      if (!auth) throw new Error('请重新登录');
+      const client = seatingApi(auth);
+      const created = await client.createBlankEvent({
+        commandId: nextId('blank'),
+        eventName: input.eventName.trim(),
+        roomName: input.roomName?.trim() || undefined,
+        width: input.width,
+        depth: input.depth,
+        height: input.height,
+      });
+      await options.enterCreatedEvent?.(created);
+      return created;
+    },
     unsavedEventRules,
     presetLibrary,
     eventId: options.eventId,
@@ -1022,6 +1189,11 @@ export function useSeatingWorkspace(options: {
     retryPendingPublish,
     discardPendingPublish,
     addTemporaryPerson,
+    updatePerson,
+    deletePerson,
+    batchImportPeople,
+    activateRelease,
+    syncDroppedPeople,
     lookupPendingCommand,
   };
 }

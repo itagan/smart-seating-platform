@@ -54,12 +54,14 @@ export type RuleTrial = Readonly<{
   unseated: readonly TrialIssue[];
   relaxed: readonly TrialIssue[];
   timedOut: boolean;
+  /** 仅在按分区局部重排时返回本次被清空待重排的原入座人员 ID，供采纳前校验无人员遗落。 */
+  clearedPersonIds?: readonly string[];
 }>;
 
 type Table = { id:string; order:number; seats:ProjectedSeat[]; departments:Map<string,number> };
 type Place = { table:Table; seat:ProjectedSeat };
 type Domain = { person:PersonSummary; tables:Table[]; capacity:number; fixed?:string; rules:SeatingRule[] };
-type Settings = { clearUnlocked?:boolean; limit?:number; timeoutMs?:number };
+type Settings = { clearUnlocked?:boolean; clearEntityIds?:ReadonlySet<string>; limit?:number; timeoutMs?:number };
 
 /** 名单状态是系统资格，快捷策略和规则候选给出一致的修复提示。 */
 export function eligibilityIssue(person:PersonSummary) {
@@ -91,7 +93,7 @@ function avoids(
  */
 export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     document?:DraftState['document'] | null, settings:Settings = {}): RuleTrial {
-  const {clearUnlocked = false, limit = 5000, timeoutMs = 1500} = settings;
+  const {clearUnlocked = false, clearEntityIds, limit = 5000, timeoutMs = 1500} = settings;
   const deadline = performance.now() + timeoutMs;
   const expired = () => performance.now() >= deadline;
   const timeout:RuleTrial = {timedOut:true,pairs:[],unseated:[],relaxed:[]};
@@ -133,13 +135,18 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     adjustCount(table.departments,person.department,delta);
   }
 
+  const clearedPersonIds: string[] = [];
   const tables = orderedTablesFromProjection(projection).map((item,order) => {
     const table:Table = {id:item.entityId,order,seats:[],departments:new Map()};
+    const clearThisTable = clearUnlocked || (!clearUnlocked && !!clearEntityIds?.has(item.entityId));
     for (const seat of item.seats) {
-      if (seat.person && (!clearUnlocked || seat.disabled || seat.locked)) count(seat.person,table,1);
+      if (seat.person && (!clearThisTable || seat.disabled || seat.locked)) count(seat.person,table,1);
       else if (!seat.disabled && !seat.locked) {
         table.seats.push(seat);
-        if (seat.person) people.push(seat.person);
+        if (seat.person) {
+          people.push(seat.person);
+          if (!clearUnlocked && clearEntityIds?.has(item.entityId)) clearedPersonIds.push(seat.person.personId);
+        }
       }
     }
     table.seats.sort((a,b) => a.z - b.z || a.x - b.x || a.code.localeCompare(b.code));
@@ -396,5 +403,13 @@ export function planRuleTrial(projection:SeatingProjection, ruleSet:RuleSetV1,
     }
     pairs.push({personId:id,seatId:choice.seat.seatId,reason:unsatisfied.length ? '优先保证有座' : domain.rules[0]?.name ?? '规则补排'});
   }
-  return expired() ? timeout : {pairs,unseated,relaxed,timedOut:false};
+  return expired()
+    ? timeout
+    : {
+        pairs,
+        unseated,
+        relaxed,
+        timedOut: false,
+        ...(clearedPersonIds.length ? { clearedPersonIds } : {}),
+      };
 }

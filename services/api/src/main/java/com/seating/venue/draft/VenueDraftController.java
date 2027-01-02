@@ -326,17 +326,19 @@ class VenueDraftController {
             boolean missingSource = !command.has("sourceRevision");
             boolean missingPrefix = batchNode != null && batchNode.isObject() && !batchNode.has("prefix");
             boolean missingStart = batchNode != null && batchNode.isObject() && !batchNode.has("start");
-            if (missingSource || missingPrefix || missingStart) {
+            boolean missingOrder = batchNode != null && batchNode.isObject() && !batchNode.has("numberingOrder");
+            if (missingSource || missingPrefix || missingStart || missingOrder) {
                 /*
                  * 深拷贝只用于解析兼容，不修改调用方持有的请求树。
                  */
                 com.fasterxml.jackson.databind.node.ObjectNode compatible = command.deepCopy();
                 if (missingSource) compatible.putNull("sourceRevision");
-                if (missingPrefix || missingStart) {
+                if (missingPrefix || missingStart || missingOrder) {
                     com.fasterxml.jackson.databind.node.ObjectNode compatibleBatch =
                             (com.fasterxml.jackson.databind.node.ObjectNode) compatible.get("batch");
                     if (missingPrefix) compatibleBatch.putNull("prefix");
                     if (missingStart) compatibleBatch.putNull("start");
+                    if (missingOrder) compatibleBatch.putNull("numberingOrder");
                 }
                 return input.treeToValue(compatible, BatchObjects.class);
             }

@@ -326,7 +326,11 @@ async function confirmPublishToH5() {
   h5PublishBusy.value = true;
   h5PublishError.value = "";
   try {
-    const published = await publishCurrentDraftToH5(h5PublishName.value.trim(), h5CarryOverAssignments.value);
+    const published = await publishCurrentDraftToH5(
+      h5PublishName.value.trim(),
+      h5CarryOverAssignments.value,
+      seatingWorkspace.activePlan.value?.planId,
+    );
     if (!published) {
       h5PublishError.value = error.value || "当前没有可发布的草稿";
       return;
@@ -823,29 +827,12 @@ watch(
 );
 const entities = computed(() => creatingRoom.value ? [] : state.value?.document.entities || []);
 const draftSearch = ref('');
+
 const filteredDrafts = computed(() => {
   const query = draftSearch.value.trim().toLocaleLowerCase();
   return query ? drafts.value.filter(item => item.roomName.toLocaleLowerCase().includes(query)) : drafts.value;
 });
 watch(() => event.value?.eventId, () => { draftSearch.value = ''; });
-
-const {
-  centerSelectedHorizontally,
-  mirrorSelectedHorizontally,
-  selectSameKindEntities,
-} = useVenueArrangeActions({
-  selectedEntity,
-  entities,
-  room,
-  state,
-  canEdit: () => !!event.value?.canEdit,
-  canTransform: () => canTransform.value,
-  message,
-  error,
-  selectMany,
-  commitGesture,
-  commitBatchGesture,
-});
 /**
  * 清单名称检索只属于当前草稿的阅读偏好，不能过滤确认事实或清除稳定选择。
  * 切草稿清空关键字，避免新草稿因旧筛选看似没有物品。
@@ -913,6 +900,37 @@ async function locateObjectZone() {
 const inventory = computed(() => inventoryCounts(entities.value, creatingRoom.value ? 0 : state.value?.document.features.length ?? 0));
 const seatCount = computed(() => inventory.value.seats);
 const selectedObjects = computed(() => entities.value.filter(entity => selectedIds.value.includes(entity.entityId)));
+const selectedSeatedOccupancy = computed(() => {
+  const proj = seatingWorkspace.projection.value;
+  if (!proj || !selectedObjects.value.length) return { assignedCount: 0, lockedCount: 0 };
+  const idSet = new Set(selectedObjects.value.map(o => o.entityId));
+  let assignedCount = 0;
+  let lockedCount = 0;
+  for (const seat of proj.seats) {
+    if (!idSet.has(seat.entityId)) continue;
+    if (seat.person) assignedCount += 1;
+    if (seat.locked) lockedCount += 1;
+  }
+  return { assignedCount, lockedCount };
+});
+const {
+  centerSelectedHorizontally,
+  mirrorSelectedHorizontally,
+  selectSameKindEntities,
+} = useVenueArrangeActions({
+  selectedEntity,
+  selectedObjects,
+  entities,
+  room,
+  state,
+  canEdit: () => !!event.value?.canEdit,
+  canTransform: () => canTransform.value,
+  message,
+  error,
+  selectMany,
+  commitGesture,
+  commitBatchGesture,
+});
 /**
  * 摘要只读已确认选择。主选沿用 2D 画布的最后加入顺序，
  * 批量命令另用会话冻结的目标，剪贴板快照不会被摘要混入当前选择。
@@ -2317,7 +2335,7 @@ watch(featureForm, () => {
                 :locked="selectedHasLocks" :all-locked="selectedAllLocked" :hidden="selectionHidden"
                 :delete-issue="batchDeleteIssue"
                 @locate="selectionHidden ? revealSelection() : pixiCanvas?.locateSelection()"
-                @rotate="openShortcutBatch('move', $event)" @batch="openShortcutBatch"
+                @rotate="openShortcutBatch('move', $event)" @mirror="mirrorSelectedHorizontally" @batch="openShortcutBatch"
                 @inspect="inspectSelection" />
           </template>
           <template #object-context="{ close }">
@@ -2596,6 +2614,9 @@ watch(featureForm, () => {
           <h2 class="object-title" data-batch-heading tabindex="-1">{{ editMode === 'batch' ? '批量操作' : `已选 ${selectedObjects.length} 件物品` }}</h2>
           <VenueSelectionSummary v-if="showBatchSelection" :inventory="selectedInventory" :objects="selectedObjects"
                                  :primary-name="primarySelection?.name" :protection="selectedProtection" />
+          <p v-if="showBatchSelection && selectedSeatedOccupancy.assignedCount > 0" class="hint occupancy-warn" role="status">
+            当前排座方案在此含 {{ selectedSeatedOccupancy.assignedCount }} 位已排嘉宾（锁 {{ selectedSeatedOccupancy.lockedCount }} 席）；删除或缩席后同步方案将转为待重排。
+          </p>
           <p v-if="showBatchSelection" class="object-edit-state">{{ editMode === 'batch' ? '批量参数待预览' : '属性已确认' }}</p>
           <h3 v-if="editMode !== 'batch'" class="batch-parameter-heading">批量移动与排布</h3>
           <ElButton v-if="phase === 'conflict'" :disabled="busy" @click="reloadForReview">加载最新修订并保留输入</ElButton>
@@ -2711,6 +2732,9 @@ watch(featureForm, () => {
           </dl>
           <!-- 摘要只读取已确认选择；输入状态独立显示，候选或越界输入不会改写席数。 -->
           <VenueSelectionSummary v-if="selectedEntity" single :inventory="selectedInventory" :protection="selectedProtection" />
+          <p v-if="selectedEntity && selectedSeatedOccupancy.assignedCount > 0" class="hint occupancy-warn" role="status">
+            当前排座方案在此含 {{ selectedSeatedOccupancy.assignedCount }} 位已排嘉宾（锁 {{ selectedSeatedOccupancy.lockedCount }} 席）；删除或缩席后同步方案将转为待重排。
+          </p>
           <div v-if="inspectorPose || inspectorTable" class="object-edit-state">
             <span>{{ editMode === 'transform' || editMode === 'table' ? '属性输入未预览' : '属性已确认' }}</span>
             <ElButton v-if="inspectorPose && editMode !== 'table'" size="small"
@@ -2856,6 +2880,7 @@ watch(featureForm, () => {
       v-model:publish-name="h5PublishName"
       v-model:carry-over-assignments="h5CarryOverAssignments"
       :room-name="room?.name"
+      :has-active-seating="Boolean(seatingWorkspace.plans.value.length || seatingWorkspace.activeReleaseId.value)"
       :busy="h5PublishBusy"
       :error="h5PublishError"
       :share-copied="h5ShareCopied"
@@ -2864,12 +2889,23 @@ watch(featureForm, () => {
       @close="closeH5Publish"
       @confirm="confirmPublishToH5"
       @copy-link="copyH5ShareLink"
+      @go-seating="closeH5Publish(); workspaceTab = 'seating'"
     />
     </template>
   </div>
 </template>
 
 <style scoped>
+.occupancy-warn {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.45;
+}
 .venue-product:focus { outline:none; }
 .venue-product { --product-header-height:54px; height:100dvh; overflow:hidden; background:#f6f8fc; color:#1c2840; font-size:14px; }
 /*

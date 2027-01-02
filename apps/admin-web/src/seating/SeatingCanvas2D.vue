@@ -8,6 +8,8 @@ import {
 } from '@itagan/venue-engine/viewer';
 import { ElButton } from '../ep';
 import { seatStatusLabel } from './seat-lookup';
+import { isVip } from './rule-matching';
+import type { SeatingColorLens } from './seating-lens';
 import {
   meetingDocumentWithStates,
   type MeetingStatus,
@@ -29,6 +31,12 @@ const props = defineProps<{
   seats: readonly ProjectedSeat[];
   selectedSeatId?: string;
   highlightedSeatId?: string;
+  /** 部门筛选等联动需要批量高亮的席位 ID 集合。 */
+  highlightedSeatIds?: readonly string[];
+  /** 2D 画布染色视图模式（状态 / 部门 / VIP）。 */
+  colorLens?: SeatingColorLens;
+  /** 部门到色板 HEX 的稳定映射，在 department 染色模式下消费。 */
+  departmentColors?: ReadonlyMap<string, string>;
   swapSourceSeatId?: string;
   canEdit?: boolean;
   tablePickMode?: boolean;
@@ -111,22 +119,43 @@ function buildStatusMap(): Map<string, MeetingStatus> {
 
 function buildSeatOverlays(seats: readonly ProjectedSeat[] = props.seats): Map<string, SeatOverlay> {
   const overlays = new Map<string, SeatOverlay>();
+  const batchHighlightSet = new Set(props.highlightedSeatIds ?? []);
+  const lens = props.colorLens ?? 'status';
   for (const seat of seats) {
     const label = seat.person?.name || seat.code;
+    const isVipAssigned = !!seat.person && isVip(seat.person);
+    const isLockedOccupied = seat.status === 'locked' && !!seat.person;
     let ringColor: string | undefined;
+    let badgeColor: string | undefined;
     if (seat.seatId === dragOverSeatId.value) ringColor = '#059669';
     else if (seat.seatId === props.swapSourceSeatId || seat.seatId === dragSourceSeatId.value) ringColor = '#7c3aed';
     else if (seat.seatId === props.selectedSeatId) ringColor = '#0f172a';
     else if (seat.seatId === props.highlightedSeatId) ringColor = '#059669';
-    if (label || ringColor) {
-      const isVipAssigned = !!seat.person && seat.person.vipLevel === 'VIP';
-      const isLockedOccupied = seat.status === 'locked' && !!seat.person;
+    else if (batchHighlightSet.has(seat.seatId)) ringColor = '#2563eb';
+    else if (lens === 'department' && seat.person && !seat.disabled) {
+      const deptColor = props.departmentColors?.get(seat.person.department.trim()) ?? '#2563eb';
+      ringColor = deptColor;
+      badgeColor = deptColor;
+    } else if (lens === 'vip' && seat.person && !seat.disabled) {
+      if (isVipAssigned) {
+        ringColor = '#d97706';
+        badgeColor = '#d97706';
+      } else {
+        ringColor = '#94a3b8';
+      }
+    } else if (isVipAssigned && seat.status === 'assigned') {
+      ringColor = '#d97706';
+    }
+    if (!badgeColor) {
+      badgeColor = seat.status === 'locked'
+        ? (isLockedOccupied ? '#b45309' : '#fbbf24')
+        : isVipAssigned ? '#d97706' : undefined;
+    }
+    if (label || ringColor || badgeColor) {
       overlays.set(seat.seatId, {
         label,
-        ringColor: ringColor ?? (isVipAssigned && seat.status === 'assigned' ? '#d97706' : undefined),
-        badgeColor: seat.status === 'locked'
-          ? (isLockedOccupied ? '#b45309' : '#fbbf24')
-          : isVipAssigned ? '#d97706' : undefined,
+        ringColor,
+        badgeColor,
       });
     }
   }
@@ -154,6 +183,7 @@ function refreshLabels() {
       props.swapSourceSeatId,
       dragOverSeatId.value,
       dragSourceSeatId.value,
+      ...(props.highlightedSeatIds ?? []),
     ].filter((id): id is string => Boolean(id)),
   );
   const showSeatNames = zoomPercent.value >= 150;
@@ -162,7 +192,8 @@ function refreshLabels() {
    * 低缩放隐藏普通姓名，选中席位仍可定位。业务状态不写入空间文档。
    */
   projectedLabels.value = viewer.projectLabels({
-    limit: 36,
+    // 放大核对人名时放宽标签上限至 120，避免百人会场局部审阅姓名被 36 截断。
+    limit: zoomPercent.value >= 150 ? 120 : 48,
     avoidOverlap: true,
     gap: 4,
     priorityIds: [...prioritySeatIds],
@@ -457,6 +488,7 @@ watch([() => props.planId, () => props.document], () => {
 });
 
 watch(() => props.seats, syncStatesAndOverlays);
+watch([() => props.colorLens, () => props.departmentColors], syncStatesAndOverlays);
 
 /**
  * 拖过和选择最多改动前后两组标记，不再为指针移动重建整场四态。
@@ -479,6 +511,21 @@ watch(
     }
     viewer.patchSeatOverlays(changes);
     if (next[0] !== previous[0]) viewer.select(props.selectedSeatId ? [props.selectedSeatId] : []);
+    refreshLabels();
+  },
+);
+
+watch(
+  () => props.highlightedSeatIds,
+  (next, previous) => {
+    if (!viewer || disposed) return;
+    const changes = new Map<string, SeatOverlay | null>();
+    for (const id of new Set([...(previous ?? []), ...(next ?? [])])) {
+      if (!id) continue;
+      const seat = seatById.value.get(id);
+      changes.set(id, seat ? buildSeatOverlays([seat]).get(id) ?? null : null);
+    }
+    if (changes.size) viewer.patchSeatOverlays(changes);
     refreshLabels();
   },
 );

@@ -2,13 +2,46 @@
 
 ## 未发布
 
+### 2027-01-02 · 第二轮产品优化重构：空白快速开建、分区混排生成、智能编号与多选镜像、画布染色镜、局部重排与可视化交付包（`feat/round1-p0-ops-overhaul`）
+
+- **空白快速开建与分区混排生成**（[BlankEventController.java](services/api/src/main/java/com/seating/venue/seating/BlankEventController.java)、[EventTemplateCreation.java](services/api/src/main/java/com/seating/venue/seating/EventTemplateCreation.java)、[VenueMeetingLayout.java](services/api/src/main/java/com/seating/venue/model/VenueMeetingLayout.java)、[EventTemplateFinder.vue](apps/admin-web/src/seating/EventTemplateFinder.vue)）：
+  - 新增 `POST /api/v2/events/blank`，支持不依赖来源活动与预置名单直接创建空白会场（含 3 档快捷尺寸，不受当前活动未保存规则阻断）；`viewer`/无权限账号返回 403。
+  - `VenueMeetingLayout` 指定目标分区时不再被分区外既有桌椅阻断，自动复用分区外主舞台/大屏避免重复生成，支持「前排剧院 + 后区圆桌」混排布局。
+- **批量效率与改图影响透视**（[VenueBatchLayout.java](services/api/src/main/java/com/seating/venue/model/VenueBatchLayout.java)、[VenueBatchForm.vue](apps/admin-web/src/venue/VenueBatchForm.vue)、[venue-arrange-helpers.ts](apps/admin-web/src/venue/venue-arrange-helpers.ts)、[useVenueArrangeActions.ts](apps/admin-web/src/venue/useVenueArrangeActions.ts)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)）：
+  - 批量连续编号新增 `numberingOrder`（`左→右` / `蛇形 S` / `中→两边礼宾序`），保持既有请求摘要兼容。
+  - 沿中轴镜像复制支持多选整体对称镜像；在「1. 会场搭建」选中桌台时透视展示排座方案中对应的已排/锁定人数预警。
+- **排座染色镜、直换免确认与分区局部重排**（[seating-lens.ts](apps/admin-web/src/seating/seating-lens.ts)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[rule-candidate.ts](apps/admin-web/src/seating/rule-candidate.ts)、[useRuleTrialLifecycle.ts](apps/admin-web/src/seating/useRuleTrialLifecycle.ts)、[SeatingRulesWorkspace.vue](apps/admin-web/src/seating/SeatingRulesWorkspace.vue)）：
+  - 新增 `染色：状态 | 部门 | VIP` 视图切换及部门色板图例；放大（`>=150%`）下动态标签上限由 `36` 提升至 `120`。
+  - 新增「直换免确认」开关（仅在无硬阻断且无软提醒时直接换座并支持 `Ctrl/Cmd+Z` 撤销）。
+  - 保留「清空未锁定重排」复选框兼容既有 E2E，并新增分区级局部规则试排下拉（`重排：指定分区`），采纳前校验被清空原入座人员均已重新安置。
+- **可视化排座总图与会务交付导出**（[seating-map-export.ts](apps/admin-web/src/seating/seating-map-export.ts)、[seating-export.ts](apps/admin-web/src/seating/seating-export.ts)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)）：
+  - 新增带标题栏、分区轮廓（兼容凹多边形）、桌组占用率与嘉宾姓名的矢量 SVG 与 2× 高清 PNG 排座总图导出。
+  - 名单 CSV 补齐「所属分区」与全部自定义字段并按桌席排序；新增签到表 CSV、历史发布快照导出及差异清单交接单 CSV。
+- **静态演示适配器同步**（[static-showcase-mock.ts](apps/shared/static-showcase-mock.ts)）：补齐 `POST /api/v2/events/blank`（支持新建空白活动并切换）、`BatchObjects`（`COPY`/`MOVE`/`NUMBERING`/`LOCK`/`UNLOCK`/`DELETE`）与 `/batch-preview`。
+
+### 2027-01-02 · 第一轮产品优化重构：数据防丢、名单 CRUD 与原子批量导入、整桌互换、发布回滚与现场临增入座（`feat/round1-p0-ops-overhaul`）
+
+- **后端服务与契约修复**（[VenueTableLayout.java](services/api/src/main/java/com/seating/venue/model/VenueTableLayout.java)、[SeatingController.java](services/api/src/main/java/com/seating/venue/seating/SeatingController.java)、[SeatingService.java](services/api/src/main/java/com/seating/venue/seating/SeatingService.java)、[SeatingRepository.java](services/api/src/main/java/com/seating/venue/seating/SeatingRepository.java)、[SeatingContracts.java](services/api/src/main/java/com/seating/venue/seating/SeatingContracts.java)、[SeatingJson.java](services/api/src/main/java/com/seating/venue/seating/SeatingJson.java)）：
+  - 修复 `round-large-v1`（12 座大宴会圆桌）因槽位上限写死 `10` 导致无法重配参数的缺陷（按圆桌 `24`、非圆桌 `12` 对齐 regex 上限）。
+  - 修复 `carryOverValidAssignments` 同步会场时优先读取旧发布快照而非当前工作方案的静默回滚风险：支持显式 `sourcePlanId`，缺省按「最新已排工作方案 > 当前生效发布」延续分配。
+  - 新增名单管理与版本回滚接口：`PATCH /people/{personId}`（支持资料与参会状态修改，缺席/取消时拒绝锁定席位并自动释放未锁定席位）、`DELETE /people/{personId}`（锁定席位与规则引用保护）、`POST /people/batch`（单事务原子批量导入，支持 `skip` 与按工号 `upsert`）、`POST /releases/{releaseId}/activate`（仅切换生效指针，保持历史快照不可变）。
+  - 兼容 `UpdatePersonRequest` / `BatchPeopleRequest` 省略可选 `customFields` 字段。
+- **静态演示适配器同步**（[static-showcase-mock.ts](apps/shared/static-showcase-mock.ts)）：补齐 `PATCH/DELETE /people/:personId`、`POST /people/batch`、`POST /releases/:releaseId/activate` 与 `POST /plans?carryOverAssignments=true` 语义。
+- **PC 管理端**（[venue-inventory.ts](apps/admin-web/src/venue/venue-inventory.ts)、[VenueH5PublishDialog.vue](apps/admin-web/src/venue/VenueH5PublishDialog.vue)、[ProductionVenue.vue](apps/admin-web/src/venue/ProductionVenue.vue)、[roster-csv.ts](apps/admin-web/src/seating/roster-csv.ts)、[seating-table-transfer.ts](apps/admin-web/src/seating/seating-table-transfer.ts)、[SeatingCanvas2D.vue](apps/admin-web/src/seating/SeatingCanvas2D.vue)、[SeatingWorkspace.vue](apps/admin-web/src/seating/SeatingWorkspace.vue)、[SeatingRightPanel.vue](apps/admin-web/src/seating/SeatingRightPanel.vue)、[QuickAssignDialog.vue](apps/admin-web/src/seating/QuickAssignDialog.vue)、[SeatingTableCardsDialog.vue](apps/admin-web/src/seating/SeatingTableCardsDialog.vue)）：
+  - 将 `VIP_SOFA` 纳入桌组统计；会场页直发 H5 弹窗在已有排座/发布时展示推荐前往「3. 排座与发布」预检的醒目引导并透传 `sourcePlanId`。
+  - 新增 RFC-4180 兼容的 `roster-csv.ts` 解析器（保留空列、引号内逗号、自动识别 `姓名/工号` 表头列序及已登记自定义字段），并将 Tab 3 批量导入升级为单次原子请求（支持跳过/增量更新）；在人员列表行内补齐编辑与删除弹窗。
+  - 新增「整桌互换」与历史发布版「回滚为此版」确认弹窗；2D 画布统一复用 `isVip` 判定支持 `VVIP`/`SVIP`/`VIP1` 金环，并支持部门筛选/搜索词联动批量高亮对应已排席位；同步会场时显式展示因删桌转待重排人员名单及切换草稿提醒；全局快捷补排上限由 `50` 提升至 `200`；移除桌签打印 2 秒强清样式定时器改为监听 `afterprint` 与 `print` 媒体查询。
+- **H5 移动端**（[seating-projection.ts](apps/h5-web/src/lib/seating-projection.ts)、[seating-api.ts](apps/h5-web/src/lib/seating-api.ts)、[seating.ts](apps/h5-web/src/types/seating.ts)、[H5SeatSheet.vue](apps/h5-web/src/components/H5SeatSheet.vue)、[H5BindDraftDialog.vue](apps/h5-web/src/components/H5BindDraftDialog.vue)、[App.vue](apps/h5-web/src/App.vue)）：
+  - 修复 H5 锁判定覆盖 `seatState.locked=false` 的优先级缺陷；修复 `bindDraft` 漏传 `carryOverAssignments=true` 与 `sourcePlanId`。
+  - 整桌锁/解改为单次原子 `AdjustTableSeats` 命令；空席指派面板新增「现场临增嘉宾并入座」快捷表单；发布弹窗补齐相对当前生效版的新增/换座/移出差异摘要。
+
 ### 2027-01-02 · Venue Engine SDK 0.50.0 正式版升级与 REQ-021 接入（`feat/upgrade-sdk-0.50.0`）
 
 - **依赖升级与锁定**：`apps/admin-web`（`@itagan/venue-engine`、`@itagan/venue-seating`、`@itagan/venue-three`）与 `apps/h5-web`（`@itagan/venue-engine`、`@itagan/venue-three`）精确升级并锁定至 npm 官方正式版 `0.50.0`；锁文件已更新，核对 `pixi.js@8.22.0`、`three@0.186.1`、`vue@3.5.44` 零重复版本、零 `file:` 本地引用、零私有 `dist/` 导入。
 - **修复 3D 复合桌型中空轮廓丢失**（[meeting-sdk-bridge.ts](apps/admin-web/src/venue/meeting-sdk-bridge.ts)）：`projectViewGeometry` 为 `U 型`、`课桌式`、`贵宾沙发` 补齐 `appearance.parts`（复用 `meetingTableParts`），避免 `SdkThreeEngine` 3D 视图以实心包围盒填充 U 型桌中央空隙，保持与 2D 及 H5 几何一致。
 - **REQ-021 Three.js 参考区接入与 H5 `showZones` 修复**（[venue-sdk-viewer.ts](apps/h5-web/src/lib/venue-sdk-viewer.ts)、[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)）：接通 `@itagan/venue-three@0.50.0` 对 `doc.features` 闭合多边形与矩形参考区的原生三维渲染；为 `buildH5VenueDocument` 增加 `showZones` 过滤并在 `H5Canvas3D.vue` 中监听该属性，修复切换分区显隐在 3D 下不生效的问题。同步更新 3D 注释至 `0.50.0`。
 - **自动化验证**：`docs/scripts/check_docs.py`（43 个 Markdown 通过）；`apps/admin-web`（`check`、62/62 文件 / 331/331 单测、`build`、4/4 `test:sites`）与 `apps/h5-web`（`check`、8/8 文件 / 29/29 单测、`build`）全部通过。新增 [meeting-sdk-three.test.ts](apps/admin-web/tests/meeting-sdk-three.test.ts)（REQ-021 闭合凹多边形、`fillAlpha: 0`、虚线、非拾取、`showLabel` 锚点、`dispose()` 及复合桌 `parts`）与 [venue-sdk-viewer.test.ts](apps/h5-web/tests/venue-sdk-viewer.test.ts)（`showZones: false` 过滤）单测。
-- **已知限制与待补验**：`@itagan/venue-three@0.50.0` 的 `mountThreeVenue()` 尚未透传 `createThreeVenue().labels()` 与 `switchFloor()`，已登记 `REQ-037`；本轮未执行真实 Java/MySQL 后端并发、真机 WebView 与全链路浏览器 E2E 回归（隔离分支开发，未合并 `main`、未推送）。
+- **已知限制与待补验**：`@itagan/venue-three@0.50.0` 的 `mountThreeVenue()` 尚未透传 `createThreeVenue().labels()` 与 `switchFloor()`，已登记 `REQ-037`；本轮未执行真实 Java/MySQL 后端并发、真机 WebView 与全链路浏览器 E2E 回归（已合入 `main@1c5fb9e`）。
 
 ### 2027-01-02 · 智能排座平台双端 UI 与交互流程全面检查与优化（`feat/ui-ux-comprehensive-polish`）
 

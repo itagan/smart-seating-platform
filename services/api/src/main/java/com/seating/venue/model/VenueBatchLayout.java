@@ -29,19 +29,29 @@ public final class VenueBatchLayout {
     public enum Mode { MOVE, COPY, ARRAY, ARC_ARRAY, ALIGN, DISTRIBUTE, DELETE, LOCK, UNLOCK, NUMBERING }
     public enum Edge { LEFT, RIGHT, FRONT, BACK, CENTER_X, CENTER_Z }
     public enum Axis { X, Z }
+    /** 连续编号行内排序方式：左到右、蛇形（S 型）、中→两边礼宾序。 */
+    public enum NumberingOrder { ROW_LTR, SERPENTINE, CENTER_OUT }
 
     /**
      * 批量布局与属性修改输入。
-     * 新增可选 prefix/start 字段时省略 NULL 序列化，以保持既有命令的幂等请求摘要不变。
+     * 新增可选 prefix/start/numberingOrder 字段时省略 NULL 序列化，以保持既有命令的幂等请求摘要不变。
      */
     public record Input(Mode mode, List<String> entityIds, Double dx, Double dz, Double yawDegrees,
                         Integer rows, Integer columns, Double spacingX, Double spacingZ, Edge edge, Axis axis,
                         @JsonInclude(JsonInclude.Include.NON_NULL) String prefix,
-                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer start) {
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer start,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) NumberingOrder numberingOrder) {
         /** 保留原有 11 参数构造，避免破坏既有位移、阵列、对齐及删除测试调用。 */
         public Input(Mode mode, List<String> entityIds, Double dx, Double dz, Double yawDegrees,
                      Integer rows, Integer columns, Double spacingX, Double spacingZ, Edge edge, Axis axis) {
-            this(mode, entityIds, dx, dz, yawDegrees, rows, columns, spacingX, spacingZ, edge, axis, null, null);
+            this(mode, entityIds, dx, dz, yawDegrees, rows, columns, spacingX, spacingZ, edge, axis, null, null, null);
+        }
+
+        /** 保留 13 参数构造兼容既有连续编号调用。 */
+        public Input(Mode mode, List<String> entityIds, Double dx, Double dz, Double yawDegrees,
+                     Integer rows, Integer columns, Double spacingX, Double spacingZ, Edge edge, Axis axis,
+                     String prefix, Integer start) {
+            this(mode, entityIds, dx, dz, yawDegrees, rows, columns, spacingX, spacingZ, edge, axis, prefix, start, null);
         }
     }
 
@@ -238,7 +248,7 @@ public final class VenueBatchLayout {
                 }
                 break;
             case NUMBERING:
-                items.addAll(renumber(selected, input.prefix(), input.start()));
+                items.addAll(renumber(selected, input.prefix(), input.start(), input.numberingOrder()));
                 break;
             default:
                 throw invalid("不支持的批量操作");
@@ -309,21 +319,40 @@ public final class VenueBatchLayout {
     }
 
     /**
-     * 按空间从前到后、从左到右为所选物品分配连续名称，并同步重写非锁定或已有席位的展示编号前缀；
-     * 严禁改写 seatId / anchorId / slot / locked / 几何坐标，也不为非桌型物品注入 numbering 字段。
+     * 按行分组（0.5m Z 容差）后依据指定顺序（ROW_LTR / SERPENTINE / CENTER_OUT）为所选物品分配连续名称，
+     * 并同步重写席位展示编号前缀；严禁改写 seatId / anchorId / slot / locked / 几何坐标，也不为非桌型物品注入 numbering 字段。
      */
-    private static List<Item> renumber(List<Entity> selected, String rawPrefix, Integer start) {
+    private static List<Item> renumber(List<Entity> selected, String rawPrefix, Integer start, NumberingOrder rawOrder) {
         String prefix = rawPrefix == null ? "" : rawPrefix.trim();
         if (prefix.isEmpty() || !VenueTableLayout.validNumbering(prefix, start)
                 || prefix.codePointCount(0, prefix.length()) > 8) {
             throw invalid("连续编号前缀需为 1–8 个字符，起始序号为 1–9999");
         }
-        List<Entity> ordered = selected.stream()
-                .sorted(Comparator
-                        .comparingLong((Entity e) -> Math.round(e.z() * 2.0))
+        NumberingOrder order = rawOrder == null ? NumberingOrder.ROW_LTR : rawOrder;
+        Map<Long, List<Entity>> rowsByZ = new java.util.TreeMap<>();
+        for (Entity entity : selected) {
+            long rowKey = Math.round(entity.z() * 2.0);
+            rowsByZ.computeIfAbsent(rowKey, k -> new ArrayList<>()).add(entity);
+        }
+        List<Entity> ordered = new ArrayList<>(selected.size());
+        int rowIdx = 0;
+        for (List<Entity> row : rowsByZ.values()) {
+            if (order == NumberingOrder.SERPENTINE && rowIdx % 2 == 1) {
+                row.sort(Comparator.comparingDouble(Entity::x).reversed().thenComparing(Entity::entityId));
+            } else if (order == NumberingOrder.CENTER_OUT) {
+                double minX = row.stream().mapToDouble(Entity::x).min().orElse(0);
+                double maxX = row.stream().mapToDouble(Entity::x).max().orElse(0);
+                double center = (minX + maxX) / 2.0;
+                row.sort(Comparator
+                        .comparingDouble((Entity e) -> Math.abs(e.x() - center))
                         .thenComparingDouble(Entity::x)
-                        .thenComparing(Entity::entityId))
-                .toList();
+                        .thenComparing(Entity::entityId));
+            } else {
+                row.sort(Comparator.comparingDouble(Entity::x).thenComparing(Entity::entityId));
+            }
+            ordered.addAll(row);
+            rowIdx += 1;
+        }
         List<Item> result = new ArrayList<>(ordered.size());
         for (int i = 0; i < ordered.size(); i++) {
             Entity entity = ordered.get(i);

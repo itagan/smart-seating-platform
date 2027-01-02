@@ -173,12 +173,18 @@ export function venueDraftApi(authorization: string, transport: typeof fetch = f
       eventId: string,
       input: { planId: string; commandId: string; draftId: string; name: string },
       carryOverAssignments = false,
-    ) =>
-      request<{ commandId: string; state: { planId: string; planRevision: number; name: string } }>(
-        `${root}/${encodeURIComponent(eventId)}/plans${carryOverAssignments ? "?carryOverAssignments=true" : ""}`,
+      sourcePlanId?: string,
+    ) => {
+      const params = new URLSearchParams();
+      if (carryOverAssignments) params.set("carryOverAssignments", "true");
+      if (sourcePlanId?.trim()) params.set("sourcePlanId", sourcePlanId.trim());
+      const query = params.toString();
+      return request<{ commandId: string; state: { planId: string; planRevision: number; name: string } }>(
+        `${root}/${encodeURIComponent(eventId)}/plans${query ? `?${query}` : ""}`,
         input,
         input.commandId,
-      ),
+      );
+    },
     publishSeatingRelease: (eventId: string, input: { releaseId: string; commandId: string; planId: string; baseRevision: number; name: string }) =>
       request<{ summary: { releaseId: string; versionNumber: number; name: string; seatCount: number; assignedCount: number } }>(
         `${root}/${encodeURIComponent(eventId)}/releases`,

@@ -1,5 +1,5 @@
 import type { Ref } from 'vue';
-import { computeHorizontalCenterPose, computeMirrorCopyPlan, findSameKindEntityIds } from './venue-arrange-helpers';
+import { computeHorizontalCenterPose, computeMirrorCopyPlan, computeMultiMirrorCopyPlan, findSameKindEntityIds } from './venue-arrange-helpers';
 import type { DraftState, ObjectPose, VenueEntity, VenueRoom } from './venue-draft-api';
 import { VENUE_MAX_OBJECTS } from './venue-scale';
 
@@ -9,6 +9,7 @@ import { VENUE_MAX_OBJECTS } from './venue-scale';
  */
 export function useVenueArrangeActions(options: {
   selectedEntity: Readonly<Ref<VenueEntity | undefined>>;
+  selectedObjects?: Readonly<Ref<readonly VenueEntity[]>>;
   entities: Readonly<Ref<readonly VenueEntity[]>>;
   room: Readonly<Ref<VenueRoom | undefined>>;
   state: Readonly<Ref<DraftState | undefined>>;
@@ -43,10 +44,33 @@ export function useVenueArrangeActions(options: {
    * 便于快速搭建左右对称辅屏、双翼鱼骨桌或对称嘉宾席。
    */
   async function mirrorSelectedHorizontally() {
-    const entity = options.selectedEntity.value;
     const draft = options.state.value;
     const r = options.room.value;
-    if (!entity || entity.locked || !r || !draft || !options.canEdit() || !options.canTransform()) return;
+    if (!r || !draft || !options.canEdit() || !options.canTransform()) return;
+    const multi = options.selectedObjects?.value ?? [];
+    if (multi.length > 1) {
+      const unlocked = multi.filter(item => !item.locked);
+      if (!unlocked.length) {
+        options.message.value = '所选物品均已锁定，请解锁后再镜像复制。';
+        return;
+      }
+      const plan = computeMultiMirrorCopyPlan(unlocked, r, options.entities.value.length, VENUE_MAX_OBJECTS);
+      if (!plan.ok) {
+        if (plan.kind === 'notice') options.message.value = plan.message;
+        else options.error.value = plan.message;
+        return;
+      }
+      options.error.value = '';
+      await options.commitBatchGesture(
+        { draftId: draft.draftId, revision: draft.revision, copy: true },
+        unlocked.map(item => item.entityId),
+        plan.dx,
+        0,
+      );
+      return;
+    }
+    const entity = options.selectedEntity.value;
+    if (!entity || entity.locked) return;
     const plan = computeMirrorCopyPlan(entity, r, options.entities.value.length, VENUE_MAX_OBJECTS);
     if (!plan.ok) {
       if (plan.kind === 'notice') options.message.value = plan.message;

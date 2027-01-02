@@ -280,7 +280,8 @@ export function buildSeatingProjection(
       const worldZ = entity.z - sin * anchor.x + cos * anchor.z;
       const assignment = assignmentBySeatId.get(anchor.seatId);
       const seatState = stateBySeatId.get(anchor.seatId);
-      const locked = Boolean(entity.locked || anchor.locked || seatState?.locked || assignment?.locked);
+      // 与桌面端保持一致：锚点/桌台锁仅作未显式覆盖时的默认态，seatState.locked=false 必须生效。
+      const locked = Boolean((seatState ? seatState.locked : (entity.locked || anchor.locked)) || assignment?.locked);
       const disabled = Boolean(seatState?.disabled);
       const person = assignment ? (personById.get(assignment.personId) ?? null) : null;
       const zone = zoneFeatures.find(item => pointInFeature(worldX, worldZ, item)) ?? null;

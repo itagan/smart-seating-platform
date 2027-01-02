@@ -202,6 +202,7 @@ const ruleRevision = computed(() => props.workspace.ruleSetRevision.value);
 
 const {
   clearUnlockedOnTrial,
+  trialZoneId,
   trialPreview,
   solverMeta,
   trialComparison,
@@ -919,6 +920,11 @@ async function onImportFileChange(event: Event) {
         <ElCheckbox v-model="clearUnlockedOnTrial" size="small" :disabled="!activePlan || !canEdit || workspace.busy.value">
           清空未锁定重排
         </ElCheckbox>
+        <ElSelect v-if="zones.length && !clearUnlockedOnTrial" v-model="trialZoneId" size="small" clearable
+                  aria-label="局部重排分区" placeholder="仅补排未排" style="width: 148px"
+                  :disabled="!activePlan || !canEdit || workspace.busy.value">
+          <ElOption v-for="z in zones" :key="'tz-' + z.featureId" :value="z.featureId" :label="`重排：${z.name}`" />
+        </ElSelect>
         <ElButton ref="previewTrigger" size="small" type="primary" style="padding-inline: 14px; font-weight: 600" :disabled="!activePlan || awaitingRules || !canEdit || workspace.busy.value" @click="handlePreviewAssign">
           试排预览
         </ElButton>

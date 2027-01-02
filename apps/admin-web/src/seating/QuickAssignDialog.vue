@@ -54,7 +54,7 @@ function preview(scope:Scope) {
     ? planTableAutoAssignments(projection, scope.entityId, scope.department)
     : scope.strategy === 'zone'
       ? planZoneAutoAssignments(projection, resolveZoneEntityIds([scope.zoneId], plan.document), scope.department)
-      : planAutoAssignments(projection, 50, scope.strategy).pairs;
+      : planAutoAssignments(projection, 200, scope.strategy).pairs;
   // 仅当规则已保存（ruleRevision > 0）时按服务端基线复核硬约束，避免混入未保存本地建议。
   const effectiveRules = workspace.ruleSetRevision.value > 0
     ? workspace.ruleSetV1.value

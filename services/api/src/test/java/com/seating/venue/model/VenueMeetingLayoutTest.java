@@ -77,6 +77,33 @@ class VenueMeetingLayoutTest {
         assertThat(proposal.objects()).allSatisfy(item -> assertThat(item.rotationY()).isEqualTo(-Math.PI / 2));
     }
 
+    @Test
+    void zoneScopedGenerationAllowsMixedTheaterAndBanquetWithoutDuplicatingStage() {
+        VenueSceneDocument base = scene();
+        SpaceFeature banquetZone = new SpaceFeature("banquet-zone", FeatureKind.ZONE, "后区宴会区", 15, 16.5, 26, 13, SOURCE, null);
+        var stage = new VenueSceneDocument.Entity("ent-stage", VenueSceneDocument.EntityKind.STAGE, "主舞台",
+                15, 2.5, 0, 10, 3, 0.6, "stage-large-v1", null, false, List.of(), null);
+        var screen = new VenueSceneDocument.Entity("ent-screen", VenueSceneDocument.EntityKind.SCREEN, "主大屏",
+                15, 0.5, 0, 8, 0.4, 3.6, "screen-wide-v1", null, false, List.of(), null);
+        var frontTheater = new VenueSceneDocument.Entity("ent-theater", VenueSceneDocument.EntityKind.THEATER, "前排剧院",
+                15, 6.8, 0, 4, 1.2, 0.9, "theater-v1", null, false, List.of(
+                        new VenueSceneDocument.SeatAnchor("s1", "a1", "anchor-1", "01", 0, 0, false)), null);
+        VenueSceneDocument mixed = new VenueSceneDocument(base.schemaVersion(), base.sceneId(), base.coordinateSystem(),
+                base.origin(), base.room(), List.of(stage, screen, frontTheater), List.of(banquetZone));
+
+        Proposal banquet = VenueMeetingLayout.proposal(mixed,
+                new Input(VenueMeetingLayout.VERSION, Kind.BANQUET, 40, true, 10, null, Direction.NORTH, "banquet-zone"),
+                Density.BALANCED);
+        assertThat(banquet.risks()).isEmpty();
+        assertThat(banquet.canGenerate()).isTrue();
+        assertThat(banquet.reusedEquipmentIds()).containsExactlyInAnyOrder("ent-stage", "ent-screen");
+        assertThat(banquet.objects()).noneMatch(item -> item.kind().isEquipment());
+        assertThat(banquet.seatCount()).isEqualTo(40);
+        VenueSceneDocument applied = banquet.apply(mixed, () -> "id-" + java.util.UUID.randomUUID().toString().substring(0, 8));
+        assertThat(applied.entities()).anyMatch(e -> e.entityId().equals("ent-theater"));
+        assertThat(applied.entities()).hasSize(7);
+    }
+
     private static Input input(Kind kind, int target, boolean stage, Integer seats, WorkshopTable table) {
         return new Input(VenueMeetingLayout.VERSION, kind, target, stage, seats, table, Direction.AUTO, null);
     }

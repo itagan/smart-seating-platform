@@ -127,7 +127,11 @@ public final class VenueTableLayout {
                 || (kind != EntityKind.ROUND_TABLE && stored.matches("[AB]-([1-9]|1[0-2])"))) {
             return stored;
         }
-        int limit = kind == EntityKind.ROUND_TABLE ? 10 : 8;
+        /**
+         * 旧版预置桌型使用 anchor-1..N 记录初始席位槽位；圆桌上限需覆盖大宴会圆桌（12 座）
+         * 及参数化圆桌上限（24 座），非圆桌覆盖单侧最多 12 席的配置上限。
+         */
+        int limit = kind == EntityKind.ROUND_TABLE ? 24 : 12;
         for (int n = 1; n <= limit; n++) {
             if (stored.equals("anchor-" + n)) {
                 return kind == EntityKind.ROUND_TABLE ? "ring-" + n : n <= 4 ? "A-" + n : "B-" + (n - 4);

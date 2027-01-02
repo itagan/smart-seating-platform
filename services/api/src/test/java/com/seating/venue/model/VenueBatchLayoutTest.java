@@ -222,6 +222,33 @@ class VenueBatchLayoutTest {
         assertThat(applied.entities().get(3).numbering()).isEqualTo(new VenueSceneDocument.SeatNumbering("B", 7));
     }
 
+    @Test
+    void numberingOrdersSupportRowLtrSerpentineAndCenterOut() {
+        List<Entity> grid = List.of(
+                podium("r1c1", 2, 3, 0), podium("r1c2", 6, 3, 0), podium("r1c3", 10, 3, 0),
+                podium("r2c1", 2, 7, 0), podium("r2c2", 6, 7, 0), podium("r2c3", 10, 7, 0));
+        VenueSceneDocument doc = scene(grid);
+        List<String> ids = grid.stream().map(Entity::entityId).toList();
+
+        VenueBatchLayout.Plan ltr = VenueBatchLayout.plan(doc, new Input(
+                Mode.NUMBERING, ids, null, null, null, null, null, null, null, null, null,
+                "T", 1, VenueBatchLayout.NumberingOrder.ROW_LTR));
+        assertThat(ltr.items()).extracting(item -> item.source().entityId())
+                .containsExactly("r1c1", "r1c2", "r1c3", "r2c1", "r2c2", "r2c3");
+
+        VenueBatchLayout.Plan snake = VenueBatchLayout.plan(doc, new Input(
+                Mode.NUMBERING, ids, null, null, null, null, null, null, null, null, null,
+                "T", 1, VenueBatchLayout.NumberingOrder.SERPENTINE));
+        assertThat(snake.items()).extracting(item -> item.source().entityId())
+                .containsExactly("r1c1", "r1c2", "r1c3", "r2c3", "r2c2", "r2c1");
+
+        VenueBatchLayout.Plan center = VenueBatchLayout.plan(doc, new Input(
+                Mode.NUMBERING, ids, null, null, null, null, null, null, null, null, null,
+                "T", 1, VenueBatchLayout.NumberingOrder.CENTER_OUT));
+        assertThat(center.items()).extracting(item -> item.source().entityId())
+                .containsExactly("r1c2", "r1c1", "r1c3", "r2c2", "r2c1", "r2c3");
+    }
+
     private static VenueSceneDocument scene(List<Entity> entities) {
         return new VenueSceneDocument(2, "scene", VenueSceneDocument.CoordinateSystem.Y_UP_METERS,
                 VenueSceneDocument.Origin.NORTHWEST_FLOOR, new VenueSceneDocument.Room("room", "会议厅",

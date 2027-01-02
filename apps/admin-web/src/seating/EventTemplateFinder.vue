@@ -19,7 +19,40 @@ const props = defineProps<{
 }>();
 const open = ref(false);
 const builtin = ref(false);
+const blankOpen = ref(false);
+const blankEventName = ref('');
+const blankRoomName = ref('');
+const blankWidth = ref(30);
+const blankDepth = ref(20);
+const blankHeight = ref(6);
+const blankError = ref('');
 const builtinButton = ref<InstanceType<typeof ElButton>>();
+
+function pickBlankScale(w: number, d: number, h: number) {
+  blankWidth.value = w;
+  blankDepth.value = d;
+  blankHeight.value = h;
+}
+
+async function submitBlankEvent() {
+  if (writing.value || !blankEventName.value.trim()) return;
+  writing.value = true;
+  blankError.value = '';
+  try {
+    await props.workspace.createBlankEvent({
+      eventName: blankEventName.value.trim(),
+      roomName: blankRoomName.value.trim() || undefined,
+      width: Number(blankWidth.value),
+      depth: Number(blankDepth.value),
+      height: Number(blankHeight.value),
+    });
+    open.value = false;
+  } catch (err) {
+    blankError.value = err instanceof Error ? err.message : '创建空白活动失败，请稍后重试。';
+  } finally {
+    writing.value = false;
+  }
+}
 
 /** 返回个人列表时保留来源、人数、版本过滤和原有滚动位置。 */
 async function returnToPersonal() {
@@ -56,6 +89,8 @@ watch(open, visible => {
   generation++;
   if (!visible) {
     builtin.value = false;
+    blankOpen.value = false;
+    blankError.value = '';
     candidate.value = impact.value = undefined;
     writing.value = loading.value = false;
     opener = null;
@@ -69,7 +104,7 @@ async function load() {
   loading.value = true;
   try {
     const list = await library.value.combinations();
-    if (request === generation) items.value = list;
+    if (request === generation) items.value = Array.isArray(list) ? list : [];
   } catch {
     if (request === generation) error.value = '无法读取模板，请重试或更换来源活动。';
   } finally {
@@ -129,8 +164,37 @@ async function back() {
 <template>
   <ElButton type="primary" plain aria-haspopup="dialog" :disabled="locked" @click="start">+ 新建活动 / 模板</ElButton>
   <ElDialog v-model="open" append-to-body destroy-on-close top="4vh" width="min(780px,92vw)"
-    :title="builtin ? '内置场景 · 新建活动' : impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
-    :close-on-click-modal="false" :close-on-press-escape="!writing && !impact && !candidate && !builtin" :show-close="!writing">
+    :title="blankOpen ? '空白会场 · 快速开建' : builtin ? '内置场景 · 新建活动' : impact ? '核对本场升级' : candidate ? '预览新活动' : '活动模板'"
+    :close-on-click-modal="false" :close-on-press-escape="!writing && !impact && !candidate && !builtin && !blankOpen" :show-close="!writing">
+    <form v-if="blankOpen" class="blank-form" @submit.prevent="submitBlankEvent">
+      <p>无需提前准备名单或来源模板，直接创建一个空白会场，后续随时导入嘉宾名单。</p>
+      <div class="blank-grid">
+        <label>活动名称（必填）
+          <ElInput v-model="blankEventName" maxlength="120" placeholder="如：2027 年度峰会" :disabled="writing" />
+        </label>
+        <label>会场名称（可选）
+          <ElInput v-model="blankRoomName" maxlength="120" placeholder="默认：<活动名> · 主会场" :disabled="writing" />
+        </label>
+      </div>
+      <div class="blank-scales" role="group" aria-label="快捷尺寸">
+        <span>快捷尺寸：</span>
+        <ElButton size="small" native-type="button" :disabled="writing" @click="pickBlankScale(18, 12, 5)">小型 18×12m</ElButton>
+        <ElButton size="small" native-type="button" :disabled="writing" @click="pickBlankScale(30, 20, 6)">标准 30×20m</ElButton>
+        <ElButton size="small" native-type="button" :disabled="writing" @click="pickBlankScale(40, 30, 7)">大型宴会 40×30m</ElButton>
+      </div>
+      <div class="blank-dims">
+        <label>宽 X（米）<ElInput v-model.number="blankWidth" type="number" step="1" :disabled="writing" /></label>
+        <label>深 Z（米）<ElInput v-model.number="blankDepth" type="number" step="1" :disabled="writing" /></label>
+        <label>层高（米）<ElInput v-model.number="blankHeight" type="number" step="0.5" :disabled="writing" /></label>
+      </div>
+      <p v-if="blankError" class="blank-error" role="alert">{{ blankError }}</p>
+      <div class="blank-actions">
+        <ElButton native-type="button" :disabled="writing" @click="blankOpen = false">返回</ElButton>
+        <ElButton native-type="submit" type="primary" :loading="writing" :disabled="writing || !blankEventName.trim()">
+          创建空白活动并进入搭建
+        </ElButton>
+      </div>
+    </form>
     <BuiltinEventPanel v-if="builtin" :workspace="workspace" :current="current" :events="events" :attendance="attendance"
       @back="returnToPersonal" @writing="writing = $event"/>
     <TemplateImpact v-if="impact" :read="impact.impact" :preview="impact.previewMigration" :actions="impact.migration"
@@ -138,7 +202,11 @@ async function back() {
     <EventTemplatePreview v-if="candidate" :library="library" :preview="candidate.preview" :source="candidate.rules"
       :can-edit="!!source?.canEdit && current?.canEdit !== false && !workspace.unsavedEventRules.value"
       @creating="writing = $event" @cancel="back" />
-    <div v-show="!builtin && !impact && !candidate" class="finder">
+    <div v-show="!blankOpen && !builtin && !impact && !candidate" class="finder">
+      <div class="starter blank-starter">
+        <div><strong>空白会场快速开建（先建场、后导名单）</strong><p>无需粘贴示例名单或受限于当前活动未保存规则，秒建空场自由搭建混排布局。</p></div>
+        <ElButton :disabled="writing" type="primary" plain @click="blankEventName = ''; blankRoomName = ''; blankError = ''; blankOpen = true">空白会场开建</ElButton>
+      </div>
       <div class="starter">
         <div><strong>从内置场景开始（推荐新手）</strong><p>圆桌宴会、分组研讨、课桌培训，按人数自动推荐尺寸并生成布局与规则。</p></div>
         <ElButton ref="builtinButton" :disabled="loading" type="primary" @click="builtin = true">选择内置场景</ElButton>
@@ -205,6 +273,14 @@ ul { padding:0; max-height:clamp(105px,calc(90vh - 440px),32vh); overflow:auto; 
 .seats { display:inline-block; margin-left:8px; font-size:12px; font-weight:600; color:#1e40af; }
 .capacity { display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:#f8fafc; border-radius:6px; font-size:13px; }
 .starter { background:#f0f7ff; border-radius:8px; }
+.blank-starter { background:#f0fdf4; border:1px solid #bbf7d0; }
+.blank-form { display:grid; gap:12px; color:#1e293b; }
+.blank-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.blank-dims { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:12px; }
+.blank-form label { display:grid; gap:4px; font-size:13px; color:#334155; margin:0; }
+.blank-scales { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px; color:#475569; }
+.blank-actions { display:flex; justify-content:flex-end; gap:8px; }
+.blank-error { margin:0; color:#dc2626; font-size:12px; }
 li, .current, .starter { display:flex; align-items:center; gap:16px; justify-content:space-between; padding:12px; }
 li { border-top:1px solid #e2e8f0; }
 .current { background:#eff6ff; border-radius:8px; }

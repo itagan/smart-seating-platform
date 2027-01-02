@@ -5,10 +5,11 @@ import 'element-plus/es/components/dialog/style/css';
 import { describeConditions } from './person-fields';
 import TableBatchDialog from './TableBatchDialog.vue';
 import { previewManualAssign } from './manual-seating-preview';
-import { planTableTransfer } from './seating-table-transfer';
+import { planTableSwap, planTableTransfer } from './seating-table-transfer';
 import { resolveZoneEntityIds } from './rule-matching';
 import { buildPublishPreflight } from './publish-preflight';
 import { diffReleaseSnapshots, type ReleaseSnapshotComparable, type ReleaseSnapshotDiff } from './release-diff';
+import { downloadReleaseDiffCsv, downloadReleaseSnapshotCsv } from './seating-export';
 import { computed, nextTick, ref, shallowRef, watch } from 'vue';
 import { ElButton, ElInput, ElOption, ElSelect } from '../ep';
 import { summarizeTableSeats, type ProjectedSeat, type SeatingProjection } from './seating-projection';
@@ -243,18 +244,37 @@ const transferTargets = computed(() => {
   const proj = props.projection;
   const seat = props.selectedSeat;
   const summary = props.selectedTableSummary;
-  if (!proj || !seat || !summary || !summary.assignedUnlocked) return [];
-  const byTable = new Map<string, { entityId: string; entityName: string; available: number }>();
+  if (!proj || !seat || !summary || (!summary.assignedUnlocked && summary.available <= 0)) return [];
+  const byTable = new Map<string, { entityId: string; entityName: string; available: number; assignedUnlocked: number; unlockedSlots: number }>();
   for (const s of proj.seats) {
     if (s.entityId === seat.entityId) continue;
     let item = byTable.get(s.entityId);
     if (!item) {
-      item = { entityId: s.entityId, entityName: s.entityName, available: 0 };
+      item = { entityId: s.entityId, entityName: s.entityName, available: 0, assignedUnlocked: 0, unlockedSlots: 0 };
       byTable.set(s.entityId, item);
     }
+    if (!s.disabled && !s.locked) item.unlockedSlots += 1;
     if (s.status === 'available') item.available += 1;
+    if (s.person && !s.locked) item.assignedUnlocked += 1;
   }
-  return Array.from(byTable.values()).filter(t => t.available >= summary.assignedUnlocked);
+  const sourceUnlockedSlots = summary.total - summary.disabled - summary.locked;
+  const options: { entityId: string; entityName: string; mode: 'move' | 'swap'; available: number; assignedUnlocked: number; label: string }[] = [];
+  for (const t of byTable.values()) {
+    if (summary.assignedUnlocked > 0 && t.assignedUnlocked === 0 && t.available >= summary.assignedUnlocked) {
+      options.push({ ...t, mode: 'move', label: `[迁空] ${t.entityName}（空${t.available}席）` });
+    } else if (
+      (summary.assignedUnlocked > 0 || t.assignedUnlocked > 0)
+      && t.unlockedSlots >= summary.assignedUnlocked
+      && sourceUnlockedSlots >= t.assignedUnlocked
+    ) {
+      options.push({
+        ...t,
+        mode: 'swap',
+        label: `[互换] ${t.entityName}（已排${t.assignedUnlocked}/空${t.available}）`,
+      });
+    }
+  }
+  return options;
 });
 
 watch(() => props.selectedSeat?.entityId, () => {
@@ -318,31 +338,67 @@ function locateNextAvailableSeat() {
 }
 
 const transferPreview = shallowRef<{
+  mode: 'move' | 'swap';
   sourceTable: string;
   targetTable: string;
+  sourceCount: number;
+  targetCount: number;
   pairs: readonly { personId: string; seatId: string; label: string }[];
   softWarnings: readonly { ruleName: string; message: string }[];
 } | null>(null);
+
+const rollbackTarget = shallowRef<{ releaseId: string; versionNumber: number; name: string; assignedCount: number; seatCount: number } | null>(null);
+
+async function exportReleaseCsv(releaseId: string) {
+  try {
+    const snap = await props.workspace.releaseSnapshot(releaseId);
+    downloadReleaseSnapshotCsv(snap);
+  } catch (err) {
+    props.workspace.error.value = err instanceof Error ? err.message : '导出该版本名单失败';
+  }
+}
+
+function exportDiffCsv() {
+  const diff = diffResult.value;
+  if (!diff) return;
+  downloadReleaseDiffCsv(`v${diff.baseVersion}`, `v${diff.targetVersion}`, diff);
+}
+
+async function confirmRollbackRelease() {
+  const target = rollbackTarget.value;
+  if (!target || props.workspace.busy.value) return;
+  const ok = await props.workspace.activateRelease(target.releaseId, `v${target.versionNumber} · ${target.name}`);
+  if (ok) rollbackTarget.value = null;
+}
 
 function requestTableTransferPreview() {
   const currentPlan = plan.value;
   const proj = props.projection;
   const seat = props.selectedSeat;
-  if (!currentPlan || !proj || !seat || !transferTargetId.value || props.workspace.busy.value) return;
+  const chosen = transferTargets.value.find(t => t.entityId === transferTargetId.value);
+  if (!currentPlan || !proj || !seat || !chosen || props.workspace.busy.value) return;
   if (props.workspace.pendingCommandId.value || props.workspace.conflictNeedsReload.value || rulesPending.value) {
-    props.workspace.error.value = '请先完成规则读取/保存或处理待恢复命令后再迁移整桌。';
+    props.workspace.error.value = '请先完成规则读取/保存或处理待恢复命令后再执行整桌调整。';
     return;
   }
-  const result = planTableTransfer(currentPlan, proj, props.workspace.ruleSetV1.value, seat.entityId, transferTargetId.value);
+  const result = chosen.mode === 'swap'
+    ? planTableSwap(currentPlan, proj, props.workspace.ruleSetV1.value, seat.entityId, chosen.entityId)
+    : (() => {
+        const res = planTableTransfer(currentPlan, proj, props.workspace.ruleSetV1.value, seat.entityId, chosen.entityId);
+        return { ...res, sourceCount: res.pairs.length, targetCount: 0 };
+      })();
   if (result.blockedReason) {
     props.workspace.error.value = result.blockedReason;
     return;
   }
   if (!result.pairs.length) return;
-  const targetSeat = proj.seats.find(s => s.entityId === transferTargetId.value);
+  const targetSeat = proj.seats.find(s => s.entityId === chosen.entityId);
   transferPreview.value = {
+    mode: chosen.mode,
     sourceTable: seat.entityName,
-    targetTable: targetSeat?.entityName ?? transferTargetId.value,
+    targetTable: targetSeat?.entityName ?? chosen.entityId,
+    sourceCount: result.sourceCount,
+    targetCount: result.targetCount,
     pairs: result.pairs.map((p) => {
       const person = currentPlan.people.find(item => item.personId === p.personId);
       const fromSeat = proj.seatByPersonId.get(p.personId);
@@ -350,7 +406,7 @@ function requestTableTransferPreview() {
       return {
         personId: p.personId,
         seatId: p.seatId,
-        label: `${person?.name ?? p.personId}：${fromSeat?.code ?? '?'} → ${toSeat?.entityName ?? ''}·${toSeat?.code ?? p.seatId}`,
+        label: `${person?.name ?? p.personId}：${fromSeat?.entityName ?? ''}·${fromSeat?.code ?? '?'} → ${toSeat?.entityName ?? ''}·${toSeat?.code ?? p.seatId}`,
       };
     }),
     softWarnings: [],
@@ -361,10 +417,11 @@ async function confirmTableTransfer() {
   const currentPlan = plan.value;
   const current = transferPreview.value;
   if (!currentPlan || !current || props.workspace.busy.value) return;
+  const actionLabel = current.mode === 'swap' ? '整桌互换' : '整桌迁移';
   const applied = await props.workspace.applyRuleCandidate(
     currentPlan,
     props.workspace.ruleSetRevision.value,
-    current.pairs.map(p => ({ personId: p.personId, seatId: p.seatId, reason: `整桌迁移：${current.sourceTable} → ${current.targetTable}` })),
+    current.pairs.map(p => ({ personId: p.personId, seatId: p.seatId, reason: `${actionLabel}：${current.sourceTable} ${current.mode === 'swap' ? '⇄' : '→'} ${current.targetTable}` })),
     false,
     createUuid(),
   );
@@ -548,13 +605,12 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
                     @click="tableDialog?.open(selectedSeat.entityId, 'CLEAR')">
             清空本桌未锁定排座
           </ElButton>
-          <div v-if="selectedTableSummary.assignedUnlocked > 0 && transferTargets.length" class="table-transfer-row">
-            <ElSelect v-model="transferTargetId" size="small" clearable placeholder="整桌迁移至…">
-              <ElOption v-for="t in transferTargets" :key="t.entityId" :value="t.entityId"
-                        :label="`${t.entityName}（空${t.available}席）`" />
+          <div v-if="transferTargets.length" class="table-transfer-row">
+            <ElSelect v-model="transferTargetId" size="small" clearable placeholder="整桌迁移 / 互换至…">
+              <ElOption v-for="t in transferTargets" :key="t.entityId" :value="t.entityId" :label="t.label" />
             </ElSelect>
             <ElButton size="small" :disabled="workspace.busy.value || !transferTargetId" @click="requestTableTransferPreview">
-              预览迁移
+              {{ transferTargets.find(t => t.entityId === transferTargetId)?.mode === 'swap' ? '预览互换' : '预览迁移' }}
             </ElButton>
           </div>
           <div class="table-lock-row">
@@ -704,7 +760,15 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
             :class="{ active: rel.releaseId === workspace.activeReleaseId.value }">
           <strong>{{ rel.releaseId === workspace.activeReleaseId.value ? '当前' : '历史' }} v{{ rel.versionNumber }} · {{ rel.name }}</strong>
           <small>{{ rel.assignedCount }}/{{ rel.seatCount }} 席 · {{ rel.publishedBy }}</small>
-          <ElButton size="small" @click="showBasis(rel.releaseId)">{{ selectedRelease === rel.releaseId ? '收起规则依据' : '查看规则依据' }}</ElButton>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <ElButton size="small" @click="showBasis(rel.releaseId)">{{ selectedRelease === rel.releaseId ? '收起规则依据' : '查看规则依据' }}</ElButton>
+            <ElButton size="small" plain :disabled="workspace.busy.value" @click="exportReleaseCsv(rel.releaseId)">导出此版名单</ElButton>
+            <ElButton v-if="canEdit && rel.releaseId !== workspace.activeReleaseId.value" size="small" type="warning" plain
+                      :disabled="workspace.busy.value"
+                      @click="rollbackTarget = { releaseId: rel.releaseId, versionNumber: rel.versionNumber, name: rel.name, assignedCount: rel.assignedCount, seatCount: rel.seatCount }">
+              回滚为此版
+            </ElButton>
+          </div>
           <div v-if="selectedRelease === rel.releaseId" aria-live="polite" class="snapshot-detail">
             <p v-if="basisError" role="alert">{{ basisError }}</p>
             <p v-else-if="snapshot === undefined">正在读取发布记录…</p>
@@ -732,7 +796,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
     <TableBatchDialog ref="tableDialog" :workspace="workspace" :can-edit="canEdit" />
     <ElDialog
       class="seating-solid-dialog"
-      title="核对整桌迁移"
+      :title="transferPreview?.mode === 'swap' ? '核对整桌互换' : '核对整桌迁移'"
       :model-value="!!transferPreview"
       width="min(480px, 92vw)"
       append-to-body
@@ -741,7 +805,10 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       @update:model-value="v => { if (!v && !workspace.busy.value) transferPreview = null; }"
     >
       <template v-if="transferPreview">
-        <p class="hint" style="margin-bottom: 8px">
+        <p v-if="transferPreview.mode === 'swap'" class="hint" style="margin-bottom: 8px">
+          将「<b>{{ transferPreview.sourceTable }}</b>」（{{ transferPreview.sourceCount }} 人）与「<b>{{ transferPreview.targetTable }}</b>」（{{ transferPreview.targetCount }} 人）的未锁定人员原子互换：
+        </p>
+        <p v-else class="hint" style="margin-bottom: 8px">
           将从「<b>{{ transferPreview.sourceTable }}</b>」迁移 <b>{{ transferPreview.pairs.length }}</b> 位未锁定人员至「<b>{{ transferPreview.targetTable }}</b>」：
         </p>
         <ul class="preflight-list">
@@ -752,7 +819,31 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
       <template #footer>
         <ElButton :disabled="workspace.busy.value" @click="transferPreview = null">取消</ElButton>
         <ElButton type="primary" :loading="workspace.busy.value" :disabled="workspace.busy.value" @click="confirmTableTransfer">
-          确认迁移
+          {{ transferPreview?.mode === 'swap' ? '确认互换' : '确认迁移' }}
+        </ElButton>
+      </template>
+    </ElDialog>
+    <ElDialog
+      class="seating-solid-dialog"
+      title="确认回滚生效查座版本"
+      :model-value="!!rollbackTarget"
+      width="min(440px, 92vw)"
+      append-to-body
+      :show-close="!workspace.busy.value"
+      :close-on-click-modal="false"
+      @update:model-value="v => { if (!v && !workspace.busy.value) rollbackTarget = null; }"
+    >
+      <template v-if="rollbackTarget">
+        <p class="hint" style="line-height: 1.55">
+          将把线上 H5 查座端当前生效版本切换回历史快照
+          <b>v{{ rollbackTarget.versionNumber }} · {{ rollbackTarget.name }}</b>（{{ rollbackTarget.assignedCount }}/{{ rollbackTarget.seatCount }} 席）。
+          当前所有历史版本均保持不可变，随时可再次切换。
+        </p>
+      </template>
+      <template #footer>
+        <ElButton :disabled="workspace.busy.value" @click="rollbackTarget = null">取消</ElButton>
+        <ElButton type="warning" :loading="workspace.busy.value" :disabled="workspace.busy.value" @click="confirmRollbackRelease">
+          确认回滚启用
         </ElButton>
       </template>
     </ElDialog>
@@ -813,6 +904,7 @@ async function handlePublish(confirmed = false, modalConfirmed = false) {
         <p v-if="!diffResult.added.length && !diffResult.moved.length && !diffResult.removed.length" class="hint">两个版本的人员座次完全一致。</p>
       </div>
       <template #footer>
+        <ElButton v-if="diffResult" plain @click="exportDiffCsv">导出差异清单 CSV</ElButton>
         <ElButton @click="diffOpen = false">关闭</ElButton>
       </template>
     </ElDialog>

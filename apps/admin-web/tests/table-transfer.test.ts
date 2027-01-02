@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectSeatingState } from '../src/seating/seating-projection';
-import { planTableTransfer } from '../src/seating/seating-table-transfer';
+import { planTableSwap, planTableTransfer } from '../src/seating/seating-table-transfer';
 import type { PlanState, RuleSetV1 } from '../src/seating/seating-types';
 
 function makePlan(): PlanState {
@@ -73,5 +73,58 @@ describe('seating-table-transfer', () => {
     const result = planTableTransfer(plan, projection, rules, 't1', 't2');
     expect(result.pairs).toEqual([]);
     expect(result.blockedReason).toContain('02号圆桌');
+  });
+
+  it('能原子互换两张已排桌台的未锁定人员', () => {
+    const base = makePlan();
+    const plan: PlanState = {
+      ...base,
+      people: [
+        ...base.people,
+        { personId: 'p3', externalId: 'E03', name: '王五', department: '财务', title: '主管', vipLevel: 'NONE', status: 'CONFIRMED' },
+      ],
+      assignments: [
+        ...base.assignments,
+        { seatId: 's3', personId: 'p3', locked: false },
+      ],
+    };
+    const projection = projectSeatingState(plan);
+    const swap = planTableSwap(plan, projection, { schemaVersion: 1, rules: [] }, 't1', 't2');
+    expect(swap.blockedReason).toBeUndefined();
+    expect(swap.sourceCount).toBe(2);
+    expect(swap.targetCount).toBe(1);
+    expect(swap.pairs.map(p => [p.personId, p.seatId])).toEqual([
+      ['p1', 's3'],
+      ['p2', 's4'],
+      ['p3', 's1'],
+    ]);
+  });
+
+  it('整桌互换时若目标桌受硬规则限制则阻断并说明原因', () => {
+    const base = makePlan();
+    const plan: PlanState = {
+      ...base,
+      people: [
+        ...base.people,
+        { personId: 'p3', externalId: 'E03', name: '王五', department: '财务', title: '主管', vipLevel: 'NONE', status: 'CONFIRMED' },
+      ],
+      assignments: [
+        ...base.assignments,
+        { seatId: 's3', personId: 'p3', locked: false },
+      ],
+    };
+    const projection = projectSeatingState(plan);
+    const rules: RuleSetV1 = {
+      schemaVersion: 1,
+      rules: [{
+        id: 'restrict-p1', name: '张三固定桌1', type: 'RESTRICT_DOMAIN', strength: 'HARD', enabled: true,
+        priorityTier: 1, weight: 100,
+        selector: { kind: 'PERSON', personId: 'p1' },
+        params: { allowedZoneIds: [], allowedEntityIds: ['t1'] },
+      }],
+    };
+    const swap = planTableSwap(plan, projection, rules, 't1', 't2');
+    expect(swap.pairs).toEqual([]);
+    expect(swap.blockedReason).toContain('张三');
   });
 });
