@@ -70,29 +70,27 @@ export function buildRealisticChairGeometry(): THREE.BufferGeometry {
 
   const parts: GeoPart[] = [
     // 主坐垫（柔和厚实软包）
-    { geometry: new THREE.BoxGeometry(0.92, 0.11, 0.84).translate(0, -0.02, -0.04), color: seatMat },
-    // 坐垫前缘微圆润收边
-    { geometry: new THREE.BoxGeometry(0.90, 0.08, 0.08).translate(0, -0.035, -0.45), color: rimMat },
+    { geometry: new THREE.BoxGeometry(0.92, 0.11, 0.86).translate(0, -0.02, -0.03), color: seatMat },
     // 椅面承重底框
     { geometry: new THREE.BoxGeometry(0.80, 0.055, 0.72).translate(0, -0.095, -0.03), color: frameMat },
 
-    // 微倾人体工学软包靠背（向 +Z 轻仰约 7°）
+    // 微倾人体工学软包靠背（向 +Z 轻仰约 7°，正面保持完整干净）
     {
-      geometry: new THREE.BoxGeometry(0.86, 0.42, 0.11).rotateX(0.12).translate(0, 0.255, 0.37),
+      geometry: new THREE.BoxGeometry(0.88, 0.45, 0.105).rotateX(0.12).translate(0, 0.255, 0.375),
       color: backMat,
     },
-    // 靠背顶部包边装饰条
+    // 靠背顶部柔和收边（与靠背同宽同厚，避免突兀外扩）
     {
-      geometry: new THREE.BoxGeometry(0.88, 0.055, 0.125).rotateX(0.12).translate(0, 0.47, 0.395),
+      geometry: new THREE.BoxGeometry(0.88, 0.04, 0.105).rotateX(0.12).translate(0, 0.48, 0.402),
       color: rimMat,
     },
-    // 左右金属靠背支撑立柱
+    // 左右金属靠背支撑立柱置于靠背背面（z > 0.375），不穿透正面软包
     {
-      geometry: new THREE.BoxGeometry(0.085, 0.38, 0.085).rotateX(0.09).translate(-0.34, 0.075, 0.33),
+      geometry: new THREE.BoxGeometry(0.065, 0.38, 0.055).rotateX(0.12).translate(-0.32, 0.07, 0.41),
       color: frameMat,
     },
     {
-      geometry: new THREE.BoxGeometry(0.085, 0.38, 0.085).rotateX(0.09).translate(0.34, 0.075, 0.33),
+      geometry: new THREE.BoxGeometry(0.065, 0.38, 0.055).rotateX(0.12).translate(0.32, 0.07, 0.41),
       color: frameMat,
     },
     // 四根修长金属椅腿（底面精确落在 y = -0.50）
