@@ -159,3 +159,47 @@ it('拒绝引用缺失与重复的快照', () => {
     }),
   ).toThrow(/重复/);
 });
+
+it('无损透传空间要素的 outline / style / showLabel / locked 字段', () => {
+  const plan = makePlan();
+  const polyFeature = {
+    featureId: 'zone-poly',
+    kind: 'ZONE' as const,
+    name: '多边形分区',
+    x: 10,
+    z: 6,
+    width: 8,
+    depth: 6,
+    source: { kind: 'USER_UNVERIFIED' as const, detail: '测试' },
+    channelThreshold: null,
+    outline: [
+      { x: 6, y: 0, z: 3 },
+      { x: 14, y: 0, z: 3 },
+      { x: 14, y: 0, z: 9 },
+      { x: 6, y: 0, z: 9 },
+    ],
+    style: { fill: '#2563eb', fillAlpha: 0.1, stroke: '#2563eb', strokeWidth: 2, dashed: true },
+    showLabel: false,
+    locked: true,
+  };
+  const legacyFeature = {
+    featureId: 'zone-rect',
+    kind: 'ZONE' as const,
+    name: '旧矩形分区',
+    x: 4,
+    z: 4,
+    width: 4,
+    depth: 4,
+    source: { kind: 'SYNTHETIC' as const, detail: '测试' },
+    channelThreshold: null,
+  };
+  const { scene } = meetingInput({
+    ...plan,
+    document: { ...plan.document, features: [legacyFeature, polyFeature] },
+  });
+  expect('outline' in scene.features[0]!).toBe(false);
+  expect(scene.features[1]?.outline).toEqual(polyFeature.outline);
+  expect(scene.features[1]?.style).toEqual(polyFeature.style);
+  expect(scene.features[1]?.showLabel).toBe(false);
+  expect(scene.features[1]?.locked).toBe(true);
+});

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildH5VenueDocument,
   drawH5EquipmentEntity,
+  seatColorKey,
 } from '../src/lib/venue-sdk-viewer';
 import type { EntityRenderContext } from '@itagan/venue-engine/viewer';
 import { scene, seats } from './sdk-scene';
@@ -110,5 +111,95 @@ describe('venue-sdk-viewer', () => {
     expect(poly?.style).toEqual(polygonFeature.style);
     expect(poly?.showLabel).toBe(false);
     expect(poly?.locked).toBe(true);
+  });
+
+  it('为 U_SHAPE / CLASSROOM / VIP_SOFA 生成与 PC 一致的 appearance.parts，避免 H5 失真为实心方块', () => {
+    const { document } = buildH5VenueDocument({
+      ...scene,
+      entities: [
+        {
+          ...scene.entities[1]!,
+          entityId: 'u-1',
+          kind: 'U_SHAPE',
+          name: 'U形桌',
+          width: 4,
+          depth: 1.2,
+          rotationY: 0,
+        },
+        {
+          ...scene.entities[1]!,
+          entityId: 'cls-1',
+          kind: 'CLASSROOM',
+          name: '课桌',
+          width: 4,
+          depth: 1.2,
+          rotationY: 0,
+        },
+        {
+          ...scene.entities[1]!,
+          entityId: 'sofa-1',
+          kind: 'VIP_SOFA',
+          name: 'VIP沙发',
+          width: 2.4,
+          depth: 0.95,
+          rotationY: 0,
+        },
+      ],
+    }, []);
+    expect(document.entities.find((e) => e.id === 'u-1')?.appearance?.parts).toHaveLength(3);
+    expect(document.entities.find((e) => e.id === 'cls-1')?.appearance?.parts).toHaveLength(2);
+    expect(document.entities.find((e) => e.id === 'sofa-1')?.appearance?.parts).toHaveLength(1);
+  });
+
+  it('圆桌席位按相对桌心朝向输出 rotation，剧院排座与 U 形桌保持行向对齐', () => {
+    const { document } = buildH5VenueDocument(scene, seats);
+    // rt-1 位于 (6, 6)，s-1 在东侧 (6.9, 6) 应朝西（+90°），s-2 在西侧 (5.1, 6) 应朝东（-90°）
+    const s1 = document.seats.find((s) => s.id === 's-1');
+    const s2 = document.seats.find((s) => s.id === 's-2');
+    expect(s1?.rotation).toBe(90);
+    expect(s2?.rotation).toBe(-90);
+
+    const { document: theaterDoc } = buildH5VenueDocument(
+      {
+        ...scene,
+        entities: [
+          ...scene.entities,
+          {
+            ...scene.entities[1]!,
+            entityId: 'th-1',
+            kind: 'THEATER',
+            name: '剧院排座',
+            x: 16,
+            z: 10,
+            rotationY: 0,
+          },
+        ],
+      },
+      [
+        {
+          ...seats[0]!,
+          seatId: 'th-s-1',
+          anchorId: 'th-a-1',
+          entityId: 'th-1',
+          entityKind: 'THEATER',
+          x: 18,
+          z: 10,
+        },
+      ],
+    );
+    expect(theaterDoc.seats.find((s) => s.id === 'th-s-1')?.rotation).toBe(0);
+  });
+
+  it('seatColorKey 在 VIP、普通已排、锁定、停用与空座之间保持统一映射', () => {
+    const base = seats[0]!;
+    expect(seatColorKey({ ...base, status: 'available', person: null })).toBe('available');
+    expect(seatColorKey({ ...base, status: 'occupied', person: null })).toBe('assigned');
+    expect(seatColorKey({
+      ...base,
+      status: 'occupied',
+      person: { personId: 'p1', externalId: 'E1', name: '甲', department: 'D', title: 'T', vipLevel: 'VIP1', status: 'CONFIRMED' },
+    })).toBe('vip');
+    expect(seatColorKey({ ...base, status: 'locked', locked: true })).toBe('locked');
+    expect(seatColorKey({ ...base, status: 'disabled', disabled: true })).toBe('disabled');
   });
 });

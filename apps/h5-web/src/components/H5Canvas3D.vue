@@ -78,6 +78,15 @@ function syncMarkersAndSelection() {
       priority: 100,
     });
   }
+  if (props.swapSourceSeatId && props.swapSourceSeatId !== props.mySeatId) {
+    map.set("source", {
+      id: "source",
+      anchor: { kind: "seat", id: props.swapSourceSeatId },
+      label: "原",
+      style: "source",
+      priority: 95,
+    });
+  }
   if (props.selectedSeatId && props.selectedSeatId !== props.mySeatId) {
     const seat = seatById.value.get(props.selectedSeatId);
     map.set("selected", {
@@ -112,7 +121,7 @@ function clearRouteGroup() {
 function rebuildGuideLine() {
   clearRouteGroup();
   if (!mount || !currentDoc || !props.entranceGuide) return;
-  const resolved = resolveEntranceGuideRoute(currentDoc, props.entranceGuide);
+  const resolved = resolveEntranceGuideRoute(currentDoc, props.entranceGuide, {}, props.document.room.roomId);
   if (resolved.points.length < 2) return;
 
   const group = new THREE.Group();
@@ -212,7 +221,7 @@ function zoomBy(factor: number) {
 }
 
 /**
- * 3D 筛选与禁用席着色（适配 @itagan/venue-three@0.48.0）：
+ * 3D 筛选与禁用席着色（适配 @itagan/venue-three@0.49.0）：
  * - 禁用席交由 mountThreeVenue 的 `theme.seat.disabled.color` 统一兜底着色，避免硬编码覆盖；
  * - 图例筛选激活时使用逐席 `SeatVisualState.alpha` 弱化非匹配席位，清空筛选后恢复 `alpha: 1`。
  */
@@ -319,7 +328,7 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  () => `${props.document.sceneId}:${props.document.room.width}:${props.document.room.depth}:${props.document.entities.length}`,
+  () => props.document,
   () => {
     mountScene();
   },
@@ -382,7 +391,7 @@ defineExpose({
         v-for="marker in markers"
         :key="marker.id"
         class="h5-3d-label"
-        :class="marker.id === 'personal' ? 'mine' : 'table'"
+        :class="marker.id === 'personal' ? 'mine' : marker.id === 'source' ? 'source' : 'table'"
         :style="{ left: `${marker.x}px`, top: `${marker.y}px` }"
       >{{ marker.label }}</span>
     </div>
@@ -425,6 +434,11 @@ defineExpose({
 
 .h5-3d-label.mine {
   background: #e11d48;
+  color: #ffffff;
+}
+
+.h5-3d-label.source {
+  background: #f59e0b;
   color: #ffffff;
 }
 

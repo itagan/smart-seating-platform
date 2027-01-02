@@ -46,7 +46,7 @@ export function meetingInput(
         height: room.height,
       },
       features: features.map(
-        ({ featureId, name, kind, x, z, width, depth }) => ({
+        ({ featureId, name, kind, x, z, width, depth, outline, style, showLabel, locked }) => ({
           featureId,
           name,
           kind,
@@ -54,6 +54,12 @@ export function meetingInput(
           z,
           width,
           depth,
+          ...(outline && outline.length >= 3
+            ? { outline: outline.map((p) => ({ x: p.x, y: p.y, z: p.z })) }
+            : {}),
+          ...(style ? { style: { ...style } } : {}),
+          ...(typeof showLabel === 'boolean' ? { showLabel } : {}),
+          ...(typeof locked === 'boolean' ? { locked } : {}),
         }),
       ),
       entities: entities.map(

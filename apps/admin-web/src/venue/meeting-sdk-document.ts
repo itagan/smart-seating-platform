@@ -1,4 +1,5 @@
 import { equipmentKinds } from '../../../shared/meeting-equipment';
+import { meetingTableParts } from '../../../shared/meeting-geometry';
 import {
   validateVenueDocument,
   type SeatVisualState,
@@ -233,21 +234,6 @@ export function meetingLayout(
   };
 }
 
-function pieces(e: MeetingObject): Rect[] | undefined {
-  if (e.kind === 'VIP_SOFA')
-    return [{ x: 0, z: 0, width: e.width, depth: e.depth }];
-  if (e.kind === 'U_SHAPE')
-    return [
-      { x: -1.2, z: 0, width: 0.25, depth: 1.2 },
-      { x: 1.2, z: 0, width: 0.25, depth: 1.2 },
-      { x: 0, z: 0.475, width: 2.65, depth: 0.25 },
-    ];
-  if (e.kind === 'CLASSROOM')
-    return e.depth < 1
-      ? [{ x: 0, z: 0, width: e.width, depth: Math.min(0.55, e.depth * 0.7) }]
-      : [-0.45, 0.45].map((z) => ({ x: 0, z, width: e.width, depth: 0.3 }));
-}
-
 const position = (x: number, z: number) => ({ x, y: 0, z });
 
 /**
@@ -339,7 +325,7 @@ export function meetingDocumentWithStates(
       appearance: {
         color: '#314d69',
         tableShape: e.kind === 'ROUND_TABLE' ? 'circle' : 'rect',
-        parts: pieces(e),
+        parts: meetingTableParts(e),
         objectType: e.kind,
       },
       ...(isCustomEquip

@@ -1,5 +1,6 @@
 import { equipmentKinds } from '../../../shared/meeting-equipment';
 import { equipmentSpecs } from '../../../shared/meeting-equipment';
+import { meetingTableParts } from '../../../shared/meeting-geometry';
 import {
   type EntityKind,
   type SeatVisualState,
@@ -15,16 +16,35 @@ import {
 import type { EntityRenderContext } from '@itagan/venue-engine/viewer';
 import type { VenueSceneDocument } from '../types/seating';
 import type { ProjectedSeat } from './seating-projection';
+import { computeSeatFacingYaw } from './three-furniture';
 
 type PixiViewerOptions = NonNullable<Parameters<typeof createSceneViewer>[1]>;
 
 export const h5SeatColors = {
-  available: '#e2e8f0',
+  available: '#cbd5e1',
   assigned: '#10b981',
   vip: '#3b82f6',
   locked: '#f59e0b',
   disabled: '#64748b',
 } as const;
+
+export type H5SeatColorKey = keyof typeof h5SeatColors;
+
+/**
+ * 统一计算席位在 H5 2D/3D 中的调色板键。
+ * 全量挂载与增量更新共用同一判定，避免状态刷新时 VIP 蓝标被误降级为普通已排绿色。
+ */
+export function seatColorKey(seat: ProjectedSeat): H5SeatColorKey {
+  const isVip =
+    seat.status === 'occupied' &&
+    Boolean(
+      seat.person?.vipLevel &&
+        seat.person.vipLevel !== 'NORMAL' &&
+        seat.person.vipLevel !== 'STANDARD',
+    );
+  if (isVip) return 'vip';
+  return seat.status === 'occupied' ? 'assigned' : seat.status;
+}
 
 const EQUIPMENT_KIND_MAP: Record<string, EntityKind> = equipmentKinds;
 
@@ -88,6 +108,7 @@ export function buildH5VenueDocument(
       appearance: {
         color: '#314d69',
         tableShape: e.kind === 'ROUND_TABLE' ? 'circle' : 'rect',
+        parts: meetingTableParts(e),
         objectType: e.kind,
       },
       ...(isCustomEquip
@@ -112,18 +133,28 @@ export function buildH5VenueDocument(
   }
 
   const seatStates = new Map<string, SeatVisualState>();
-  const entityRotation = new Map(
-    scene.entities.map((e) => [e.entityId, yawRadToClockwiseDeg(e.rotationY)]),
-  );
+  const entityById = new Map(scene.entities.map((e) => [e.entityId, e]));
+  const focalStageEntity =
+    scene.entities.find((e) => e.kind === 'STAGE') ??
+    scene.entities.find((e) => e.kind === 'SCREEN');
+  const focalStage = focalStageEntity
+    ? { x: focalStageEntity.x, z: focalStageEntity.z }
+    : undefined;
 
   for (const seat of seats) {
+    const owner = entityById.get(seat.entityId);
+    // 圆桌、长桌、课桌按相对桌心/对边朝向；剧院排座与 U 形桌在 2D 平面保持与桌体/行向对齐，避免直排席位因径向偏角呈现锯齿菱形。
+    const facingDeg =
+      owner && (owner.kind === 'THEATER' || owner.kind === 'U_SHAPE')
+        ? yawRadToClockwiseDeg(owner.rotationY)
+        : yawRadToClockwiseDeg(computeSeatFacingYaw(seat, owner, focalStage));
     doc.seats.push({
       id: seat.seatId,
       anchorId: seat.anchorId,
       entityId: seat.entityId,
       floorId,
       position: { x: seat.x, y: 0, z: seat.z },
-      rotation: entityRotation.get(seat.entityId) ?? 0,
+      rotation: facingDeg,
       rowLabel: '',
       seatLabel: seat.code,
       styleId: 'seat',
@@ -132,15 +163,7 @@ export function buildH5VenueDocument(
       aisleBefore: false,
       ...(seat.disabled ? { disabled: true } : {}),
     });
-    const isVip =
-      seat.status === 'occupied' &&
-      Boolean(seat.person?.vipLevel && seat.person.vipLevel !== 'NORMAL' && seat.person.vipLevel !== 'STANDARD');
-    const colorKey = isVip
-      ? 'vip'
-      : seat.status === 'occupied'
-        ? 'assigned'
-        : seat.status;
-    seatStates.set(seat.seatId, { colorKey });
+    seatStates.set(seat.seatId, { colorKey: seatColorKey(seat) });
   }
 
   return {
