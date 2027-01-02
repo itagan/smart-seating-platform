@@ -244,25 +244,44 @@ function zoomBy(factor: number) {
 /**
  * 3D 筛选与禁用席着色（适配 @itagan/venue-three@0.50.0）：
  * - 禁用席交由 mountThreeVenue 的 `theme.seat.disabled.color` 统一兜底着色，避免硬编码覆盖；
+ * - 浅色模式下默认空闲席 `#cbd5e1` 与地板几乎融为一体，这里显式提升 3D 空闲席对比度（`#8896a6`）；
  * - 图例筛选激活时使用逐席 `SeatVisualState.alpha` 弱化非匹配席位，清空筛选后恢复 `alpha: 1`。
  */
 function buildFilteredSeatStates(
   baseStates: Map<string, SeatVisualState>,
 ): Map<string, SeatVisualState> {
   const next = new Map<string, SeatVisualState>();
+  const availableColor = props.theme === "dark" ? "#94a3b8" : "#8896a6";
   for (const [id, state] of baseStates) {
     const seat = seatById.value.get(id);
     const isDisabled = state.colorKey === "disabled" || Boolean(seat?.disabled);
+    const isAvailable = state.colorKey === "available";
     const muted = Boolean(props.legendFilter && seat && !seatMatchesLegendFilter(seat, props.legendFilter));
+    const alpha = props.legendFilter ? (muted ? 0.22 : 1) : 1;
     if (isDisabled) {
-      next.set(id, { alpha: muted ? 0.22 : 1 });
-    } else if (props.legendFilter) {
-      next.set(id, { ...state, alpha: muted ? 0.22 : 1 });
+      next.set(id, { alpha });
+    } else if (isAvailable) {
+      next.set(id, { ...state, color: availableColor, alpha });
     } else {
-      next.set(id, { ...state, alpha: 1 });
+      next.set(id, { ...state, alpha });
     }
   }
   return next;
+}
+
+function resolveRoomShell(theme: "light" | "dark") {
+  return theme === "dark"
+    ? undefined
+    : {
+        floorColor: "#f1f5f9",
+        gridColor: "#d5dde7",
+        gridCenterColor: "#94a3b8",
+        wallColor: "#cbd5e1",
+        wallOpacity: 0.5,
+        edgeColor: "#94a3b8",
+        showEdges: true,
+        hideNearWall: true,
+      };
 }
 
 function mountScene() {
@@ -279,11 +298,12 @@ function mountScene() {
       maxPixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       showRoom: true,
       hideNearWall: true,
+      roomShell: resolveRoomShell(props.theme),
       occlusion: false,
       theme: {
         seat: {
           disabled: {
-            color: "#475569",
+            color: "#334155",
           },
         },
       },
@@ -360,7 +380,16 @@ watch(
 watch(
   () => props.theme,
   (theme) => {
-    mount?.setLighting(theme === "dark" ? "dark" : "light");
+    if (!mount) return;
+    mount.setLighting(theme === "dark" ? "dark" : "light");
+    const shell = resolveRoomShell(theme);
+    if (shell) mount.setRoomShellOptions(shell);
+    if (sceneSync) {
+      const baseStates = new Map<string, SeatVisualState>(
+        props.seats.map((seat) => [seat.seatId, { colorKey: seatColorKey(seat) }]),
+      );
+      sceneSync.seatStates.update(buildFilteredSeatStates(baseStates));
+    }
   },
 );
 
