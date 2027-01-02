@@ -222,14 +222,9 @@ function refreshLabels() {
   markers.value = viewer.projectMarkers();
   const tableId = props.selectedSeatId && viewer.getSeat(props.selectedSeatId)?.entityId;
   const tableVisible = markers.value.some(m => m.id === "table");
-  const guide = props.entranceGuide;
-  const entranceId = guide && markers.value.some(m => m.id === "entrance")
-    ? props.document.features.find(f =>
-        f.kind === "ENTRANCE" && f.x === guide.fromX && f.z === guide.fromZ)?.featureId
-    : undefined;
   /**
-   * 主题已设置 showTableLabels: false 关闭 SDK 原生桌名，此处统一由应用胶囊呈现桌名，
-   * 先排除已由选中标记（table marker）或入口标记呈现的语义，避免重复显示。
+   * 主题已设置 showTableLabels: false 关闭 SDK 原生桌名，此处仅由应用胶囊呈现实体（桌台）名称；
+   * 出口、入口、通道、分区等次要空间要素交由 SDK 画布在对应区域内原生绘制，不再叠放突出边界的 DOM 胶囊。
    */
   labels.value = viewer.projectLabels({
     limit: 100,
@@ -237,10 +232,9 @@ function refreshLabels() {
     avoidOverlap: true,
     gap: 4,
     priority: item => {
+      if (item.kind === "feature") return false;
       if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
-      if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
-      if (item.role === "entrance" && item.id === entranceId) return false;
-      return item.role === "entrance" ? 1 : 0;
+      return 0;
     },
     measure: item => {
       // 区分 ASCII 半角与中文全角字符宽度，减少胶囊碰撞误判。
