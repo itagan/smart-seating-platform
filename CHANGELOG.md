@@ -2,6 +2,14 @@
 
 ## 未发布
 
+### 2027-01-02 · Venue Engine SDK 0.50.0 正式版升级与 REQ-021 接入（`feat/upgrade-sdk-0.50.0`）
+
+- **依赖升级与锁定**：`apps/admin-web`（`@itagan/venue-engine`、`@itagan/venue-seating`、`@itagan/venue-three`）与 `apps/h5-web`（`@itagan/venue-engine`、`@itagan/venue-three`）精确升级并锁定至 npm 官方正式版 `0.50.0`；锁文件已更新，核对 `pixi.js@8.22.0`、`three@0.186.1`、`vue@3.5.44` 零重复版本、零 `file:` 本地引用、零私有 `dist/` 导入。
+- **修复 3D 复合桌型中空轮廓丢失**（[meeting-sdk-bridge.ts](apps/admin-web/src/venue/meeting-sdk-bridge.ts)）：`projectViewGeometry` 为 `U 型`、`课桌式`、`贵宾沙发` 补齐 `appearance.parts`（复用 `meetingTableParts`），避免 `SdkThreeEngine` 3D 视图以实心包围盒填充 U 型桌中央空隙，保持与 2D 及 H5 几何一致。
+- **REQ-021 Three.js 参考区接入与 H5 `showZones` 修复**（[venue-sdk-viewer.ts](apps/h5-web/src/lib/venue-sdk-viewer.ts)、[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)）：接通 `@itagan/venue-three@0.50.0` 对 `doc.features` 闭合多边形与矩形参考区的原生三维渲染；为 `buildH5VenueDocument` 增加 `showZones` 过滤并在 `H5Canvas3D.vue` 中监听该属性，修复切换分区显隐在 3D 下不生效的问题。同步更新 3D 注释至 `0.50.0`。
+- **自动化验证**：`docs/scripts/check_docs.py`（43 个 Markdown 通过）；`apps/admin-web`（`check`、62/62 文件 / 331/331 单测、`build`、4/4 `test:sites`）与 `apps/h5-web`（`check`、8/8 文件 / 29/29 单测、`build`）全部通过。新增 [meeting-sdk-three.test.ts](apps/admin-web/tests/meeting-sdk-three.test.ts)（REQ-021 闭合凹多边形、`fillAlpha: 0`、虚线、非拾取、`showLabel` 锚点、`dispose()` 及复合桌 `parts`）与 [venue-sdk-viewer.test.ts](apps/h5-web/tests/venue-sdk-viewer.test.ts)（`showZones: false` 过滤）单测。
+- **已知限制与待补验**：`@itagan/venue-three@0.50.0` 的 `mountThreeVenue()` 尚未透传 `createThreeVenue().labels()` 与 `switchFloor()`，已登记 `REQ-037`；本轮未执行真实 Java/MySQL 后端并发、真机 WebView 与全链路浏览器 E2E 回归（隔离分支开发，未合并 `main`、未推送）。
+
 ### 2027-01-02 · 智能排座平台双端 UI 与交互流程全面检查与优化（`feat/ui-ux-comprehensive-polish`）
 
 - **静态演示适配器与浮标体验**（[static-showcase-mock.ts](apps/shared/static-showcase-mock.ts)）：修复 H5 搜索返回契约（对齐 `SeatLookupReply`，解决 `TypeError` 崩溃并支持同名消歧）；修复 `SetSeatLock` 解锁未同步 `assignment.locked` 导致预锁席位无法解锁；预留 3 位未排人员与一对同名「张伟」；补齐规则集 GET/PUT/validate、临时加人、绑定草稿、空间检查报告、命令回执与批量排座命令 Mock 路由；演示角标改为默认折叠的紧凑胶囊并避开 PC 状态栏/右栏与 H5 顶栏/底栏/SeatSheet。
