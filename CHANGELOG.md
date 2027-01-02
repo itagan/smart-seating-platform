@@ -2,6 +2,17 @@
 
 ## 未发布
 
+### 2027-01-02 · 静态展示模式全流程闭环：多活动隔离、布局生成、桌型重配、评审快照与本地求解（`feat/static-demo-full-flow`）
+
+- **纯函数辅助模块**（[static-showcase-mock-helpers.ts](apps/shared/static-showcase-mock-helpers.ts)）：
+  - 新增 `buildTableSlots`（圆桌/长桌/课桌/VIP 沙发参数化槽位与编号）、`buildMeetingProposals`（COMPACT/BALANCED/SPACIOUS 三档布局提案，支持分区混排复用既有主舞台/大屏）、`DEMO_SHOWCASE_CASES` / `buildShowcaseDocument`（峰会主厅、颁奖晚宴、高管闭门会 3 套内置案例）与 `runDemoSolver`（尊重固定席、锁定/禁用席、VIP 优先与数量上限的本地轻量求解）。
+- **多活动状态隔离与接口补全**（[static-showcase-mock.ts](apps/shared/static-showcase-mock.ts)）：
+  - 引入 `extraEvents` 按 `eventId` 隔离每个空白活动/模板活动的状态，修复此前所有写接口及 `saveStore` 误改/覆盖默认演示峰会数据的问题。
+  - 补齐 `scene-drafts` 新建、`table-preview` / `ConfigureTable`（保留既有 `seatId`）、`meeting-options` / `GenerateMeetingLayout`、`RestoreDraftHistory`、`review-versions`（列表/详情/新建）、`showcase-cases` / `showcase-drafts`、`solver-tasks`（新建/查询）、`rule-presets`、`person-fields`、`venue-templates` / `PlaceTableTemplate`、`event-templates` / `first-event` 与 `ReplaySeatBatch`。
+- **自动化与浏览器实测**：
+  - 新增 [static-showcase-mock.test.ts](apps/admin-web/tests/static-showcase-mock.test.ts)；`docs/scripts/check_docs.py`（46 文件）、`admin-web`（`check`、66/66 文件 / 345/345 单测、`build:pages`、`build`、4/4 `test:sites`）与 `h5-web`（`check`、8/8 文件 / 30/30 单测、`build:pages`、`build`）全部通过。
+  - 在真实 headless Chromium 中直连静态构建产物 `dist/client`（零后端）跑通「首场权限 → 案例列表 → 新建空白活动 → 宴会布局生成 → 桌型重配预览与提交 → 评审快照 → 批量导入名单 → 本地求解 → 批量落座 → 发布 → 查座」全链路，零控制台/页面错误，默认峰会数据未被污染。
+
 ### 2027-01-02 · 第二轮产品优化重构：空白快速开建、分区混排生成、智能编号与多选镜像、画布染色镜、局部重排与可视化交付包（`feat/round1-p0-ops-overhaul`）
 
 - **空白快速开建与分区混排生成**（[BlankEventController.java](services/api/src/main/java/com/seating/venue/seating/BlankEventController.java)、[EventTemplateCreation.java](services/api/src/main/java/com/seating/venue/seating/EventTemplateCreation.java)、[VenueMeetingLayout.java](services/api/src/main/java/com/seating/venue/model/VenueMeetingLayout.java)、[EventTemplateFinder.vue](apps/admin-web/src/seating/EventTemplateFinder.vue)）：
