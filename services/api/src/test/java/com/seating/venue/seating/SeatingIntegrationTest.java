@@ -408,7 +408,8 @@ class SeatingIntegrationTest {
     void createPlanCanOptionallyCarryOverValidAssignmentsFromActiveEventSnapshot() {
         String key = "cmd-carryover-" + UUID.randomUUID();
         String planId = "plan-carryover-" + UUID.randomUUID().toString().substring(0, 8);
-        ResponseEntity<JsonNode> created = post("editor", A + "/plans?carryOverAssignments=true", key,
+        // 显式指定 sourcePlanId=plan-h5-demo 时应精确延续该方案的 48 条分配，而不受同活动其他测试方案影响。
+        ResponseEntity<JsonNode> created = post("editor", A + "/plans?carryOverAssignments=true&sourcePlanId=plan-h5-demo", key,
                 Map.of("planId", planId, "commandId", key, "draftId", "draft-h5-demo", "name", "沿用分配方案"));
         assertThat(created.getStatusCode().value()).isEqualTo(201);
         JsonNode state = created.getBody().path("state");
@@ -420,7 +421,7 @@ class SeatingIntegrationTest {
         assertError(conflictReplay, 409, "IDEMPOTENCY_KEY_REUSED");
 
         // 带完全相同参数重试应幂等返回同一状态
-        ResponseEntity<JsonNode> idempotentReplay = post("editor", A + "/plans?carryOverAssignments=true", key,
+        ResponseEntity<JsonNode> idempotentReplay = post("editor", A + "/plans?carryOverAssignments=true&sourcePlanId=plan-h5-demo", key,
                 Map.of("planId", planId, "commandId", key, "draftId", "draft-h5-demo", "name", "沿用分配方案"));
         assertThat(idempotentReplay.getStatusCode().value()).isEqualTo(201);
         assertThat(idempotentReplay.getBody().at("/state/assignments")).hasSize(48);
@@ -561,6 +562,211 @@ class SeatingIntegrationTest {
         assertThat(badSwap.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         assertThat(badSwap.getBody().path("code").asText()).isEqualTo("HARD_RULE_CONFLICT");
         assertThat(get("editor", event + "/plans/" + planId).getBody().at("/assignments/0/seatId").asText()).isEqualTo(seatA);
+    }
+
+    @Test
+    void rosterCrudBatchImportSourcePlanCarryOverAndReleaseRollbackWorkEndToEnd() {
+        String eventId = "round1-ops-" + UUID.randomUUID().toString().substring(0, 8);
+        String event = "/api/v2/events/" + eventId;
+        jdbc.update("INSERT INTO venue_event (event_id, name) VALUES (?, ?)", eventId, "第一轮验证活动");
+        jdbc.update("INSERT INTO event_member (event_id, actor, can_edit) VALUES (?, 'editor', TRUE), (?, 'viewer', FALSE)",
+                eventId, eventId);
+        String seedDoc = jdbc.queryForObject("""
+                SELECT document FROM scene_draft WHERE event_id = 'venue-event-a' AND draft_id = 'draft-h5-demo'
+                """, String.class);
+        jdbc.update("""
+                INSERT INTO scene_draft (event_id, draft_id, document_version, revision, document)
+                VALUES (?, 'draft-r1', 2, 1, ?)
+                """, eventId, seedDoc);
+
+        // 1. 原子批量导入（skip 模式）
+        String batchKey1 = "batch-1-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> batch1 = post("editor", event + "/people/batch", batchKey1, Map.of(
+                "commandId", batchKey1,
+                "mode", "skip",
+                "items", List.of(
+                        Map.of("externalId", "R1-001", "name", "甲嘉宾", "department", "研发", "title", "总监", "vipLevel", "VIP", "status", "CONFIRMED"),
+                        Map.of("externalId", "R1-002", "name", "乙嘉宾", "department", "市场", "title", "经理", "vipLevel", "STANDARD", "status", "CONFIRMED"),
+                        Map.of("externalId", "R1-003", "name", "丙嘉宾", "department", "法务", "title", "顾问", "vipLevel", "NONE", "status", "CONFIRMED")
+                )));
+        assertThat(batch1.getStatusCode().value()).isEqualTo(200);
+        assertThat(batch1.getBody().path("createdCount").asInt()).isEqualTo(3);
+        assertThat(batch1.getBody().path("skippedCount").asInt()).isEqualTo(0);
+
+        String p1 = batch1.getBody().at("/people/0/personId").asText();
+        String p2 = batch1.getBody().at("/people/1/personId").asText();
+        String p3 = batch1.getBody().at("/people/2/personId").asText();
+
+        // 幂等重放返回相同结果
+        ResponseEntity<JsonNode> batch1Replay = post("editor", event + "/people/batch", batchKey1, Map.of(
+                "commandId", batchKey1,
+                "mode", "skip",
+                "items", List.of(
+                        Map.of("externalId", "R1-001", "name", "甲嘉宾", "department", "研发", "title", "总监", "vipLevel", "VIP", "status", "CONFIRMED"),
+                        Map.of("externalId", "R1-002", "name", "乙嘉宾", "department", "市场", "title", "经理", "vipLevel", "STANDARD", "status", "CONFIRMED"),
+                        Map.of("externalId", "R1-003", "name", "丙嘉宾", "department", "法务", "title", "顾问", "vipLevel", "NONE", "status", "CONFIRMED")
+                )));
+        assertThat(batch1Replay.getStatusCode().value()).isEqualTo(200);
+        assertThat(batch1Replay.getBody().path("createdCount").asInt()).isEqualTo(3);
+
+        // 2. upsert 增量更新保留原 personId 并新增新人
+        String batchKey2 = "batch-2-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> batch2 = post("editor", event + "/people/batch", batchKey2, Map.of(
+                "commandId", batchKey2,
+                "mode", "upsert",
+                "items", List.of(
+                        Map.of("externalId", "R1-001", "name", "甲嘉宾(新)", "department", "战略", "title", "VP", "vipLevel", "VIP", "status", "CONFIRMED"),
+                        Map.of("externalId", "R1-004", "name", "丁嘉宾", "department", "财务", "title", "专员", "vipLevel", "STANDARD", "status", "CONFIRMED")
+                )));
+        assertThat(batch2.getStatusCode().value()).isEqualTo(200);
+        assertThat(batch2.getBody().path("createdCount").asInt()).isEqualTo(1);
+        assertThat(batch2.getBody().path("updatedCount").asInt()).isEqualTo(1);
+        assertThat(batch2.getBody().at("/people/0/personId").asText()).isEqualTo(p1);
+        assertThat(batch2.getBody().at("/people/0/name").asText()).isEqualTo("甲嘉宾(新)");
+
+        // 3. 创建方案 A，排座并发布 v1，再继续在方案 A 增加未发布调整（p2 入座并锁定），测试 sync 优先延续工作方案
+        String planA = "plan-r1-a";
+        String cPlanA = "cmd-pa-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/plans", cPlanA,
+                Map.of("planId", planA, "commandId", cPlanA, "draftId", "draft-r1", "name", "方案A")).getStatusCode().value()).isEqualTo(201);
+        JsonNode entities = get("editor", event + "/plans/" + planA).getBody().at("/document/entities");
+        String seat1 = null;
+        String seat2 = null;
+        String seat3 = null;
+        for (JsonNode ent : entities) {
+            for (JsonNode anc : ent.path("anchors")) {
+                if (anc.path("locked").asBoolean()) continue;
+                if (seat1 == null) seat1 = anc.path("seatId").asText();
+                else if (seat2 == null) seat2 = anc.path("seatId").asText();
+                else if (seat3 == null) seat3 = anc.path("seatId").asText();
+            }
+        }
+        String ca1 = "cmd-a1-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/plans/" + planA + "/commands", ca1, assign(ca1, 1, p1, seat1)).getStatusCode().value()).isEqualTo(200);
+        String rel1 = "rel-r1-v1";
+        String cr1 = "cmd-r1-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/releases", cr1, Map.of(
+                "releaseId", rel1, "commandId", cr1, "planId", planA, "baseRevision", 2, "name", "第一版")).getStatusCode().value()).isEqualTo(201);
+
+        // 发布 v1 后在方案 A 继续调整 p2 入座并锁定、p3 入座（未锁定），并发布 v2 供回滚测试
+        String ca2 = "cmd-a2-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/plans/" + planA + "/commands", ca2, assign(ca2, 2, p2, seat2)).getStatusCode().value()).isEqualTo(200);
+        String cl2 = "cmd-l2-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/plans/" + planA + "/commands", cl2,
+                seatFlag("SetSeatLock", cl2, 3, seat2, "locked", true)).getStatusCode().value()).isEqualTo(200);
+        String ca3 = "cmd-a3-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/plans/" + planA + "/commands", ca3, assign(ca3, 4, p3, seat3)).getStatusCode().value()).isEqualTo(200);
+
+        // 显式 sourcePlanId 同步应带上未发布的 3 人（而非旧 v1 的 1 人）
+        String planB = "plan-r1-b";
+        String cPlanB = "cmd-pb-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> syncedExplicit = post("editor", event + "/plans?carryOverAssignments=true&sourcePlanId=" + planA, cPlanB,
+                Map.of("planId", planB, "commandId", cPlanB, "draftId", "draft-r1", "name", "同步方案B"));
+        assertThat(syncedExplicit.getStatusCode().value()).isEqualTo(201);
+        assertThat(syncedExplicit.getBody().at("/state/assignments")).hasSize(3);
+
+        // 省略 sourcePlanId 同步同样应优先延续最新工作方案（3 人）而非旧 v1（1 人）
+        String planC = "plan-r1-c";
+        String cPlanC = "cmd-pc-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> syncedImplicit = post("editor", event + "/plans?carryOverAssignments=true", cPlanC,
+                Map.of("planId", planC, "commandId", cPlanC, "draftId", "draft-r1", "name", "同步方案C"));
+        assertThat(syncedImplicit.getStatusCode().value()).isEqualTo(201);
+        assertThat(syncedImplicit.getBody().at("/state/assignments")).hasSize(3);
+
+        // 4. PATCH 人员资料：重复工号 409；锁定席位标缺席 422；未锁定席位标缺席自动释座
+        String upDupKey = "up-dup-" + UUID.randomUUID().toString().substring(0, 8);
+        assertError(patch("editor", event + "/people/" + p2, upDupKey, Map.of(
+                "commandId", upDupKey, "externalId", "R1-001", "name", "乙", "department", "市场",
+                "title", "经理", "vipLevel", "STANDARD", "status", "CONFIRMED")), 409, "DUPLICATE_EXTERNAL_ID");
+
+        String upLockKey = "up-lock-" + UUID.randomUUID().toString().substring(0, 8);
+        assertError(patch("editor", event + "/people/" + p2, upLockKey, Map.of(
+                "commandId", upLockKey, "externalId", "R1-002", "name", "乙嘉宾", "department", "市场",
+                "title", "经理", "vipLevel", "STANDARD", "status", "ABSENT")), 422, "PERSON_LOCKED_IN_PLAN");
+
+        String upOkKey = "up-ok-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> upOk = patch("editor", event + "/people/" + p3, upOkKey, Map.of(
+                "commandId", upOkKey, "externalId", "R1-003", "name", "丙嘉宾已请假", "department", "法务",
+                "title", "顾问", "vipLevel", "NONE", "status", "ABSENT"));
+        assertThat(upOk.getStatusCode().value()).isEqualTo(200);
+        assertThat(upOk.getBody().path("removedAssignmentCount").asInt()).isGreaterThanOrEqualTo(3);
+
+        // 5. DELETE 人员：锁定席位 422；被规则引用 422；自由人员成功删除
+        assertError(delete("editor", event + "/people/" + p2), 422, "PERSON_LOCKED_IN_PLAN");
+
+        String ruleKey = "rule-p1-" + UUID.randomUUID().toString().substring(0, 8);
+        HttpHeaders rh = new HttpHeaders();
+        rh.setContentType(MediaType.APPLICATION_JSON);
+        rh.set("Idempotency-Key", ruleKey);
+        Map<String, Object> fixedRule = Map.of(
+                "id", "r-fixed-p1", "name", "固定甲嘉宾", "type", "FIXED_SEAT", "strength", "HARD",
+                "enabled", true, "priorityTier", 1, "weight", 100,
+                "params", Map.of("personId", p1, "seatId", seat1));
+        assertThat(http.withBasicAuth("editor", "editor-local").exchange(
+                event + "/plans/" + planA + "/rules", HttpMethod.PUT,
+                new HttpEntity<>(Map.of("commandId", ruleKey, "baseRevision", 0,
+                        "ruleSet", Map.of("schemaVersion", 1, "rules", List.of(fixedRule))), rh),
+                JsonNode.class).getStatusCode().value()).isEqualTo(200);
+        assertError(delete("editor", event + "/people/" + p1), 422, "PERSON_REFERENCED_IN_RULES");
+
+        ResponseEntity<JsonNode> deleted = delete("editor", event + "/people/" + p3);
+        assertThat(deleted.getStatusCode().value()).isEqualTo(200);
+        assertThat(deleted.getBody().path("deleted").asBoolean()).isTrue();
+
+        // 6. 发布 v2 后一键回滚激活 v1（viewer 403，未知版本 404）
+        long planARev = get("editor", event + "/plans/" + planA).getBody().path("planRevision").asLong();
+        String rel2 = "rel-r1-v2";
+        String cr2 = "cmd-r2-" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(post("editor", event + "/releases", cr2, Map.of(
+                "releaseId", rel2, "commandId", cr2, "planId", planA, "baseRevision", planARev, "name", "第二版")).getStatusCode().value()).isEqualTo(201);
+        assertThat(get("viewer", event + "/releases").getBody().path("activeReleaseId").asText()).isEqualTo(rel2);
+
+        assertError(post("viewer", event + "/releases/" + rel1 + "/activate", "na", Map.of()), 403, "FORBIDDEN");
+        assertError(post("editor", event + "/releases/rel-missing/activate", "na", Map.of()), 404, "RELEASE_NOT_FOUND");
+
+        ResponseEntity<JsonNode> rolledBack = post("editor", event + "/releases/" + rel1 + "/activate", "na", Map.of());
+        assertThat(rolledBack.getStatusCode().value()).isEqualTo(200);
+        assertThat(rolledBack.getBody().path("activeReleaseId").asText()).isEqualTo(rel1);
+        assertThat(get("viewer", event + "/releases/active").getBody().at("/summary/releaseId").asText()).isEqualTo(rel1);
+        assertThat(get("viewer", event + "/releases/" + rel2).getBody().at("/summary/releaseId").asText()).isEqualTo(rel2);
+    }
+
+    @Test
+    void blankEventQuickCreateSucceedsForEditorAndRejectsViewer() {
+        String keyViewer = "blank-v-" + UUID.randomUUID().toString().substring(0, 8);
+        assertError(post("viewer", "/api/v2/events/blank", keyViewer, Map.of(
+                "commandId", keyViewer, "eventName", "无权空白活动")), 403, "FORBIDDEN");
+
+        String keyEditor = "blank-e-" + UUID.randomUUID().toString().substring(0, 8);
+        ResponseEntity<JsonNode> created = post("editor", "/api/v2/events/blank", keyEditor, Map.of(
+                "commandId", keyEditor,
+                "eventName", "空白快速峰会",
+                "roomName", "主报告厅",
+                "width", 36,
+                "depth", 24,
+                "height", 6));
+        assertThat(created.getStatusCode().value()).isEqualTo(201);
+        String newEventId = created.getBody().path("eventId").asText();
+        String newDraftId = created.getBody().path("draftId").asText();
+        String newPlanId = created.getBody().path("planId").asText();
+        assertThat(get("editor", "/api/v2/events/" + newEventId + "/people").getBody().path("totalCount").asInt()).isZero();
+        JsonNode plan = get("editor", "/api/v2/events/" + newEventId + "/plans/" + newPlanId).getBody();
+        assertThat(plan.at("/document/entities")).isEmpty();
+        assertThat(plan.at("/document/room/width").asDouble()).isEqualTo(36.0);
+        assertThat(newDraftId).isNotBlank();
+    }
+
+    private ResponseEntity<JsonNode> patch(String actor, String path, String key, Object body) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", key);
+        return http.withBasicAuth(actor, actor + "-local")
+                .exchange(path, HttpMethod.PATCH, new HttpEntity<>(body, headers), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> delete(String actor, String path) {
+        return http.withBasicAuth(actor, actor + "-local")
+                .exchange(path, HttpMethod.DELETE, HttpEntity.EMPTY, JsonNode.class);
     }
 
     /**

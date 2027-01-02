@@ -140,14 +140,6 @@ public final class VenueMeetingLayout {
             wanted.add(EntityKind.PODIUM);
         }
         if (input.includeStage()) wanted.add(EntityKind.STAGE);
-        List<String> risks = new ArrayList<>();
-        Map<EntityKind, Entity> fixed = new EnumMap<>(EntityKind.class);
-        for (Entity entity : scene.entities()) {
-            if (!entity.kind().isEquipment()) risks.add("既有桌椅请先手动处理：" + entity.name());
-            else if (entity.locked() || !entity.anchors().isEmpty()) risks.add("既有设备不可复用：" + entity.name());
-            else if (!wanted.contains(entity.kind())) risks.add("当前形式不需要既有设备：" + entity.name());
-            else if (fixed.putIfAbsent(entity.kind(), entity) != null) risks.add("同类设备超过一件：" + entity.name());
-        }
         Bounds full = new Bounds(0, room.width(), 0, room.depth());
         SpaceFeature zone = input.targetFeatureId() == null ? null : scene.features().stream()
                 .filter(feature -> feature.kind() == FeatureKind.ZONE && feature.featureId().equals(input.targetFeatureId()))
@@ -156,13 +148,31 @@ public final class VenueMeetingLayout {
         List<SpaceFeature> blockers = scene.features().stream().filter(f -> f.kind() != FeatureKind.ZONE).toList();
         List<Bounds> blockerBounds = blockers.stream().map(VenueMeetingArea::featureBounds).toList();
         List<Bounds> obstacles = new ArrayList<>(blockerBounds);
-        for (Entity entity : fixed.values()) {
+        List<String> risks = new ArrayList<>();
+        Map<EntityKind, Entity> fixed = new EnumMap<>(EntityKind.class);
+        /*
+         * 指定分区（混排模式）时，仅校验与目标分区相交的既有桌椅及无关设备；
+         * 分区外的舞台/大屏/讲台自动登记复用（避免在后区重复生成第二套舞台），但不加入本区避障边界。
+         */
+        for (Entity entity : scene.entities()) {
             Bounds bounds = VenueFootprint.bounds(entity);
-            if (entity.height() > room.height() || !VenueMeetingArea.contains(full, bounds) || blockerBounds.stream().anyMatch(blocker ->
-                    VenueMeetingArea.intersects(bounds, blocker))) {
-                risks.add("既有设备占用边界或空间要素：" + entity.name());
+            boolean overlapsRegion = zone == null || VenueMeetingArea.intersects(bounds, region);
+            if (!entity.kind().isEquipment()) {
+                if (overlapsRegion) risks.add("既有桌椅请先手动处理：" + entity.name());
+            } else if (wanted.contains(entity.kind()) && !entity.locked() && entity.anchors().isEmpty()) {
+                if (fixed.putIfAbsent(entity.kind(), entity) != null) {
+                    if (overlapsRegion) risks.add("同类设备超过一件：" + entity.name());
+                } else if (overlapsRegion) {
+                    if (entity.height() > room.height() || !VenueMeetingArea.contains(full, bounds)
+                            || blockerBounds.stream().anyMatch(blocker -> VenueMeetingArea.intersects(bounds, blocker))) {
+                        risks.add("既有设备占用边界或空间要素：" + entity.name());
+                    }
+                    obstacles.add(bounds);
+                }
+            } else if (overlapsRegion) {
+                if (entity.locked() || !entity.anchors().isEmpty()) risks.add("既有设备不可复用：" + entity.name());
+                else risks.add("当前形式不需要既有设备：" + entity.name());
             }
-            obstacles.add(bounds);
         }
         return new Environment(room, VenueMeetingArea.largest(room.width(), room.depth(), region, obstacles),
                 orientation(scene, input), List.copyOf(fixed.values()), List.copyOf(obstacles), blockers.size(), wanted, risks,

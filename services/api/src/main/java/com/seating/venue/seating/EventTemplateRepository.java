@@ -142,6 +142,19 @@ class EventTemplateRepository {
                 "SELECT EXISTS(SELECT 1 FROM event_member WHERE actor=?)", Boolean.class, actor));
     }
 
+    /** 判断账号是否拥有任意活动的可编辑权限，用于空白快速建场鉴权。 */
+    boolean hasEditableMembership(String actor) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM event_member WHERE actor=? AND can_edit=TRUE)", Boolean.class, actor));
+    }
+
+    /** 创建不含人员名单与预置桌椅的空白活动，供运营先搭建会场再导入名单。 */
+    void createBlankEvent(String event, String actor, String eventName, String draft, String document) {
+        jdbc.update("INSERT INTO venue_event(event_id,name) VALUES (?,?)", event, eventName);
+        jdbc.update("INSERT INTO event_member(event_id,actor,can_edit) VALUES (?,?,TRUE)", event, actor);
+        createDraft(event, draft, document);
+    }
+
     /** 最后一步绑定活动和请求摘要。任何写入失败都须回滚新活动和成员关系。 */
     void issueFirst(String actor, String key, String hash, BuiltinEventTemplate.Settings settings, JsonNode result) {
         int count = jdbc.update("""

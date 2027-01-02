@@ -54,6 +54,30 @@ final class SeatingJson {
             JsonNode root = MAPPER.readTree(json);
             restorePersonFields(type == BuiltinEventTemplate.Command.class ? root.path("candidate") : root);
             value = MAPPER.treeToValue(root, type);
+        } else if (type == SeatingContracts.UpdatePersonRequest.class) {
+            JsonNode root = MAPPER.readTree(json);
+            if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode obj && !obj.has("customFields")) {
+                obj.putNull("customFields");
+            }
+            value = MAPPER.treeToValue(root, type);
+        } else if (type == SeatingContracts.BatchPeopleRequest.class) {
+            JsonNode root = MAPPER.readTree(json);
+            if (root.has("items") && root.path("items").isArray()) {
+                for (JsonNode item : root.path("items")) {
+                    if (item instanceof com.fasterxml.jackson.databind.node.ObjectNode obj && !obj.has("customFields")) {
+                        obj.putNull("customFields");
+                    }
+                }
+            }
+            value = MAPPER.treeToValue(root, type);
+        } else if (type == EventTemplateCreation.BlankEventRequest.class) {
+            JsonNode root = MAPPER.readTree(json);
+            if (root instanceof com.fasterxml.jackson.databind.node.ObjectNode obj) {
+                for (String opt : new String[]{"roomName", "width", "depth", "height"}) {
+                    if (!obj.has(opt)) obj.putNull(opt);
+                }
+            }
+            value = MAPPER.treeToValue(root, type);
         } else {
             value = MAPPER.readValue(json, type);
         }

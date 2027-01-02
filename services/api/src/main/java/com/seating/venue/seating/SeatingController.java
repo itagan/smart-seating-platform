@@ -4,7 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -63,6 +65,34 @@ class SeatingController extends SeatingHttpErrors {
         return ResponseEntity.status(201).body(service.addPerson(eventId, actorName(actor), key, body));
     }
 
+    /**
+     * 更新单个参会人员资料，支持修改姓名、工号、部门、职务、VIP 等级、参会状态及自定义列。
+     */
+    @PatchMapping("/people/{personId}")
+    JsonNode updatePerson(@PathVariable String eventId, @PathVariable String personId, Principal actor,
+                          @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                          @RequestBody(required = false) String body) throws JsonProcessingException {
+        return service.updatePerson(eventId, personId, actorName(actor), key, body);
+    }
+
+    /**
+     * 删除单个参会人员（锁定席位或被规则显式引用时拒绝）。
+     */
+    @DeleteMapping("/people/{personId}")
+    DeletePersonResult deletePerson(@PathVariable String eventId, @PathVariable String personId, Principal actor) {
+        return service.deletePerson(eventId, personId, actorName(actor));
+    }
+
+    /**
+     * 原子批量导入或按工号增量更新参会人员名单。
+     */
+    @PostMapping("/people/batch")
+    JsonNode batchImportPeople(@PathVariable String eventId, Principal actor,
+                               @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                               @RequestBody(required = false) String body) throws JsonProcessingException {
+        return service.batchImportPeople(eventId, actorName(actor), key, body);
+    }
+
     @PostMapping("/person-fields/preview")
     RosterFieldChange.Preview previewField(@PathVariable String eventId, Principal actor,
             @RequestBody(required = false) String body) throws JsonProcessingException {
@@ -85,8 +115,9 @@ class SeatingController extends SeatingHttpErrors {
     ResponseEntity<JsonNode> create(@PathVariable String eventId, Principal actor,
                                     @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                     @RequestParam(value = "carryOverAssignments", defaultValue = "false") boolean carryOverAssignments,
+                                    @RequestParam(value = "sourcePlanId", required = false) String sourcePlanId,
                                     @RequestBody(required = false) String body) throws JsonProcessingException {
-        return ResponseEntity.status(201).body(service.create(eventId, actorName(actor), key, body, carryOverAssignments));
+        return ResponseEntity.status(201).body(service.create(eventId, actorName(actor), key, body, carryOverAssignments, sourcePlanId));
     }
 
     @GetMapping("/plans/{planId}")
@@ -245,6 +276,14 @@ class SeatingController extends SeatingHttpErrors {
     @GetMapping("/releases/{releaseId}")
     JsonNode release(@PathVariable String eventId, @PathVariable String releaseId, Principal actor) {
         return service.release(eventId, releaseId, actorName(actor));
+    }
+
+    /**
+     * 将历史不可变发布版本重新激活为当前线上生效查座版本。
+     */
+    @PostMapping("/releases/{releaseId}/activate")
+    ReleaseList activateRelease(@PathVariable String eventId, @PathVariable String releaseId, Principal actor) {
+        return service.activateRelease(eventId, releaseId, actorName(actor));
     }
 
     @GetMapping("/staff-seat-lookup")

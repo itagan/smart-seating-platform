@@ -138,11 +138,107 @@ class SeatingRepository {
                 event, command).stream().findFirst();
     }
 
-    void recordPersonReceipt(String event, String actor, String hash, AddPersonResult result) {
+    void recordPersonReceipt(String event, String actor, String hash, Object result) {
         jdbc.update("""
                 INSERT INTO event_person_receipt(event_id, command_id, actor, request_hash, result)
                 VALUES (?, ?, ?, ?, ?)
-                """, event, result.commandId(), actor, hash, SeatingJson.write(result));
+                """, event, extractCommandId(result), actor, hash, SeatingJson.write(result));
+    }
+
+    /**
+     * 统一提取人员写回执中的幂等命令编号，避免为每种结果复制重复插入 SQL。
+     */
+    private static String extractCommandId(Object result) {
+        if (result instanceof AddPersonResult r) return r.commandId();
+        if (result instanceof UpdatePersonResult r) return r.commandId();
+        if (result instanceof BatchPeopleResult r) return r.commandId();
+        throw new IllegalArgumentException("不支持的人员回执类型");
+    }
+
+    Optional<Person> findPerson(String event, String personId) {
+        return jdbc.query("SELECT * FROM event_person WHERE event_id = ? AND person_id = ?",
+                PERSON_ROW, event, personId).stream().findFirst();
+    }
+
+    Optional<Person> findPersonByExternalId(String event, String externalId) {
+        return jdbc.query("SELECT * FROM event_person WHERE event_id = ? AND external_id = ?",
+                PERSON_ROW, event, externalId).stream().findFirst();
+    }
+
+    boolean existsExternalIdExcluding(String event, String externalId, String excludePersonId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM event_person WHERE event_id = ? AND external_id = ? AND person_id <> ?",
+                Integer.class, event, externalId, excludePersonId);
+        return count != null && count > 0;
+    }
+
+    void updatePerson(String event, Person person) {
+        jdbc.update("""
+                UPDATE event_person
+                SET external_id = ?, name = ?, department = ?, title = ?, vip_level = ?, status = ?,
+                    custom_fields = ?, updated_at = CURRENT_TIMESTAMP(3)
+                WHERE event_id = ? AND person_id = ?
+                """,
+                person.externalId(),
+                person.name(),
+                person.department(),
+                person.title(),
+                person.vipLevel(),
+                person.status(),
+                person.customFields().isEmpty() ? null : SeatingJson.write(person.customFields()),
+                event,
+                person.personId());
+    }
+
+    void deletePerson(String event, String personId) {
+        jdbc.update("DELETE FROM event_person WHERE event_id = ? AND person_id = ?", event, personId);
+    }
+
+    /**
+     * 查询某人员在当前活动任意方案中处于锁定席位的方案 ID，兼容人员锁与席位状态锁。
+     */
+    List<String> findLockedAssignmentPlanIds(String event, String personId) {
+        return jdbc.queryForList("""
+                SELECT a.plan_id FROM seating_assignment a
+                LEFT JOIN seating_seat_state s
+                  ON s.event_id = a.event_id AND s.plan_id = a.plan_id AND s.seat_id = a.seat_id
+                WHERE a.event_id = ? AND a.person_id = ?
+                  AND (a.locked = TRUE OR COALESCE(s.locked, FALSE) = TRUE)
+                ORDER BY a.plan_id
+                """, String.class, event, personId);
+    }
+
+    /**
+     * 在人员删除或变更为不可排状态时，清理其在当前活动所有方案中的未锁定分配。
+     */
+    int deleteAssignmentsForPerson(String event, String personId) {
+        return jdbc.update("""
+                DELETE a FROM seating_assignment a
+                LEFT JOIN seating_seat_state s
+                  ON s.event_id = a.event_id AND s.plan_id = a.plan_id AND s.seat_id = a.seat_id
+                WHERE a.event_id = ? AND a.person_id = ?
+                  AND a.locked = FALSE AND COALESCE(s.locked, FALSE) = FALSE
+                """, event, personId);
+    }
+
+    /**
+     * 读取活动内所有已保存方案的规则 JSON，供删除人员前执行引用保护校验。
+     */
+    List<RuleSetRef> findRuleSetsForEvent(String event) {
+        return jdbc.query("""
+                SELECT plan_id, rules_json FROM seating_plan_rule_set
+                WHERE event_id = ? ORDER BY plan_id
+                """, (row, index) -> new RuleSetRef(row.getString("plan_id"), row.getString("rules_json")), event);
+    }
+
+    /**
+     * 将历史不可变发布版本重新设为当前生效查座版本，仅更新指针表不修改快照本身。
+     */
+    void activateRelease(String event, String releaseId, Instant updatedAt) {
+        jdbc.update("""
+                INSERT INTO event_release_pointer (event_id, active_release_id, updated_at) VALUES (?, ?, ?) AS incoming
+                ON DUPLICATE KEY UPDATE active_release_id = incoming.active_release_id, updated_at = incoming.updated_at
+                """, event, releaseId, Timestamp.from(updatedAt));
     }
 
     List<PlanSummary> plans(String event) {
@@ -430,4 +526,6 @@ class SeatingRepository {
                 VenueSceneDocument document, String updatedAt) { }
 
     record Receipt(String actor, String requestHash, String json) { }
+
+    record RuleSetRef(String planId, String rulesJson) { }
 }

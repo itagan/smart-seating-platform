@@ -106,6 +106,62 @@ class EventTemplateCreation {
         return result;
     }
 
+    /** 空白快速开建请求：无需来源活动与人员名单即可建立空白会场。 */
+    record BlankEventRequest(String commandId, String eventName, String roomName,
+                             Double width, Double depth, Double height) { }
+
+    /**
+     * 快速创建空白活动（0 桌椅、0 人员、空白初始方案与空规则集）。
+     * 仅允许拥有任意可编辑活动成员身份的编辑者或具备首场资格的新账号调用，
+     * 只读账号或无权限账号直接拒绝。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
+    public JsonNode createBlank(String actor, String key, String body) throws JsonProcessingException {
+        if (actor == null || actor.isBlank()) {
+            throw new SeatingFailure(401, "UNAUTHENTICATED", "请提供有效服务端凭据", null);
+        }
+        if (!repository.hasEditableMembership(actor) && !canStart(actor)) {
+            throw new SeatingFailure(403, "FORBIDDEN", "当前账户无权创建空白活动", null);
+        }
+        BlankEventRequest input = SeatingJson.request(body, BlankEventRequest.class);
+        SeatingService.requireKey(key, input.commandId());
+        if (!text(input.eventName(), 120)) {
+            throw invalid("活动名称须包含 1 到 120 个字符");
+        }
+        String eventName = input.eventName().strip();
+        String roomName = input.roomName() == null || input.roomName().isBlank()
+                ? (eventName.length() > 110 ? eventName.substring(0, 110) : eventName) + " · 主会场"
+                : input.roomName().strip();
+        if (roomName.length() > 120) {
+            throw invalid("会场名称不能超过 120 个字符");
+        }
+        double width = input.width() == null ? 30.0 : input.width();
+        double depth = input.depth() == null ? 20.0 : input.depth();
+        double height = input.height() == null ? 6.0 : input.height();
+        if (!Double.isFinite(width) || width < 6.0 || width > 400.0
+                || !Double.isFinite(depth) || depth < 6.0 || depth > 400.0
+                || !Double.isFinite(height) || height < 2.5 || height > 60.0) {
+            throw invalid("会场尺寸须在 宽/深 6–400 米、层高 2.5–60 米范围内");
+        }
+        String target = UUID.randomUUID().toString();
+        String draft = "draft-" + UUID.randomUUID().toString().substring(0, 12);
+        String plan = "plan-" + UUID.randomUUID().toString().substring(0, 12);
+        VenueSceneDocument.Room room = new VenueSceneDocument.Room(
+                "room-" + UUID.randomUUID().toString().substring(0, 8),
+                roomName, width, depth, height,
+                new VenueSceneDocument.Source(VenueSceneDocument.SourceKind.USER_UNVERIFIED, "空白会场初始尺寸"));
+        VenueSceneDocument document = VenueSceneDocument.empty(draft, room);
+        VenueSceneValidator.validate(document);
+        String json = new VenueSceneCodec().write(document);
+        Instant now = Instant.now();
+        repository.createBlankEvent(target, actor, eventName, draft, json);
+        plans.createPlan(target, new SeatingContracts.CreatePlan(plan, key, draft, "初始排座"),
+                new SeatingRepository.Draft(1, json), now);
+        rules.save(new PlanRuleSetState(target, plan, 1, new RuleSetV1(1, List.of()), actor, now.toString()));
+        return SeatingJson.tree(SeatingJson.write(Map.of(
+                "eventId", target, "draftId", draft, "planId", plan, "name", eventName)));
+    }
+
     /** 资格状态仅供引导，预览与创建都重新鉴权。 */
     @Transactional(readOnly = true)
     public boolean canStart(String actor) {

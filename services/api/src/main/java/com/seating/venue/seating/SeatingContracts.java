@@ -98,6 +98,30 @@ final class SeatingContracts {
 
     record AddPersonResult(String commandId, Person person) { }
 
+    /**
+     * 更新单个参会人员资料。customFields 为 null 时保留原有自定义字段。
+     */
+    record UpdatePersonRequest(String commandId, String externalId, String name, String department, String title,
+                               String vipLevel, String status, Map<String, String> customFields) { }
+
+    record UpdatePersonResult(String commandId, Person person, int removedAssignmentCount) { }
+
+    record DeletePersonResult(boolean deleted, String personId, int removedAssignmentCount) { }
+
+    /**
+     * 批量导入单行数据。externalId 为空时按行自动生成，customFields 仅校验并写入已登记列。
+     */
+    record BatchPersonItem(String externalId, String name, String department, String title,
+                           String vipLevel, String status, Map<String, String> customFields) { }
+
+    /**
+     * 批量导入请求。mode 支持 skip（跳过已存在工号）与 upsert（按工号原位更新）。
+     */
+    record BatchPeopleRequest(String commandId, String mode, List<BatchPersonItem> items) { }
+
+    record BatchPeopleResult(String commandId, int createdCount, int updatedCount, int skippedCount,
+                             List<Person> people) { }
+
     record Assignment(String seatId, String personId, boolean locked) { }
 
     record SeatState(String seatId, boolean locked, boolean disabled) { }
