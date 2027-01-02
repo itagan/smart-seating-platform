@@ -10,6 +10,7 @@ import {
 } from "@itagan/venue-three";
 import { type SeatVisualState, type VenueDocument } from "@itagan/venue-engine";
 import { buildH5VenueDocument, seatColorKey } from "../lib/venue-sdk-viewer";
+import { createRealisticFurnitureAssets } from "../lib/three-realistic-furniture";
 import { resolveEntranceGuideRoute } from "../lib/venue-routing";
 import {
   seatMatchesLegendFilter,
@@ -58,6 +59,7 @@ let sceneSync: ReturnType<typeof createSceneSync> | null = null;
 let currentDoc: VenueDocument | null = null;
 let routeGroup: THREE.Group | null = null;
 let routeDisposables: { dispose(): void }[] = [];
+let furnitureAssets: ReturnType<typeof createRealisticFurnitureAssets> | null = null;
 let disposed = false;
 
 const seatById = computed(() => {
@@ -293,6 +295,8 @@ function mountScene() {
       showZones: props.showZones,
     });
     currentDoc = vDoc;
+    const assetsBundle = createRealisticFurnitureAssets();
+    furnitureAssets = assetsBundle;
     const instance = mountThreeVenue(host.value, vDoc, {
       antialias: true,
       maxPixelRatio: Math.min(window.devicePixelRatio || 1, 2),
@@ -300,6 +304,28 @@ function mountScene() {
       hideNearWall: true,
       roomShell: resolveRoomShell(props.theme),
       occlusion: false,
+      assets: assetsBundle.assets,
+      assetKey: (source) => {
+        if ("seatLabel" in source) return "banquet-chair";
+        if (source.kind === "table") {
+          const objType = source.appearance?.objectType;
+          if (objType === "U_SHAPE" || objType === "CLASSROOM" || objType === "VIP_SOFA") {
+            return undefined;
+          }
+          return source.appearance?.tableShape === "circle" ? "round-table" : "rect-table";
+        }
+        return undefined;
+      },
+      entityMaterial: (entity) => {
+        if (entity.kind === "stage") return assetsBundle.stageMaterial;
+        if (entity.kind === "table") {
+          const objType = entity.appearance?.objectType;
+          if (objType === "U_SHAPE" || objType === "CLASSROOM" || objType === "VIP_SOFA") {
+            return assetsBundle.partMaterial;
+          }
+        }
+        return undefined;
+      },
       theme: {
         seat: {
           disabled: {
@@ -358,6 +384,10 @@ function disposeScene() {
   if (mount) {
     mount.dispose();
     mount = null;
+  }
+  if (furnitureAssets) {
+    furnitureAssets.dispose();
+    furnitureAssets = null;
   }
 }
 
