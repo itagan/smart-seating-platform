@@ -307,6 +307,10 @@ function mountScene() {
       assets: assetsBundle.assets,
       assetKey: (source) => {
         if ("seatLabel" in source) return "banquet-chair";
+        if (source.kind === "stage") return "stage";
+        if (source.kind.startsWith("x-") && assetsBundle.assets.has(source.kind)) {
+          return source.kind;
+        }
         if (source.kind === "table") {
           const objType = source.appearance?.objectType;
           if (objType === "U_SHAPE" || objType === "CLASSROOM" || objType === "VIP_SOFA") {

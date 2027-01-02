@@ -170,7 +170,182 @@ export function buildRealisticRectTableGeometry(): THREE.BufferGeometry {
 }
 
 /**
- * 舞台/复合桌部件统一材质（使用 MeshStandardMaterial 承接场景光照，告别扁平纯色块）。
+ * 主舞台单位模型（归一化至 [-0.5, 0.5]）：
+ * - 深灰地毯台面 + 金属收边条 + 观众侧前缘微光灯带 + 居中双级踏步。
+ */
+export function buildRealisticStageGeometry(): THREE.BufferGeometry {
+  const deck = '#3b4a5e';
+  const rim = '#64748b';
+  const skirt = '#27313f';
+  const accent = '#93c5fd';
+  const stepTop = '#475569';
+
+  const parts: GeoPart[] = [
+    // 主台体裙板（底面精确落在 y = -0.50）
+    { geometry: new THREE.BoxGeometry(0.98, 0.86, 0.90).translate(0, -0.07, -0.04), color: skirt },
+    // 顶部地毯台面（微外挑）
+    { geometry: new THREE.BoxGeometry(1.0, 0.14, 0.94).translate(0, 0.43, -0.03), color: deck },
+    // 前沿收边装饰条
+    { geometry: new THREE.BoxGeometry(1.0, 0.06, 0.03).translate(0, 0.47, 0.445), color: rim },
+    // 前沿微光指示灯带（观众视角可见）
+    { geometry: new THREE.BoxGeometry(0.96, 0.035, 0.02).translate(0, 0.34, 0.42), color: accent },
+    // 观众侧居中双级踏步（+Z 方向，总深仍控制在 +0.50 内）
+    { geometry: new THREE.BoxGeometry(0.24, 0.52, 0.06).translate(0, -0.24, 0.44), color: stepTop },
+    { geometry: new THREE.BoxGeometry(0.24, 0.26, 0.06).translate(0, -0.37, 0.47), color: rim },
+  ];
+
+  return mergeColoredParts(parts);
+}
+
+/**
+ * LED 大屏单位模型（归一化至 [-0.5, 0.5]）：
+ * - 超窄金属边框 + 深蓝黑显示面板 + 屏幕底沿微光条 + 落地支撑立柱与底座脚。
+ */
+export function buildRealisticScreenGeometry(): THREE.BufferGeometry {
+  const frame = '#26303d';
+  const bezel = '#475569';
+  const screen = '#1e3a5f';
+  const glow = '#60a5fa';
+  const stand = '#334155';
+
+  const parts: GeoPart[] = [
+    // 屏体主背框
+    { geometry: new THREE.BoxGeometry(1.0, 0.84, 0.28).translate(0, 0.08, 0), color: frame },
+    // 正面显示面板（+Z 面向观众）
+    { geometry: new THREE.BoxGeometry(0.95, 0.76, 0.04).translate(0, 0.09, 0.145), color: screen },
+    // 上下金属窄边框
+    { geometry: new THREE.BoxGeometry(1.0, 0.04, 0.05).translate(0, 0.48, 0.14), color: bezel },
+    { geometry: new THREE.BoxGeometry(1.0, 0.04, 0.05).translate(0, -0.30, 0.14), color: bezel },
+    // 底部亮蓝装饰线
+    { geometry: new THREE.BoxGeometry(0.92, 0.025, 0.03).translate(0, -0.26, 0.16), color: glow },
+    // 左右落地支撑立柱与底座脚（精确接地 y = -0.50）
+    { geometry: new THREE.BoxGeometry(0.06, 0.18, 0.16).translate(-0.32, -0.40, 0), color: stand },
+    { geometry: new THREE.BoxGeometry(0.06, 0.18, 0.16).translate(0.32, -0.40, 0), color: stand },
+    { geometry: new THREE.BoxGeometry(0.14, 0.045, 0.65).translate(-0.32, -0.4775, 0), color: frame },
+    { geometry: new THREE.BoxGeometry(0.14, 0.045, 0.65).translate(0.32, -0.4775, 0), color: frame },
+  ];
+
+  return mergeColoredParts(parts);
+}
+
+/**
+ * 演讲台单位模型（归一化至 [-0.5, 0.5]）：
+ * - 稳重底座 + 立柱与前饰板 + 倾斜演讲台面板 + 挡书条 + 鹅颈麦克风。
+ */
+export function buildRealisticPodiumGeometry(): THREE.BufferGeometry {
+  const wood = '#8b5e3c';
+  const darkWood = '#5c3d28';
+  const trim = '#cbd5e1';
+  const mic = '#1e293b';
+
+  const parts: GeoPart[] = [
+    // 底部配重基座（精确接地 y = -0.50）
+    { geometry: new THREE.BoxGeometry(0.86, 0.09, 0.84).translate(0, -0.455, 0), color: darkWood },
+    // 主体斜梯感立柱
+    { geometry: new THREE.BoxGeometry(0.68, 0.78, 0.56).translate(0, -0.02, 0.02), color: wood },
+    // 正面徽标装饰条（面向观众 +Z）
+    { geometry: new THREE.BoxGeometry(0.46, 0.42, 0.04).translate(0, 0.08, 0.30), color: trim },
+    // 倾斜阅读面板（面向演讲者）
+    { geometry: new THREE.BoxGeometry(0.94, 0.075, 0.82).rotateX(-0.26).translate(0, 0.40, 0), color: wood },
+    // 顶部金属挡书沿
+    { geometry: new THREE.BoxGeometry(0.92, 0.04, 0.05).translate(0, 0.33, -0.37), color: trim },
+    // 细长鹅颈麦克风
+    { geometry: new THREE.CylinderGeometry(0.025, 0.025, 0.14, 10).rotateX(0.35).translate(0.18, 0.44, 0.12), color: mic },
+  ];
+
+  return mergeColoredParts(parts);
+}
+
+/**
+ * 音控台单位模型（归一化至 [-0.5, 0.5]）：
+ * - 封闭式暗灰台体 + 操作桌面 + 双调音控制面板 + 后侧双倾角监视屏。
+ */
+export function buildRealisticAvDeskGeometry(): THREE.BufferGeometry {
+  const body = '#334155';
+  const top = '#475569';
+  const consolePad = '#1e293b';
+  const monitor = '#0f172a';
+  const screenGlow = '#38bdf8';
+
+  const parts: GeoPart[] = [
+    // 主柜体（精确接地 y = -0.50）
+    { geometry: new THREE.BoxGeometry(0.94, 0.78, 0.78).translate(0, -0.11, 0), color: body },
+    // 桌面台板
+    { geometry: new THREE.BoxGeometry(1.0, 0.07, 0.90).translate(0, 0.30, 0), color: top },
+    // 左右调音台/控台面板
+    { geometry: new THREE.BoxGeometry(0.40, 0.04, 0.50).translate(-0.22, 0.35, 0.08), color: consolePad },
+    { geometry: new THREE.BoxGeometry(0.30, 0.04, 0.50).translate(0.24, 0.35, 0.08), color: consolePad },
+    // 后侧双监视器与支架
+    { geometry: new THREE.BoxGeometry(0.05, 0.12, 0.05).translate(-0.20, 0.38, -0.26), color: consolePad },
+    { geometry: new THREE.BoxGeometry(0.05, 0.12, 0.05).translate(0.20, 0.38, -0.26), color: consolePad },
+    { geometry: new THREE.BoxGeometry(0.32, 0.20, 0.035).translate(-0.20, 0.42, -0.24), color: monitor },
+    { geometry: new THREE.BoxGeometry(0.32, 0.20, 0.035).translate(0.20, 0.42, -0.24), color: monitor },
+    // 微弱屏幕状态亮边
+    { geometry: new THREE.BoxGeometry(0.28, 0.025, 0.02).translate(-0.20, 0.47, -0.215), color: screenGlow },
+    { geometry: new THREE.BoxGeometry(0.28, 0.025, 0.02).translate(0.20, 0.47, -0.215), color: screenGlow },
+  ];
+
+  return mergeColoredParts(parts);
+}
+
+/**
+ * 摄像机位单位模型（归一化至 [-0.5, 0.5]）：
+ * - 三脚架斜撑 + 云台中心柱 + 摄像机身 + 面向舞台（-Z）的镜头筒。
+ */
+export function buildRealisticCameraGeometry(): THREE.BufferGeometry {
+  const metal = '#334155';
+  const body = '#1e293b';
+  const lens = '#0f172a';
+  const accent = '#64748b';
+
+  const parts: GeoPart[] = [
+    // 三脚架斜腿（底端接近 y = -0.50）
+    { geometry: new THREE.CylinderGeometry(0.035, 0.025, 0.80, 10).rotateX(0.32).translate(0, -0.14, 0.18), color: metal },
+    { geometry: new THREE.CylinderGeometry(0.035, 0.025, 0.80, 10).rotateZ(-0.28).rotateX(-0.18).translate(-0.17, -0.14, -0.10), color: metal },
+    { geometry: new THREE.CylinderGeometry(0.035, 0.025, 0.80, 10).rotateZ(0.28).rotateX(-0.18).translate(0.17, -0.14, -0.10), color: metal },
+    // 接地脚垫环
+    { geometry: new THREE.CylinderGeometry(0.06, 0.06, 0.03, 10).translate(0, -0.485, 0.30), color: accent },
+    { geometry: new THREE.CylinderGeometry(0.06, 0.06, 0.03, 10).translate(-0.28, -0.485, -0.18), color: accent },
+    { geometry: new THREE.CylinderGeometry(0.06, 0.06, 0.03, 10).translate(0.28, -0.485, -0.18), color: accent },
+    // 云台中心柱
+    { geometry: new THREE.CylinderGeometry(0.075, 0.075, 0.14, 14).translate(0, 0.25, 0), color: accent },
+    // 机身
+    { geometry: new THREE.BoxGeometry(0.34, 0.22, 0.42).translate(0, 0.39, 0.04), color: body },
+    // 面向舞台（-Z）的长镜头筒
+    { geometry: new THREE.CylinderGeometry(0.095, 0.075, 0.28, 16).rotateX(Math.PI / 2).translate(0, 0.39, -0.28), color: lens },
+  ];
+
+  return mergeColoredParts(parts);
+}
+
+/**
+ * 签到台单位模型（归一化至 [-0.5, 0.5]）：
+ * - 踢脚内收底座 + 清新青白前饰面 + 高位接待台面与内侧工作台面。
+ */
+export function buildRealisticReceptionGeometry(): THREE.BufferGeometry {
+  const plinth = '#334155';
+  const facade = '#f8fafc';
+  const accent = '#0d9488';
+  const top = '#e2e8f0';
+
+  const parts: GeoPart[] = [
+    // 内收踢脚线底座（精确接地 y = -0.50）
+    { geometry: new THREE.BoxGeometry(0.94, 0.10, 0.80).translate(0, -0.45, 0), color: plinth },
+    // 柜体主立面
+    { geometry: new THREE.BoxGeometry(0.98, 0.72, 0.86).translate(0, -0.04, 0), color: facade },
+    // 前立面品牌青色装饰腰带
+    { geometry: new THREE.BoxGeometry(0.99, 0.10, 0.04).translate(0, 0.10, 0.43), color: accent },
+    // 顶部工作台面
+    { geometry: new THREE.BoxGeometry(1.0, 0.06, 0.94).translate(0, 0.35, 0), color: top },
+    // 外侧加高接待挡板
+    { geometry: new THREE.BoxGeometry(1.0, 0.12, 0.24).translate(0, 0.44, 0.35), color: facade },
+  ];
+
+  return mergeColoredParts(parts);
+}
+
+/**
+ * 全部写实程序化 3D 家具与设备资产包（均使用 MeshStandardMaterial 承接场景光照）。
  */
 export function createRealisticFurnitureAssets(): {
   assets: Map<string, ThreeAsset>;
@@ -181,6 +356,12 @@ export function createRealisticFurnitureAssets(): {
   const chairGeo = buildRealisticChairGeometry();
   const roundGeo = buildRealisticRoundTableGeometry();
   const rectGeo = buildRealisticRectTableGeometry();
+  const stageGeo = buildRealisticStageGeometry();
+  const screenGeo = buildRealisticScreenGeometry();
+  const podiumGeo = buildRealisticPodiumGeometry();
+  const avDeskGeo = buildRealisticAvDeskGeometry();
+  const cameraGeo = buildRealisticCameraGeometry();
+  const receptionGeo = buildRealisticReceptionGeometry();
 
   const chairMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -191,6 +372,11 @@ export function createRealisticFurnitureAssets(): {
     vertexColors: true,
     roughness: 0.46,
     metalness: 0.06,
+  });
+  const equipMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.50,
+    metalness: 0.14,
   });
   const stageMaterial = new THREE.MeshStandardMaterial({
     color: '#cbd5e1',
@@ -207,6 +393,12 @@ export function createRealisticFurnitureAssets(): {
     ['banquet-chair', { geometry: chairGeo, material: chairMat }],
     ['round-table', { geometry: roundGeo, material: tableMat }],
     ['rect-table', { geometry: rectGeo, material: tableMat }],
+    ['stage', { geometry: stageGeo, material: equipMat }],
+    ['x-screen', { geometry: screenGeo, material: equipMat }],
+    ['x-podium', { geometry: podiumGeo, material: equipMat }],
+    ['x-av-desk', { geometry: avDeskGeo, material: equipMat }],
+    ['x-camera', { geometry: cameraGeo, material: equipMat }],
+    ['x-reception', { geometry: receptionGeo, material: equipMat }],
   ]);
 
   return {
@@ -217,8 +409,15 @@ export function createRealisticFurnitureAssets(): {
       chairGeo.dispose();
       roundGeo.dispose();
       rectGeo.dispose();
+      stageGeo.dispose();
+      screenGeo.dispose();
+      podiumGeo.dispose();
+      avDeskGeo.dispose();
+      cameraGeo.dispose();
+      receptionGeo.dispose();
       chairMat.dispose();
       tableMat.dispose();
+      equipMat.dispose();
       stageMaterial.dispose();
       partMaterial.dispose();
       assets.clear();

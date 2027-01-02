@@ -110,9 +110,11 @@ export function buildH5VenueDocument(
       height: e.height,
       rotation: yawRadToClockwiseDeg(e.rotationY),
       appearance: {
-        // 3D 自定义圆桌/长桌使用顶点色（浅亚麻桌面 + 深金属底座），需传浅白避免 instanceColor 将桌面压暗。
+        // 3D 自定义顶点色模型（圆桌/长桌/舞台/大屏/演讲台/音控台/摄像机/签到台）需传浅白避免 instanceColor 压暗固有色。
         color:
-          kind === 'table' && e.kind !== 'U_SHAPE' && e.kind !== 'CLASSROOM' && e.kind !== 'VIP_SOFA'
+          kind === 'stage' ||
+          isCustomEquip ||
+          (kind === 'table' && e.kind !== 'U_SHAPE' && e.kind !== 'CLASSROOM' && e.kind !== 'VIP_SOFA')
             ? '#f8fafc'
             : '#314d69',
         tableShape: e.kind === 'ROUND_TABLE' ? 'circle' : 'rect',
