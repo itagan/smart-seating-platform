@@ -1974,7 +1974,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     bar.id = 'ssp-static-demo-badge';
     const posStyle =
       appKind === 'h5'
-        ? 'position:fixed;left:8px;bottom:calc(34px + env(safe-area-inset-bottom, 0px));z-index:10;'
+        ? 'position:fixed;left:8px;top:calc(150px + env(safe-area-inset-top, 0px));z-index:15;'
         : 'position:fixed;right:8px;bottom:0;z-index:1200;';
     bar.setAttribute(
       'style',
