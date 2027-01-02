@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMockDataSource } from "../../../shared/api-transport";
 import { resolveEditorShortcut } from "@itagan/venue-engine/interaction";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElButton, ElInput, ElOption, ElSelect } from "../ep";
@@ -210,7 +211,7 @@ const {
   chooseEvent,
   openDraft,
 });
-const isMockShowcase = import.meta.env.VITE_DATA_SOURCE === 'mock';
+const isMockShowcase = isMockDataSource();
 const navigationLockReason = computed(() =>
   phase.value === 'unknown'
     ? '上一条保存结果待确认，请先查回或处理'
@@ -472,7 +473,7 @@ function onOutsideSceneManagement(event: PointerEvent) {
 onMounted(async () => {
   window.addEventListener('pointerdown', onOutsideSceneManagement);
   /* 静态演示模式免登录直接进入演示活动与会场草稿，无需真实后端。 */
-  if (import.meta.env.VITE_DATA_SOURCE === 'mock' && !signedIn.value) {
+  if (isMockDataSource() && !signedIn.value) {
     await signIn('demo', 'demo');
     const demoEvent = events.value[0];
     if (demoEvent) {

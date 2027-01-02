@@ -1,3 +1,4 @@
+import { getApiTransport, type ApiTransport } from "../../../shared/api-transport";
 import type {
   CreateSeatingPlanInput,
   DraftSummary,
@@ -32,11 +33,11 @@ export class SeatingHttpError extends Error {
  * 同源排座与发布态 API 客户端，严格对接 contracts/seating-h5-api-v2.openapi.json。
  * 不在底层悄悄重试写命令，所有断线或 503 交由调用方按 commandId 查回或显式原键重试。
  */
-export function h5SeatingApi(authorization: string) {
+export function h5SeatingApi(authorization: string, transport: ApiTransport = getApiTransport()) {
   const root = "/api/v2/events";
 
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const response = await fetch(path, {
+    const response = await transport(path, {
       ...init,
       headers: {
         Authorization: authorization,

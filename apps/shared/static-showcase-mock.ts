@@ -6,6 +6,27 @@
  * 普通构建（未设置 VITE_DATA_SOURCE=mock）不会引入或激活本模块。
  */
 
+import { registerApiTransport, type ApiTransport } from './api-transport';
+import {
+  buildMeetingProposals,
+  buildShowcaseDocument,
+  buildTableSlots,
+  DEMO_SHOWCASE_CASES,
+  runDemoSolver,
+} from './static-showcase-mock-helpers';
+
+export type MockStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+let activeStorage: MockStorage | null = null;
+
+function getStorage(): MockStorage | null {
+  if (activeStorage !== null) return activeStorage;
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    return window.sessionStorage;
+  }
+  return null;
+}
+
 const STORAGE_KEY = 'ssp-static-showcase-v1';
 const DEMO_EVENT_ID = 'showcase-summit-2027';
 const DEMO_DRAFT_ID = 'draft-summit-v1';
@@ -380,6 +401,9 @@ type AnyDoc = typeof DEMO_DOCUMENT & Record<string, any>;
 type DraftEntry = { commandId: string; label: string; snapshot: AnyDoc };
 
 interface LocalStore {
+  eventId?: string;
+  eventName?: string;
+  draftId?: string;
   draftRevision: number;
   document: AnyDoc;
   undoStack: DraftEntry[];
@@ -401,8 +425,14 @@ interface LocalStore {
   seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
   ruleRevision: number;
   ruleSet: Record<string, any>;
+  rulePresets?: Record<string, any>[];
+  reviews?: Record<string, any>[];
+  venueTemplates?: Record<string, any>[];
+  eventTemplates?: Record<string, any>[];
+  personFields?: { fieldId: string; key: string; label: string }[];
+  solverTasks?: Record<string, Record<string, any>>;
   lastSpaceReport: Record<string, any> | null;
-  activeReleaseId: string;
+  activeReleaseId: string | null;
   releases: {
     summary: typeof DEMO_RELEASE_SUMMARY;
     document: AnyDoc;
@@ -411,6 +441,7 @@ interface LocalStore {
     seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
   }[];
   commandReceipts: Record<string, Record<string, any>>;
+  extraEvents?: Record<string, LocalStore>;
   blankEvents?: Record<string, { eventId: string; name: string; draftId: string; planId: string; document: AnyDoc; draftRevision: number; planRevision: number }>;
   seq: number;
 }
@@ -453,6 +484,9 @@ function createInitialStore(): LocalStore {
   const initialAssignments = cloneJson(DEMO_ASSIGNMENTS);
   const initialSeatStates = cloneJson(DEMO_SEAT_STATES);
   return {
+    eventId: DEMO_EVENT_ID,
+    eventName: DEMO_EVENT.name,
+    draftId: DEMO_DRAFT_ID,
     draftRevision: DEMO_DRAFT_STATE.revision,
     document: initialDoc,
     undoStack: [],
@@ -465,6 +499,12 @@ function createInitialStore(): LocalStore {
     seatStates: initialSeatStates,
     ruleRevision: 1,
     ruleSet: createInitialRuleSet(),
+    rulePresets: [],
+    reviews: [],
+    venueTemplates: [],
+    eventTemplates: [],
+    personFields: [],
+    solverTasks: {},
     lastSpaceReport: null,
     activeReleaseId: DEMO_RELEASE_ID,
     releases: [
@@ -477,14 +517,70 @@ function createInitialStore(): LocalStore {
       },
     ],
     commandReceipts: {},
+    extraEvents: {},
     blankEvents: {},
     seq: 1,
   };
 }
 
+function createEmptyEventStore(eventId: string, eventName: string, draftId: string, planId: string, document: AnyDoc): LocalStore {
+  return {
+    eventId,
+    eventName,
+    draftId,
+    draftRevision: 1,
+    document,
+    undoStack: [],
+    redoStack: [],
+    planId,
+    planName: '初始排座',
+    planRevision: 1,
+    people: [],
+    assignments: [],
+    seatStates: [],
+    ruleRevision: 1,
+    ruleSet: { schemaVersion: 1, rules: [] },
+    rulePresets: [],
+    reviews: [],
+    venueTemplates: [],
+    eventTemplates: [],
+    personFields: [],
+    solverTasks: {},
+    lastSpaceReport: null,
+    activeReleaseId: null,
+    releases: [],
+    commandReceipts: {},
+    seq: 1,
+  };
+}
+
+function resolveEventStore(root: LocalStore, path: string): LocalStore {
+  const m = path.match(/^\/api\/v2\/events\/([^/]+)/);
+  if (!m) return root;
+  const eventId = decodeURIComponent(m[1]);
+  if (eventId === DEMO_EVENT_ID || eventId === 'blank') return root;
+  root.extraEvents = root.extraEvents ?? {};
+  if (root.extraEvents[eventId]) return root.extraEvents[eventId];
+  const legacyBlank = root.blankEvents?.[eventId];
+  if (legacyBlank) {
+    const migrated = createEmptyEventStore(
+      legacyBlank.eventId,
+      legacyBlank.name,
+      legacyBlank.draftId,
+      legacyBlank.planId,
+      legacyBlank.document,
+    );
+    migrated.draftRevision = legacyBlank.draftRevision;
+    migrated.planRevision = legacyBlank.planRevision;
+    root.extraEvents[eventId] = migrated;
+    return migrated;
+  }
+  return root;
+}
+
 function loadStore(): LocalStore {
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = getStorage()?.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LocalStore>;
       if (parsed && parsed.document && Array.isArray(parsed.releases)) {
@@ -499,7 +595,14 @@ function loadStore(): LocalStore {
           ruleSet: parsed.ruleSet || fallback.ruleSet,
           lastSpaceReport: parsed.lastSpaceReport ?? null,
           commandReceipts: parsed.commandReceipts ?? {},
+          extraEvents: parsed.extraEvents ?? {},
           blankEvents: parsed.blankEvents ?? {},
+          rulePresets: Array.isArray(parsed.rulePresets) ? parsed.rulePresets : [],
+          reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+          venueTemplates: Array.isArray(parsed.venueTemplates) ? parsed.venueTemplates : [],
+          eventTemplates: Array.isArray(parsed.eventTemplates) ? parsed.eventTemplates : [],
+          personFields: Array.isArray(parsed.personFields) ? parsed.personFields : [],
+          solverTasks: parsed.solverTasks ?? {},
         };
       }
     }
@@ -511,7 +614,7 @@ function loadStore(): LocalStore {
 
 function saveStore(store: LocalStore) {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+    getStorage()?.setItem(STORAGE_KEY, JSON.stringify(store));
   } catch {
     // 忽略浏览器隐私模式配额限制
   }
@@ -525,7 +628,7 @@ function draftStateView(store: LocalStore) {
   const topUndo = store.undoStack[store.undoStack.length - 1];
   const topRedo = store.redoStack[store.redoStack.length - 1];
   return {
-    draftId: DEMO_DRAFT_ID,
+    draftId: store.draftId || DEMO_DRAFT_ID,
     revision: store.draftRevision,
     history: {
       undo: topUndo ? { commandId: topUndo.commandId, label: topUndo.label } : null,
@@ -540,7 +643,7 @@ function planStateView(store: LocalStore) {
   return {
     planId: store.planId,
     name: store.planName,
-    draftId: DEMO_DRAFT_ID,
+    draftId: store.draftId || DEMO_DRAFT_ID,
     draftRevision: store.draftRevision,
     planRevision: store.planRevision,
     assignedCount: store.assignments.length,
@@ -559,7 +662,7 @@ function planSummaryView(store: LocalStore) {
   return {
     planId: store.planId,
     name: store.planName,
-    draftId: DEMO_DRAFT_ID,
+    draftId: store.draftId || DEMO_DRAFT_ID,
     draftRevision: store.draftRevision,
     planRevision: store.planRevision,
     assignedCount: store.assignments.length,
@@ -604,6 +707,18 @@ function handleLookupFromStore(store: LocalStore, q: string, releaseId?: string 
   const rel =
     store.releases.find((r) => r.summary.releaseId === (releaseId || store.activeReleaseId)) ??
     store.releases[store.releases.length - 1];
+  if (!rel) {
+    return {
+      releaseId: '',
+      releaseName: '',
+      planVersionId: '',
+      publishedAt: '',
+      query: q,
+      totalMatches: 0,
+      truncated: false,
+      matches: [],
+    };
+  }
   const entities = (rel.document.entities ?? []) as any[];
   const kw = q.trim().toLowerCase();
 
@@ -681,7 +796,7 @@ function handleLookupFromStore(store: LocalStore, q: string, releaseId?: string 
   };
 }
 
-function buildDemoSpaceReport(store: LocalStore) {
+function buildDemoSpaceReport(store: LocalStore, root: LocalStore) {
   const features = (store.document.features ?? []) as any[];
   const entities = (store.document.entities ?? []) as any[];
   const report = {
@@ -750,7 +865,7 @@ function buildDemoSpaceReport(store: LocalStore) {
     ],
   };
   store.lastSpaceReport = report;
-  saveStore(store);
+  saveStore(root);
   return { currentRevision: store.draftRevision, report };
 }
 
@@ -763,7 +878,7 @@ function parseBody(init?: RequestInit): Record<string, any> {
   }
 }
 
-function applyDraftCommand(store: LocalStore, body: Record<string, any>) {
+function applyDraftCommand(store: LocalStore, root: LocalStore, body: Record<string, any>) {
   const type = String(body.type ?? '');
   const commandId = String(body.commandId ?? `cmd-${Date.now()}-${store.seq++}`);
   const pushUndo = (label: string) => {
@@ -778,7 +893,7 @@ function applyDraftCommand(store: LocalStore, body: Record<string, any>) {
     store.redoStack.push({ commandId: entry.commandId, label: entry.label, snapshot: cloneJson(store.document) });
     store.document = entry.snapshot;
     store.draftRevision += 1;
-    saveStore(store);
+    saveStore(root);
     return jsonResponse({ commandId, state: draftStateView(store) });
   }
   if (type === 'RedoDraft') {
@@ -787,7 +902,26 @@ function applyDraftCommand(store: LocalStore, body: Record<string, any>) {
     store.undoStack.push({ commandId: entry.commandId, label: entry.label, snapshot: cloneJson(store.document) });
     store.document = entry.snapshot;
     store.draftRevision += 1;
-    saveStore(store);
+    saveStore(root);
+    return jsonResponse({ commandId, state: draftStateView(store) });
+  }
+  if (type === 'RestoreDraftHistory') {
+    const targetId = String(body.targetCommandId ?? '');
+    const direction = String(body.direction ?? 'UNDO').toUpperCase();
+    const stack = direction === 'REDO' ? store.redoStack : store.undoStack;
+    const opp = direction === 'REDO' ? store.undoStack : store.redoStack;
+    const idx = stack.findIndex((e) => e.commandId === targetId);
+    if (idx < 0) return jsonResponse({ code: 'HISTORY_NOT_FOUND', message: '未找到指定历史检查点' }, 404);
+    let restored: DraftEntry | undefined;
+    while (stack.length > idx) {
+      const entry = stack.pop()!;
+      opp.push({ commandId: entry.commandId, label: entry.label, snapshot: cloneJson(store.document) });
+      store.document = entry.snapshot;
+      restored = entry;
+    }
+    if (!restored) return jsonResponse({ code: 'HISTORY_NOT_FOUND', message: '未找到指定历史检查点' }, 404);
+    store.draftRevision += 1;
+    saveStore(root);
     return jsonResponse({ commandId, state: draftStateView(store) });
   }
   if (type === 'ConfigureRoom' && body.room) {
@@ -932,19 +1066,121 @@ function applyDraftCommand(store: LocalStore, body: Record<string, any>) {
     } else {
       return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持批量模式：${mode}` }, 400);
     }
+  } else if (type === 'ConfigureTable' && body.entityId && body.table) {
+    const target = (store.document.entities as any[]).find((e) => e.entityId === body.entityId);
+    if (!target) return jsonResponse({ code: 'ENTITY_NOT_FOUND', message: '未找到目标桌台' }, 404);
+    pushUndo(`重配${target.name}`);
+    const prevAnchors = (target.anchors ?? []) as any[];
+    const calc = buildTableSlots(target.kind, body.table);
+    target.width = calc.width;
+    target.depth = calc.depth;
+    const prevBySlot = new Map(prevAnchors.map((a) => [a.slot, a]));
+    const nextAnchors = calc.slots.map((s, idx) => {
+      const old = prevBySlot.get(s.slot);
+      return {
+        seatId: old?.seatId ?? `${target.entityId}-s-${store.seq++}-${idx + 1}`,
+        anchorId: old?.anchorId ?? `${target.entityId}-a-${store.seq++}-${idx + 1}`,
+        slot: s.slot,
+        code: s.code,
+        x: s.x,
+        z: s.z,
+        locked: Boolean(old?.locked),
+      };
+    });
+    const keptIds = new Set(nextAnchors.map((a) => a.seatId));
+    const removedIds = new Set(prevAnchors.map((a) => a.seatId).filter((id) => !keptIds.has(id)));
+    if (removedIds.size > 0) {
+      store.assignments = store.assignments.filter((a) => !removedIds.has(a.seatId));
+      store.seatStates = store.seatStates.filter((s) => !removedIds.has(s.seatId));
+    }
+    target.anchors = nextAnchors;
+    if (body.table.numberPrefix !== undefined || body.table.numberStart !== undefined) {
+      target.numbering = {
+        prefix: String(body.table.numberPrefix ?? ''),
+        start: Math.max(1, Math.floor(Number(body.table.numberStart ?? 1))),
+      };
+    }
+  } else if (type === 'GenerateMeetingLayout' && body.layout) {
+    const options = buildMeetingProposals(store.document, body.layout, store.draftRevision);
+    const desired = String(body.density ?? 'BALANCED').toUpperCase();
+    const proposal = options.proposals.find((p) => p.density === desired) ?? options.proposals[1] ?? options.proposals[0];
+    if (!proposal || !proposal.objects.length) {
+      return jsonResponse({ code: 'MEETING_LAYOUT_EMPTY', message: '当前房间或分区空间不足以生成该布局' }, 422);
+    }
+    pushUndo(`生成会场布局（${proposal.seatCount} 席）`);
+    for (const obj of proposal.objects) {
+      const id = `local-ml-${store.seq++}`;
+      (store.document.entities as any[]).push({
+        entityId: id,
+        templateVersionId: obj.templateVersionId,
+        kind: obj.kind,
+        name: obj.name,
+        x: obj.x,
+        z: obj.z,
+        rotationY: obj.rotationY ?? 0,
+        width: obj.width,
+        depth: obj.depth,
+        height: obj.height,
+        assetVersionId: null,
+        locked: false,
+        anchors: (obj.slots ?? []).map((s: any, i: number) => ({
+          seatId: `${id}-s-${i + 1}`,
+          anchorId: `${id}-a-${i + 1}`,
+          slot: s.slot,
+          code: s.code,
+          x: s.x,
+          z: s.z,
+          locked: false,
+        })),
+      });
+    }
+  } else if (type === 'PlaceTableTemplate') {
+    const tpl = (store.venueTemplates ?? []).find((t) => t.templateId === body.templateId);
+    const preset = tpl?.preset ?? DEMO_PRESETS[0];
+    const id = `local-tpl-${store.seq++}`;
+    pushUndo(`放置模板 ${tpl?.name ?? preset.name}`);
+    (store.document.entities as any[]).push({
+      entityId: id,
+      templateVersionId: preset.templateVersionId,
+      kind: preset.kind,
+      name: `${tpl?.name ?? preset.name} #${store.document.entities.length + 1}`,
+      x: Number(body.x ?? 15),
+      z: Number(body.z ?? 10),
+      rotationY: Number(body.rotationY ?? 0),
+      width: preset.width,
+      depth: preset.depth,
+      height: preset.height,
+      assetVersionId: null,
+      locked: false,
+      anchors: (preset.slots ?? []).map((s: any, i: number) => ({
+        seatId: `${id}-s-${i + 1}`,
+        anchorId: `${id}-a-${i + 1}`,
+        slot: s.slot,
+        code: s.code,
+        x: s.x,
+        z: s.z,
+        locked: false,
+      })),
+    });
   } else {
     return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持命令：${type}` }, 400);
   }
 
   store.draftRevision += 1;
-  saveStore(store);
+  saveStore(root);
   return jsonResponse({ commandId, state: draftStateView(store) });
 }
 
-function applyPlanCommand(store: LocalStore, body: Record<string, any>) {
+function applyPlanCommand(store: LocalStore, root: LocalStore, body: Record<string, any>) {
   const type = String(body.type ?? '');
   const commandId = String(body.commandId ?? `pcmd-${Date.now()}-${store.seq++}`);
-  if (type === 'AssignSeat') {
+  if (type === 'ReplaySeatBatch') {
+    const receipt = store.commandReceipts[String(body.sourceCommandId ?? '')];
+    if (receipt?.state?.assignments) {
+      store.assignments = cloneJson(receipt.state.assignments);
+      store.seatStates = cloneJson(receipt.state.seatStates ?? store.seatStates);
+    }
+  } else if (type === 'AssignSeat') {
     store.assignments = store.assignments.filter((a) => a.seatId !== body.seatId && a.personId !== body.personId);
     store.assignments.push({ seatId: String(body.seatId), personId: String(body.personId), locked: false });
   } else if (type === 'UnassignSeat') {
@@ -1005,11 +1241,11 @@ function applyPlanCommand(store: LocalStore, body: Record<string, any>) {
   store.planRevision += 1;
   const receipt = { commandId, state: planStateView(store) };
   store.commandReceipts[commandId] = cloneJson(receipt);
-  saveStore(store);
+  saveStore(root);
   return jsonResponse(receipt);
 }
 
-function applyPublishRelease(store: LocalStore, body: Record<string, any>) {
+function applyPublishRelease(store: LocalStore, root: LocalStore, body: Record<string, any>) {
   const versionNumber = store.releases.length + 1;
   const releaseId = String(body.releaseId ?? `rel-local-${versionNumber}`);
   const seats = allSeatsOf(store.document);
@@ -1034,34 +1270,53 @@ function applyPublishRelease(store: LocalStore, body: Record<string, any>) {
   };
   store.releases.push(detail);
   store.activeReleaseId = releaseId;
-  saveStore(store);
+  saveStore(root);
   return jsonResponse(detail);
 }
 
 let installed = false;
 
-/**
- * 安装本地持久化演示 Fetch 拦截器与角标切换条（仅在 VITE_DATA_SOURCE=mock 下调用）。
- */
-export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
-  if (installed || typeof window === 'undefined') return;
-  installed = true;
+export interface StaticShowcaseTransportOptions {
+  /** 可选自定义存储（测试时可传入内存实现，默认为浏览器 `sessionStorage`）。 */
+  storage?: MockStorage | null;
+  /** 解析相对 URL 时使用的基准 Origin，默认读取 `window.location.origin`。 */
+  baseOrigin?: string;
+  /** 非 `/api/` 请求的兜底传输器，默认走 `globalThis.fetch`。 */
+  fallback?: ApiTransport;
+}
 
-  const store = loadStore();
-  const originalFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+/**
+ * 创建纯本地数据适配器（实现 `ApiTransport`），无需全局覆盖 `window.fetch`。
+ * - 生产部署通过 `VITE_DATA_SOURCE=mock` 调用 `registerApiTransport(createStaticShowcaseTransport())`；
+ * - 单元测试可直接传入内存 `storage` 并注入 `venueDraftApi` / `seatingApi` / `h5SeatingApi`。
+ */
+export function createStaticShowcaseTransport(
+  options: StaticShowcaseTransportOptions = {},
+): ApiTransport {
+  if (options.storage !== undefined) {
+    activeStorage = options.storage;
+  }
+  const baseOrigin =
+    options.baseOrigin ??
+    (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1');
+  const fallback: ApiTransport =
+    options.fallback ?? ((input, init) => globalThis.fetch(input, init));
+  const rootStore = loadStore();
+
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     let parsed: URL;
     try {
-      parsed = new URL(urlStr, window.location.origin);
+      parsed = new URL(urlStr, baseOrigin);
     } catch {
-      return originalFetch(input, init);
+      return fallback(input, init);
     }
     const path = parsed.pathname;
     if (!path.startsWith('/api/')) {
-      return originalFetch(input, init);
+      return fallback(input, init);
     }
     const method = (init?.method ?? 'GET').toUpperCase();
+    const store = resolveEventStore(rootStore, path);
 
     if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const body = parseBody(init);
@@ -1072,7 +1327,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         const depth = Number(body.depth ?? 20);
         const height = Number(body.height ?? 6);
         const roomName = String(body.roomName ?? '').trim() || `${eventName} · 主会场`;
-        const eventId = `blank-${store.seq++}`;
+        const eventId = `blank-${rootStore.seq++}`;
         const draftId = `draft-${eventId}`;
         const planId = `plan-${eventId}`;
         const document: AnyDoc = {
@@ -1091,10 +1346,132 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
           entities: [],
           features: [],
         };
-        store.blankEvents = store.blankEvents ?? {};
-        store.blankEvents[eventId] = { eventId, name: eventName, draftId, planId, document, draftRevision: 1, planRevision: 1 };
-        saveStore(store);
+        rootStore.extraEvents = rootStore.extraEvents ?? {};
+        rootStore.extraEvents[eventId] = createEmptyEventStore(eventId, eventName, draftId, planId, document);
+        saveStore(rootStore);
         return jsonResponse({ eventId, draftId, planId, name: eventName }, 201);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/showcase-drafts$/.test(path) && method === 'POST') {
+        const caseKey = String(body.caseKey ?? 'summit-standard');
+        const customDoc = buildShowcaseDocument(caseKey, typeof body.name === 'string' ? body.name : undefined);
+        store.document = cloneJson(customDoc ?? DEMO_DOCUMENT) as AnyDoc;
+        store.draftRevision += 1;
+        store.undoStack = [];
+        store.redoStack = [];
+        store.assignments = [];
+        store.seatStates = [];
+        saveStore(rootStore);
+        return jsonResponse({ draftId: store.draftId || DEMO_DRAFT_ID, caseKey, eventId: store.eventId || DEMO_EVENT_ID });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts$/.test(path) && method === 'POST') {
+        const commandId = String(body.commandId ?? `mkdraft-${Date.now()}-${store.seq++}`);
+        const room = body.room ?? store.document.room;
+        store.draftId = String(body.draftId ?? `draft-local-${store.seq++}`);
+        store.document = {
+          schemaVersion: 2,
+          sceneId: store.draftId,
+          coordinateSystem: 'Y_UP_METERS',
+          origin: 'NORTHWEST_FLOOR',
+          room: {
+            roomId: `room-${store.draftId}`,
+            name: String(room.name ?? '新建演示会场'),
+            width: Number(room.width ?? 24),
+            depth: Number(room.depth ?? 16),
+            height: Number(room.height ?? 5),
+            source: room.source ?? { kind: 'USER_UNVERIFIED', detail: '本地演示创建' },
+          },
+          entities: [],
+          features: [],
+        };
+        store.draftRevision = 1;
+        store.undoStack = [];
+        store.redoStack = [];
+        saveStore(rootStore);
+        return jsonResponse({ commandId, state: draftStateView(store) });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/from-template$/.test(path) && method === 'POST') {
+        const commandId = String(body.commandId ?? `mkdraft-tpl-${Date.now()}-${store.seq++}`);
+        store.draftId = String(body.draftId ?? `draft-tpl-${store.seq++}`);
+        if (typeof body.roomName === 'string' && body.roomName.trim()) {
+          store.document.room.name = body.roomName.trim();
+        }
+        store.draftRevision = 1;
+        saveStore(rootStore);
+        return jsonResponse({ commandId, state: draftStateView(store) });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/table-preview$/.test(path)) {
+        const target = (store.document.entities as any[]).find((e) => e.entityId === body.entityId);
+        const kind = target?.kind ?? 'ROUND_TABLE';
+        const prevSlots = new Set<string>(((target?.anchors ?? []) as any[]).map((a) => String(a.slot)));
+        const calc = buildTableSlots(kind, body.table ?? {});
+        const retained = calc.slots.filter((s) => prevSlots.has(s.slot)).length;
+        const added = calc.slots.length - retained;
+        const removed = Math.max(0, prevSlots.size - retained);
+        return jsonResponse({
+          baseRevision: store.draftRevision,
+          width: calc.width,
+          depth: calc.depth,
+          slots: calc.slots,
+          retained,
+          added,
+          removed,
+        });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/meeting-options$/.test(path)) {
+        return jsonResponse(buildMeetingProposals(store.document, body.layout ?? {}, store.draftRevision));
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/review-versions$/.test(path)) {
+        store.reviews = store.reviews ?? [];
+        const version = store.reviews.length + 1;
+        const seats = allSeatsOf(store.document);
+        const review = {
+          summary: {
+            reviewId: `rev-${store.seq++}`,
+            version,
+            name: String(body.name ?? `评审快照 v${version}`).trim() || `评审快照 v${version}`,
+            baseRevision: store.draftRevision,
+            createdAt: new Date().toISOString(),
+            createdBy: '本地演示用户',
+            documentHash: `mock-hash-${store.draftRevision}-${version}`,
+            objectCount: store.document.entities.length,
+            seatCount: seats.length,
+            featureCount: store.document.features.length,
+          },
+          snapshot: {
+            formatVersion: 1,
+            document: cloneJson(store.document),
+            spaceReport: store.lastSpaceReport ? cloneJson(store.lastSpaceReport) : null,
+          },
+        };
+        store.reviews.push(review);
+        saveStore(rootStore);
+        return jsonResponse({ currentRevision: store.draftRevision, version: review });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/template-save-preview$/.test(path)) {
+        return jsonResponse({
+          baseRevision: store.draftRevision,
+          name: String(body.name ?? '自定义模板'),
+          objectCount: Array.isArray(body.entityIds) ? body.entityIds.length : store.document.entities.length,
+          seatCount: allSeatsOf(store.document).length,
+          warnings: [],
+        });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/template-versions$/.test(path)) {
+        store.venueTemplates = store.venueTemplates ?? [];
+        const tpl = {
+          templateId: String(body.templateId ?? `vtpl-${store.seq++}`),
+          version: 1,
+          name: String(body.name ?? '自定义模板'),
+          kind: String(body.kind ?? 'TABLE'),
+          createdAt: new Date().toISOString(),
+          preset: DEMO_PRESETS[0],
+        };
+        store.venueTemplates.push(tpl);
+        saveStore(rootStore);
+        return jsonResponse(tpl);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/template-instance-preview$/.test(path)) {
+        return jsonResponse({ baseRevision: store.draftRevision, impactedCount: 0, conflicts: [] });
       }
       if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/batch-preview$/.test(path)) {
         const batch = (body.batch ?? {}) as Record<string, any>;
@@ -1136,10 +1513,103 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         });
       }
       if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/space-reports$/.test(path)) {
-        return jsonResponse(buildDemoSpaceReport(store));
+        return jsonResponse(buildDemoSpaceReport(store, rootStore));
       }
       if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/commands$/.test(path)) {
-        return applyDraftCommand(store, body);
+        return applyDraftCommand(store, rootStore, body);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/person-fields\/preview$/.test(path)) {
+        return jsonResponse({
+          key: String(body.key ?? ''),
+          label: String(body.label ?? ''),
+          affectedPeopleCount: store.people.length,
+          warnings: [],
+        });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/person-fields$/.test(path)) {
+        store.personFields = store.personFields ?? [];
+        const field = {
+          fieldId: `fld-${store.seq++}`,
+          key: String(body.key ?? `field_${store.seq}`),
+          label: String(body.label ?? body.key ?? '自定义字段'),
+        };
+        store.personFields.push(field);
+        saveStore(rootStore);
+        return jsonResponse({ commandId: String(body.commandId ?? `fldcmd-${store.seq}`), field });
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rule-presets$/.test(path)) {
+        store.rulePresets = store.rulePresets ?? [];
+        const preset = {
+          presetId: `rpre-${store.seq++}`,
+          name: String(body.name ?? '自定义规则预设'),
+          version: 1,
+          ruleSet: cloneJson(body.ruleSet ?? store.ruleSet),
+          createdAt: new Date().toISOString(),
+        };
+        store.rulePresets.push(preset);
+        saveStore(rootStore);
+        return jsonResponse(preset);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/solver-tasks$/.test(path)) {
+        const taskId = `solver-${store.seq++}`;
+        const ruleSet = Array.isArray(body.rules)
+          ? { schemaVersion: 1, rules: body.rules }
+          : store.ruleSet;
+        const result = runDemoSolver(store.document, store.people, store.assignments, store.seatStates, ruleSet, {
+          clearUnlocked: Boolean(body.clearUnlocked),
+          limit: typeof body.limit === 'number' ? body.limit : 500,
+          planRevision: store.planRevision,
+          ruleRevision: store.ruleRevision,
+          taskId,
+        });
+        store.solverTasks = store.solverTasks ?? {};
+        store.solverTasks[taskId] = result;
+        saveStore(rootStore);
+        return jsonResponse(result);
+      }
+      if (/^\/api\/v2\/(first-event|events\/[^/]+\/event-templates\/builtin)\/preview$/.test(path)) {
+        return jsonResponse({
+          scenarioKey: String(body.scenarioKey ?? 'summit'),
+          name: String(body.name ?? '内置演示活动'),
+          seatCount: 48,
+          warnings: [],
+        });
+      }
+      if (/^\/api\/v2\/(first-event|events\/[^/]+\/event-templates\/builtin)\/create$/.test(path)) {
+        const eventId = `blank-${rootStore.seq++}`;
+        const draftId = `draft-${eventId}`;
+        const planId = `plan-${eventId}`;
+        const eventName = String(body.candidate?.eventName ?? body.settings?.name ?? `内置会场 ${rootStore.seq}`);
+        const doc = cloneJson(buildShowcaseDocument('banquet-gala', eventName) ?? DEMO_DOCUMENT) as AnyDoc;
+        rootStore.extraEvents = rootStore.extraEvents ?? {};
+        rootStore.extraEvents[eventId] = createEmptyEventStore(eventId, eventName, draftId, planId, doc);
+        saveStore(rootStore);
+        return jsonResponse({ eventId, draftId, planId, name: eventName }, 201);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/event-templates\/(preview|create)$/.test(path)) {
+        if (path.endsWith('/preview')) {
+          return jsonResponse({ name: String(body.name ?? '模板活动'), version: Number(body.version ?? 1), warnings: [] });
+        }
+        const eventId = `blank-${rootStore.seq++}`;
+        const draftId = `draft-${eventId}`;
+        const planId = `plan-${eventId}`;
+        const eventName = String(body.eventName ?? `复制活动 ${rootStore.seq}`);
+        rootStore.extraEvents = rootStore.extraEvents ?? {};
+        rootStore.extraEvents[eventId] = createEmptyEventStore(eventId, eventName, draftId, planId, cloneJson(store.document));
+        saveStore(rootStore);
+        return jsonResponse({ eventId, draftId, planId, name: eventName }, 201);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/event-templates$/.test(path)) {
+        store.eventTemplates = store.eventTemplates ?? [];
+        const tpl = {
+          templateId: `etpl-${store.seq++}`,
+          version: 1,
+          name: String(body.name ?? '活动模板'),
+          createdAt: new Date().toISOString(),
+        };
+        store.eventTemplates.push(tpl);
+        saveStore(rootStore);
+        return jsonResponse(tpl);
       }
       if (method === 'POST' && /^\/api\/v2\/events\/[^/]+\/people\/batch$/.test(path)) {
         const commandId = String(body.commandId ?? `batchp-${Date.now()}-${store.seq++}`);
@@ -1218,7 +1688,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
           }
         }
         if (createdCount + updatedCount > 0) store.planRevision += 1;
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse({ commandId, createdCount, updatedCount, skippedCount, people: resultPeople });
       }
       const personMatch = path.match(/^\/api\/v2\/events\/[^/]+\/people\/([^/]+)$/);
@@ -1255,7 +1725,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
           target.customFields = cloneJson(body.customFields);
         }
         store.planRevision += 1;
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse({
           commandId: String(body.commandId ?? `upd-${Date.now()}-${store.seq++}`),
           person: cloneJson(target),
@@ -1284,7 +1754,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         const removedAssignmentCount = beforeLen - store.assignments.length;
         store.people.splice(idx, 1);
         store.planRevision += 1;
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse({ deleted: true, personId, removedAssignmentCount });
       }
       if (/^\/api\/v2\/events\/[^/]+\/people$/.test(path)) {
@@ -1307,7 +1777,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
           customFields: body.customFields && typeof body.customFields === 'object' ? body.customFields : {},
         };
         store.people.push(person);
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse({ commandId, person });
       }
       if (/^\/api\/v2\/events\/[^/]+\/plans$/.test(path)) {
@@ -1321,7 +1791,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         store.planRevision += 1;
         const receipt = { commandId, state: planStateView(store) };
         store.commandReceipts[commandId] = cloneJson(receipt);
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse(receipt);
       }
       if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rules\/validate$/.test(path)) {
@@ -1330,9 +1800,9 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
       if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rules$/.test(path)) {
         store.ruleSet = cloneJson(body.ruleSet ?? store.ruleSet);
         store.ruleRevision += 1;
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse({
-          eventId: DEMO_EVENT_ID,
+          eventId: store.eventId || DEMO_EVENT_ID,
           planId: store.planId,
           ruleRevision: store.ruleRevision,
           ruleSet: store.ruleSet,
@@ -1341,7 +1811,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         });
       }
       if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/commands$/.test(path)) {
-        return applyPlanCommand(store, body);
+        return applyPlanCommand(store, rootStore, body);
       }
       const activateMatch = path.match(/^\/api\/v2\/events\/[^/]+\/releases\/([^/]+)\/activate$/);
       if (activateMatch && method === 'POST') {
@@ -1351,37 +1821,64 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
           return jsonResponse({ code: 'RELEASE_NOT_FOUND', message: '活动内没有此发布版本' }, 404);
         }
         store.activeReleaseId = targetId;
-        saveStore(store);
+        saveStore(rootStore);
         return jsonResponse({
           activeReleaseId: store.activeReleaseId,
           items: store.releases.map((r) => r.summary),
         });
       }
       if (/^\/api\/v2\/events\/[^/]+\/releases$/.test(path)) {
-        return applyPublishRelease(store, body);
+        return applyPublishRelease(store, rootStore, body);
       }
       return jsonResponse({ code: 'STATIC_DEMO_UNSUPPORTED', message: '本地演示模式暂未模拟该写入接口。' }, 400);
     }
 
     if (path === '/api/v2/events') {
-      const extras = Object.values(store.blankEvents ?? {}).map((b) => ({ eventId: b.eventId, name: b.name, canEdit: true }));
-      return jsonResponse([DEMO_EVENT, ...extras]);
+      const extras = Object.values(rootStore.extraEvents ?? {}).map((b) => ({
+        eventId: b.eventId!,
+        name: b.eventName || b.document.room.name,
+        canEdit: true,
+      }));
+      const legacyExtras = Object.values(rootStore.blankEvents ?? {})
+        .filter((b) => !rootStore.extraEvents?.[b.eventId])
+        .map((b) => ({ eventId: b.eventId, name: b.name, canEdit: true }));
+      return jsonResponse([DEMO_EVENT, ...extras, ...legacyExtras]);
     }
-    if (path === '/api/v2/first-event') return jsonResponse({ allowed: false });
-    const blankMatch = path.match(/^\/api\/v2\/events\/(blank-[^/]+)\/(.*)$/);
-    if (blankMatch && store.blankEvents?.[blankMatch[1]]) {
-      const b = store.blankEvents[blankMatch[1]];
-      const sub = blankMatch[2];
-      if (sub === 'scene-drafts') return jsonResponse([{ draftId: b.draftId, revision: b.draftRevision, roomName: b.document.room.name }]);
-      if (sub === `scene-drafts/${b.draftId}`) return jsonResponse({ draftId: b.draftId, revision: b.draftRevision, history: { undo: null, redo: null }, document: b.document });
-      if (sub === 'people') return jsonResponse({ totalCount: 0, items: [] });
-      if (sub === 'releases') return jsonResponse({ activeReleaseId: null, items: [] });
-      if (sub === 'plans') return jsonResponse([{ planId: b.planId, name: '初始排座', draftId: b.draftId, draftRevision: b.draftRevision, planRevision: b.planRevision, assignedCount: 0, totalSeats: 0, updatedAt: new Date().toISOString() }]);
-      if (sub === `plans/${b.planId}`) return jsonResponse({ planId: b.planId, name: '初始排座', draftId: b.draftId, draftRevision: b.draftRevision, planRevision: b.planRevision, updatedAt: new Date().toISOString(), activeReleaseId: null, document: b.document, people: [], assignments: [], seatStates: [] });
-      if (sub === `plans/${b.planId}/rules`) return jsonResponse({ eventId: b.eventId, planId: b.planId, ruleRevision: 1, ruleSet: { schemaVersion: 1, rules: [] }, updatedBy: '本地演示用户', updatedAt: new Date().toISOString() });
+    if (path === '/api/v2/first-event') return jsonResponse({ allowed: true });
+    if (/^\/api\/v2\/events\/[^/]+\/showcase-cases$/.test(path)) {
+      return jsonResponse(DEMO_SHOWCASE_CASES);
     }
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts$/.test(path)) {
-      return jsonResponse([{ draftId: DEMO_DRAFT_ID, revision: store.draftRevision, roomName: store.document.room.name }]);
+      return jsonResponse([{ draftId: store.draftId || DEMO_DRAFT_ID, revision: store.draftRevision, roomName: store.document.room.name }]);
+    }
+    if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/review-versions$/.test(path)) {
+      return jsonResponse({ items: [...(store.reviews ?? [])].reverse().map((r) => r.summary), nextBeforeVersion: null });
+    }
+    const revMatch = path.match(/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/review-versions\/([^/]+)$/);
+    if (revMatch) {
+      const rid = decodeURIComponent(revMatch[1]);
+      const found = (store.reviews ?? []).find((r) => r.summary?.reviewId === rid);
+      if (!found) return jsonResponse({ code: 'REVIEW_NOT_FOUND', message: '未找到评审快照' }, 404);
+      return jsonResponse({ currentRevision: store.draftRevision, version: found });
+    }
+    if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/template-instances$/.test(path)) {
+      return jsonResponse([]);
+    }
+    if (/^\/api\/v2\/events\/[^/]+\/venue-templates$/.test(path)) {
+      return jsonResponse(store.venueTemplates ?? []);
+    }
+    const solverMatch = path.match(/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/solver-tasks\/([^/]+)$/);
+    if (solverMatch) {
+      const tid = decodeURIComponent(solverMatch[1]);
+      const found = store.solverTasks?.[tid];
+      if (!found) return jsonResponse({ code: 'SOLVER_TASK_NOT_FOUND', message: '未找到求解任务' }, 404);
+      return jsonResponse(found);
+    }
+    if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rule-presets$/.test(path) || path.endsWith('/rule-presets')) {
+      return jsonResponse(store.rulePresets ?? []);
+    }
+    if (path.endsWith('/event-templates')) {
+      return jsonResponse(store.eventTemplates ?? []);
     }
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/space-reports\/latest$/.test(path)) {
       return jsonResponse({ currentRevision: store.draftRevision, report: store.lastSpaceReport });
@@ -1406,7 +1903,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     }
     if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/rules$/.test(path)) {
       return jsonResponse({
-        eventId: DEMO_EVENT_ID,
+        eventId: store.eventId || DEMO_EVENT_ID,
         planId: store.planId,
         ruleRevision: store.ruleRevision,
         ruleSet: store.ruleSet,
@@ -1444,6 +1941,24 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     }
     return jsonResponse({ items: [] });
   };
+}
+
+/**
+ * 通过 `registerApiTransport` 注入本地数据适配器并挂载可折叠演示工具条
+ * （仅在 `VITE_DATA_SOURCE=mock` 下调用；不再全局覆盖 `window.fetch`）。
+ */
+export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
+  if (installed || typeof window === 'undefined') return;
+  installed = true;
+
+  registerApiTransport(
+    createStaticShowcaseTransport({
+      storage: window.sessionStorage,
+      baseOrigin: window.location.origin,
+      fallback: (input, init) => globalThis.fetch(input, init),
+    }),
+    'mock',
+  );
 
   /*
    * 挂载可折叠的本地交互演示角标、重置按钮及双端互跳链接。
@@ -1459,7 +1974,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     bar.id = 'ssp-static-demo-badge';
     const posStyle =
       appKind === 'h5'
-        ? 'position:fixed;left:8px;bottom:calc(34px + env(safe-area-inset-bottom, 0px));z-index:10;'
+        ? 'position:fixed;left:8px;top:calc(150px + env(safe-area-inset-top, 0px));z-index:15;'
         : 'position:fixed;right:8px;bottom:0;z-index:1200;';
     bar.setAttribute(
       'style',

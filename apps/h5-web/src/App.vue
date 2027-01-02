@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMockDataSource } from "../../shared/api-transport";
 import { createUuid } from "../../shared/uuid";
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import H5BindDraftDialog from "./components/H5BindDraftDialog.vue";
@@ -568,10 +569,6 @@ function triggerStageView() {
 }
 
 function handleZoneToggleClick() {
-  if (viewMode.value === "3d") {
-    statusMessage.value = "分区叠层仅支持 2D 平面视图，点击「2D」即可查看。";
-    return;
-  }
   showZones.value = !showZones.value;
 }
 
@@ -1268,7 +1265,7 @@ onMounted(() => {
   window.addEventListener("resize", syncViewportWidth);
   window.addEventListener("keydown", onGlobalKeyDown);
   applyHashDeepLink();
-  if (import.meta.env.VITE_DATA_SOURCE === "mock" && !signedIn.value) {
+  if (isMockDataSource() && !signedIn.value) {
     /* 静态演示模式免登录直接进入演示会场查座视角。 */
     void enterAsAttendee({ preferredEventId: "showcase-summit-2027" });
   } else if (!signedIn.value) {
@@ -1597,10 +1594,9 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              :class="{ active: showZones && viewMode === '2d', 'is-muted-hint': viewMode === '3d' }"
-              :aria-disabled="viewMode === '3d'"
-              :title="viewMode === '3d' ? '仅 2D 视图支持分区叠层' : '切换分区背景'"
-              :aria-label="viewMode === '3d' ? '分区背景（仅 2D 视图支持）' : '切换分区背景'"
+              :class="{ active: showZones }"
+              :title="showZones ? '隐藏分区参考区' : '显示分区参考区'"
+              :aria-label="showZones ? '隐藏分区参考区' : '显示分区参考区'"
               @click="handleZoneToggleClick"
             >
               分区

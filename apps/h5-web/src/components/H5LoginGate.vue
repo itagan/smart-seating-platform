@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMockDataSource } from "../../../shared/api-transport";
 import { computed, ref } from "vue";
 import { VanActionSheet, VanButton, VanField, VanTab, VanTabs, VanTag } from "../lib/vant";
 import type { EventSummary } from "../types/seating";
@@ -16,7 +17,7 @@ const DEMO_EVENT_PRESETS = [
   { eventId: "showcase-100", label: "百人圆桌宴会厅 (120席)", sampleTicket: "B100-00003" },
 ] as const;
 
-const isDemoEnv = import.meta.env.DEV || import.meta.env.VITE_DATA_SOURCE === "mock";
+const isDemoEnv = import.meta.env.DEV || isMockDataSource();
 
 const props = defineProps<{
   theme: "light" | "dark";

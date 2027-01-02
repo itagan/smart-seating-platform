@@ -1,3 +1,4 @@
+import { getApiTransport, type ApiTransport } from '../../../shared/api-transport';
 import type { MigrationCommand, MigrationInput, MigrationPreview, MigrationReceipt, MigrationReview, MigrationSelection } from './template-migration';
 import type { ImpactReport } from './template-impact';
 import type { FieldChange, FieldConfirmation, FieldPreview, FieldReceipt } from './roster-field-change';
@@ -51,7 +52,7 @@ export interface SolverTaskResult {
  * 新版桌面端排座 API 客户端，直接对接 `/api/v2/events/{eventId}`（SeatingController）。
  * 所有写操作均携带 `Idempotency-Key` 与 `baseRevision`，不自动重试模糊结果，由工作台显式查回。
  */
-export function seatingApi(authorization: string) {
+export function seatingApi(authorization: string, transport: ApiTransport = getApiTransport()) {
   const root = '/api/v2/events';
 
   async function request<T>(
@@ -62,7 +63,7 @@ export function seatingApi(authorization: string) {
     ruleRevision?: number,
   ): Promise<T> {
     const method = methodOverride ?? (body ? 'POST' : 'GET');
-    const response = await fetch(url, {
+    const response = await transport(url, {
       method,
       headers: {
         Authorization: authorization,
