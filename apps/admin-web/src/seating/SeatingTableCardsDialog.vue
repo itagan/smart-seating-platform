@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { ElDialog } from 'element-plus';
 import 'element-plus/es/components/dialog/style/css';
 import { ElButton, ElCheckbox, ElInput } from '../ep';
@@ -32,17 +32,41 @@ const visibleGroups = computed(() => {
   );
 });
 
+let activePrintCleanup: (() => void) | null = null;
+
+/**
+ * 触发浏览器打印桌签：仅在打印会话真实结束（afterprint、媒体查询退出 print 或弹窗卸载）时清理打印样式，
+ * 避免用户在系统打印预览框停留超过固定秒数后整页管理界面被错误打印。
+ */
 function printCards() {
+  activePrintCleanup?.();
   document.body.classList.add('printing-table-cards');
+  const media = typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+  let sawPrintMedia = false;
+  const onMediaChange = (event: MediaQueryListEvent) => {
+    if (event.matches) {
+      sawPrintMedia = true;
+    } else if (sawPrintMedia) {
+      cleanup();
+    }
+  };
   const cleanup = () => {
     document.body.classList.remove('printing-table-cards');
     window.removeEventListener('afterprint', cleanup);
+    if (media?.removeEventListener) media.removeEventListener('change', onMediaChange);
+    else if (media?.removeListener) media.removeListener(onMediaChange);
+    if (activePrintCleanup === cleanup) activePrintCleanup = null;
   };
+  activePrintCleanup = cleanup;
   window.addEventListener('afterprint', cleanup);
+  if (media?.addEventListener) media.addEventListener('change', onMediaChange);
+  else if (media?.addListener) media.addListener(onMediaChange);
   window.print();
-  // 某些浏览器或取消打印可能不触发 afterprint，兜底清理
-  setTimeout(cleanup, 2000);
 }
+
+onBeforeUnmount(() => {
+  activePrintCleanup?.();
+});
 </script>
 
 <template>

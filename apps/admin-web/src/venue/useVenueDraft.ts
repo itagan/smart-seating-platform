@@ -1077,7 +1077,7 @@ export function useVenueDraft(transport?: typeof fetch) {
   /**
    * 基于当前已确认草稿直接创建排座方案并发布一份 H5 只读生效快照，不改动当前草稿历史或修订。
    */
-  async function publishCurrentDraftToH5(releaseName: string, carryOverAssignments = true) {
+  async function publishCurrentDraftToH5(releaseName: string, carryOverAssignments = true, sourcePlanId?: string) {
     if (!client || !event.value?.canEdit || !state.value || lockedNavigation.value) return null;
     const eventId = event.value.eventId;
     const draftId = state.value.draftId;
@@ -1102,6 +1102,7 @@ export function useVenueDraft(transport?: typeof fetch) {
           name: `${roomName} · H5同步方案`,
         },
         carryOverAssignments,
+        sourcePlanId,
       );
       const releaseId = `rel-${createUuid().slice(0, 10)}`;
       const relCmd = `pub-${createUuid().slice(0, 10)}`;

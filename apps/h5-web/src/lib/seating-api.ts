@@ -73,12 +73,49 @@ export function h5SeatingApi(authorization: string) {
     },
     listPlans: (eventId: string) =>
       request<SeatingPlanSummary[]>(`${root}/${encodeURIComponent(eventId)}/plans`),
-    createPlan: (eventId: string, input: CreateSeatingPlanInput) =>
-      request<SeatingPlanCommandResult>(`${root}/${encodeURIComponent(eventId)}/plans`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": input.commandId },
-        body: JSON.stringify(input),
-      }),
+    createPlan: (
+      eventId: string,
+      input: CreateSeatingPlanInput,
+      options?: { carryOverAssignments?: boolean; sourcePlanId?: string },
+    ) => {
+      const params = new URLSearchParams();
+      if (options?.carryOverAssignments) params.set("carryOverAssignments", "true");
+      if (options?.sourcePlanId?.trim()) params.set("sourcePlanId", options.sourcePlanId.trim());
+      const query = params.toString();
+      return request<SeatingPlanCommandResult>(
+        `${root}/${encodeURIComponent(eventId)}/plans${query ? `?${query}` : ""}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": input.commandId },
+          body: JSON.stringify(input),
+        },
+      );
+    },
+    getPlanRules: (eventId: string, planId: string) =>
+      request<{ ruleRevision: number }>(
+        `${root}/${encodeURIComponent(eventId)}/plans/${encodeURIComponent(planId)}/rules`,
+      ),
+    addPerson: (
+      eventId: string,
+      input: {
+        commandId: string;
+        externalId: string;
+        name: string;
+        department: string;
+        title: string;
+        vipLevel: string;
+        status: string;
+        customFields: Readonly<Record<string, string>>;
+      },
+    ) =>
+      request<{ commandId: string; person: import("../types/seating").PersonSummary }>(
+        `${root}/${encodeURIComponent(eventId)}/people`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": input.commandId },
+          body: JSON.stringify(input),
+        },
+      ),
     getPlan: (eventId: string, planId: string) =>
       request<SeatingPlanState>(`${root}/${encodeURIComponent(eventId)}/plans/${encodeURIComponent(planId)}`),
     executePlanCommand: (eventId: string, planId: string, command: SeatingPlanCommand) =>

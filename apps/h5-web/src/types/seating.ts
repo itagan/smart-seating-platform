@@ -115,6 +115,8 @@ export type PersonSummary = Readonly<{
   title: string;
   vipLevel: string;
   status: string;
+  /** 保留可选自定义字段，供整桌原子命令与服务端人员基线比对一致。 */
+  customFields?: Readonly<Record<string, string>>;
 }>;
 
 export type PeoplePage = Readonly<{
@@ -166,12 +168,28 @@ export type CreateSeatingPlanInput = Readonly<{
   name: string;
 }>;
 
+export type TableSeatTarget = Readonly<{
+  seatId: string;
+  personId: string | null;
+  locked: boolean;
+}>;
+
 export type SeatingPlanCommand =
   | Readonly<{ type: "AssignSeat"; commandId: string; baseRevision: number; personId: string; seatId: string }>
   | Readonly<{ type: "UnassignSeat"; commandId: string; baseRevision: number; seatId: string }>
   | Readonly<{ type: "SwapSeats"; commandId: string; baseRevision: number; seatA: string; seatB: string }>
   | Readonly<{ type: "SetSeatLock"; commandId: string; baseRevision: number; seatId: string; locked: boolean }>
-  | Readonly<{ type: "SetSeatDisabled"; commandId: string; baseRevision: number; seatId: string; disabled: boolean }>;
+  | Readonly<{ type: "SetSeatDisabled"; commandId: string; baseRevision: number; seatId: string; disabled: boolean }>
+  | Readonly<{
+      type: "AdjustTableSeats";
+      commandId: string;
+      baseRevision: number;
+      ruleRevision: number;
+      people: readonly PersonSummary[];
+      entityId: string;
+      action: "CLEAR" | "LOCK" | "UNLOCK";
+      targets: readonly TableSeatTarget[];
+    }>;
 
 export type SeatingPlanCommandResult = Readonly<{
   commandId: string;

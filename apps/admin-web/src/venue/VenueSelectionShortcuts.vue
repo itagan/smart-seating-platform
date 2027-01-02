@@ -70,6 +70,7 @@ function onMenuFocusOut(event: FocusEvent) {
         <summary>更多</summary>
         <div class="selection-menu">
           <ElButton size="small" :disabled="locked || hidden" @click="closeMenu(false); emit('batch', 'align')">排列</ElButton>
+          <ElButton size="small" :disabled="locked || hidden" @click="closeMenu(false); emit('mirror')">沿中轴镜像复制</ElButton>
           <ElButton size="small" :disabled="locked || hidden" @click="closeMenu(false); emit('batch', 'numbering')">连续编号</ElButton>
           <ElButton v-if="!allLocked" size="small" :disabled="hidden" @click="closeMenu(false); emit('batch', 'lock')">锁定所选</ElButton>
           <ElButton v-if="locked" size="small" :disabled="hidden" @click="closeMenu(false); emit('batch', 'unlock')">解锁所选</ElButton>

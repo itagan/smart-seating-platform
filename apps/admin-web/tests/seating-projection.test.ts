@@ -136,8 +136,8 @@ describe("seating-projection", () => {
 
     const csv = buildSeatingCsv(plan, projection);
     expect(csv.startsWith("\uFEFF")).toBe(true);
-    expect(csv).toContain("张伟,研发,总监,NONE,CONFIRMED,01号长桌,01,未锁定");
-    expect(csv).toContain("李敏,高管,VP,VIP1,CONFIRMED,未排座,,");
+    expect(csv).toContain("张伟,研发,总监,NONE,CONFIRMED,,01号长桌,01,未锁定");
+    expect(csv).toContain("李敏,高管,VP,VIP1,CONFIRMED,,未排座,,");
 
     const groups = groupSeatsByTable(projection);
     expect(groups).toHaveLength(1);

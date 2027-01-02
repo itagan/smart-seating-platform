@@ -121,6 +121,25 @@ describe("h5 seating projection", () => {
     expect(projection.unassignedPeople.map(p => p.personId)).toEqual(["p3"]);
   });
 
+  it("lets explicit seatState.locked=false override default anchor/entity lock", () => {
+    const lockedDoc: VenueSceneDocument = {
+      ...sampleDocument,
+      entities: sampleDocument.entities.map(entity => ({
+        ...entity,
+        locked: true,
+        anchors: entity.anchors.map((a, idx) => (idx === 0 ? { ...a, locked: true } : a)),
+      })),
+    };
+    const projection = buildSeatingProjection(
+      lockedDoc,
+      people,
+      [{ seatId: "seat-1", personId: "p1", locked: false }],
+      [{ seatId: "seat-1", locked: false, disabled: false }],
+    );
+    expect(projection.seatById.get("seat-1")?.locked).toBe(false);
+    expect(projection.seatById.get("seat-2")?.locked).toBe(true);
+  });
+
   it("flags ambiguous same-name attendees in local lookup and calculates nearest entrance guide", () => {
     const projection = buildSeatingProjection(
       sampleDocument,

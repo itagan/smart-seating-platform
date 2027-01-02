@@ -1005,6 +1005,10 @@ function handleSetLocked(seatId: string, locked: boolean) {
   }));
 }
 
+/**
+ * 使用后端原子整桌命令 `AdjustTableSeats` 一次性锁定或解锁整桌席位，
+ * 避免 4G 弱网下逐席循环请求导致半桌锁定状态不一致。
+ */
 async function handleSetTableLocked(entityId: string, locked: boolean) {
   if (!api.value || !eventId.value || !selectedPlanId.value || !planState.value || !projection.value) return;
   const targets = findTableLockTargets(projection.value, entityId, locked);
@@ -1016,36 +1020,110 @@ async function handleSetTableLocked(entityId: string, locked: boolean) {
   busy.value = true;
   actionError.value = "";
   conflictNotice.value = "";
-  let doneCount = 0;
   try {
-    let current = planState.value;
-    for (const target of targets) {
-      const command: SeatingPlanCommand = {
-        type: "SetSeatLock",
-        commandId: newCommandId(locked ? "lock" : "unlock"),
-        baseRevision: current.planRevision,
-        seatId: target.seatId,
-        locked,
-      };
-      const result = await api.value.executePlanCommand(eventId.value, selectedPlanId.value, command);
-      current = result.state;
-      planState.value = current;
-      syncPlanSummary(current);
-      doneCount += 1;
+    let ruleRevision = 0;
+    try {
+      const ruleState = await api.value.getPlanRules(eventId.value, selectedPlanId.value);
+      ruleRevision = typeof ruleState?.ruleRevision === "number" ? ruleState.ruleRevision : 0;
+    } catch {
+      ruleRevision = 0;
     }
+    const current = planState.value;
+    const command: SeatingPlanCommand = {
+      type: "AdjustTableSeats",
+      commandId: newCommandId(locked ? "tbllock" : "tblunlock"),
+      baseRevision: current.planRevision,
+      ruleRevision,
+      people: current.people,
+      entityId,
+      action: locked ? "LOCK" : "UNLOCK",
+      targets: targets.map((t) => ({
+        seatId: t.seatId,
+        personId: t.person?.personId ?? null,
+        locked: t.locked,
+      })),
+    };
+    const result = await api.value.executePlanCommand(eventId.value, selectedPlanId.value, command);
+    planState.value = result.state;
+    syncPlanSummary(result.state);
     pendingRecovery.value = null;
-    statusMessage.value = `${locked ? "已锁定" : "已解锁"}本桌 ${doneCount} 个席位 · 方案修订 ${current.planRevision}`;
+    statusMessage.value = `${locked ? "已原子锁定" : "已原子解锁"}本桌 ${targets.length} 个席位 · 方案修订 ${result.state.planRevision}`;
   } catch (error) {
-    const partial = doneCount > 0 ? `（已完成 ${doneCount}/${targets.length} 席）` : "";
     if (error instanceof SeatingHttpError && error.status === 409 && error.code === "REVISION_CONFLICT") {
-      conflictNotice.value = `${error.message}${partial}（当前服务端修订 ${error.currentRevision ?? "-"}）`;
+      conflictNotice.value = `${error.message}（当前服务端修订 ${error.currentRevision ?? "-"}）`;
     } else {
-      actionError.value = `${error instanceof Error ? error.message : "整桌批量锁定失败"}${partial}`;
+      actionError.value = error instanceof Error ? error.message : "整桌批量锁定失败";
     }
   } finally {
     busy.value = false;
   }
 }
+
+/**
+ * 现场临增嘉宾并立即入座：先创建活动人员，再刷新方案修订并执行 `AssignSeat` 落座。
+ */
+async function handleAddWalkInAndAssign(
+  payload: { name: string; department: string; title: string; vipLevel: "STANDARD" | "VIP" },
+  seatId: string,
+) {
+  if (!api.value || !eventId.value || !selectedPlanId.value || !planState.value || busy.value) return;
+  busy.value = true;
+  actionError.value = "";
+  conflictNotice.value = "";
+  try {
+    const extId = `WALK-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    const added = await api.value.addPerson(eventId.value, {
+      commandId: newCommandId("walkin"),
+      externalId: extId,
+      name: payload.name,
+      department: payload.department,
+      title: payload.title,
+      vipLevel: payload.vipLevel,
+      status: "CONFIRMED",
+      customFields: {},
+    });
+    const refreshed = await api.value.getPlan(eventId.value, selectedPlanId.value);
+    planState.value = refreshed;
+    syncPlanSummary(refreshed);
+    const assignCmd: SeatingPlanCommand = {
+      type: "AssignSeat",
+      commandId: newCommandId("assign"),
+      baseRevision: refreshed.planRevision,
+      personId: added.person.personId,
+      seatId,
+    };
+    const result = await api.value.executePlanCommand(eventId.value, selectedPlanId.value, assignCmd);
+    planState.value = result.state;
+    syncPlanSummary(result.state);
+    statusMessage.value = `已临增「${added.person.name}」并入座 · 方案修订 ${result.state.planRevision}`;
+  } catch (error) {
+    actionError.value = error instanceof Error ? error.message : "临增嘉宾并入座失败";
+  } finally {
+    busy.value = false;
+  }
+}
+
+const publishDiffSummary = computed(() => {
+  if (!projection.value) return "";
+  const base = `已排 ${projection.value.totals.occupiedSeats} / ${projection.value.totals.totalSeats} 席 · 空闲 ${projection.value.totals.availableSeats} · 锁定 ${projection.value.totals.lockedSeats}`;
+  const live = releaseDetail.value;
+  const plan = planState.value;
+  if (!live || !plan) return base;
+  const oldByPerson = new Map(live.assignments.map((a) => [a.personId, a.seatId]));
+  const newByPerson = new Map(plan.assignments.map((a) => [a.personId, a.seatId]));
+  let added = 0;
+  let moved = 0;
+  let removed = 0;
+  for (const [pid, seatId] of newByPerson.entries()) {
+    const prev = oldByPerson.get(pid);
+    if (!prev) added += 1;
+    else if (prev !== seatId) moved += 1;
+  }
+  for (const pid of oldByPerson.keys()) {
+    if (!newByPerson.has(pid)) removed += 1;
+  }
+  return `${base}｜相对当前生效版 v${live.summary.versionNumber}：新增 ${added} 人 · 换座 ${moved} 人 · 移出 ${removed} 人`;
+});
 
 function handleSetDisabled(seatId: string, disabled: boolean) {
   if (!planState.value) return;
@@ -1113,18 +1191,22 @@ async function confirmCreatePlan() {
   try {
     const commandId = newCommandId("mkplan");
     const planId = `plan-${createUuid().slice(0, 8)}`;
-    const result = await api.value.createPlan(eventId.value, {
-      planId,
-      commandId,
-      draftId: bindDraftId.value,
-      name: bindPlanName.value.trim(),
-    });
+    const result = await api.value.createPlan(
+      eventId.value,
+      {
+        planId,
+        commandId,
+        draftId: bindDraftId.value,
+        name: bindPlanName.value.trim(),
+      },
+      { carryOverAssignments: true, sourcePlanId: planState.value?.planId },
+    );
     plans.value = await api.value.listPlans(eventId.value);
     selectedPlanId.value = result.state.planId;
     planState.value = result.state;
     mode.value = "plan";
     bindDraftOpen.value = false;
-    statusMessage.value = `已绑定会场草稿并创建排座方案「${result.state.name}」`;
+    statusMessage.value = `已绑定会场草稿并创建排座方案「${result.state.name}」（已延续 ${result.state.assignments.length} 人）`;
   } catch (error) {
     actionError.value = error instanceof Error ? error.message : "创建排座方案失败";
   } finally {
@@ -1645,6 +1727,7 @@ onUnmounted(() => {
           @cancel-swap="if (swapSourceSeatId) selectedSeatId = swapSourceSeatId; swapSourceSeatId = null;"
           @confirm-swap="handleConfirmSwap"
           @assign="handleAssign"
+          @add-walk-in-and-assign="handleAddWalkInAndAssign"
           @unassign="handleUnassign"
           @set-locked="handleSetLocked"
           @set-table-locked="handleSetTableLocked"
@@ -1713,7 +1796,7 @@ onUnmounted(() => {
         :plan-revision="planState?.planRevision"
         :busy="busy"
         :error="actionError"
-        :summary-text="projection ? `已排 ${projection.totals.occupiedSeats} / ${projection.totals.totalSeats} 席 · 空闲 ${projection.totals.availableSeats} · 锁定 ${projection.totals.lockedSeats}` : ''"
+        :summary-text="publishDiffSummary"
         @confirm="confirmPublishRelease"
       />
 

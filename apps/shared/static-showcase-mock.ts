@@ -411,6 +411,7 @@ interface LocalStore {
     seatStates: { seatId: string; locked: boolean; disabled: boolean }[];
   }[];
   commandReceipts: Record<string, Record<string, any>>;
+  blankEvents?: Record<string, { eventId: string; name: string; draftId: string; planId: string; document: AnyDoc; draftRevision: number; planRevision: number }>;
   seq: number;
 }
 
@@ -476,6 +477,7 @@ function createInitialStore(): LocalStore {
       },
     ],
     commandReceipts: {},
+    blankEvents: {},
     seq: 1,
   };
 }
@@ -497,6 +499,7 @@ function loadStore(): LocalStore {
           ruleSet: parsed.ruleSet || fallback.ruleSet,
           lastSpaceReport: parsed.lastSpaceReport ?? null,
           commandReceipts: parsed.commandReceipts ?? {},
+          blankEvents: parsed.blankEvents ?? {},
         };
       }
     }
@@ -847,6 +850,88 @@ function applyDraftCommand(store: LocalStore, body: Record<string, any>) {
     if (idx < 0) return jsonResponse({ code: 'FEATURE_NOT_FOUND', message: '未找到空间要素' }, 404);
     pushUndo(`删除${store.document.features[idx].name}`);
     store.document.features.splice(idx, 1);
+  } else if (type === 'BatchObjects' && body.batch) {
+    const batch = body.batch as Record<string, any>;
+    const mode = String(batch.mode ?? '').toUpperCase();
+    const ids = Array.isArray(batch.entityIds) ? (batch.entityIds as string[]) : [];
+    const selected = (store.document.entities as any[]).filter((e) => ids.includes(e.entityId));
+    if (!selected.length) return jsonResponse({ code: 'OBJECT_NOT_FOUND', message: '未找到所选物品' }, 404);
+    if (mode === 'COPY') {
+      pushUndo(`批量复制 ${selected.length} 件`);
+      const dx = Number(batch.dx ?? 0);
+      const dz = Number(batch.dz ?? 0);
+      for (const src of selected) {
+        const nid = `local-c-${store.seq++}`;
+        (store.document.entities as any[]).push({
+          ...cloneJson(src),
+          entityId: nid,
+          name: `${src.name} 镜像`,
+          x: Number((src.x + dx).toFixed(3)),
+          z: Number((src.z + dz).toFixed(3)),
+          locked: false,
+          anchors: (src.anchors as any[]).map((a, idx) => ({
+            ...a,
+            seatId: `${nid}-s-${idx + 1}`,
+            anchorId: `${nid}-a-${idx + 1}`,
+            locked: false,
+          })),
+        });
+      }
+    } else if (mode === 'MOVE') {
+      pushUndo(`批量移动 ${selected.length} 件`);
+      const dx = Number(batch.dx ?? 0);
+      const dz = Number(batch.dz ?? 0);
+      for (const src of selected) {
+        src.x = Number((src.x + dx).toFixed(3));
+        src.z = Number((src.z + dz).toFixed(3));
+      }
+    } else if (mode === 'NUMBERING') {
+      pushUndo(`连续编号 ${selected.length} 件`);
+      const prefix = String(batch.prefix ?? 'T').trim() || 'T';
+      const start = Number(batch.start ?? 1);
+      const order = String(batch.numberingOrder ?? 'ROW_LTR').toUpperCase();
+      const rows = new Map<number, any[]>();
+      for (const e of selected) {
+        const rk = Math.round(e.z * 2);
+        const list = rows.get(rk) ?? [];
+        list.push(e);
+        rows.set(rk, list);
+      }
+      const ordered: any[] = [];
+      let rowIdx = 0;
+      for (const [, row] of Array.from(rows.entries()).sort((a, b) => a[0] - b[0])) {
+        if (order === 'SERPENTINE' && rowIdx % 2 === 1) {
+          row.sort((a, b) => b.x - a.x);
+        } else if (order === 'CENTER_OUT') {
+          const minX = Math.min(...row.map((e) => e.x));
+          const maxX = Math.max(...row.map((e) => e.x));
+          const mid = (minX + maxX) / 2;
+          row.sort((a, b) => Math.abs(a.x - mid) - Math.abs(b.x - mid) || a.x - b.x);
+        } else {
+          row.sort((a, b) => a.x - b.x);
+        }
+        ordered.push(...row);
+        rowIdx += 1;
+      }
+      ordered.forEach((e, idx) => {
+        const seq = start + idx;
+        const tag = `${prefix}${seq < 10 ? `0${seq}` : seq}`;
+        e.name = tag;
+        (e.anchors as any[]).forEach((a, k) => {
+          const sn = k + 1;
+          a.code = `${tag}-${sn < 10 ? `0${sn}` : sn}`;
+        });
+      });
+    } else if (mode === 'LOCK' || mode === 'UNLOCK') {
+      pushUndo(mode === 'LOCK' ? '批量锁定' : '批量解锁');
+      for (const src of selected) src.locked = mode === 'LOCK';
+    } else if (mode === 'DELETE') {
+      pushUndo(`批量删除 ${selected.length} 件`);
+      const delSet = new Set(ids);
+      store.document.entities = (store.document.entities as any[]).filter((e) => !delSet.has(e.entityId));
+    } else {
+      return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持批量模式：${mode}` }, 400);
+    }
   } else {
     return jsonResponse({ code: 'UNSUPPORTED_LOCAL_COMMAND', message: `本地演示模式暂不支持命令：${type}` }, 400);
   }
@@ -978,8 +1063,62 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
     }
     const method = (init?.method ?? 'GET').toUpperCase();
 
-    if (method === 'POST' || method === 'PUT') {
+    if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
       const body = parseBody(init);
+      if (path === '/api/v2/events/blank' && method === 'POST') {
+        const eventName = String(body.eventName ?? '').trim();
+        if (!eventName) return jsonResponse({ code: 'INVALID_EVENT_NAME', message: '活动名称不能为空' }, 422);
+        const width = Number(body.width ?? 30);
+        const depth = Number(body.depth ?? 20);
+        const height = Number(body.height ?? 6);
+        const roomName = String(body.roomName ?? '').trim() || `${eventName} · 主会场`;
+        const eventId = `blank-${store.seq++}`;
+        const draftId = `draft-${eventId}`;
+        const planId = `plan-${eventId}`;
+        const document: AnyDoc = {
+          schemaVersion: 2,
+          sceneId: draftId,
+          coordinateSystem: 'Y_UP_METERS',
+          origin: 'NORTHWEST_FLOOR',
+          room: {
+            roomId: `room-${eventId}`,
+            name: roomName,
+            width: Number.isFinite(width) ? width : 30,
+            depth: Number.isFinite(depth) ? depth : 20,
+            height: Number.isFinite(height) ? height : 6,
+            source: { kind: 'SYNTHETIC', detail: '空白会场初始尺寸（演示）' },
+          },
+          entities: [],
+          features: [],
+        };
+        store.blankEvents = store.blankEvents ?? {};
+        store.blankEvents[eventId] = { eventId, name: eventName, draftId, planId, document, draftRevision: 1, planRevision: 1 };
+        saveStore(store);
+        return jsonResponse({ eventId, draftId, planId, name: eventName }, 201);
+      }
+      if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/batch-preview$/.test(path)) {
+        const batch = (body.batch ?? {}) as Record<string, any>;
+        const ids = Array.isArray(batch.entityIds) ? (batch.entityIds as string[]) : [];
+        const selected = (store.document.entities as any[]).filter((e) => ids.includes(e.entityId));
+        const mode = String(batch.mode ?? '').toUpperCase();
+        const isCopy = mode === 'COPY';
+        return jsonResponse({
+          baseRevision: store.draftRevision,
+          modeLabel: mode === 'NUMBERING' ? '连续编号' : mode === 'COPY' ? '复制' : mode,
+          affectedCount: selected.length,
+          objectDelta: isCopy ? selected.length : mode === 'DELETE' ? -selected.length : 0,
+          seatDelta: isCopy ? selected.reduce((n, e) => n + (e.anchors?.length ?? 0), 0) : 0,
+          affectedNames: selected.map((e) => e.name),
+          ghosts: selected.map((e) => ({
+            sourceId: e.entityId,
+            x: e.x + Number(batch.dx ?? 0),
+            z: e.z + Number(batch.dz ?? 0),
+            rotationY: e.rotationY ?? 0,
+            copy: isCopy,
+          })),
+          removedIds: mode === 'DELETE' ? ids : [],
+        });
+      }
       if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/room-preview$/.test(path)) {
         return jsonResponse({ baseRevision: store.draftRevision });
       }
@@ -1001,6 +1140,152 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
       }
       if (/^\/api\/v2\/events\/[^/]+\/scene-drafts\/[^/]+\/commands$/.test(path)) {
         return applyDraftCommand(store, body);
+      }
+      if (method === 'POST' && /^\/api\/v2\/events\/[^/]+\/people\/batch$/.test(path)) {
+        const commandId = String(body.commandId ?? `batchp-${Date.now()}-${store.seq++}`);
+        const mode = String(body.mode ?? 'skip').toLowerCase() === 'upsert' ? 'upsert' : 'skip';
+        const items = Array.isArray(body.items) ? body.items : [];
+        if (!items.length || items.length > 500) {
+          return jsonResponse({ code: 'INVALID_BATCH_ITEMS', message: '批量导入每次须包含 1 到 500 条人员记录' }, 422);
+        }
+        const seen = new Set<string>();
+        const lockedSeatIds = new Set(store.seatStates.filter((s) => s.locked).map((s) => s.seatId));
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i] ?? {};
+          const rowNo = i + 1;
+          const ext = String(item.externalId ?? '').trim();
+          const name = String(item.name ?? '').trim();
+          if (!ext || !name) {
+            return jsonResponse({ code: 'INVALID_PERSON', message: `第 ${rowNo} 行工号和姓名不能为空` }, 422);
+          }
+          if (seen.has(ext.toLowerCase())) {
+            return jsonResponse({ code: 'DUPLICATE_EXTERNAL_ID', message: `第 ${rowNo} 行工号在当前批次重复：${ext}` }, 422);
+          }
+          seen.add(ext.toLowerCase());
+          const status = String(item.status ?? 'CONFIRMED').toUpperCase();
+          if (mode === 'upsert' && status !== 'CONFIRMED') {
+            const existing = store.people.find((p) => p.externalId.toLowerCase() === ext.toLowerCase());
+            if (existing && store.assignments.some((a) => a.personId === existing.personId && (a.locked || lockedSeatIds.has(a.seatId)))) {
+              return jsonResponse({ code: 'PERSON_LOCKED_IN_PLAN', message: `第 ${rowNo} 行人员「${existing.name}」处于锁定席位，请先解锁` }, 422);
+            }
+          }
+        }
+        let createdCount = 0;
+        let updatedCount = 0;
+        let skippedCount = 0;
+        const resultPeople: any[] = [];
+        for (const item of items) {
+          const ext = String(item.externalId).trim();
+          const existing = store.people.find((p) => p.externalId.toLowerCase() === ext.toLowerCase());
+          const vipRaw = String(item.vipLevel ?? 'STANDARD').trim().toUpperCase();
+          const vipLevel = vipRaw === 'NONE' || vipRaw === 'VIP' ? vipRaw : 'STANDARD';
+          const statusRaw = String(item.status ?? 'CONFIRMED').trim().toUpperCase();
+          const status = statusRaw === 'ABSENT' || statusRaw === 'CANCELLED' ? statusRaw : 'CONFIRMED';
+          const providedCustom = item.customFields && typeof item.customFields === 'object' ? item.customFields : null;
+          if (existing) {
+            if (mode === 'skip') {
+              skippedCount += 1;
+              continue;
+            }
+            existing.externalId = ext;
+            existing.name = String(item.name).trim();
+            existing.department = String(item.department ?? '').trim();
+            existing.title = String(item.title ?? '').trim();
+            existing.vipLevel = vipLevel;
+            existing.status = status;
+            if (providedCustom) {
+              existing.customFields = { ...(existing.customFields ?? {}), ...providedCustom };
+            }
+            if (status !== 'CONFIRMED') {
+              store.assignments = store.assignments.filter((a) => a.personId !== existing.personId);
+            }
+            updatedCount += 1;
+            resultPeople.push(cloneJson(existing));
+          } else {
+            const person = {
+              personId: `p-local-${store.seq++}`,
+              externalId: ext,
+              name: String(item.name).trim(),
+              department: String(item.department ?? '').trim(),
+              title: String(item.title ?? '').trim(),
+              vipLevel,
+              status,
+              customFields: providedCustom ? cloneJson(providedCustom) : {},
+            };
+            store.people.push(person);
+            createdCount += 1;
+            resultPeople.push(cloneJson(person));
+          }
+        }
+        if (createdCount + updatedCount > 0) store.planRevision += 1;
+        saveStore(store);
+        return jsonResponse({ commandId, createdCount, updatedCount, skippedCount, people: resultPeople });
+      }
+      const personMatch = path.match(/^\/api\/v2\/events\/[^/]+\/people\/([^/]+)$/);
+      if (personMatch && method === 'PATCH') {
+        const personId = decodeURIComponent(personMatch[1]);
+        const target = store.people.find((p) => p.personId === personId);
+        if (!target) return jsonResponse({ code: 'PERSON_NOT_FOUND', message: '活动内没有此人员' }, 404);
+        const ext = String(body.externalId ?? '').trim();
+        const name = String(body.name ?? '').trim();
+        if (!ext || !name) return jsonResponse({ code: 'INVALID_PERSON', message: '工号和姓名不能为空' }, 422);
+        if (store.people.some((p) => p.personId !== personId && p.externalId.toLowerCase() === ext.toLowerCase())) {
+          return jsonResponse({ code: 'DUPLICATE_EXTERNAL_ID', message: `该人员编号已存在：${ext}` }, 409);
+        }
+        const statusRaw = String(body.status ?? 'CONFIRMED').trim().toUpperCase();
+        const status = statusRaw === 'ABSENT' || statusRaw === 'CANCELLED' ? statusRaw : 'CONFIRMED';
+        let removedAssignmentCount = 0;
+        if (status !== 'CONFIRMED') {
+          const lockedSeatIds = new Set(store.seatStates.filter((s) => s.locked).map((s) => s.seatId));
+          if (store.assignments.some((a) => a.personId === personId && (a.locked || lockedSeatIds.has(a.seatId)))) {
+            return jsonResponse({ code: 'PERSON_LOCKED_IN_PLAN', message: '该人员处于锁定席位，请先解锁后再标记为缺席或取消' }, 422);
+          }
+          const beforeLen = store.assignments.length;
+          store.assignments = store.assignments.filter((a) => a.personId !== personId);
+          removedAssignmentCount = beforeLen - store.assignments.length;
+        }
+        target.externalId = ext;
+        target.name = name;
+        target.department = String(body.department ?? '').trim();
+        target.title = String(body.title ?? '').trim();
+        const vipRaw = String(body.vipLevel ?? 'STANDARD').trim().toUpperCase();
+        target.vipLevel = vipRaw === 'NONE' || vipRaw === 'VIP' ? vipRaw : 'STANDARD';
+        target.status = status;
+        if (body.customFields && typeof body.customFields === 'object') {
+          target.customFields = cloneJson(body.customFields);
+        }
+        store.planRevision += 1;
+        saveStore(store);
+        return jsonResponse({
+          commandId: String(body.commandId ?? `upd-${Date.now()}-${store.seq++}`),
+          person: cloneJson(target),
+          removedAssignmentCount,
+        });
+      }
+      if (personMatch && method === 'DELETE') {
+        const personId = decodeURIComponent(personMatch[1]);
+        const idx = store.people.findIndex((p) => p.personId === personId);
+        if (idx < 0) return jsonResponse({ code: 'PERSON_NOT_FOUND', message: '活动内没有此人员' }, 404);
+        const lockedSeatIds = new Set(store.seatStates.filter((s) => s.locked).map((s) => s.seatId));
+        if (store.assignments.some((a) => a.personId === personId && (a.locked || lockedSeatIds.has(a.seatId)))) {
+          return jsonResponse({ code: 'PERSON_LOCKED_IN_PLAN', message: '该人员处于锁定席位，请先解锁后再删除' }, 422);
+        }
+        const refRule = ((store.ruleSet?.rules ?? []) as any[]).find(
+          (r) => r?.params?.personId === personId || r?.selector?.personId === personId,
+        );
+        if (refRule) {
+          return jsonResponse({
+            code: 'PERSON_REFERENCED_IN_RULES',
+            message: `该人员已被排座规则「${refRule.name ?? refRule.id}」引用，请先修改或移除相关规则后再删除`,
+          }, 422);
+        }
+        const beforeLen = store.assignments.length;
+        store.assignments = store.assignments.filter((a) => a.personId !== personId);
+        const removedAssignmentCount = beforeLen - store.assignments.length;
+        store.people.splice(idx, 1);
+        store.planRevision += 1;
+        saveStore(store);
+        return jsonResponse({ deleted: true, personId, removedAssignmentCount });
       }
       if (/^\/api\/v2\/events\/[^/]+\/people$/.test(path)) {
         const commandId = String(body.commandId ?? `addp-${Date.now()}-${store.seq++}`);
@@ -1029,7 +1314,8 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         const commandId = String(body.commandId ?? `mkplan-${Date.now()}-${store.seq++}`);
         store.planId = String(body.planId ?? `plan-local-${store.seq++}`);
         store.planName = String(body.name ?? '新建演示方案').trim() || '新建演示方案';
-        if (!parsed.searchParams.get('carryOverAssignments')) {
+        const carryOver = parsed.searchParams.get('carryOverAssignments') === 'true';
+        if (!carryOver) {
           store.assignments = [];
         }
         store.planRevision += 1;
@@ -1057,14 +1343,43 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
       if (/^\/api\/v2\/events\/[^/]+\/plans\/[^/]+\/commands$/.test(path)) {
         return applyPlanCommand(store, body);
       }
+      const activateMatch = path.match(/^\/api\/v2\/events\/[^/]+\/releases\/([^/]+)\/activate$/);
+      if (activateMatch && method === 'POST') {
+        const targetId = decodeURIComponent(activateMatch[1]);
+        const found = store.releases.find((r) => r.summary.releaseId === targetId);
+        if (!found) {
+          return jsonResponse({ code: 'RELEASE_NOT_FOUND', message: '活动内没有此发布版本' }, 404);
+        }
+        store.activeReleaseId = targetId;
+        saveStore(store);
+        return jsonResponse({
+          activeReleaseId: store.activeReleaseId,
+          items: store.releases.map((r) => r.summary),
+        });
+      }
       if (/^\/api\/v2\/events\/[^/]+\/releases$/.test(path)) {
         return applyPublishRelease(store, body);
       }
       return jsonResponse({ code: 'STATIC_DEMO_UNSUPPORTED', message: '本地演示模式暂未模拟该写入接口。' }, 400);
     }
 
-    if (path === '/api/v2/events') return jsonResponse([DEMO_EVENT]);
+    if (path === '/api/v2/events') {
+      const extras = Object.values(store.blankEvents ?? {}).map((b) => ({ eventId: b.eventId, name: b.name, canEdit: true }));
+      return jsonResponse([DEMO_EVENT, ...extras]);
+    }
     if (path === '/api/v2/first-event') return jsonResponse({ allowed: false });
+    const blankMatch = path.match(/^\/api\/v2\/events\/(blank-[^/]+)\/(.*)$/);
+    if (blankMatch && store.blankEvents?.[blankMatch[1]]) {
+      const b = store.blankEvents[blankMatch[1]];
+      const sub = blankMatch[2];
+      if (sub === 'scene-drafts') return jsonResponse([{ draftId: b.draftId, revision: b.draftRevision, roomName: b.document.room.name }]);
+      if (sub === `scene-drafts/${b.draftId}`) return jsonResponse({ draftId: b.draftId, revision: b.draftRevision, history: { undo: null, redo: null }, document: b.document });
+      if (sub === 'people') return jsonResponse({ totalCount: 0, items: [] });
+      if (sub === 'releases') return jsonResponse({ activeReleaseId: null, items: [] });
+      if (sub === 'plans') return jsonResponse([{ planId: b.planId, name: '初始排座', draftId: b.draftId, draftRevision: b.draftRevision, planRevision: b.planRevision, assignedCount: 0, totalSeats: 0, updatedAt: new Date().toISOString() }]);
+      if (sub === `plans/${b.planId}`) return jsonResponse({ planId: b.planId, name: '初始排座', draftId: b.draftId, draftRevision: b.draftRevision, planRevision: b.planRevision, updatedAt: new Date().toISOString(), activeReleaseId: null, document: b.document, people: [], assignments: [], seatStates: [] });
+      if (sub === `plans/${b.planId}/rules`) return jsonResponse({ eventId: b.eventId, planId: b.planId, ruleRevision: 1, ruleSet: { schemaVersion: 1, rules: [] }, updatedBy: '本地演示用户', updatedAt: new Date().toISOString() });
+    }
     if (/^\/api\/v2\/events\/[^/]+\/scene-drafts$/.test(path)) {
       return jsonResponse([{ draftId: DEMO_DRAFT_ID, revision: store.draftRevision, roomName: store.document.room.name }]);
     }
@@ -1124,7 +1439,7 @@ export function installStaticShowcaseFetchMock(appKind: 'admin' | 'h5') {
         nextCursor: null,
       });
     }
-    if (path.endsWith('/templates') || path.endsWith('/rule-presets') || path.endsWith('/showcase-cases') || path.endsWith('/spatial-reports')) {
+    if (path.endsWith('/event-templates') || path.endsWith('/templates') || path.endsWith('/rule-presets') || path.endsWith('/showcase-cases') || path.endsWith('/spatial-reports')) {
       return jsonResponse([]);
     }
     return jsonResponse({ items: [] });

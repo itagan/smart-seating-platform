@@ -50,6 +50,7 @@ const emit = defineEmits<{
   cancelSwap: [];
   confirmSwap: [seatA: string, seatB: string];
   assign: [personId: string, seatId: string];
+  addWalkInAndAssign: [payload: { name: string; department: string; title: string; vipLevel: "STANDARD" | "VIP" }, seatId: string];
   unassign: [seatId: string];
   setLocked: [seatId: string, locked: boolean];
   setTableLocked: [entityId: string, locked: boolean];
@@ -63,6 +64,11 @@ const emit = defineEmits<{
 
 const pickingPerson = ref(false);
 const personKeyword = ref("");
+const walkInOpen = ref(false);
+const walkInName = ref("");
+const walkInDept = ref("");
+const walkInTitle = ref("");
+const walkInVip = ref<"STANDARD" | "VIP">("STANDARD");
 const qrOpen = ref(false);
 const peersExpanded = ref(false);
 const sheetExpanded = ref(false);
@@ -95,6 +101,11 @@ watch(
   () => {
     pickingPerson.value = false;
     personKeyword.value = "";
+    walkInOpen.value = false;
+    walkInName.value = "";
+    walkInDept.value = "";
+    walkInTitle.value = "";
+    walkInVip.value = "STANDARD";
     qrOpen.value = false;
     peersExpanded.value = false;
     sheetExpanded.value = false;
@@ -511,6 +522,31 @@ async function copyShareLink() {
             </li>
             <li v-if="!filteredUnassigned.length" class="picker-empty">没有符合条件的待排人员</li>
           </ul>
+          <div class="walkin-box">
+            <button type="button" class="walkin-toggle" :disabled="busy" @click="walkInOpen = !walkInOpen">
+              {{ walkInOpen ? "收起临增表单" : "+ 现场临增嘉宾并入座" }}
+            </button>
+            <form
+              v-if="walkInOpen"
+              class="walkin-form"
+              @submit.prevent="!busy && walkInName.trim() && (emit('addWalkInAndAssign', { name: walkInName.trim(), department: walkInDept.trim(), title: walkInTitle.trim(), vipLevel: walkInVip }, seat.seatId), walkInOpen = false, walkInName = '', walkInDept = '', walkInTitle = '', walkInVip = 'STANDARD')"
+            >
+              <input v-model="walkInName" class="walkin-input" placeholder="嘉宾姓名（必填）" maxlength="120" :disabled="busy" />
+              <div class="walkin-row">
+                <input v-model="walkInDept" class="walkin-input" placeholder="部门/单位（可选）" maxlength="120" :disabled="busy" />
+                <input v-model="walkInTitle" class="walkin-input" placeholder="职务（可选）" maxlength="120" :disabled="busy" />
+              </div>
+              <div class="walkin-actions">
+                <button type="button" class="walkin-vip-btn" :class="{ active: walkInVip === 'VIP' }" :disabled="busy"
+                        @click="walkInVip = walkInVip === 'VIP' ? 'STANDARD' : 'VIP'">
+                  {{ walkInVip === 'VIP' ? "VIP 嘉宾" : "设为 VIP" }}
+                </button>
+                <VanButton native-type="submit" size="mini" type="primary" :loading="busy" :disabled="busy || !walkInName.trim()">
+                  添加并入座
+                </VanButton>
+              </div>
+            </form>
+          </div>
         </div>
       </section>
       <p v-else-if="mode === 'plan' && !canEdit" class="readonly-tip">
@@ -959,6 +995,47 @@ async function copyShareLink() {
   font-size: 12px;
   color: #64748b;
 }
+.walkin-box { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cbd5e1; display: grid; gap: 6px; }
+.walkin-toggle {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed #2563eb;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.walkin-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.walkin-form { display: grid; gap: 6px; }
+.walkin-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.walkin-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 12px;
+}
+.walkin-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.walkin-vip-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11px;
+  cursor: pointer;
+}
+.walkin-vip-btn.active { border-color: #d97706; background: #fef3c7; color: #92400e; font-weight: 600; }
+.h5-sheet.is-dark .walkin-box { border-top-color: #334155; }
+.h5-sheet.is-dark .walkin-toggle { background: rgba(37, 99, 235, 0.16); color: #93c5fd; border-color: #3b82f6; }
+.h5-sheet.is-dark .walkin-input,
+.h5-sheet.is-dark .walkin-vip-btn { background: #1e293b; color: #f1f5f9; border-color: #475569; }
+.h5-sheet.is-dark .walkin-vip-btn.active { background: rgba(217, 119, 6, 0.25); color: #fcd34d; border-color: #d97706; }
 
 .h5-sheet.is-dark {
   border-color: #2f3a52;

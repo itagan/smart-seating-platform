@@ -8,6 +8,7 @@ export type BatchForm = {
   axis: "x" | "z";
   prefix: string;
   start: number;
+  numberingOrder: "ROW_LTR" | "SERPENTINE" | "CENTER_OUT";
 };
 
 export const newBatchForm = (mode: BatchForm["mode"] = "move"): BatchForm => ({
@@ -23,6 +24,7 @@ export const newBatchForm = (mode: BatchForm["mode"] = "move"): BatchForm => ({
   axis: "x",
   prefix: "T",
   start: 1,
+  numberingOrder: "ROW_LTR",
 });
 
 export type BatchPreview = Readonly<{
@@ -50,7 +52,7 @@ export function batchInput(form: BatchForm, entityIds: readonly string[]) {
     spacingX: array || arc ? form.spacingX : null, spacingZ: array || arc ? form.spacingZ : null,
     edge: form.mode === "align" ? form.edge.replace(/([XZ])$/, "_$1").toUpperCase() : null,
     axis: form.mode === "distribute" ? form.axis.toUpperCase() : null,
-    ...(numbering ? { prefix: form.prefix.trim(), start: form.start } : {}),
+    ...(numbering ? { prefix: form.prefix.trim(), start: form.start, numberingOrder: form.numberingOrder } : {}),
   };
 }
 

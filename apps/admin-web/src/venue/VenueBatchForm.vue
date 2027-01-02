@@ -55,6 +55,11 @@ const axisOptions: { value: BatchForm["axis"]; label: string }[] = [
   { value: "x", label: "X 轴" },
   { value: "z", label: "Z 轴" },
 ];
+const numberingOrderOptions: { value: BatchForm["numberingOrder"]; label: string }[] = [
+  { value: "ROW_LTR", label: "左→右" },
+  { value: "SERPENTINE", label: "蛇形 S" },
+  { value: "CENTER_OUT", label: "中→两边" },
+];
 
 /** 各模式的用途说明;删除与锁定只说明显式复核,不提供额外坐标输入。 */
 const modeHints: Record<BatchForm["mode"], string> = {
@@ -92,6 +97,10 @@ const edge = computed({
 const axis = computed({
   get: () => model.value.axis,
   set: (value: BatchForm["axis"]) => { model.value = { ...model.value, axis: value }; },
+});
+const numberingOrder = computed({
+  get: () => model.value.numberingOrder,
+  set: (value: BatchForm["numberingOrder"]) => { model.value = { ...model.value, numberingOrder: value }; },
 });
 
 // 数值字段只在表单边界转换空值:清空记为 NaN 交给父级裁决,渲染时 NaN 显示为空串。
@@ -224,6 +233,14 @@ function submitForm() {
       <div>
         <label :for="fieldId('start')">起始序号</label>
         <ElInput :id="fieldId('start')" v-model.number="start" type="number" step="1" :disabled="disabled" />
+      </div>
+      <div class="field" style="grid-column: 1 / -1">
+        <span class="summary">编号顺序</span>
+        <div class="batch-modes direction-options" role="group" aria-label="编号顺序">
+          <ElButton v-for="option in numberingOrderOptions" :key="option.value" size="small" native-type="button"
+                    :aria-pressed="numberingOrder === option.value" :disabled="disabled"
+                    @click="numberingOrder = option.value">{{ option.label }}</ElButton>
+        </div>
       </div>
     </div>
 

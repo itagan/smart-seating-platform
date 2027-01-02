@@ -60,7 +60,7 @@ function onSelectDraft(action: { value?: string }) {
     @update:show="emit('update:open', Boolean($event))"
   >
     <form class="dialog-stack" @submit.prevent="!busy && draftId && planName.trim() && emit('confirm')">
-      <p class="dialog-desc">读取当前活动在桌面会场端已保存的房间与席位骨架，保留全部桌台与席位编号对应关系。</p>
+      <p class="dialog-desc">读取当前活动在桌面会场端已保存的房间与席位骨架，自动延续当前方案中仍有效的人席分配与锁定状态。</p>
       <VanField
         :model-value="selectedDraftLabel"
         label="会场草稿"
