@@ -160,9 +160,25 @@ export function drawH5EquipmentEntity(ctx: EntityRenderContext): boolean {
 }
 
 /**
+ * 计算 H5 2D 画布的设备像素比上限（1～2）：
+ * SDK `profile: 'compact'` 默认 `renderProfile: 'compact'` 会把画布锁定在 1× 且关闭 MSAA，
+ * 在高 DPR 手机上会出现明显锯齿与座位发虚；
+ * 显式将上限设为 `min(2, max(1, dpr))` 可在保持移动显存可控的同时显著提升清晰度。
+ */
+function resolveH5MaxResolution(): number {
+  const dpr = globalThis.devicePixelRatio;
+  const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  return Math.min(2, Math.max(1, safeDpr));
+}
+
+/**
  * 为 H5 移动端查座创建 Pixi Viewer：
- * 直接复用 venue-engine `profile: 'compact'` 内置的显存预算（4MB/12MB/2MB）
- * 与默认 `onTexturePressure -> trimCaches()` 策略，并直传 `entityRegistry`。
+ * - 复用 venue-engine `profile: 'compact'` 的显存预算（4MB/12MB/2MB）
+ *   与默认 `onTexturePressure -> trimCaches()` 策略，并直传 `entityRegistry`；
+ * - 显式覆盖 `renderProfile: 'auto'` 与 `maxResolution`（最高 2×），在常规会场启用 MSAA 与高清渲染，
+ *   万人以上触摸或低内存设备仍由 SDK 自动切换至 compact 管线并保留最高 2× 分辨率；
+ * - 开启 `lod.seatLabelPolicy: 'settle'` 与 `deferDetailDuringTransition: true`，兼顾缩放流畅度与停稳后清晰度；
+ * - 设置 `minHitRadiusPx: 12` 改善移动端全景下的点选容错。
  */
 export function createCompactH5Viewer(
   doc: VenueDocument,
@@ -170,7 +186,16 @@ export function createCompactH5Viewer(
 ) {
   return createSceneViewer(doc, {
     profile: 'compact',
+    renderProfile: 'auto',
+    maxResolution: resolveH5MaxResolution(),
+    minHitRadiusPx: 12,
     entityRegistry: h5EntityRegistry,
     ...options,
+    lod: {
+      deferDetailDuringTransition: true,
+      seatLabelPolicy: 'settle',
+      detailLabelMinScale: 1.65,
+      ...options.lod,
+    },
   });
 }
