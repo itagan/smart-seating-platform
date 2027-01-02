@@ -217,14 +217,26 @@ function syncRoutes() {
   lastRouteKey = key;
 }
 
+function isVerticalFeature(item: ProjectedLabel2D): boolean {
+  if (item.kind !== "feature") return false;
+  const f = props.document.features.find((feat) => feat.featureId === item.id);
+  if (!f || (f.outline && f.outline.length >= 3)) return false;
+  return f.depth > f.width * 1.4;
+}
+
 function refreshLabels() {
   if (!viewer || disposed) return;
   markers.value = viewer.projectMarkers();
   const tableId = props.selectedSeatId && viewer.getSeat(props.selectedSeatId)?.entityId;
   const tableVisible = markers.value.some(m => m.id === "table");
+  const guide = props.entranceGuide;
+  const entranceId = guide && markers.value.some(m => m.id === "entrance")
+    ? props.document.features.find(f =>
+        f.kind === "ENTRANCE" && f.x === guide.fromX && f.z === guide.fromZ)?.featureId
+    : undefined;
   /**
-   * 主题已设置 showTableLabels: false 关闭 SDK 原生桌名，此处仅由应用胶囊呈现实体（桌台）名称；
-   * 出口、入口、通道、分区等次要空间要素交由 SDK 画布在对应区域内原生绘制，不再叠放突出边界的 DOM 胶囊。
+   * 主题已设置 showTableLabels: false 关闭 SDK 原生桌名，此处由应用呈现桌名胶囊；
+   * 空间要素（出口/入口/通道/分区）以无背景边框的轻文字置于对应区域内（窄长矩形自动竖排）。
    */
   labels.value = viewer.projectLabels({
     limit: 100,
@@ -232,9 +244,10 @@ function refreshLabels() {
     avoidOverlap: true,
     gap: 4,
     priority: item => {
-      if (item.kind === "feature") return false;
       if (tableVisible && item.kind === "entity" && item.id === tableId) return false;
-      return 0;
+      if (item.kind === "feature" && item.role === "zone" && !props.showZones) return false;
+      if (item.role === "entrance" && item.id === entranceId) return false;
+      return item.role === "entrance" ? 1 : 0;
     },
     measure: item => {
       // 区分 ASCII 半角与中文全角字符宽度，减少胶囊碰撞误判。
@@ -597,7 +610,10 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
         v-for="item in labels"
         :key="`${item.kind}:${item.id}`"
         class="h5-sdk-pill"
-        :class="item.kind === 'feature' ? `feat-${item.role === 'zone' ? 'zone' : item.role === 'entrance' || item.role === 'exit' ? 'entrance' : 'feature'}` : item.kind"
+        :class="[
+          item.kind === 'feature' ? `feat-${item.role === 'zone' ? 'zone' : item.role === 'exit' ? 'exit' : item.role === 'entrance' ? 'entrance' : 'feature'}` : item.kind,
+          { 'is-vertical': isVerticalFeature(item) },
+        ]"
         :style="{ left: `${item.x}px`, top: `${item.y}px` }"
       >
         {{ item.text }}
@@ -682,35 +698,55 @@ defineExpose({ fitRoom, zoomBy, focusSeat, focusZone, showMinimap });
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.h5-sdk-pill.feat-zone,
+.h5-sdk-pill.feat-entrance,
+.h5-sdk-pill.feat-exit,
+.h5-sdk-pill.feat-feature {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  text-shadow: 0 0 3px rgba(255, 255, 255, 0.92), 0 0 1px rgba(255, 255, 255, 0.95);
+}
+.h5-sdk-pill.is-vertical {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+}
 .h5-sdk-pill.feat-zone {
-  background: rgba(239, 246, 255, 0.94);
   color: #1d4ed8;
-  border: 1px solid rgba(59, 130, 246, 0.35);
 }
 .h5-sdk-pill.feat-entrance {
-  background: rgba(255, 247, 237, 0.95);
   color: #b45309;
-  border: 1px solid rgba(217, 119, 6, 0.35);
+}
+.h5-sdk-pill.feat-exit {
+  color: #15803d;
 }
 .h5-sdk-pill.feat-feature {
-  background: rgba(248, 250, 252, 0.92);
-  color: #475569;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #64748b;
+}
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-zone,
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-entrance,
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-exit,
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-feature {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  text-shadow: 0 0 3px rgba(15, 23, 42, 0.92);
 }
 .h5-sdk-canvas.dark .h5-sdk-pill.feat-zone {
-  background: rgba(30, 58, 138, 0.85);
-  color: #bfdbfe;
-  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
 }
 .h5-sdk-canvas.dark .h5-sdk-pill.feat-entrance {
-  background: rgba(120, 53, 15, 0.88);
-  color: #fde68a;
-  border-color: rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+}
+.h5-sdk-canvas.dark .h5-sdk-pill.feat-exit {
+  color: #6ee7b7;
 }
 .h5-sdk-canvas.dark .h5-sdk-pill.feat-feature {
-  background: rgba(30, 41, 59, 0.88);
   color: #cbd5e1;
-  border-color: rgba(100, 116, 139, 0.45);
 }
 .h5-sdk-loading {
   position: absolute;
