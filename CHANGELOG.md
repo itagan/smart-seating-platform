@@ -35,6 +35,13 @@
   - 修复 H5 锁判定覆盖 `seatState.locked=false` 的优先级缺陷；修复 `bindDraft` 漏传 `carryOverAssignments=true` 与 `sourcePlanId`。
   - 整桌锁/解改为单次原子 `AdjustTableSeats` 命令；空席指派面板新增「现场临增嘉宾并入座」快捷表单；发布弹窗补齐相对当前生效版的新增/换座/移出差异摘要。
 
+### 2027-01-02 · Venue Engine SDK 0.50.0 正式版升级与 REQ-021 接入（`feat/upgrade-sdk-0.50.0`）
+
+- **依赖升级与锁定**：`apps/admin-web`（`@itagan/venue-engine`、`@itagan/venue-seating`、`@itagan/venue-three`）与 `apps/h5-web`（`@itagan/venue-engine`、`@itagan/venue-three`）精确升级并锁定至 npm 官方正式版 `0.50.0`；锁文件已更新，核对 `pixi.js@8.22.0`、`three@0.186.1`、`vue@3.5.44` 零重复版本、零 `file:` 本地引用、零私有 `dist/` 导入。
+- **修复 3D 复合桌型中空轮廓丢失**（[meeting-sdk-bridge.ts](apps/admin-web/src/venue/meeting-sdk-bridge.ts)）：`projectViewGeometry` 为 `U 型`、`课桌式`、`贵宾沙发` 补齐 `appearance.parts`（复用 `meetingTableParts`），避免 `SdkThreeEngine` 3D 视图以实心包围盒填充 U 型桌中央空隙，保持与 2D 及 H5 几何一致。
+- **REQ-021 Three.js 参考区接入与 H5 `showZones` 修复**（[venue-sdk-viewer.ts](apps/h5-web/src/lib/venue-sdk-viewer.ts)、[H5Canvas3D.vue](apps/h5-web/src/components/H5Canvas3D.vue)）：接通 `@itagan/venue-three@0.50.0` 对 `doc.features` 闭合多边形与矩形参考区的原生三维渲染；为 `buildH5VenueDocument` 增加 `showZones` 过滤并在 `H5Canvas3D.vue` 中监听该属性，修复切换分区显隐在 3D 下不生效的问题。同步更新 3D 注释至 `0.50.0`。
+- **自动化验证**：`docs/scripts/check_docs.py`（43 个 Markdown 通过）；`apps/admin-web`（`check`、62/62 文件 / 331/331 单测、`build`、4/4 `test:sites`）与 `apps/h5-web`（`check`、8/8 文件 / 29/29 单测、`build`）全部通过。新增 [meeting-sdk-three.test.ts](apps/admin-web/tests/meeting-sdk-three.test.ts)（REQ-021 闭合凹多边形、`fillAlpha: 0`、虚线、非拾取、`showLabel` 锚点、`dispose()` 及复合桌 `parts`）与 [venue-sdk-viewer.test.ts](apps/h5-web/tests/venue-sdk-viewer.test.ts)（`showZones: false` 过滤）单测。
+- **已知限制与待补验**：`@itagan/venue-three@0.50.0` 的 `mountThreeVenue()` 尚未透传 `createThreeVenue().labels()` 与 `switchFloor()`，已登记 `REQ-037`；本轮未执行真实 Java/MySQL 后端并发、真机 WebView 与全链路浏览器 E2E 回归（已合入 `main@1c5fb9e`）。
 
 ### 2027-01-02 · 智能排座平台双端 UI 与交互流程全面检查与优化（`feat/ui-ux-comprehensive-polish`）
 

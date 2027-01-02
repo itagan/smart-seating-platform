@@ -202,4 +202,32 @@ describe('venue-sdk-viewer', () => {
     expect(seatColorKey({ ...base, status: 'locked', locked: true })).toBe('locked');
     expect(seatColorKey({ ...base, status: 'disabled', disabled: true })).toBe('disabled');
   });
+
+  it('showZones: false 时从 H5 3D/2D 文档中过滤 ZONE 参考区，保留入口等非分区要素', () => {
+    const withZone = {
+      ...scene,
+      features: [
+        ...scene.features,
+        {
+          featureId: 'zone-hide-1',
+          kind: 'ZONE' as const,
+          name: '主宾区',
+          x: 6,
+          z: 6,
+          width: 4,
+          depth: 4,
+          source: { kind: 'USER_UNVERIFIED' as const, detail: '测试' },
+          channelThreshold: null,
+        },
+      ],
+    };
+    const visible = buildH5VenueDocument(withZone, seats, { showZones: true });
+    expect(visible.document.features?.some((f) => f.id === 'zone-hide-1')).toBe(true);
+
+    const hidden = buildH5VenueDocument(withZone, seats, { showZones: false });
+    expect(hidden.document.features?.some((f) => f.id === 'zone-hide-1')).toBe(false);
+    expect(hidden.document.features?.some((f) => f.role === 'entrance')).toBe(
+      scene.features.some((f) => f.kind === 'ENTRANCE'),
+    );
+  });
 });

@@ -13,8 +13,8 @@
     "test:mobile": "node tests/mobile-matrix.mjs"
   },
   "dependencies": {
-    "@itagan/venue-engine": "0.49.0",
-    "@itagan/venue-three": "0.49.0",
+    "@itagan/venue-engine": "0.50.0",
+    "@itagan/venue-three": "0.50.0",
     "pixi.js": "^8.14.0",
     "three": "^0.186.1",
     "vant": "4.10.2",
