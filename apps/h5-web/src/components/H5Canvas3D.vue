@@ -34,12 +34,14 @@ const props = withDefaults(
     theme?: "light" | "dark";
     showZones?: boolean;
     legendFilter?: LegendFilter;
+    eventTitle?: string;
     bottomInset?: number;
   }>(),
   {
     theme: "light",
     showZones: true,
     legendFilter: null,
+    eventTitle: "",
     bottomInset: 0,
   },
 );
@@ -59,6 +61,8 @@ let sceneSync: ReturnType<typeof createSceneSync> | null = null;
 let currentDoc: VenueDocument | null = null;
 let routeGroup: THREE.Group | null = null;
 let routeDisposables: { dispose(): void }[] = [];
+let screenGroup: THREE.Group | null = null;
+let screenTextures = new Map<string, { sig: string; mesh: THREE.Mesh; texture: THREE.CanvasTexture }>();
 let furnitureAssets: ReturnType<typeof createRealisticFurnitureAssets> | null = null;
 let disposed = false;
 
@@ -119,6 +123,104 @@ function syncProjectedMarkers() {
     return;
   }
   markers.value = mount.projectMarkers(20);
+}
+
+function clearScreens() {
+  for (const item of screenTextures.values()) {
+    item.mesh.geometry.dispose();
+    (item.mesh.material as THREE.Material).dispose();
+    item.texture.dispose();
+  }
+  screenTextures.clear();
+  if (screenGroup) {
+    screenGroup.clear();
+    mount?.overlayGroup.remove(screenGroup);
+    screenGroup = null;
+  }
+}
+
+/**
+ * 为 3D LED 大屏绘制高分辨率活动标题 CanvasTexture（对齐 PC 管理端 SdkThreeEngine）：
+ * - 精准贴合 `buildRealisticScreenGeometry()` 的显示面板（宽 0.95、高 0.76、中心 y=0.59、前表面 z=+0.165）；
+ * - 随主题与活动标题变化按签名增量重绘，销毁时确定性释放纹理与材质。
+ */
+function syncScreens() {
+  if (!mount) return;
+  if (!screenGroup) {
+    screenGroup = new THREE.Group();
+    mount.overlayGroup.add(screenGroup);
+  }
+  const dark = props.theme === "dark";
+  const activeIds = new Set<string>();
+  for (const e of props.document.entities) {
+    if (e.kind !== "SCREEN") continue;
+    activeIds.add(e.entityId);
+    const title = (props.eventTitle?.trim() || props.document.room.name || e.name || "主大屏").slice(0, 26);
+    const subtitle = e.name && (props.eventTitle?.trim() || props.document.room.name) ? e.name : "";
+    const sig = `${props.theme}|${title}|${subtitle}|${e.width}|${e.depth}|${e.height}|${e.x}|${e.z}|${e.rotationY}`;
+    const existing = screenTextures.get(e.entityId);
+    if (existing && existing.sig === sig) continue;
+    if (existing) {
+      screenGroup.remove(existing.mesh);
+      existing.mesh.geometry.dispose();
+      (existing.mesh.material as THREE.Material).dispose();
+      existing.texture.dispose();
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 1024;
+    canvas.height = 384;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, dark ? "#0b192c" : "#0f2544");
+      grad.addColorStop(1, dark ? "#143054" : "#1d3d6a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#60a5fa";
+      ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+      ctx.fillStyle = "#f8fafc";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const maxW = canvas.width - 96;
+      let fontSize = 72;
+      ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      while (fontSize > 34 && ctx.measureText(title).width > maxW) {
+        fontSize -= 2;
+        ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      }
+      ctx.fillText(title, canvas.width / 2, subtitle ? 168 : 192, maxW);
+      if (subtitle) {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "500 36px system-ui, -apple-system, sans-serif";
+        ctx.fillText(subtitle, canvas.width / 2, 260, maxW);
+      }
+    }
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(Math.max(0.8, e.width * 0.93), Math.max(0.5, e.height * 0.74));
+    const mat = new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    const offset = e.depth * 0.165 + 0.025;
+    mesh.position.set(
+      e.x + Math.sin(e.rotationY) * offset,
+      e.height * 0.59,
+      e.z + Math.cos(e.rotationY) * offset,
+    );
+    mesh.rotation.y = e.rotationY;
+    screenGroup.add(mesh);
+    screenTextures.set(e.entityId, { sig, mesh, texture });
+  }
+  for (const [id, item] of screenTextures) {
+    if (activeIds.has(id)) continue;
+    screenGroup.remove(item.mesh);
+    item.mesh.geometry.dispose();
+    (item.mesh.material as THREE.Material).dispose();
+    item.texture.dispose();
+    screenTextures.delete(id);
+  }
+  mount.redraw();
 }
 
 function clearRouteGroup() {
@@ -366,6 +468,7 @@ function mountScene() {
     sceneSync = createSceneSync(instance);
     sceneSync.seatStates.update(buildFilteredSeatStates(seatStates));
     syncMarkersAndSelection();
+    syncScreens();
     rebuildGuideLine();
     fitRoom(false);
     if (props.selectedSeatId) {
@@ -381,6 +484,7 @@ function mountScene() {
 
 function disposeScene() {
   clearRouteGroup();
+  clearScreens();
   sceneSync?.reset();
   sceneSync = null;
   currentDoc = null;
@@ -412,18 +516,22 @@ watch(
 );
 
 watch(
-  () => props.theme,
-  (theme) => {
+  () => [props.theme, props.eventTitle],
+  (next, prev) => {
     if (!mount) return;
-    mount.setLighting(theme === "dark" ? "dark" : "light");
-    const shell = resolveRoomShell(theme);
-    if (shell) mount.setRoomShellOptions(shell);
-    if (sceneSync) {
-      const baseStates = new Map<string, SeatVisualState>(
-        props.seats.map((seat) => [seat.seatId, { colorKey: seatColorKey(seat) }]),
-      );
-      sceneSync.seatStates.update(buildFilteredSeatStates(baseStates));
+    const theme = next[0] as "light" | "dark";
+    if (theme !== prev?.[0]) {
+      mount.setLighting(theme === "dark" ? "dark" : "light");
+      const shell = resolveRoomShell(theme);
+      if (shell) mount.setRoomShellOptions(shell);
+      if (sceneSync) {
+        const baseStates = new Map<string, SeatVisualState>(
+          props.seats.map((seat) => [seat.seatId, { colorKey: seatColorKey(seat) }]),
+        );
+        sceneSync.seatStates.update(buildFilteredSeatStates(baseStates));
+      }
     }
+    syncScreens();
   },
 );
 

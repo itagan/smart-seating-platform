@@ -1553,6 +1553,7 @@ onUnmounted(() => {
             :theme="theme"
             :show-zones="showZones"
             :legend-filter="legendFilter"
+            :event-title="currentEvent?.name ?? ''"
             :bottom-inset="sheetVisible && !isDesktopWide ? 260 : 0"
             @select-seat="handleCanvasSelectSeat"
             @failed="handle3DFailed"
